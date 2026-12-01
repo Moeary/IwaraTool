@@ -12,7 +12,7 @@ USER = {"id": "u1", "name": "Moe", "username": "moe", "avatar": None}
 
 def _manager(current=None, profile=None):
     api = SimpleNamespace(
-        token="t",
+        has_session=True,
         get_current_user=lambda: (current, "" if current else "no"),
         get_user_profile=lambda name: ({"user": profile} if profile else None, ""),
     )
@@ -32,7 +32,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_nothing_when_signed_out(self):
         manager = _manager(current=USER)
-        manager.api.token = None
+        manager.api.has_session = False
         self.assertEqual(account.current_profile(manager), {})
 
 

@@ -23,7 +23,7 @@
 
 [English](../../readme.md) | [日本語](./readme_ja.md)
 
-告别繁琐的命令行！拥有现代化界面的 Iwara 批量下载器，支持 Windows、macOS 与 Android，小白也能一键下载作者全视频。
+告别繁琐的命令行！拥有现代化界面的 Iwara 批量下载器，支持 Windows、macOS、Linux 和 Android，小白也能一键下载作者全视频。
 
 ## 软件预览
 

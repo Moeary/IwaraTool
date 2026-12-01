@@ -331,21 +331,23 @@ class VideoFullscreenTests(unittest.TestCase):
         shell = SimpleNamespace(
             _video_fullscreen=False, _resize_handle=None, _pending_size=None,
             caps=SimpleNamespace(mobile=False),
-            loop=SimpleNamespace(call_later=lambda _delay, callback: later.append(callback) or SimpleNamespace(cancel=lambda: None)),
+            loop=SimpleNamespace(time=lambda: 1, call_later=lambda _delay, callback: later.append(callback)
+                                 or SimpleNamespace(cancel=lambda: None)),
         )
         shell.state = SimpleNamespace(layout=SimpleNamespace(width=400, height=800))
-        shell._layout = lambda w, h: applied.append((w, h)) or SimpleNamespace(width=w, height=h)
-        shell._sync_notice_frame = lambda: None
+        shell._layout = lambda w, h: SimpleNamespace(width=w, height=h)
+        shell._sync_notice_frame = lambda: applied.append((shell.state.layout.width, shell.state.layout.height))
         shell._apply_size = lambda: Shell._apply_size(shell)
         Shell.set_video_fullscreen(shell, True)
         shell._pending_size = (800, 400)  # the phone turned
         Shell._apply_size(shell)
-        self.assertEqual(applied, [])
+        self.assertEqual((shell.state.layout.width, shell.state.layout.height), (400, 800))
         Shell.set_video_fullscreen(shell, False)
         self.assertEqual(len(later), 1)
         shell._pending_size = (400, 800)  # the size after the exit arrives before the settle delay
         later.pop()()
-        self.assertEqual(applied, [], "the layout never left portrait")
+        self.assertEqual((shell.state.layout.width, shell.state.layout.height), (400, 800), "the layout never left portrait")
+        self.assertEqual(applied, [])
 
 
 class ImageCacheRootTests(unittest.TestCase):

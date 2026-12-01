@@ -1,4 +1,4 @@
-"""The cover-size slider every grid follows (desktop; ``presentation/media/card_size.py``)."""
+"""The shared cover-size slider for desktop grids and wide touch search."""
 from __future__ import annotations
 
 import flet as ft
@@ -9,13 +9,18 @@ from ..stores.app_state import use_shell
 from ..tokens import Size, Space
 
 SLIDER_WIDTH = 120
+MIN_SEARCH_COVER_WIDTH = 560  # leave room for the title, options, history, and touch targets
 STEP = card_size.CARD_WIDTH_STEP // 2  # snapping keeps a drag to a few dozen re-layouts; the default sits on a notch
 
 
+def cover_size_available(shell, *, wide_touch: bool = False) -> bool:
+    return shell.caps.desktop or (wide_touch and shell.state.layout.body_width() >= MIN_SEARCH_COVER_WIDTH)
+
+
 @ft.component
-def CoverSizeSlider():
+def CoverSizeSlider(*, wide_touch: bool = False):
     shell = use_shell()
-    if not shell.caps.desktop:
+    if not cover_size_available(shell, wide_touch=wide_touch):
         return ft.Container(width=0)
     low, high = card_size.CARD_WIDTH_MIN, card_size.CARD_WIDTH_MAX
     return ft.Row(

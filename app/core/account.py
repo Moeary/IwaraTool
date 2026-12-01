@@ -11,7 +11,7 @@ from ..signal_bus import signal_bus
 
 
 def is_logged_in(manager) -> bool:
-    return bool(getattr(manager.api, "token", None))
+    return manager.api.has_session
 
 
 def current_profile(manager) -> dict[str, str]:
@@ -53,7 +53,7 @@ def complete_login(manager, credential: str, password: str) -> None:
     app_config.username = str(credential or "").strip()
     app_config.password = str(password or "")
     app_config.auth_enabled = True
-    manager.set_login(True, manager.api.token)
+    manager.set_login(True, manager.api.refresh_token)
     signal_bus.login_state_changed.emit(True)
     signal_bus.log_message.emit(
         tr("[Login] Success. Token cached", "[登录] 成功！已获取并缓存 Token", "[ログイン] 成功。Token を保存しました")
@@ -65,7 +65,7 @@ def login(manager, credential: str, password: str) -> tuple[bool, str]:
 
     manager.set_login_pending(True)
     try:
-        ok, message = manager.api.login(credential, password)
+        ok, message = manager._api_call("login", credential, password)
         if ok:
             complete_login(manager, credential, password)
         else:
@@ -76,7 +76,6 @@ def login(manager, credential: str, password: str) -> tuple[bool, str]:
 
 
 def logout(manager) -> None:
-    manager.api.logout()
     manager.set_login(False)
     signal_bus.login_state_changed.emit(False)
     signal_bus.log_message.emit(tr("[Logout] Token cleared", "[退出登录] Token 已清除", "[ログアウト] Token を削除しました"))
@@ -86,8 +85,11 @@ def restore_login(manager) -> bool:
     """At start-up: the cached token if still valid, else a silent login with saved credentials."""
 
     if manager.restore_cached_login():
-        signal_bus.login_state_changed.emit(True)
-        return True
+        if manager._api_call("validate_auth"):
+            signal_bus.login_state_changed.emit(True)
+            return True
+        manager.set_login(False)
+        signal_bus.login_state_changed.emit(False)
     credentials = saved_credentials()
     if credentials is None:
         return False

@@ -6,6 +6,7 @@ import unittest
 
 from app.ui import layout
 from app.ui.layout import LayoutState, grid_metrics
+from app.presentation.media.detail_metrics import MIN_VIDEO_WIDTH, sidebar_width, video_stage_width
 
 # (width, height, platform) -> expected navigation
 CHECKLIST = {
@@ -94,6 +95,22 @@ class GridTests(unittest.TestCase):
         self.assertEqual(small.columns, grid_metrics(1400, "large", text_height=60, cover_size=140).columns)
         self.assertEqual(big.columns, grid_metrics(1400, "large", text_height=60, cover_size=440).columns)
         self.assertEqual(big.columns, 3)  # the slider decides, not the size class's minimum
+
+
+class DetailLayoutTests(unittest.TestCase):
+    def test_16_10_tablet_fits_video_and_recommendations_with_system_bars(self):
+        state = LayoutState(1120, 700, "android", layout.Insets(top=24, bottom=24))
+        available = state.body_width()
+        side = sidebar_width(available, 16)
+        main = available - side - 16
+        self.assertGreater(side, 0)
+        self.assertGreaterEqual(main, MIN_VIDEO_WIDTH)
+        self.assertEqual(video_stage_width(main, state.usable_height), main)
+
+    def test_phone_stacks_and_short_windows_cap_the_stage_height(self):
+        state = LayoutState(411, 860, "android", layout.Insets(top=24, bottom=24))
+        self.assertEqual(sidebar_width(state.body_width(), 16), 0)
+        self.assertLess(video_stage_width(900, 360) * 9 / 16, 360)
 
 
 if __name__ == "__main__":

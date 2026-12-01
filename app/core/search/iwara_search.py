@@ -58,7 +58,7 @@ class IwaraSearchMixin:
     def is_logged_in(self) -> bool:
         """Whether the shared API session carries an account token."""
 
-        return bool(self._current_token())
+        return self.api.has_session
 
     def get_image_info(self, image_id: str, *, api_client: IwaraAPI | None = None) -> tuple[dict | None, str]:
         """Fetch one image post (with its files) for the detail view."""
@@ -83,13 +83,14 @@ class IwaraSearchMixin:
         *,
         page: int = 0,
         parent: str = "",
+        limit: int = 20,
         api_client: IwaraAPI | None = None,
     ) -> tuple[list[dict], int | None, str]:
         """One page of comments (or replies when ``parent`` is set)."""
 
         if api_client is not None:
-            return api_client.get_comments(kind, item_id, page=page, parent=parent)
-        return self._api_call("get_comments", kind, item_id, page=page, parent=parent)
+            return api_client.get_comments(kind, item_id, page=page, parent=parent, limit=limit)
+        return self._api_call("get_comments", kind, item_id, page=page, parent=parent, limit=limit)
 
     def get_search_keyword_page(
         self,

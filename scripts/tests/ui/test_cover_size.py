@@ -35,6 +35,18 @@ class CoverSizeTests(unittest.TestCase):
         self.assertEqual(cover_size_for(SimpleNamespace(state=state, caps=SimpleNamespace(desktop=True)), 0.5), 150)
         self.assertIsNone(cover_size_for(SimpleNamespace(state=state, caps=SimpleNamespace(desktop=False))))
 
+    def test_wide_touch_search_uses_the_adjusted_cover_size(self):
+        from app.ui.components.video_grid import cover_size_for
+        from app.ui.layout import LayoutState
+
+        shell = SimpleNamespace(caps=SimpleNamespace(desktop=False), state=SimpleNamespace(
+            layout=LayoutState(1120, 680, "android"), cover_size=300,
+        ))
+        self.assertEqual(cover_size_for(shell, wide_touch=True), 300)
+        self.assertIsNone(cover_size_for(shell))
+        shell.state.layout = LayoutState(411, 760, "android")
+        self.assertIsNone(cover_size_for(shell, wide_touch=True))
+
 
 if __name__ == "__main__":
     unittest.main()

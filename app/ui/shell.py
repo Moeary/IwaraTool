@@ -122,6 +122,7 @@ class Shell:
         self._return_to = routes.HOME  # where Back leaves a phone's secondary page (settings, rules…)
         self._pending_size: tuple[float, float] | None = None
         self._video_fullscreen = False  # the layout holds still meanwhile (see set_video_fullscreen)
+        self._video_fullscreen_ended = float("-inf")
 
     # ── layout ───────────────────────────────────────────────────────────────
 
@@ -131,11 +132,23 @@ class Shell:
             dragged = float(app_config.get_ui_value(RAIL_WIDTH_KEY, 0) or 0)
         except (TypeError, ValueError):
             dragged = 0.0
-        return layout.LayoutState(width, height, platform_name(self.page), rail_extended_preference=extended,
+        padding = self.page.media.padding
+        insets = layout.Insets(padding.left, padding.top, padding.right, padding.bottom)
+        return layout.LayoutState(width, height, platform_name(self.page), safe_insets=insets,
+                                  rail_extended_preference=extended,
                                   rail_width_preference=layout.clamp_rail_width(dragged) if dragged else 0)
 
     def on_resize(self, event: ft.PageResizeEvent) -> None:
         self._pending_size = (event.width, event.height)
+        self._schedule_layout()
+
+    def on_media_change(self, _event) -> None:
+        if self._pending_size is None:
+            current = self.state.layout
+            self._pending_size = (current.width, current.height)
+        self._schedule_layout()
+
+    def _schedule_layout(self) -> None:
         if self._resize_handle is None:
             self._resize_handle = self.loop.call_later(RESIZE_SETTLE, self._apply_size)
 
@@ -146,8 +159,9 @@ class Shell:
         width, height = self._pending_size
         self._pending_size = None
         current = self.state.layout
-        if (current.width, current.height) != (width, height):
-            self.state.layout = self._layout(width, height)
+        updated = self._layout(width, height)
+        if current != updated:
+            self.state.layout = updated
             self._sync_notice_frame()
 
     def set_video_fullscreen(self, on: bool) -> None:
@@ -164,12 +178,14 @@ class Shell:
             if self._resize_handle is not None:
                 self._resize_handle.cancel()
                 self._resize_handle = None
-        elif self._pending_size is not None:
-            # The size seen so far may still be the fullscreen one: give the turn
-            # back and the system bars time to report the size after the exit.
-            if self._resize_handle is not None:
-                self._resize_handle.cancel()
-            self._resize_handle = self.loop.call_later(FULLSCREEN_EXIT_SETTLE, self._apply_size)
+        else:
+            self._video_fullscreen_ended = self.loop.time()
+            if self._pending_size is not None:
+                # The size seen so far may still be the fullscreen one: give the turn
+                # back and the system bars time to report the size after the exit.
+                if self._resize_handle is not None:
+                    self._resize_handle.cancel()
+                self._resize_handle = self.loop.call_later(FULLSCREEN_EXIT_SETTLE, self._apply_size)
         if self.caps.mobile:
             self.page.run_task(self._allow_orientations, on)
 
@@ -558,6 +574,10 @@ class Shell:
         if not self.state.layout.is_desktop:
             return
         chord = event_chord(event.key, shift=event.shift, ctrl=event.ctrl, alt=event.alt, meta=event.meta)
+        # Flutter's player also receives Escape. Its exit event can arrive before the key event.
+        if chord == "Esc" and (self._video_fullscreen
+                               or self.loop.time() - self._video_fullscreen_ended < FULLSCREEN_EXIT_SETTLE):
+            return
         if self.key_capture is not None:
             self.key_capture(chord, str(event.key or ""))
             return

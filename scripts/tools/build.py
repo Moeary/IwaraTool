@@ -27,7 +27,8 @@ Steps:
    without them Flet signs with the machine's debug key).  The certificate's
    SHA-256 must match ``RELEASE_CERT_SHA256``; ``--require-signing``
    (tags in CI) also refuses a build without the release key.
-7. Zip it as dist/IwaraTool-<Platform>-<arch>-<label>.zip.  Android is built
+7. Zip it as dist/IwaraTool-<Platform>-<arch>-<label>.zip. macOS is built
+   separately on Apple Silicon and Intel. Android is built
    twice: one APK per ABI (--split-per-abi) and a universal one, copied as
    dist/IwaraTool-Android-<arm64-v8a|armeabi-v7a|x86_64|universal>-<label>.apk.
 8. macOS: forget the build's own bundles in Launch Services (so Spotlight, Launchpad
@@ -117,6 +118,7 @@ requestLegacyExternalStorage = true
 # code); the universal one holds them all, for when the device's ABI is unknown.
 ANDROID_ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
 PLATFORM_LABELS = {"macos": "macOS", "windows": "Windows", "linux": "Linux", "apk": "Android"}
+MACOS_ARCH_LABELS = {"arm64": "AppleSilicon-ARM64", "x86_64": "Intel-x86_64"}
 DESKTOP_TARGETS = frozenset({"macos", "windows", "linux"})
 TEST_INSTALL = Path("/Applications/IwaraTool Dev.app")  # the one test copy on this Mac
 OLD_TEST_INSTALLS = (Path("/Applications/IwaraTool Flet.app"),)  # earlier names of that copy, removed on install
@@ -137,7 +139,7 @@ def host_platform() -> str:
 def arch_label(target: str) -> str:
     machine = platform.machine().lower()
     if target == "macos":
-        return "AppleSilicon-ARM64" if machine in ("arm64", "aarch64") else "Intel-x86_64"
+        return MACOS_ARCH_LABELS[machine]
     return {"amd64": "AMD64", "x86_64": "AMD64", "arm64": "ARM64", "aarch64": "ARM64"}.get(machine, machine)
 
 
@@ -178,20 +180,25 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
     if out.exists():
         shutil.rmtree(out)
     command = [
-        sys.executable, "-m", "flet_cli.cli", "build", target,
+        sys.executable, str(Path(__file__).with_name("flet_build.py")), target,
         "--yes", "--no-rich-output",
         "--python-version", "3.12",
         "--build-version", re.sub(r"[^0-9.].*$", "", version) or "0.0.0",
         "--build-number", str(build_number(version)),
         "--output", str(out),
     ]
+    env = None
+    if target == "macos":
+        arch = platform.machine().lower()
+        command.extend(("--arch", arch))  # select the Python wheels Flet packages
+        env = dict(os.environ, FLUTTER_XCODE_ARCHS=arch)  # compile the runner and Dart AOT for the same CPU
     command += extra
     if verbose:
         command.append("-v")
     print("Running:", " ".join(command[2:]))
     for attempt in range(1, BUILD_ATTEMPTS + 1):
         try:
-            subprocess.run(command, cwd=STAGE, check=True)
+            subprocess.run(command, cwd=STAGE, env=env, check=True)
             return out
         except subprocess.CalledProcessError:
             if attempt == BUILD_ATTEMPTS:
@@ -227,6 +234,19 @@ def find_executable(target: str, out: Path) -> Path:
     if not binary.exists():
         raise SystemExit(f"no IwaraTool binary in {out}")
     return binary
+
+
+def verify_macos_architecture(out: Path) -> None:
+    arch = platform.machine().lower()
+    executable = find_executable("macos", out)
+    frameworks = executable.parents[1] / "Frameworks"
+    app_binaries = (executable, frameworks / "App.framework" / "App")
+    runtimes = (frameworks / "FlutterMacOS.framework" / "FlutterMacOS",
+                frameworks / "Python.framework" / "Versions" / "Current" / "Python")
+    for binary in (*app_binaries, *runtimes):
+        arches = subprocess.check_output(["lipo", "-archs", str(binary)], text=True).split()
+        if arch not in arches or (binary in app_binaries and arches != [arch]):
+            raise SystemExit(f"macOS {arch} build: {binary} contains {', '.join(arches)}")
 
 
 def audit(out: Path) -> None:
@@ -444,11 +464,19 @@ def main() -> None:
     outs = [flet_build(args.platform, version, args.verbose)]
     if args.platform == "apk":
         outs.append(flet_build("apk", version, args.verbose, ("--split-per-abi",), name="apk-split"))
+    elif args.platform == "linux":
+        # Flet's Linux CMake target uses the lowercase project name. Its desktop
+        # entry and the existing Linux releases use the capitalized artifact name.
+        executable = outs[0] / "iwaratool"
+        if executable.is_file():
+            executable.rename(outs[0] / "IwaraTool")
     for out in outs:
         audit(out)
         if args.platform == "apk":
             verify_apk_signature(out, args.require_signing)
     out = outs[0]
+    if args.platform == "macos":
+        verify_macos_architecture(out)
     if not args.no_smoke and args.platform in DESKTOP_TARGETS:
         smoke(find_executable(args.platform, out), out)
     label = args.label or f"v{version}"

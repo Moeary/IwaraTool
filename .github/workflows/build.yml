@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15]
+        os: [windows-latest, macos-15, macos-26-intel, ubuntu-24.04]
 
     runs-on: ${{ matrix.os }}
 
@@ -32,14 +32,34 @@ jobs:
       - name: Run tests
         run: pixi run test
 
+      - name: Install Linux build and playback dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          # Avoid the runner's mirror redirects and fall back when one archive
+          # serves a partial index or fails partway through the downloads.
+          sources="$RUNNER_TEMP/iwaratool-ubuntu.list"
+          apt=(sudo apt-get -o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-
+               -o Acquire::Retries=1 -o Acquire::https::Timeout=20)
+          for mirror in https://azure.archive.ubuntu.com/ubuntu https://mirrors.edge.kernel.org/ubuntu; do
+            printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s %s main restricted universe multiverse\n' \
+              "$mirror" noble "$mirror" noble-updates "$mirror" noble-security > "$sources"
+            if "${apt[@]}" update --error-on=any && \
+               "${apt[@]}" install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev \
+                 liblzma-dev libmpv-dev libgstreamer-plugins-base1.0-dev libsecret-1-dev xvfb xauth zenity; then
+              exit 0
+            fi
+            echo "::warning::Linux dependency installation failed using $mirror"
+          done
+          exit 1
+
       # Flet's Flutter plugins (connectivity_plus 7.3+) use macOS 26 SDK APIs
       # such as NWPath.isUltraConstrained; the runner's default Xcode 16 lacks them.
       - name: Select the newest Xcode
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          ls -d /Applications/Xcode_*.app
-          xcode=$(ls -d /Applications/Xcode_*.app | grep -E '/Xcode_[0-9]+(\.[0-9]+)*\.app$' | sort -V | tail -1)
+          xcode=$(printf '%s\n' /Applications/Xcode_*.app | awk '/\/Xcode_[0-9]+(\.[0-9]+)*\.app$/' | sort -V | tail -1)
           sudo xcode-select -s "$xcode/Contents/Developer"
           # Read the whole output first: piping xcodebuild into head makes it
           # die of a broken pipe, which pipefail turns into a failed step.
@@ -57,7 +77,11 @@ jobs:
         run: |
           label="${GITHUB_REF_NAME//\//-}"
           [[ "$GITHUB_REF" == refs/tags/v* ]] || label="$label-${GITHUB_SHA::7}"
-          pixi run build --label "$label"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a pixi run build --label "$label"
+          else
+            pixi run build --label "$label"
+          fi
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

@@ -24,11 +24,13 @@ def PageFrame(
     max_width: float = layout.MAX_WIDTH_GRID,
     scroll: bool = False,
     below: ft.Control | None = None,  # under the title row (the Tools tabs)
+    compact_header: bool = False,
 ):
     shell = use_shell()
     state = shell.state
     # Phones, and landscape phones (little height): the smaller title and tighter header.
-    compact = state.layout.width_class == layout.WIDTH_COMPACT or state.layout.height_class == layout.HEIGHT_COMPACT
+    compact = (compact_header or state.layout.width_class == layout.WIDTH_COMPACT
+               or state.layout.height_class == layout.HEIGHT_COMPACT)
     padding = state.layout.page_padding
     leading: list[ft.Control] = []
     if state.can_back or shell.secondary_page():

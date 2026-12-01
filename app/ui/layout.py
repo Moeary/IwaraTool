@@ -104,7 +104,11 @@ class LayoutState:
 
     @property
     def height_class(self) -> str:
-        return height_class(self.height)
+        return height_class(self.usable_height)
+
+    @property
+    def usable_height(self) -> float:
+        return max(1.0, self.height - self.safe_insets.top - self.safe_insets.bottom)
 
     @property
     def orientation(self) -> str:
@@ -167,8 +171,7 @@ class LayoutState:
         mode = self.nav_mode
         if mode == NAV_BAR:
             return False
-        usable = self.height - self.safe_insets.top - self.safe_insets.bottom
-        return count * RAIL_ROW[mode] + RAIL_CHROME[mode] <= usable
+        return count * RAIL_ROW[mode] + RAIL_CHROME[mode] <= self.usable_height
 
     @property
     def content_width(self) -> float:

@@ -8,6 +8,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from app.core.home.loading import FeedResult
+from app.core.search.models import SearchVideo
 from app.presentation.media.detail_text import link_segments
 
 HAS_FLET = importlib.util.find_spec("flet") is not None
@@ -42,6 +44,8 @@ class _Manager:
         self.info_error = ""
         self.related = [info("r1", title="Related")]
         self.comment_pages = {0: [{"id": "c1", "body": "hi", "numReplies": 2, "user": {"username": "bob"}}]}
+        self.comment_total = 20
+        self.comment_requests = []
         self.replies = {"c1": [{"id": "c2", "body": "reply", "user": {"username": "cy"}}]}
         self.likes = []
         self.like_result = (True, "")
@@ -57,10 +61,11 @@ class _Manager:
     def get_related_items(self, kind, item_id, api_client=None):
         return self.related, ""
 
-    def get_item_comments(self, kind, item_id, page=0, parent="", api_client=None):
+    def get_item_comments(self, kind, item_id, page=0, parent="", limit=20, api_client=None):
+        self.comment_requests.append((page, parent, limit))
         if parent:
             return self.replies.get(parent, []), len(self.replies.get(parent, [])), ""
-        return self.comment_pages.get(page, []), 2, ""
+        return self.comment_pages.get(page, [])[:limit], self.comment_total, ""
 
 
 class _Page:
@@ -99,7 +104,22 @@ class DetailStoreTests(unittest.TestCase):
         self.assertEqual(model.tags(), [("dance", "#dance")])
         self.assertEqual(model.quality(), "1080p")
         self.assertIn("https://example.com/x", model.description())
-        self.assertEqual(state.comment_total, 2)
+        self.assertEqual(state.comment_total, 20)
+        self.assertEqual(self.manager.comment_requests, [(0, "", 3)])
+
+    def test_opening_and_paging_comments_keeps_the_preview(self):
+        model = self.make().model("video", "v1")
+        self.manager.comment_pages[1] = [{"id": "c13", "body": "on page two"}]
+        asyncio.run(model.start())
+        self.assertIsNone(model.state.comment_page)
+        asyncio.run(model.open_comments())
+        self.assertTrue(model.state.comment_page.has_next)
+        asyncio.run(model.load_comment_page(1))
+        self.assertEqual(model.state.comment_page.number, 1)
+        self.assertEqual([row.id for row in model.state.comment_page.rows], ["c13"])
+        self.assertFalse(model.state.comment_page.has_next)
+        self.assertEqual([row.id for row in model.state.comments], ["c1"])
+        self.assertEqual(self.manager.comment_requests, [(0, "", 3), (0, "", 12), (1, "", 12)])
 
     def test_failed_record_shows_error_and_retries_later(self):
         store = self.make()
@@ -118,12 +138,37 @@ class DetailStoreTests(unittest.TestCase):
             asyncio.run(first.start())
         loader.assert_not_called()
 
+    def test_recent_videos_follow_the_post_site_and_omit_current_video(self):
+        from app.core import site as sites
+
+        model = self.make().model("video", "v1")
+        model._on_info(info(siteId="iwara_ai"), "")
+        result = FeedResult(items=[
+            SearchVideo(video_id="v1", title="Current", rating="general"),
+            SearchVideo(video_id="v2", title="Other", rating="general"),
+            SearchVideo(video_id="v2", title="Duplicate", rating="general"),
+            SearchVideo(video_id="v3", title="Filtered", rating="ecchi"),
+        ])
+
+        def load(*args, **_kwargs):
+            self.assertEqual(sites.current_site(), model.site)
+            self.assertEqual(args[2], {"sort": "date", "rating": "general", "user": "u1"})
+            return result
+
+        with mock.patch("app.ui.stores.detail.load_feed_page", side_effect=load) as loader:
+            asyncio.run(model.load_recent("general"))
+            asyncio.run(model.load_recent("general"))
+        loader.assert_called_once()
+        self.assertEqual([card.title for card in model.state.recent], ["Other"])
+
     def test_replies_load_once(self):
         store = self.make()
         model = store.model("video", "v1")
         asyncio.run(model.start())
         asyncio.run(model.load_replies("c1"))
-        self.assertEqual([c.id for c in model.state.replies["c1"]], ["c2"])
+        asyncio.run(model.load_replies("c1"))
+        self.assertEqual([c.id for c in model.state.replies["c1"].rows], ["c2"])
+        self.assertEqual(self.manager.comment_requests, [(0, "", 3), (0, "c1", 12)])
 
     def test_like_needs_sign_in(self):
         store = self.make(logged_in=False)

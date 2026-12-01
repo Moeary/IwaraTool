@@ -20,9 +20,9 @@ Contents: [1 Conventions and authentication](#1-conventions-and-authentication) 
 - Both settings live under Settings → System & Maintenance → Request pacing. Background work (Home rows, covers, subscription refresh) uses its own HTTP session per worker, carrying the same token and proxy, so independent requests overlap instead of queueing.
 
 ### Login — verified
-- `POST /user/login`, body `{"email": "<username or email>", "password": "<password>"}`; success returns `{"token": "<jwt>"}`.
-- Every authenticated request sends `Authorization: Bearer <token>`.
-- The token is cached in `data/config.ini` (`auth_token`, `auth_token_saved_at`). On start the cached token is used first; the account/password login only runs when no token is available.
+- `POST /user/login` accepts `{"email": "<username or email>", "password": "<password>"}` and returns a refresh token in `token`.
+- `POST /user/token` accepts the refresh token as a bearer token and returns `accessToken`. Authenticated API calls use the access token. Workers share it and renew it near expiry or after an invalid-token response.
+- The refresh token is cached in `data/config.ini` (`auth_token`, `auth_token_saved_at`). At startup the app uses saved credentials if the cached token is absent, expired, or rejected.
 - Anonymous requests work for public content. Signing in unlocks private videos, the subscription feed, and the account fields below (`liked`, `following`).
 
 ## 2. Read endpoints

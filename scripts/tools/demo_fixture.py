@@ -199,8 +199,10 @@ def api_answer(method: str, url: str, headers) -> tuple[int, object]:
         return 200, _page([], query)
     if path.startswith("/playlist/"):
         return 200, _page(videos[:12], query)
-    if path.startswith("/user/token") or path.startswith("/user/login"):
-        return 200, {"token": "demo-token"}
+    if path == "/user/token":
+        return 200, {"accessToken": "demo-access-token"}
+    if path == "/user/login":
+        return 200, {"token": "demo-refresh-token"}
     return 404, {"message": "errors.notFound"}
 
 
@@ -212,14 +214,14 @@ def _comments(item_id: str, query: dict) -> dict:
         "How long did the render take?", "The colours remind me of summer festivals.",
     ]
     results = []
-    for n in range(rng.randint(3, 6)):
+    for n in range(18 if item_id == "demo000" else rng.randint(3, 6)):
         user = _user(rng.randint(0, 20))
         results.append({
             "id": f"c-{item_id}-{n}", "body": lines[(n + rng.randint(0, 5)) % len(lines)],
             "user": user, "numReplies": 0,
             "createdAt": (_now() - timedelta(hours=n * 5 + 1)).isoformat().replace("+00:00", "Z"),
         })
-    return {"count": len(results), "limit": 8, "page": 0, "results": results}
+    return _page(results, query)
 
 
 def file_sources(url: str) -> list[dict]:

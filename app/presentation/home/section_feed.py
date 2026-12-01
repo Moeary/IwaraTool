@@ -224,7 +224,7 @@ def login_prompt() -> str:
 
 
 def login_button_text() -> str:
-    return tr("Open Settings to sign in", "前往设置登录", "設定でログイン")
+    return tr("Sign in to Iwara", "登录 Iwara", "Iwara にログイン")
 
 
 def empty_text() -> str:

@@ -119,7 +119,7 @@ class ListingApiMixin:
 
         params, page_number, requested_limit = self._page_params(query_params, page, limit)
         try:
-            data = self._get_json(f"{BASE_API}{endpoint}", params=params)
+            data = self._get_json(f"{BASE_API}{endpoint}", params=params, require_auth=params.get("subscribed") == "true")
             if not isinstance(data, dict):
                 return [], None, False, tr(
                     f"Unexpected video search response: {type(data).__name__}",
@@ -284,7 +284,8 @@ class ListingApiMixin:
             page_params = dict(base_params)
             page_params["page"] = str(page)
             try:
-                data = self._get_json(f"{BASE_API}/videos", params=page_params)
+                data = self._get_json(f"{BASE_API}/videos", params=page_params,
+                                      require_auth=base_params.get("subscribed") == "true")
             except Exception as exc:
                 if videos:
                     return videos, str(exc)
