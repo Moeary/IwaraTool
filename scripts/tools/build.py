@@ -178,7 +178,7 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
     if out.exists():
         shutil.rmtree(out)
     command = [
-        sys.executable, "-m", "flet_cli.cli", "build", target,
+        sys.executable, str(Path(__file__).with_name("flet_build.py")), target,
         "--yes", "--no-rich-output",
         "--python-version", "3.12",
         "--build-version", re.sub(r"[^0-9.].*$", "", version) or "0.0.0",
