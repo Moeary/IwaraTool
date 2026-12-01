@@ -20,9 +20,9 @@
 - 这两项在“设置 → 账号与网络 → 请求节奏”。后台任务（首页栏目、封面、订阅刷新）每个工作线程使用独立的 HTTP 会话，沿用相同的 token 与代理，互不排队。
 
 ### 登录 — 已验证
-- `POST /user/login`，请求体 `{"email": "<用户名或邮箱>", "password": "<密码>"}`；成功返回 `{"token": "<jwt>"}`。
-- 所有需要登录的请求带 `Authorization: Bearer <token>`。
-- Token 缓存在 `data/config.ini`（`auth_token`、`auth_token_saved_at`）。启动时优先使用缓存 token，没有 token 才回退账号密码登录。
+- `POST /user/login` 接收 `{"email": "<用户名或邮箱>", "password": "<密码>"}`，在 `token` 字段返回续期令牌。
+- `POST /user/token` 接收 Bearer 续期令牌并返回 `accessToken`。需要登录的 API 请求使用访问令牌。工作线程共享该令牌，在临近过期或服务器报告令牌无效时续期。
+- 续期令牌缓存在 `data/config.ini`（`auth_token`、`auth_token_saved_at`）。启动时，缓存缺失、过期或被拒绝后会尝试用已保存的账号密码登录。
 - 公开内容无需登录；登录后可访问私有视频、订阅流，以及下文的账号字段（`liked`、`following`）。
 
 ## 2. 读取接口

@@ -34,7 +34,7 @@ class SubscriptionSourcesMixin:
         (usually because the saved credential is an email rather than username),
         fall back to deriving authors from the subscribed video feed.
         """
-        if not self.api.token:
+        if not self.api.has_session:
             return {
                 "imported": 0,
                 "method": "",

@@ -189,18 +189,14 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
         # The normal manager API is serialized because the shared scraper is
         # also used by downloads and login. Repair scanning is read-only, so it
         # gets short-lived per-thread sessions instead of contending on that
-        # lock. Login/proxy settings are snapshotted for the duration of scan.
-        scan_token = getattr(self.api, "token", None)
-        scan_proxies = dict(getattr(getattr(self.api, "scraper", None), "proxies", {}) or {})
+        # lock. Each thread can renew the current account's access through its own client.
         scan_api_state = threading.local()
 
         def scan_api_call(method_name: str, *args, **kwargs):
             client = getattr(scan_api_state, "client", None)
             if client is None:
                 try:
-                    client = IwaraAPI()
-                    client.token = scan_token
-                    client.scraper.proxies = dict(scan_proxies)
+                    client = self.create_worker_api_client()
                     scan_clients.append(client)
                 except Exception:
                     # Keep scanning usable in reduced/test environments where

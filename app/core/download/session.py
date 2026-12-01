@@ -16,11 +16,10 @@ class SessionMixin:
     def set_login(self, logged_in: bool, token: str | None = None):
         with self._auth_lock:
             if logged_in and token:
-                self.api.token = token
                 app_config.auth_token = token
                 app_config.auth_token_saved_at = datetime.now().isoformat(timespec="seconds")
             elif not logged_in:
-                self.api.token = None
+                self.api.logout()
                 app_config.auth_token = ""
                 app_config.auth_token_saved_at = ""
 
@@ -30,28 +29,25 @@ class SessionMixin:
             self._login_pending = bool(pending)
 
     def restore_cached_login(self) -> bool:
-        token = (app_config.auth_token or "").strip()
-        if not (app_config.auth_enabled and token):
-            return False
-        # An expired token is not rejected by Iwara; it just turns every
-        # request into a guest request (issue #19: an author's account-only
-        # videos vanish). Drop it so startup signs in again with credentials.
-        if token_is_expired(token, margin_seconds=24 * 3600):
-            with self._auth_lock:
-                self.api.token = None
-                app_config.auth_token = ""
-                app_config.auth_token_saved_at = ""
-            signal_bus.log_message.emit(
-                tr(
-                    "[Login] Cached token expired, signing in again",
-                    "[登录] 缓存的 Token 已过期，将重新登录",
-                    "[ログイン] 保存済み Token の期限が切れたため再ログインします",
-                )
-            )
-            return False
         with self._auth_lock:
-            self.api.token = token
-        return True
+            token = (app_config.auth_token or "").strip()
+            if not (app_config.auth_enabled and token):
+                return False
+            # Restoring at bootstrap is offline; HTTP calls obtain access as needed.
+            if not token_is_expired(token):
+                self.api.restore_refresh_token(token)
+                return True
+            self.api.logout()
+            app_config.auth_token = ""
+            app_config.auth_token_saved_at = ""
+        signal_bus.log_message.emit(
+            tr(
+                "[Login] Cached token expired, signing in again",
+                "[登录] 缓存的 Token 已过期，将重新登录",
+                "[ログイン] 保存済み Token の期限が切れたため再ログインします",
+            )
+        )
+        return False
 
     def apply_config(self):
         """Apply proxy settings from app_config to the scraper."""

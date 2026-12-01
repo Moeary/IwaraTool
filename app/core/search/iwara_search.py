@@ -58,7 +58,7 @@ class IwaraSearchMixin:
     def is_logged_in(self) -> bool:
         """Whether the shared API session carries an account token."""
 
-        return bool(self._current_token())
+        return self.api.has_session
 
     def get_image_info(self, image_id: str, *, api_client: IwaraAPI | None = None) -> tuple[dict | None, str]:
         """Fetch one image post (with its files) for the detail view."""

@@ -199,8 +199,10 @@ def api_answer(method: str, url: str, headers) -> tuple[int, object]:
         return 200, _page([], query)
     if path.startswith("/playlist/"):
         return 200, _page(videos[:12], query)
-    if path.startswith("/user/token") or path.startswith("/user/login"):
-        return 200, {"token": "demo-token"}
+    if path == "/user/token":
+        return 200, {"accessToken": "demo-access-token"}
+    if path == "/user/login":
+        return 200, {"token": "demo-refresh-token"}
     return 404, {"message": "errors.notFound"}
 
 

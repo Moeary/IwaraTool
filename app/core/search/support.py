@@ -34,11 +34,9 @@ class SearchSupportMixin:
         workers can safely use independent cloudscraper sessions while
         carrying over the current token and proxy configuration.
         """
-        # Snapshot without _api_lock, which is held across shared-session requests.
-        token = self.api.token or ""
         proxies = dict(getattr(self.api.scraper, "proxies", {}) or {})
         client = IwaraAPI()
-        client.token = token or None
+        client.share_auth(self.api)
         client.scraper.proxies = proxies
         return client
 

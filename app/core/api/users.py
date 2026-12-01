@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Optional
 
 from ...i18n import tr
@@ -34,10 +35,10 @@ class UserApiMixin:
 
     def get_current_user(self) -> tuple[Optional[dict], str]:
         """The signed-in account's ``user`` object (``GET /user``), or ``(None, reason)``."""
-        if not self.token:
+        if not self.has_session:
             return None, "not signed in"
         try:
-            data = self._get_json(f"{BASE_API}/user")
+            data = self._get_json(f"{BASE_API}/user", require_auth=True)
             user = data.get("user") if isinstance(data, dict) else None
             if isinstance(user, dict) and user.get("id"):
                 return user, ""
@@ -61,7 +62,7 @@ class UserApiMixin:
     def _mutate(self, method: str, url: str, *, action: str) -> tuple[bool, str]:
         """POST/DELETE an account action; any 2xx counts as success."""
 
-        if not self.token:
+        if not self.has_session:
             return False, tr(
                 "Sign in to Iwara first (Settings → Account).",
                 "请先在设置中登录 Iwara 账号。",
@@ -69,7 +70,9 @@ class UserApiMixin:
             )
         resp = None
         try:
-            resp = self.scraper.request(method, url, headers=self._headers(), timeout=30)
+            send = partial(self.scraper.request, method)
+            session = self._auth
+            resp = self._request_with_auth(send, url, require_auth=True, session=session)
             if 200 <= resp.status_code < 300:
                 return True, ""
             ok, data, parse_error = _try_response_json(resp, action=action)
@@ -77,7 +80,7 @@ class UserApiMixin:
             if correct:
                 # Liking an iwara.ai post while browsing iwara.tv, for example.
                 resp.close()
-                resp = self.scraper.request(method, url, headers=self._headers(site=correct), timeout=30)
+                resp = self._request_with_auth(send, url, site=correct, require_auth=True, session=session)
                 if 200 <= resp.status_code < 300:
                     return True, ""
                 ok, data, parse_error = _try_response_json(resp, action=action)
@@ -198,7 +201,7 @@ class UserApiMixin:
         known_video_ids: set[str] | None = None,
     ) -> tuple[list[dict], str]:
         """Fetch the logged-in user's subscribed video feed."""
-        if not self.token:
+        if not self.has_session:
             return [], tr(
                 "Login is required for subscribed videos",
                 "拉取订阅视频需要先登录",
