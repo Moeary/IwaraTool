@@ -23,7 +23,7 @@
 
 [简体中文](./docs/readme/readme_zh.md) | [日本語](./docs/readme/readme_ja.md)
 
-Say goodbye to tedious command-line tools! An Iwara batch downloader with a modern interface for Windows, macOS and Android, so anyone can download all of a creator's videos with one click.
+Say goodbye to tedious command-line tools! An Iwara batch downloader with a modern interface for Windows, macOS, Linux and Android, so anyone can download all of a creator's videos with one click.
 
 ## Preview
 

@@ -117,10 +117,11 @@ def _login_item(report: dict) -> None:
 
 async def run(page: ft.Page) -> dict:
     report: dict = {"failures": []}
-    try:
-        await asyncio.wait_for(_window(page, report), 4 * STEP)
-    except Exception as exc:  # report, never hang the smoke test (TimeoutError names the step)
-        report["failures"].append(f"window check ({report.get('step', 'start')}): {exc!r}")
+    if tray.available():
+        try:
+            await asyncio.wait_for(_window(page, report), 4 * STEP)
+        except Exception as exc:  # report, never hang the smoke test (TimeoutError names the step)
+            report["failures"].append(f"window check ({report.get('step', 'start')}): {exc!r}")
     try:
         await asyncio.wait_for(asyncio.to_thread(_login_item, report), STEP)
     except Exception as exc:

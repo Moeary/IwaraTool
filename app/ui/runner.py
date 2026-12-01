@@ -122,5 +122,7 @@ def prepare_working_directory() -> Path:
 def run(main: Callable[[Any], Any], *, assets_dir: Path | None = None) -> None:
     import flet as ft
 
+    if sys.platform.startswith("linux") and not is_packaged():
+        os.environ.setdefault("FLET_DESKTOP_FLAVOR", "full")
     prepare_working_directory()
     ft.run(main, assets_dir=str(assets_dir) if assets_dir else None)

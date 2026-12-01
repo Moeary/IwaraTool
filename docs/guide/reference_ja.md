@@ -7,11 +7,11 @@
 ## プラットフォームの注意
 
 - **Windows**：[Releases](https://github.com/Moeary/IwaraTool/releases) から `IwaraTool-Windows-AMD64-<バージョン>.zip` を取得し、展開して `IwaraTool.exe` を実行します。データはプログラム横の `data/` に保存されるため、旧バージョンのフォルダーに展開すればそのデータを引き継げます。トレイアイコンとログイン時の自動起動に対応しています。
-- **macOS**：Apple シリコン（ARM64）向けの ZIP に `IwaraTool.app` が入っています。「アプリケーション」にドラッグしてください。CI は macOS 15 で検証し、旧バージョンは未検証です。Developer ID 署名・公証はありません。初回起動時のブロックへの対処とプロキシ設定は [インストールと基本の使い方](./install_ja.md) を参照してください。
+- **macOS** のユニバーサル ZIP には Apple シリコンと Intel に対応する `IwaraTool.app` が入っています。「アプリケーション」にドラッグしてください。GitHub Actions で両方の起動を確認します。初回起動とプロキシ設定は [インストールと基本の使い方](./install_ja.md) を参照してください。
   - データは `~/Library/Application Support/IwaraTool/`、既定の保存先は `~/Downloads/IwaraTool/` です。
   - 更新時は `.app` を置き換えてください。データは保持されます。
 - **Android**：`IwaraTool-Android-<バージョン>.apk`。すべてのリリースを同じ長期署名鍵で署名しているため、新しい APK を上書きインストールしてそのまま更新でき、データも残ります。
-- **Linux / macOS Intel**：ビルド済みパッケージは現在ありません。ソースから実行してください（下記）。
+- **Linux** 向けの x86-64 ZIP は Ubuntu 24.04 でビルドします。依存パッケージは [インストールと基本の使い方](./install_ja.md#linuxインストールと更新) を参照してください。
 
 ## 対応 URL
 

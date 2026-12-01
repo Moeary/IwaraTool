@@ -11,12 +11,9 @@
 | 系统 | 文件 | 说明 |
 | --- | --- | --- |
 | Windows 10 / 11（64 位） | `IwaraTool-Windows-AMD64-v<版本>.zip` | 解压后运行 `IwaraTool.exe` |
-| macOS · Apple Silicon（M 系列芯片） | `IwaraTool-macOS-AppleSilicon-ARM64-v<版本>.zip` | 解压得到 `IwaraTool.app` |
+| macOS · Apple Silicon / Intel | `IwaraTool-macOS-Universal-v<版本>.zip` | 解压得到 `IwaraTool.app` |
+| Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-AMD64-v<版本>.zip` | 安装依赖并解压后运行 `IwaraTool` |
 | Android | `IwaraTool-Android-arm64-v8a-v<版本>.apk`（推荐） | 按设备架构选择，见下文；安装时需允许“安装未知应用” |
-
-Linux 与 Intel 芯片的 Mac 暂无预编译包，可从源码运行（见 [参考文档](./reference.md#从源码运行--构建)），或继续使用 v1.2.3。
-
-**如何确认 Mac 的芯片**：点击屏幕左上角  →“关于本机”。“芯片”一栏写着 **Apple M1 / M2 / M3 / M4…** 即为 Apple Silicon。CI 在 macOS 15 上验证，更旧的系统版本尚未验证。
 
 ## macOS：安装
 
@@ -31,6 +28,16 @@ Linux 与 Intel 芯片的 Mac 暂无预编译包，可从源码运行（见 [参
 把压缩包解压到任意文件夹并运行 `IwaraTool.exe`。设置与历史保存在程序旁的 `data/` 文件夹：更新时把新版解压到同一文件夹覆盖即可；从 v1.2 及更早版本升级时，也解压到旧版 `.exe` 所在的文件夹（放在别处时，可在“设置 → 存储 → 备份与日志 → 从旧版导入…”中导入）。
 
 Windows 版没有代码签名，首次运行时 SmartScreen 可能提示“Windows 已保护你的电脑”，点“更多信息 → 仍要运行”即可；个别杀毒软件也可能误报，可将程序所在文件夹加入信任。程序由 GitHub Actions 从本仓库源码构建，可自行核对或从源码运行。
+
+## Linux：安装与更新
+
+在 Ubuntu 24.04 上安装运行依赖，然后在有写权限的目录中解压 ZIP 并运行 `./IwaraTool`。
+
+```sh
+sudo apt install libgtk-3-0t64 libmpv2 libgstreamer-plugins-base1.0-0 zenity
+```
+
+更新时将新版解压到同一个目录，保留里面的 `data/` 文件夹。
 
 ## Android：安装与更新
 
@@ -92,7 +99,7 @@ xattr -dr com.apple.quarantine /Applications/IwaraTool.app
 
 **首页或搜索一直加载失败**：多半是网络无法直连 Iwara。确认代理软件正在运行，并按上文开启系统代理 / TUN，或在程序内填写正确端口。Clash Verge Rev 默认是 `7897`，不是旧教程中常见的 `7890`。
 
-**macOS 提示“无法打开”或“已损坏”**：见上文“首次启动的安全提示”。若在 Intel Mac 上打开 ARM64 版，系统会提示不支持此类 Mac，请改下 Intel-x86_64 版。
+**macOS 提示“无法打开”或“已损坏”**：见上文“首次启动的安全提示”。Intel Mac 请使用文件名带 `Universal` 的安装包。
 
 **数据保存在哪里、如何卸载**：macOS 的设置与缓存位于 `~/Library/Application Support/IwaraTool/`，视频默认下载到 `~/Downloads/IwaraTool/`。卸载时把“应用程序”中的 IwaraTool 移到废纸篓；若不再需要数据，再删除上述数据目录。Windows / Linux 版的数据位于程序旁的 `data/` 文件夹。详见 [本地数据与缓存](./data.md)。
 

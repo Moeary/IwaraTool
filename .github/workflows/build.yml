@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15]
+        os: [windows-latest, macos-15, ubuntu-24.04]
 
     runs-on: ${{ matrix.os }}
 
@@ -32,14 +32,21 @@ jobs:
       - name: Run tests
         run: pixi run test
 
+      - name: Install Linux build and playback dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev \
+            liblzma-dev libmpv-dev libgstreamer-plugins-base1.0-dev libsecret-1-dev \
+            xvfb xauth zenity
+
       # Flet's Flutter plugins (connectivity_plus 7.3+) use macOS 26 SDK APIs
       # such as NWPath.isUltraConstrained; the runner's default Xcode 16 lacks them.
       - name: Select the newest Xcode
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          ls -d /Applications/Xcode_*.app
-          xcode=$(ls -d /Applications/Xcode_*.app | grep -E '/Xcode_[0-9]+(\.[0-9]+)*\.app$' | sort -V | tail -1)
+          xcode=$(printf '%s\n' /Applications/Xcode_*.app | awk '/\/Xcode_[0-9]+(\.[0-9]+)*\.app$/' | sort -V | tail -1)
           sudo xcode-select -s "$xcode/Contents/Developer"
           # Read the whole output first: piping xcodebuild into head makes it
           # die of a broken pipe, which pipefail turns into a failed step.
@@ -57,7 +64,11 @@ jobs:
         run: |
           label="${GITHUB_REF_NAME//\//-}"
           [[ "$GITHUB_REF" == refs/tags/v* ]] || label="$label-${GITHUB_SHA::7}"
-          pixi run build --label "$label"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a pixi run build --label "$label"
+          else
+            pixi run build --label "$label"
+          fi
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -65,6 +76,26 @@ jobs:
           name: build-${{ runner.os }}-${{ runner.arch }}
           path: dist/IwaraTool-*.zip
           if-no-files-found: error
+
+  macos-intel-smoke:
+    needs: build
+    runs-on: macos-26-intel
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.8.1
+        with:
+          cache: true
+          locked: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-macOS-ARM64
+          path: macos-zip
+      - name: Launch the universal build on Intel
+        run: |
+          mkdir intel-smoke
+          ditto -x -k macos-zip/IwaraTool-macOS-Universal-*.zip intel-smoke
+          pixi run build --smoke-bundle intel-smoke
 
   # Android APK. The Ubuntu image ships the Android
   # SDK; flet build installs Flutter. No smoke test: an APK needs a device, so
@@ -195,7 +226,7 @@ jobs:
 
   # The APK ships only if it started on every emulator.
   release:
-    needs: [build, build-android, android-emulator]
+    needs: [build, macos-intel-smoke, build-android, android-emulator]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:

@@ -11,12 +11,9 @@ Download the file for your system from [Releases](https://github.com/Moeary/Iwar
 | System | File | Notes |
 | --- | --- | --- |
 | Windows 10 / 11 (64-bit) | `IwaraTool-Windows-AMD64-v<version>.zip` | Extract and run `IwaraTool.exe` |
-| macOS · Apple Silicon (M-series chips) | `IwaraTool-macOS-AppleSilicon-ARM64-v<version>.zip` | Extract to get `IwaraTool.app` |
+| macOS · Apple Silicon / Intel | `IwaraTool-macOS-Universal-v<version>.zip` | Extract to get `IwaraTool.app` |
+| Linux · x86-64 (Ubuntu 24.04) | `IwaraTool-Linux-AMD64-v<version>.zip` | Install dependencies, extract and run `IwaraTool` |
 | Android | `IwaraTool-Android-arm64-v8a-v<version>.apk` (recommended) | Pick by processor, see below; allow "install unknown apps" when asked |
-
-Linux and Intel Macs have no prebuilt package for now: run from source (see [Reference](./reference_en.md#run--build-from-source)) or keep using v1.2.3.
-
-**Which chip does my Mac have?** Click  in the top-left corner → About This Mac. If **Chip** says **Apple M1 / M2 / M3 / M4…**, it is Apple Silicon. CI verifies on macOS 15; older macOS versions are unverified.
 
 ## macOS: install
 
@@ -31,6 +28,16 @@ To update, replace the old `IwaraTool.app` with the new one. Settings, history a
 Extract the archive into any folder and run `IwaraTool.exe`. Settings and history live in the `data/` folder beside the program: to update, extract the new version into the same folder. Coming from v1.2 or earlier, extract it into the folder of the old `.exe` as well (elsewhere, use Settings → Storage → Backup & Logs → Import from an older version…).
 
 The Windows build is not code-signed: on first run SmartScreen may say "Windows protected your PC"; click More info → Run anyway. Some antivirus programs may also flag it by mistake; allow the program's folder if so. Releases are built from this repository's source by GitHub Actions, so you can check it or run from source.
+
+## Linux installation and updates
+
+Install the runtime dependencies on Ubuntu 24.04, extract the ZIP into a writable directory and run `./IwaraTool`.
+
+```sh
+sudo apt install libgtk-3-0t64 libmpv2 libgstreamer-plugins-base1.0-0 zenity
+```
+
+To update, extract the new version into the same directory and keep its `data/` folder.
 
 ## Android: install and update
 
@@ -92,7 +99,7 @@ More in the [Usage Guide](./usage_en.md) and the [Reference](./reference_en.md).
 
 **Home or Search never finishes loading**: the network most likely cannot reach Iwara directly. Make sure the proxy client is running and either turn on System Proxy / TUN or enter the right port in the app. Clash Verge Rev uses `7897` by default, not the `7890` found in older guides.
 
-**macOS says the app "can't be opened" or "is damaged"**: see the first-launch section above. Opening the ARM64 build on an Intel Mac reports that it is not supported on this Mac; download the Intel-x86_64 build instead.
+**macOS says the app "can't be opened" or "is damaged"**. See the first-launch section above. For an Intel Mac, download the ZIP with `Universal` in its name.
 
 **Where is my data, and how do I uninstall?** On macOS settings and caches live in `~/Library/Application Support/IwaraTool/`, and videos go to `~/Downloads/IwaraTool/` by default. To uninstall, move IwaraTool from Applications to the Trash, and delete the data folder too if you no longer need it. The Windows and Linux builds keep their data in the `data/` folder next to the program. See [Local Data and Cache](./data_en.md).
 

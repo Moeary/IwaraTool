@@ -27,7 +27,8 @@ Steps:
    without them Flet signs with the machine's debug key).  The certificate's
    SHA-256 must match ``RELEASE_CERT_SHA256``; ``--require-signing``
    (tags in CI) also refuses a build without the release key.
-7. Zip it as dist/IwaraTool-<Platform>-<arch>-<label>.zip.  Android is built
+7. Zip it as dist/IwaraTool-<Platform>-<arch>-<label>.zip. macOS gets one
+   universal bundle for both Apple Silicon and Intel. Android is built
    twice: one APK per ABI (--split-per-abi) and a universal one, copied as
    dist/IwaraTool-Android-<arm64-v8a|armeabi-v7a|x86_64|universal>-<label>.apk.
 8. macOS: forget the build's own bundles in Launch Services (so Spotlight, Launchpad
@@ -135,9 +136,9 @@ def host_platform() -> str:
 
 
 def arch_label(target: str) -> str:
-    machine = platform.machine().lower()
     if target == "macos":
-        return "AppleSilicon-ARM64" if machine in ("arm64", "aarch64") else "Intel-x86_64"
+        return "Universal"
+    machine = platform.machine().lower()
     return {"amd64": "AMD64", "x86_64": "AMD64", "arm64": "ARM64", "aarch64": "ARM64"}.get(machine, machine)
 
 
@@ -185,6 +186,8 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
         "--build-number", str(build_number(version)),
         "--output", str(out),
     ]
+    if target == "macos":
+        command.extend(("--arch", "arm64", "x86_64"))
     command += extra
     if verbose:
         command.append("-v")
@@ -227,6 +230,16 @@ def find_executable(target: str, out: Path) -> Path:
     if not binary.exists():
         raise SystemExit(f"no IwaraTool binary in {out}")
     return binary
+
+
+def verify_macos_architectures(out: Path) -> None:
+    executable = find_executable("macos", out)
+    frameworks = executable.parents[1] / "Frameworks"
+    for binary in (executable, frameworks / "FlutterMacOS.framework" / "FlutterMacOS",
+                   frameworks / "Python.framework" / "Versions" / "Current" / "Python"):
+        arches = subprocess.check_output(["lipo", "-archs", str(binary)], text=True).split()
+        if not {"arm64", "x86_64"}.issubset(arches):
+            raise SystemExit(f"macOS universal build: {binary.name} contains {', '.join(arches)}")
 
 
 def audit(out: Path) -> None:
@@ -429,6 +442,7 @@ def main() -> None:
     parser.add_argument("--platform", choices=sorted(PLATFORM_LABELS), default=host_platform())
     parser.add_argument("--label", help="version label in the artifact name (default: v<app version>)")
     parser.add_argument("--no-smoke", action="store_true", help="do not launch the built app")
+    parser.add_argument("--smoke-bundle", type=Path, help="smoke-test an existing extracted desktop bundle directory")
     parser.add_argument("--install", action="store_true", help=f"macOS: replace the test copy at {TEST_INSTALL}")
     parser.add_argument("--require-signing", action="store_true",
                         help="apk: fail unless the APK is signed with the release key (RELEASE_CERT_SHA256)")
@@ -436,6 +450,12 @@ def main() -> None:
     args = parser.parse_args()
     if args.platform in DESKTOP_TARGETS and args.platform != host_platform():
         raise SystemExit(f"{args.platform} can only be built on {args.platform}; this host is {host_platform()}")
+    if args.smoke_bundle is not None:
+        if args.platform not in DESKTOP_TARGETS:
+            parser.error("--smoke-bundle requires a desktop target")
+        out = args.smoke_bundle.resolve()
+        smoke(find_executable(args.platform, out), out)
+        return
 
     if args.platform == "apk":
         check_signing(args.require_signing)
@@ -444,11 +464,19 @@ def main() -> None:
     outs = [flet_build(args.platform, version, args.verbose)]
     if args.platform == "apk":
         outs.append(flet_build("apk", version, args.verbose, ("--split-per-abi",), name="apk-split"))
+    elif args.platform == "linux":
+        # Flet's Linux CMake target uses the lowercase project name. Its desktop
+        # entry and the existing Linux releases use the capitalized artifact name.
+        executable = outs[0] / "iwaratool"
+        if executable.is_file():
+            executable.rename(outs[0] / "IwaraTool")
     for out in outs:
         audit(out)
         if args.platform == "apk":
             verify_apk_signature(out, args.require_signing)
     out = outs[0]
+    if args.platform == "macos":
+        verify_macos_architectures(out)
     if not args.no_smoke and args.platform in DESKTOP_TARGETS:
         smoke(find_executable(args.platform, out), out)
     label = args.label or f"v{version}"
