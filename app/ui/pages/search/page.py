@@ -17,7 +17,7 @@ from ....presentation.search.history_entries import search_history_label
 from ... import layout, routes
 from ...components.download_sheet import open_download_sheet
 from ...components.filter_sheet import open_filter_sheet
-from ...components.cover_size import CoverSizeSlider
+from ...components.cover_size import MIN_SEARCH_COVER_WIDTH, CoverSizeSlider
 from ...components.page_frame import PageFrame
 from ...components.status_badge import BadgeKind
 from ...components.video_actions import VideoMenu
@@ -135,7 +135,7 @@ def QueryBar():
 
 
 @ft.component
-def ScopeChips():
+def ScopeChips(show_cover_size: bool):
     shell = use_shell()
     store = shell.search
     state = store.state
@@ -183,7 +183,8 @@ def ScopeChips():
             on_click=lambda _e: open_filter_sheet(shell, store.state.post_filter, store.set_post_filter),
         )
     )
-    chips.append(CoverSizeSlider())
+    if show_cover_size and shell.caps.desktop:
+        chips.append(CoverSizeSlider())
     return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=chips)
 
 
@@ -352,6 +353,7 @@ def Results():
         on_toggle=store.toggle,
         on_end_reached=end_reached if compact and state.has_next else None,
         menu=VideoMenu(shell, scope="search", item_for=lambda c: store.items.get(c.key), on_select=store.toggle),
+        wide_touch_cover_size=True,
     )
     if compact and state.loading:
         return ft.Column(expand=True, spacing=Space.SM, controls=[
@@ -386,6 +388,7 @@ def SearchPage(destination: str, path: str):
     view = shell.state.layout
     short = view.height_class == layout.HEIGHT_COMPACT
     compact = view.width_class == layout.WIDTH_COMPACT
+    cover_size_in_header = view.body_width() >= MIN_SEARCH_COVER_WIDTH
     has_status = bool(state.status) or state.loading
     default_expanded = compact or (view.is_desktop and not short)
     expanded = not state.searched or (default_expanded if show_options is None else show_options)
@@ -403,12 +406,16 @@ def SearchPage(destination: str, path: str):
         expand=True,
         spacing=Space.SM,
         controls=[
-            *([QueryBar(key="query"), ScopeChips(key="scope")] if expanded else []),
+            *([QueryBar(key="query"), ScopeChips(not cover_size_in_header, key="scope")] if expanded else []),
             *([StatusRow(key="status")] if has_status or state.searched else []),
             *([SelectionBar(key="selection")] if state.selecting else []),
             Results(key="results"),
         ],
     )
-    actions = [toggle, _history_menu(shell)] if toggle is not None else [_history_menu(shell)]
+    actions = [
+        *([CoverSizeSlider(wide_touch=True, key="search-cover-size")] if cover_size_in_header else []),
+        *([toggle] if toggle is not None else []),
+        _history_menu(shell),
+    ]
     return PageFrame(title=routes.label(routes.SEARCH), body=body, actions=actions,
                      compact_header=view.is_mobile or not expanded)

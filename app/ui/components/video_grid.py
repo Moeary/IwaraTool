@@ -14,6 +14,7 @@ from ...presentation.media.cards import CardView
 from .. import layout
 from ..stores.app_state import use_shell
 from ..theme import palette_for
+from .cover_size import cover_size_available
 from .status_badge import BadgeKind
 from .video_card import VideoCard, text_height
 
@@ -48,9 +49,9 @@ class _LatestMenu:
         return await self._ref.current["menu"].choose_player(card)
 
 
-def cover_size_for(shell, scale: float = 1.0) -> float | None:
-    """The shared cover width on the desktop; phones keep their adaptive columns."""
-    return shell.state.cover_size * scale if shell.caps.desktop else None
+def cover_size_for(shell, scale: float = 1.0, *, wide_touch: bool = False) -> float | None:
+    """Read the shared width where the user can adjust it; otherwise use adaptive columns."""
+    return shell.state.cover_size * scale if cover_size_available(shell, wide_touch=wide_touch) else None
 
 
 @ft.component
@@ -67,12 +68,14 @@ def VideoGrid(
     menu=None,
     width: float | None = None,
     cover_scale: float = 1.0,  # card_size.PANE_SCALE in a list-detail pane
+    wide_touch_cover_size: bool = False,
 ):
     shell = use_shell()
     state = shell.state.layout
     # ``width``: the grid sits in a pane narrower than the page body (list-detail).
     body = state.body_width(max_width) if width is None else min(width, state.body_width(max_width))
-    metrics = layout.grid_metrics(body, state.width_class, text_height=text_height(), cover_size=cover_size_for(shell, cover_scale))
+    metrics = layout.grid_metrics(body, state.width_class, text_height=text_height(),
+                                  cover_size=cover_size_for(shell, cover_scale, wide_touch=wide_touch_cover_size))
     asked_at, set_asked_at = ft.use_state(-1)
     badges = badges or {}
     latest = ft.use_ref(None)
