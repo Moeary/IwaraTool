@@ -83,13 +83,14 @@ class IwaraSearchMixin:
         *,
         page: int = 0,
         parent: str = "",
+        limit: int = 20,
         api_client: IwaraAPI | None = None,
     ) -> tuple[list[dict], int | None, str]:
         """One page of comments (or replies when ``parent`` is set)."""
 
         if api_client is not None:
-            return api_client.get_comments(kind, item_id, page=page, parent=parent)
-        return self._api_call("get_comments", kind, item_id, page=page, parent=parent)
+            return api_client.get_comments(kind, item_id, page=page, parent=parent, limit=limit)
+        return self._api_call("get_comments", kind, item_id, page=page, parent=parent, limit=limit)
 
     def get_search_keyword_page(
         self,

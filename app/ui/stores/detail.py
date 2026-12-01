@@ -25,12 +25,14 @@ from ...logging_setup import get_logger
 from ...presentation.media import comments as comment_text
 from ...presentation.media import detail_info
 from ...presentation.media.cards import CardView, video_card
-from ...presentation.media.comments import CommentView, comment_view
+from ...presentation.media.comments import CommentPage, CommentView, comment_page, comment_view
 
 logger = get_logger(__name__)
 
 KEEP_POSTS = 12
 RECENT_LIMIT = 3
+COMMENTS_PREVIEW_LIMIT = 3
+COMMENTS_PAGE_SIZE = 12
 
 
 @ft.observable
@@ -51,8 +53,11 @@ class DetailViewState:
     comment_total: int | None = None
     comment_error: str = ""
     comments_loading: bool = False
-    more_comments: bool = False
-    replies: dict[str, list[CommentView]] = field(default_factory=dict)
+    comments_open: bool = False
+    comment_page: CommentPage | None = None
+    comment_page_loading: bool = False
+    comment_page_error: str = ""
+    replies: dict[str, CommentPage] = field(default_factory=dict)
     replies_loading: frozenset[str] = field(default_factory=frozenset)
 
 
@@ -66,7 +71,6 @@ class DetailModel:
         self.related: dict[str, SearchVideo] = {}
         self.recent: dict[str, SearchVideo] = {}
         self._recent_request: tuple | None = None
-        self.comment_page = 0
         self.state = DetailViewState()
         self.started = False
 
@@ -132,7 +136,8 @@ class DetailModel:
                     self.store.manager, self.kind, self.item_id,
                     on_info=lambda info, error: deliver(self._on_info, info, error),
                     on_related=lambda videos: deliver(self._on_related, videos),
-                    on_comments=lambda rows, total, error: deliver(self._on_comments, rows, total, error, 0),
+                    on_comments=lambda rows, total, error: deliver(self._on_comments, rows, total, error),
+                    comments_limit=COMMENTS_PREVIEW_LIMIT,
                     should_stop=lambda: self.store.closed,
                 )
 
@@ -217,41 +222,56 @@ class DetailModel:
                     break
         self.state.recent = cards
 
-    def _on_comments(self, rows: list[dict], total: int | None, error: str, page: int) -> None:
+    def _on_comments(self, rows: list[dict], total: int | None, error: str) -> None:
         state = self.state
-        views = [comment_view(row) for row in rows if isinstance(row, dict)]
-        state.comments = (state.comments if page else []) + views
+        state.comments = [comment_view(row) for row in rows[:COMMENTS_PREVIEW_LIMIT] if isinstance(row, dict)]
         state.comment_total = total
         state.comment_error = error
         state.comments_loading = False
-        self.comment_page = page
-        state.more_comments = comment_text.more_comments_available(total, len(state.comments), rows)
 
-    async def more_comments(self) -> None:
-        if self.state.comments_loading or not self.state.more_comments:
-            return
-        page = self.comment_page + 1
-        self.state.comments_loading = True
-        rows, total, error = await asyncio.to_thread(self._comments, page, "")
-        self._on_comments(rows, total, error, page)
+    async def open_comments(self) -> None:
+        self.state.comments_open = True
+        if self.state.comment_page is None:
+            await self.load_comment_page(0)
 
-    async def load_replies(self, comment_id: str) -> None:
+    async def load_comment_page(self, page: int) -> None:
         state = self.state
-        if comment_id in state.replies or comment_id in state.replies_loading:
+        if page < 0 or state.comment_page_loading:
+            return
+        state.comment_page_loading = True
+        state.comment_page_error = ""
+        try:
+            rows, total, error = await asyncio.to_thread(self._comments, page, "")
+            if error:
+                state.comment_page_error = error
+                return
+            state.comment_page = comment_page(page, rows, total, COMMENTS_PAGE_SIZE)
+            if total is not None:
+                state.comment_total = total
+        finally:
+            state.comment_page_loading = False
+
+    async def load_replies(self, comment_id: str, page: int = 0) -> None:
+        state = self.state
+        current = state.replies.get(comment_id)
+        if page < 0 or comment_id in state.replies_loading or (current is not None and current.number == page):
             return
         state.replies_loading = state.replies_loading | {comment_id}
-        rows, _total, error = await asyncio.to_thread(self._comments, 0, comment_id)
-        state.replies_loading = state.replies_loading - {comment_id}
+        try:
+            rows, total, error = await asyncio.to_thread(self._comments, page, comment_id)
+        finally:
+            state.replies_loading = state.replies_loading - {comment_id}
         if error and not rows:
             from ..services.notify import notice
 
             notice(self.store.shell.page, "warning", error)
             return
-        state.replies = {**state.replies, comment_id: [comment_view(row) for row in rows if isinstance(row, dict)]}
+        state.replies = {**state.replies, comment_id: comment_page(page, rows, total, COMMENTS_PAGE_SIZE)}
 
     def _comments(self, page: int, parent: str):
         with sites.site_scope(self.site):
-            return load_comments(self.store.manager, self.kind, self.item_id, page=page, parent=parent)
+            return load_comments(self.store.manager, self.kind, self.item_id, page=page, parent=parent,
+                                 limit=COMMENTS_PAGE_SIZE)
 
     # ── like ─────────────────────────────────────────────────────────────────
 

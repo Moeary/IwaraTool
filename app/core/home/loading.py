@@ -147,6 +147,7 @@ def load_detail(
     on_info: Callable[[dict | None, str], None],
     on_related: Callable[[list[SearchVideo]], None],
     on_comments: Callable[[list[dict], int | None, str], None],
+    comments_limit: int = 20,
     should_stop: Callable[[], bool] = cancellation_requested,
 ) -> None:
     """A post's full record, then its related items, then the first comments.
@@ -172,7 +173,9 @@ def load_detail(
         if should_stop():
             return
         on_related(normalize_items(kind, rows))
-        comments, total, comment_error = manager.get_item_comments(kind, item_id, page=0, api_client=client)
+        comments, total, comment_error = manager.get_item_comments(
+            kind, item_id, page=0, limit=comments_limit, api_client=client,
+        )
         if not should_stop():
             on_comments(comments, total, comment_error)
     except Exception as exc:
@@ -183,7 +186,7 @@ def load_detail(
 
 
 def load_comments(
-    manager: Any, kind: str, item_id: str, *, page: int = 0, parent: str = ""
+    manager: Any, kind: str, item_id: str, *, page: int = 0, parent: str = "", limit: int = 20,
 ) -> tuple[list[dict], int | None, str]:
     """``(rows, total, error)``: a page of comments, or the replies to ``parent``."""
 
@@ -194,7 +197,7 @@ def load_comments(
     try:
         client = manager.create_worker_api_client()
         rows, total, error = manager.get_item_comments(
-            item_kind(kind), item_id, page=page, parent=parent, api_client=client,
+            item_kind(kind), item_id, page=page, parent=parent, limit=limit, api_client=client,
         )
     except Exception as exc:
         error = str(exc)

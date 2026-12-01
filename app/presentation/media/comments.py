@@ -26,6 +26,20 @@ class CommentView:
         return tr(f"Show {count} replies", f"查看 {count} 条回复", f"{count} 件の返信を表示")
 
 
+@dataclass(frozen=True, slots=True)
+class CommentPage:
+    number: int
+    rows: list[CommentView]
+    total: int | None
+    has_next: bool
+
+
+def comment_page(number: int, rows: list[dict], total: int | None, limit: int) -> CommentPage:
+    has_next = (more_comments_available(total, (number + 1) * limit, rows) if total is not None
+                else len(rows) >= limit)
+    return CommentPage(number, [comment_view(row) for row in rows if isinstance(row, dict)], total, has_next)
+
+
 def comment_view(row: dict[str, Any]) -> CommentView:
     comment_id = str(row.get("id") or "")
     user = row.get("user") if isinstance(row.get("user"), dict) else {}
