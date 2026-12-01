@@ -11,11 +11,14 @@
 | システム | ファイル | 備考 |
 | --- | --- | --- |
 | Windows 10 / 11（64 ビット） | `IwaraTool-Windows-AMD64-v<バージョン>.zip` | 展開して `IwaraTool.exe` を実行 |
-| macOS · Apple シリコン / Intel | `IwaraTool-macOS-Universal-v<バージョン>.zip` | 展開すると `IwaraTool.app` |
+| macOS · Apple シリコン | `IwaraTool-macOS-AppleSilicon-ARM64-v<バージョン>.zip` | Apple M シリーズ向け |
+| macOS · Intel | `IwaraTool-macOS-Intel-x86_64-v<バージョン>.zip` | Intel プロセッサー向け |
 | Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-AMD64-v<バージョン>.zip` | 依存パッケージをインストールし、展開して `IwaraTool` を実行 |
 | Android | `IwaraTool-Android-arm64-v8a-v<バージョン>.apk`（推奨） | 端末のアーキテクチャで選ぶ（下記参照）。インストール時に「不明なアプリのインストール」を許可 |
 
 ## macOS：インストール
+
+Apple メニューの「この Mac について」を開きます。「チップ」が Apple M シリーズなら Apple シリコン版、「プロセッサ」が Intel なら Intel 版を選んでください。
 
 1. ダウンロードした `.zip` をダブルクリックして `IwaraTool.app` を取り出します。
 2. `IwaraTool.app` を「アプリケーション」フォルダへドラッグします。
@@ -99,7 +102,7 @@ Iwara への接続には通常プロキシが必要です。IwaraTool の「ロ�
 
 **ホームや検索の読み込みが終わらない**：Iwara に直接接続できていない可能性が高いです。プロキシソフトが起動していることを確認し、システムプロキシ / TUN を有効にするか、アプリに正しいポートを入力してください。Clash Verge Rev の既定は `7897` で、古い解説によくある `7890` ではありません。
 
-**macOS で「開けません」「壊れています」と表示される**場合は、上記の初回起動の項を参照してください。Intel Mac ではファイル名に `Universal` が入った ZIP をお使いください。
+**macOS で「開けません」「壊れています」と表示される**場合は、上記の初回起動の項を参照し、お使いの Mac のプロセッサーに合った ZIP を確認してください。
 
 **データの場所とアンインストール**：macOS の設定とキャッシュは `~/Library/Application Support/IwaraTool/`、動画の既定の保存先は `~/Downloads/IwaraTool/` です。アンインストールは「アプリケーション」の IwaraTool をゴミ箱へ移し、不要ならデータフォルダも削除します。Windows / Linux 版はプログラム横の `data/` フォルダにデータを保存します。[ローカルデータとキャッシュ](./data_ja.md) を参照してください。
 

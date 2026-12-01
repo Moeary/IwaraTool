@@ -11,11 +11,14 @@
 | 系统 | 文件 | 说明 |
 | --- | --- | --- |
 | Windows 10 / 11（64 位） | `IwaraTool-Windows-AMD64-v<版本>.zip` | 解压后运行 `IwaraTool.exe` |
-| macOS · Apple Silicon / Intel | `IwaraTool-macOS-Universal-v<版本>.zip` | 解压得到 `IwaraTool.app` |
+| macOS · Apple Silicon | `IwaraTool-macOS-AppleSilicon-ARM64-v<版本>.zip` | 适用于 M 系列芯片 |
+| macOS · Intel | `IwaraTool-macOS-Intel-x86_64-v<版本>.zip` | 适用于 Intel 处理器 |
 | Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-AMD64-v<版本>.zip` | 安装依赖并解压后运行 `IwaraTool` |
 | Android | `IwaraTool-Android-arm64-v8a-v<版本>.apk`（推荐） | 按设备架构选择，见下文；安装时需允许“安装未知应用” |
 
 ## macOS：安装
+
+在苹果菜单的「关于本机」里确认机型。「芯片」显示 Apple M 系列时选 Apple Silicon 版，「处理器」显示 Intel 时选 Intel 版。
 
 1. 双击下载的 `.zip`，解压得到 `IwaraTool.app`。
 2. 把 `IwaraTool.app` 拖到“应用程序”文件夹。
@@ -99,7 +102,7 @@ xattr -dr com.apple.quarantine /Applications/IwaraTool.app
 
 **首页或搜索一直加载失败**：多半是网络无法直连 Iwara。确认代理软件正在运行，并按上文开启系统代理 / TUN，或在程序内填写正确端口。Clash Verge Rev 默认是 `7897`，不是旧教程中常见的 `7890`。
 
-**macOS 提示“无法打开”或“已损坏”**：见上文“首次启动的安全提示”。Intel Mac 请使用文件名带 `Universal` 的安装包。
+**macOS 提示“无法打开”或“已损坏”**。见上文「首次启动的安全提示」，并确认下载的安装包与芯片匹配。
 
 **数据保存在哪里、如何卸载**：macOS 的设置与缓存位于 `~/Library/Application Support/IwaraTool/`，视频默认下载到 `~/Downloads/IwaraTool/`。卸载时把“应用程序”中的 IwaraTool 移到废纸篓；若不再需要数据，再删除上述数据目录。Windows / Linux 版的数据位于程序旁的 `data/` 文件夹。详见 [本地数据与缓存](./data.md)。
 

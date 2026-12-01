@@ -7,7 +7,7 @@
 ## 平台说明
 
 - **Windows**：从 [Releases](https://github.com/Moeary/IwaraTool/releases) 下载 `IwaraTool-Windows-AMD64-<版本>.zip`，解压后运行 `IwaraTool.exe`；数据保存在程序旁的 `data/`，解压到旧版所在文件夹即可沿用旧数据。支持托盘图标与开机自启。
-- **macOS** 通用 ZIP 支持 Apple Silicon 和 Intel。解压得到 `IwaraTool.app` 后拖入“应用程序”。GitHub Actions 分别在 Apple Silicon 和 Intel 上运行启动检查。首次启动与代理配置见 [安装与上手](./install.md)。
+- **macOS** 分别提供 Apple Silicon 和 Intel ZIP。两个版本都在对应架构的运行器上构建并执行启动检查。解压得到 `IwaraTool.app` 后拖入「应用程序」。首次启动与代理配置见 [安装与上手](./install.md)。
   - 数据保存在 `~/Library/Application Support/IwaraTool/`，默认下载至 `~/Downloads/IwaraTool/`。
   - 更新请替换 `.app`，数据会保留。
 - **Android**：`IwaraTool-Android-<版本>.apk`。所有版本使用同一把长期签名密钥，新版可直接覆盖安装升级，数据保留。

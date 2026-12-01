@@ -11,11 +11,14 @@ Download the file for your system from [Releases](https://github.com/Moeary/Iwar
 | System | File | Notes |
 | --- | --- | --- |
 | Windows 10 / 11 (64-bit) | `IwaraTool-Windows-AMD64-v<version>.zip` | Extract and run `IwaraTool.exe` |
-| macOS · Apple Silicon / Intel | `IwaraTool-macOS-Universal-v<version>.zip` | Extract to get `IwaraTool.app` |
+| macOS · Apple Silicon | `IwaraTool-macOS-AppleSilicon-ARM64-v<version>.zip` | Apple M-series chips |
+| macOS · Intel | `IwaraTool-macOS-Intel-x86_64-v<version>.zip` | Intel processors |
 | Linux · x86-64 (Ubuntu 24.04) | `IwaraTool-Linux-AMD64-v<version>.zip` | Install dependencies, extract and run `IwaraTool` |
 | Android | `IwaraTool-Android-arm64-v8a-v<version>.apk` (recommended) | Pick by processor, see below; allow "install unknown apps" when asked |
 
 ## macOS: install
+
+Open About This Mac in the Apple menu. Choose the Apple Silicon build if Chip shows an Apple M-series chip, or the Intel build if Processor shows Intel.
 
 1. Double-click the downloaded `.zip` to extract `IwaraTool.app`.
 2. Drag `IwaraTool.app` into the Applications folder.
@@ -99,7 +102,7 @@ More in the [Usage Guide](./usage_en.md) and the [Reference](./reference_en.md).
 
 **Home or Search never finishes loading**: the network most likely cannot reach Iwara directly. Make sure the proxy client is running and either turn on System Proxy / TUN or enter the right port in the app. Clash Verge Rev uses `7897` by default, not the `7890` found in older guides.
 
-**macOS says the app "can't be opened" or "is damaged"**. See the first-launch section above. For an Intel Mac, download the ZIP with `Universal` in its name.
+**macOS says the app "can't be opened" or "is damaged"**. See the first-launch section above and check that the ZIP matches your Mac's processor.
 
 **Where is my data, and how do I uninstall?** On macOS settings and caches live in `~/Library/Application Support/IwaraTool/`, and videos go to `~/Downloads/IwaraTool/` by default. To uninstall, move IwaraTool from Applications to the Trash, and delete the data folder too if you no longer need it. The Windows and Linux builds keep their data in the `data/` folder next to the program. See [Local Data and Cache](./data_en.md).
 

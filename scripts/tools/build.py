@@ -27,8 +27,8 @@ Steps:
    without them Flet signs with the machine's debug key).  The certificate's
    SHA-256 must match ``RELEASE_CERT_SHA256``; ``--require-signing``
    (tags in CI) also refuses a build without the release key.
-7. Zip it as dist/IwaraTool-<Platform>-<arch>-<label>.zip. macOS gets one
-   universal bundle for both Apple Silicon and Intel. Android is built
+7. Zip it as dist/IwaraTool-<Platform>-<arch>-<label>.zip. macOS is built
+   separately on Apple Silicon and Intel. Android is built
    twice: one APK per ABI (--split-per-abi) and a universal one, copied as
    dist/IwaraTool-Android-<arm64-v8a|armeabi-v7a|x86_64|universal>-<label>.apk.
 8. macOS: forget the build's own bundles in Launch Services (so Spotlight, Launchpad
@@ -118,6 +118,7 @@ requestLegacyExternalStorage = true
 # code); the universal one holds them all, for when the device's ABI is unknown.
 ANDROID_ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
 PLATFORM_LABELS = {"macos": "macOS", "windows": "Windows", "linux": "Linux", "apk": "Android"}
+MACOS_ARCH_LABELS = {"arm64": "AppleSilicon-ARM64", "x86_64": "Intel-x86_64"}
 DESKTOP_TARGETS = frozenset({"macos", "windows", "linux"})
 TEST_INSTALL = Path("/Applications/IwaraTool Dev.app")  # the one test copy on this Mac
 OLD_TEST_INSTALLS = (Path("/Applications/IwaraTool Flet.app"),)  # earlier names of that copy, removed on install
@@ -136,9 +137,9 @@ def host_platform() -> str:
 
 
 def arch_label(target: str) -> str:
-    if target == "macos":
-        return "Universal"
     machine = platform.machine().lower()
+    if target == "macos":
+        return MACOS_ARCH_LABELS[machine]
     return {"amd64": "AMD64", "x86_64": "AMD64", "arm64": "ARM64", "aarch64": "ARM64"}.get(machine, machine)
 
 
@@ -186,15 +187,18 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
         "--build-number", str(build_number(version)),
         "--output", str(out),
     ]
+    env = None
     if target == "macos":
-        command.extend(("--arch", "arm64", "x86_64"))
+        arch = platform.machine().lower()
+        command.extend(("--arch", arch))  # select the Python wheels Flet packages
+        env = dict(os.environ, FLUTTER_XCODE_ARCHS=arch)  # compile the runner and Dart AOT for the same CPU
     command += extra
     if verbose:
         command.append("-v")
     print("Running:", " ".join(command[2:]))
     for attempt in range(1, BUILD_ATTEMPTS + 1):
         try:
-            subprocess.run(command, cwd=STAGE, check=True)
+            subprocess.run(command, cwd=STAGE, env=env, check=True)
             return out
         except subprocess.CalledProcessError:
             if attempt == BUILD_ATTEMPTS:
@@ -232,14 +236,17 @@ def find_executable(target: str, out: Path) -> Path:
     return binary
 
 
-def verify_macos_architectures(out: Path) -> None:
+def verify_macos_architecture(out: Path) -> None:
+    arch = platform.machine().lower()
     executable = find_executable("macos", out)
     frameworks = executable.parents[1] / "Frameworks"
-    for binary in (executable, frameworks / "FlutterMacOS.framework" / "FlutterMacOS",
-                   frameworks / "Python.framework" / "Versions" / "Current" / "Python"):
+    app_binaries = (executable, frameworks / "App.framework" / "App")
+    runtimes = (frameworks / "FlutterMacOS.framework" / "FlutterMacOS",
+                frameworks / "Python.framework" / "Versions" / "Current" / "Python")
+    for binary in (*app_binaries, *runtimes):
         arches = subprocess.check_output(["lipo", "-archs", str(binary)], text=True).split()
-        if not {"arm64", "x86_64"}.issubset(arches):
-            raise SystemExit(f"macOS universal build: {binary.name} contains {', '.join(arches)}")
+        if arch not in arches or (binary in app_binaries and arches != [arch]):
+            raise SystemExit(f"macOS {arch} build: {binary} contains {', '.join(arches)}")
 
 
 def audit(out: Path) -> None:
@@ -442,7 +449,6 @@ def main() -> None:
     parser.add_argument("--platform", choices=sorted(PLATFORM_LABELS), default=host_platform())
     parser.add_argument("--label", help="version label in the artifact name (default: v<app version>)")
     parser.add_argument("--no-smoke", action="store_true", help="do not launch the built app")
-    parser.add_argument("--smoke-bundle", type=Path, help="smoke-test an existing extracted desktop bundle directory")
     parser.add_argument("--install", action="store_true", help=f"macOS: replace the test copy at {TEST_INSTALL}")
     parser.add_argument("--require-signing", action="store_true",
                         help="apk: fail unless the APK is signed with the release key (RELEASE_CERT_SHA256)")
@@ -450,12 +456,6 @@ def main() -> None:
     args = parser.parse_args()
     if args.platform in DESKTOP_TARGETS and args.platform != host_platform():
         raise SystemExit(f"{args.platform} can only be built on {args.platform}; this host is {host_platform()}")
-    if args.smoke_bundle is not None:
-        if args.platform not in DESKTOP_TARGETS:
-            parser.error("--smoke-bundle requires a desktop target")
-        out = args.smoke_bundle.resolve()
-        smoke(find_executable(args.platform, out), out)
-        return
 
     if args.platform == "apk":
         check_signing(args.require_signing)
@@ -476,7 +476,7 @@ def main() -> None:
             verify_apk_signature(out, args.require_signing)
     out = outs[0]
     if args.platform == "macos":
-        verify_macos_architectures(out)
+        verify_macos_architecture(out)
     if not args.no_smoke and args.platform in DESKTOP_TARGETS:
         smoke(find_executable(args.platform, out), out)
     label = args.label or f"v{version}"
