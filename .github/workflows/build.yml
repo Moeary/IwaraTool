@@ -34,11 +34,24 @@ jobs:
 
       - name: Install Linux build and playback dependencies
         if: runner.os == 'Linux'
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev \
-            liblzma-dev libmpv-dev libgstreamer-plugins-base1.0-dev libsecret-1-dev \
-            xvfb xauth zenity
+          # Avoid the runner's mirror redirects and fall back when one archive
+          # serves a partial index or fails partway through the downloads.
+          sources="$RUNNER_TEMP/iwaratool-ubuntu.list"
+          apt=(sudo apt-get -o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-
+               -o Acquire::Retries=1 -o Acquire::https::Timeout=20)
+          for mirror in https://azure.archive.ubuntu.com/ubuntu https://mirrors.edge.kernel.org/ubuntu; do
+            printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s %s main restricted universe multiverse\n' \
+              "$mirror" noble "$mirror" noble-updates "$mirror" noble-security > "$sources"
+            if "${apt[@]}" update --error-on=any && \
+               "${apt[@]}" install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev \
+                 liblzma-dev libmpv-dev libgstreamer-plugins-base1.0-dev libsecret-1-dev xvfb xauth zenity; then
+              exit 0
+            fi
+            echo "::warning::Linux dependency installation failed using $mirror"
+          done
+          exit 1
 
       # Flet's Flutter plugins (connectivity_plus 7.3+) use macOS 26 SDK APIs
       # such as NWPath.isUltraConstrained; the runner's default Xcode 16 lacks them.
