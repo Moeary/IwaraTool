@@ -15,8 +15,10 @@ from typing import Any
 import flet as ft
 
 from ...core import site as sites
-from ...core.home.loading import call_with_client, load_comments, load_detail
+from ...core.home.feed import MODE_AUTHOR, MODE_BROWSE
+from ...core.home.loading import call_with_client, load_comments, load_detail, load_feed_page
 from ...core.playback import video_player
+from ...core.rating import api_rating, filter_by_rating
 from ...core.search.models import SearchVideo
 from ...core.search.normalize import normalize_image, normalize_video
 from ...logging_setup import get_logger
@@ -28,6 +30,7 @@ from ...presentation.media.comments import CommentView, comment_view
 logger = get_logger(__name__)
 
 KEEP_POSTS = 12
+RECENT_LIMIT = 3
 
 
 @ft.observable
@@ -42,6 +45,7 @@ class DetailViewState:
     playing: bool = False  # the cover turned into the player (reset on leaving the page)
     local: str = ""  # the downloaded copy (file, or its NAS URL): plays even when the post cannot load
     author: detail_info.AuthorInfo | None = None
+    recent: list[CardView] = field(default_factory=list)
     related: list[CardView] = field(default_factory=list)
     comments: list[CommentView] = field(default_factory=list)
     comment_total: int | None = None
@@ -60,6 +64,8 @@ class DetailModel:
         self.site = sites.current_site()
         self.info: dict[str, Any] = {}
         self.related: dict[str, SearchVideo] = {}
+        self.recent: dict[str, SearchVideo] = {}
+        self._recent_request: tuple | None = None
         self.comment_page = 0
         self.state = DetailViewState()
         self.started = False
@@ -169,6 +175,47 @@ class DetailModel:
                 self.related[card.key] = video
                 cards.append(card)
         self.state.related = cards
+
+    async def load_recent(self, rating: str) -> None:
+        author = self.state.author
+        if author is None:
+            return
+        request = (self.site, author.username, author.user_id, rating)
+        if request == self._recent_request:
+            return
+        self._recent_request = request
+        self.recent = {}
+        self.state.recent = []
+
+        def work():
+            params = {"sort": "date", "rating": api_rating(rating)}
+            if author.user_id:
+                params["user"] = author.user_id
+            with sites.site_scope(request[0]):
+                return load_feed_page(self.store.manager, "video", params, 0, RECENT_LIMIT + 1,
+                                      mode=MODE_BROWSE if author.user_id else MODE_AUTHOR, value=author.username)
+
+        try:
+            result = await asyncio.to_thread(work)
+        except asyncio.CancelledError:
+            if self._recent_request is request:
+                self._recent_request = None
+            raise
+        if self._recent_request is not request or self.store.closed:
+            return
+        if result.error:
+            self._recent_request = None
+            logger.debug("Could not load recent posts for %s: %s", author.username, result.error)
+            return
+        cards = []
+        for video in filter_by_rating(result.items, rating):
+            card = video_card(video)
+            if video.video_id != self.item_id and card.key not in self.recent:
+                self.recent[card.key] = video
+                cards.append(card)
+                if len(cards) == RECENT_LIMIT:
+                    break
+        self.state.recent = cards
 
     def _on_comments(self, rows: list[dict], total: int | None, error: str, page: int) -> None:
         state = self.state

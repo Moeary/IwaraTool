@@ -73,6 +73,7 @@ def mount(page: ft.Page, *, start: str | None = None, theme_override: str = "") 
     shell = Shell(page, start=start, theme_override=theme_override)
     register_shell(shell)
     page.on_resize = shell.on_resize
+    page.on_media_change = shell.on_media_change
     page.on_keyboard_event = shell.on_keyboard
     shell.connect()
     shell.apply_theme()

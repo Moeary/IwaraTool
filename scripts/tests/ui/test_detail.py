@@ -8,6 +8,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from app.core.home.loading import FeedResult
+from app.core.search.models import SearchVideo
 from app.presentation.media.detail_text import link_segments
 
 HAS_FLET = importlib.util.find_spec("flet") is not None
@@ -117,6 +119,29 @@ class DetailStoreTests(unittest.TestCase):
         with mock.patch("app.ui.stores.detail.load_detail") as loader:
             asyncio.run(first.start())
         loader.assert_not_called()
+
+    def test_recent_videos_follow_the_post_site_and_omit_current_video(self):
+        from app.core import site as sites
+
+        model = self.make().model("video", "v1")
+        model._on_info(info(siteId="iwara_ai"), "")
+        result = FeedResult(items=[
+            SearchVideo(video_id="v1", title="Current", rating="general"),
+            SearchVideo(video_id="v2", title="Other", rating="general"),
+            SearchVideo(video_id="v2", title="Duplicate", rating="general"),
+            SearchVideo(video_id="v3", title="Filtered", rating="ecchi"),
+        ])
+
+        def load(*args, **_kwargs):
+            self.assertEqual(sites.current_site(), model.site)
+            self.assertEqual(args[2], {"sort": "date", "rating": "general", "user": "u1"})
+            return result
+
+        with mock.patch("app.ui.stores.detail.load_feed_page", side_effect=load) as loader:
+            asyncio.run(model.load_recent("general"))
+            asyncio.run(model.load_recent("general"))
+        loader.assert_called_once()
+        self.assertEqual([card.title for card in model.state.recent], ["Other"])
 
     def test_replies_load_once(self):
         store = self.make()

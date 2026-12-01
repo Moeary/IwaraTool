@@ -134,9 +134,6 @@ def _message(shell, row: HomeRow) -> ft.Control:
     state = row.state
     palette = palette_for(shell.page)
     controls: list[ft.Control] = [ft.Text(state.message, style=text_style(TYPE.body, color=palette.on_surface_variant))]
-    if state.login_required:
-        controls.append(ft.FilledButton(content=rules.login_button_text(), icon=AppIcon.LOGIN,
-                                        on_click=lambda _e: shell.open_account()))
     if state.retry:
         controls.append(ft.OutlinedButton(content=rules.retry_text(), icon=AppIcon.REFRESH,
                                           on_click=lambda _e: shell.page.run_task(row.reload, True)))
@@ -153,6 +150,13 @@ def HomeRowView(row: HomeRow):
     subscribe(state)
     view = shell.state.layout
     compact = view.width_class == layout.WIDTH_COMPACT
+    if state.login_required and not state.collapsed:
+        return ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+            ft.Text(row.section.title, style=text_style(TYPE.section_title_compact), expand=True,
+                    max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, tooltip=state.message),
+            ft.TextButton(content=rules.login_button_text(), icon=AppIcon.LOGIN,
+                          on_click=lambda _e: shell.open_account()),
+        ])
     header = _header(shell, row, compact)
     if state.collapsed:
         return header

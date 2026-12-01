@@ -135,7 +135,7 @@ def QueryBar():
 
 
 @ft.component
-def ScopeChips(trailing: ft.Control | None = None):
+def ScopeChips():
     shell = use_shell()
     store = shell.search
     state = store.state
@@ -184,11 +184,7 @@ def ScopeChips(trailing: ft.Control | None = None):
         )
     )
     chips.append(CoverSizeSlider())
-    row = ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=chips)
-    if trailing is None:
-        return row
-    return ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                  controls=[ft.Container(expand=True, content=row), trailing])
+    return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=chips)
 
 
 # ── results ──────────────────────────────────────────────────────────────────
@@ -216,20 +212,20 @@ def _pager(shell) -> ft.Control:
 
 
 @ft.component
-def StatusRow(inline: bool = False):
+def StatusRow():
     shell = use_shell()
     state = shell.search.state
     subscribe(state)
     palette = palette_for(shell.page)
-    paged = shell.state.layout.width_class not in (layout.WIDTH_COMPACT,)
+    paged = shell.state.layout.width_class != layout.WIDTH_COMPACT
     controls: list[ft.Control] = [
-        ft.Text(state.status, style=text_style(TYPE.meta, color=palette.on_surface_variant), expand=not inline,
+        ft.Text(state.status, style=text_style(TYPE.meta, color=palette.on_surface_variant), expand=True,
                 max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
     ]
     # By paging state, not visible cards: filters may hide a whole page while more pages follow.
     if state.searched and paged and (shell.search.cards or state.has_next or state.current_page > 0):
         controls.append(_pager(shell))
-    return ft.Row(vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=inline, controls=controls)
+    return ft.Row(vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=controls)
 
 
 @ft.component
@@ -378,21 +374,41 @@ def _history_menu(shell) -> ft.Control:
 @ft.component
 def SearchPage(destination: str, path: str):
     shell = use_shell()
-    subscribe(shell.search.state)
+    state = shell.search.state
+    subscribe(state)
+    show_options, set_show_options = ft.use_state(None)
 
     def first_visit() -> None:
         if not shell.search.state.searched:
             shell.search.auto_search()  # opening the page shows results, as the classic page does
 
     ft.use_effect(first_visit, [])
-    short = shell.state.layout.height_class == layout.HEIGHT_COMPACT
-    # Landscape phones: chips and the result line share a row so the grid keeps some height.
-    controls = [QueryBar(), ScopeChips(trailing=StatusRow(inline=True)) if short else ScopeChips()]
-    if not short:
-        controls.append(StatusRow())
+    view = shell.state.layout
+    short = view.height_class == layout.HEIGHT_COMPACT
+    compact = view.width_class == layout.WIDTH_COMPACT
+    has_status = bool(state.status) or state.loading
+    default_expanded = compact or (view.is_desktop and not short)
+    expanded = not state.searched or (default_expanded if show_options is None else show_options)
+    toggle_label = (tr("Hide search options", "收起搜索选项", "検索条件を閉じる") if expanded
+                    else tr("Search options", "搜索选项", "検索条件"))
+    toggle = None
+    if state.searched:
+        icon = StateIcon.EXPAND.pick(expanded)
+        if compact:
+            toggle = ft.IconButton(icon=icon if expanded else AppIcon.TUNE, tooltip=toggle_label,
+                                   on_click=lambda _e: set_show_options(not expanded))
+        else:
+            toggle = ft.TextButton(content=toggle_label, icon=icon, on_click=lambda _e: set_show_options(not expanded))
     body = ft.Column(
         expand=True,
-        spacing=Space.SM if short else Space.MD,
-        controls=[*controls, SelectionBar(), Results()],
+        spacing=Space.SM,
+        controls=[
+            *([QueryBar(key="query"), ScopeChips(key="scope")] if expanded else []),
+            *([StatusRow(key="status")] if has_status or state.searched else []),
+            *([SelectionBar(key="selection")] if state.selecting else []),
+            Results(key="results"),
+        ],
     )
-    return PageFrame(title=routes.label(routes.SEARCH), body=body, actions=[_history_menu(shell)])
+    actions = [toggle, _history_menu(shell)] if toggle is not None else [_history_menu(shell)]
+    return PageFrame(title=routes.label(routes.SEARCH), body=body, actions=actions,
+                     compact_header=view.is_mobile or not expanded)
