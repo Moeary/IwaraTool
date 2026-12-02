@@ -25,6 +25,7 @@ def PageFrame(
     scroll: bool = False,
     below: ft.Control | None = None,  # under the title row (the Tools tabs)
     compact_header: bool = False,
+    title_content: ft.Control | None = None,  # takes the title's place (Search puts its query bar there)
 ):
     shell = use_shell()
     state = shell.state
@@ -65,7 +66,7 @@ def PageFrame(
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
                 *leading,
-                ft.Text(
+                ft.Container(expand=True, content=title_content) if title_content is not None else ft.Text(
                     title,
                     style=text_style(TYPE.page_title_compact if compact else TYPE.page_title),
                     max_lines=1,

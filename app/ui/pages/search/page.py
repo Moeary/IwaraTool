@@ -17,7 +17,7 @@ from ....presentation.search.history_entries import search_history_label
 from ... import layout, routes
 from ...components.download_sheet import open_download_sheet
 from ...components.filter_sheet import open_filter_sheet
-from ...components.cover_size import MIN_SEARCH_COVER_WIDTH, CoverSizeSlider
+from ...components.cover_size import CoverSizeSlider, cover_size_available
 from ...components.page_frame import PageFrame
 from ...components.status_badge import BadgeKind
 from ...components.video_actions import VideoMenu
@@ -57,18 +57,17 @@ def card_badges(shell, cards: list[CardView], statuses: dict) -> dict[str, tuple
 
 
 # ── query bar ────────────────────────────────────────────────────────────────
+#
+# One row in the page header carries everything above the covers (maintainer, 2026-12-02):
+# source, keyword, search, the pager and the options toggle.  The options row (scope,
+# sort, filter, cover size) shows under it while open, which is the default.
 
 
-@ft.component
-def QueryBar():
-    shell = use_shell()
+def _source_menu(shell) -> ft.Control:
     store = shell.search
     state = store.state
-    subscribe(state)
-    compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     oreno_ok = options.oreno3d_available()
-
-    source = ft.PopupMenuButton(
+    return ft.PopupMenuButton(
         tooltip=options.source_tooltip(),
         content=ft.Container(
             padding=ft.Padding.symmetric(horizontal=Space.MD, vertical=Space.SM),
@@ -92,6 +91,59 @@ def QueryBar():
         ],
     )
 
+
+def _pager(shell) -> ft.Control:
+    store = shell.search
+    state = store.state
+    page_number = state.current_page + 1
+    last = f"/{state.last_page + 1}" if state.last_page is not None else ""
+    return ft.Row(
+        tight=True,
+        spacing=0,
+        controls=[
+            ft.IconButton(icon=AppIcon.CHEVRON_LEFT, tooltip=tr("Previous page", "上一页", "前のページ"),
+                          disabled=state.loading or state.current_page <= 0,
+                          on_click=lambda _e: shell.page.run_task(store.previous_page)),
+            ft.Text(f"{page_number}{last}", style=text_style(TYPE.meta),
+                    tooltip=tr(f"Page {page_number}{last}", f"第 {page_number}{last} 页", f"{page_number}{last} ページ")),
+            ft.IconButton(icon=AppIcon.CHEVRON_RIGHT, tooltip=tr("Next page", "下一页", "次のページ"),
+                          disabled=state.loading or not state.has_next,
+                          on_click=lambda _e: shell.page.run_task(store.next_page)),
+        ],
+    )
+
+
+def _history_menu(shell) -> ft.Control:
+    store = shell.search
+    history = store.state.history
+    items = [
+        ft.PopupMenuItem(content=search_history_label(entry), icon=AppIcon.HISTORY,
+                         on_click=lambda _e, entry=entry: store.apply_history(entry))
+        for entry in history[:12]
+    ] or [ft.PopupMenuItem(content=tr("No recent searches", "还没有搜索记录", "検索履歴はありません"), disabled=True)]
+    return ft.PopupMenuButton(icon=AppIcon.HISTORY, tooltip=tr("Recent searches", "搜索记录", "検索履歴"), items=items)
+
+
+def _options_toggle(shell) -> ft.Control:
+    store = shell.search
+    open_ = store.state.options_open
+    return ft.IconButton(
+        icon=AppIcon.TUNE, selected=open_, selected_icon=AppIcon.TUNE,
+        style=ft.ButtonStyle(bgcolor={ft.ControlState.SELECTED: palette_for(shell.page).primary_container}),
+        tooltip=(tr("Hide search options", "收起搜索选项", "検索条件を閉じる") if open_
+                 else tr("Show all search options", "显示全部搜索选项", "すべての検索条件を表示")),
+        on_click=lambda _e: store.set_options_open(not open_),
+    )
+
+
+@ft.component
+def QueryBar():
+    shell = use_shell()
+    store = shell.search
+    state = store.state
+    subscribe(state)
+    compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
+
     async def submit(_e=None) -> None:
         await store.search()
 
@@ -110,19 +162,40 @@ def QueryBar():
                              size_constraints=ft.BoxConstraints(max_width=Size.AVATAR_SM, max_height=Size.AVATAR_SM),
                              on_click=lambda _e: store.set_keyword("")) if state.keyword else None,
     )
-    button = (
-        ft.IconButton(icon=AppIcon.SEARCH, tooltip=tr("Search", "搜索", "検索"), on_click=submit,
-                      disabled=state.loading)
-        if compact
-        else ft.FilledButton(content=tr("Search", "搜索", "検索"), icon=AppIcon.SEARCH, on_click=submit,
-                             disabled=state.loading)
-    )
-    bar = ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[source, field, button])
-    # Always the same Column: returning the bar alone without suggestions swapped the root control when
-    # suggestions arrived, which rebuilt the field and dropped the focus after each typed character.
+    # By paging state, not visible cards: filters may hide a whole page while more pages follow.
+    paged = (not compact and state.searched
+             and bool(store.cards or state.has_next or state.current_page > 0))
+    if compact:
+        # Phones: the keyboard's search key submits; source and history sit in the options row.
+        controls: list[ft.Control] = [
+            field,
+            ft.IconButton(icon=AppIcon.SEARCH, tooltip=tr("Search", "搜索", "検索"), on_click=submit,
+                          disabled=state.loading),
+            _options_toggle(shell),
+        ]
+    else:
+        controls = [
+            _source_menu(shell),
+            field,
+            ft.FilledButton(content=tr("Search", "搜索", "検索"), icon=AppIcon.SEARCH, on_click=submit,
+                            disabled=state.loading),
+            *([_pager(shell)] if paged else []),
+            _options_toggle(shell),
+            _history_menu(shell),
+        ]
+    # Always the same Row: swapping the root control rebuilt the field and dropped the focus.
+    return ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=controls)
+
+
+@ft.component
+def Suggestions():
+    shell = use_shell()
+    store = shell.search
+    state = store.state
+    subscribe(state)
     if not state.suggestions:
-        return ft.Column(spacing=Space.SM, controls=[bar])
-    suggestions = ft.Row(
+        return ft.Container(height=0)
+    return ft.Row(
         scroll=ft.ScrollMode.AUTO,
         spacing=Space.SM,
         controls=[
@@ -131,17 +204,18 @@ def QueryBar():
             for key, label, tip in state.suggestions
         ],
     )
-    return ft.Column(spacing=Space.SM, controls=[bar, suggestions])
 
 
 @ft.component
-def ScopeChips(show_cover_size: bool):
+def OptionsRow():
     shell = use_shell()
     store = shell.search
     state = store.state
     subscribe(state)
+    compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     supported = options.supported_scopes(state.source)
-    chips: list[ft.Control] = [
+    chips: list[ft.Control] = [_source_menu(shell), _history_menu(shell)] if compact else []
+    chips += [
         ft.Chip(
             label=label,
             selected=state.scope == key,
@@ -183,50 +257,34 @@ def ScopeChips(show_cover_size: bool):
             on_click=lambda _e: open_filter_sheet(shell, store.state.post_filter, store.set_post_filter),
         )
     )
-    if show_cover_size and shell.caps.desktop:
-        chips.append(CoverSizeSlider())
-    return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=chips)
+    if cover_size_available(shell, wide_touch=True):
+        chips.append(CoverSizeSlider(wide_touch=True))
+    return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                  controls=chips)
 
 
 # ── results ──────────────────────────────────────────────────────────────────
 
 
-def _pager(shell) -> ft.Control:
+@ft.component
+def StatusLine():
+    """Failures and slow steps only; result counts were dropped to leave room for the covers."""
+    shell = use_shell()
     store = shell.search
     state = store.state
-    page_number = state.current_page + 1
-    last = f" / {state.last_page + 1}" if state.last_page is not None else ""
-    return ft.Row(
-        tight=True,
-        spacing=0,
-        controls=[
-            ft.IconButton(icon=AppIcon.CHEVRON_LEFT, tooltip=tr("Previous page", "上一页", "前のページ"),
-                          disabled=state.loading or state.current_page <= 0,
-                          on_click=lambda _e: shell.page.run_task(store.previous_page)),
-            ft.Text(tr(f"Page {page_number}{last}", f"第 {page_number}{last} 页", f"{page_number}{last} ページ"),
-                    style=text_style(TYPE.meta)),
-            ft.IconButton(icon=AppIcon.CHEVRON_RIGHT, tooltip=tr("Next page", "下一页", "次のページ"),
-                          disabled=state.loading or not state.has_next,
-                          on_click=lambda _e: shell.page.run_task(store.next_page)),
-        ],
-    )
-
-
-@ft.component
-def StatusRow():
-    shell = use_shell()
-    state = shell.search.state
     subscribe(state)
+    text = store.notice_text()
+    busy = state.loading and bool(store.cards)  # paging: the old page stays until the new one arrives
+    if not text and not busy:
+        return ft.Container(height=0)
     palette = palette_for(shell.page)
-    paged = shell.state.layout.width_class != layout.WIDTH_COMPACT
-    controls: list[ft.Control] = [
-        ft.Text(state.status, style=text_style(TYPE.meta, color=palette.on_surface_variant), expand=True,
-                max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-    ]
-    # By paging state, not visible cards: filters may hide a whole page while more pages follow.
-    if state.searched and paged and (shell.search.cards or state.has_next or state.current_page > 0):
-        controls.append(_pager(shell))
-    return ft.Row(vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=controls)
+    controls: list[ft.Control] = []
+    if busy:
+        controls.append(ft.ProgressBar())
+    if text:
+        controls.append(ft.Text(text, style=text_style(TYPE.meta, color=palette.on_surface_variant), max_lines=2,
+                                overflow=ft.TextOverflow.ELLIPSIS, selectable=True))
+    return ft.Column(spacing=Space.XS, controls=controls)
 
 
 @ft.component
@@ -362,60 +420,27 @@ def Results():
     return grid
 
 
-def _history_menu(shell) -> ft.Control:
-    store = shell.search
-    history = store.state.history
-    items = [
-        ft.PopupMenuItem(content=search_history_label(entry), icon=AppIcon.HISTORY,
-                         on_click=lambda _e, entry=entry: store.apply_history(entry))
-        for entry in history[:12]
-    ] or [ft.PopupMenuItem(content=tr("No recent searches", "还没有搜索记录", "検索履歴はありません"), disabled=True)]
-    return ft.PopupMenuButton(icon=AppIcon.HISTORY, tooltip=tr("Recent searches", "搜索记录", "検索履歴"), items=items)
-
-
 @ft.component
 def SearchPage(destination: str, path: str):
     shell = use_shell()
     state = shell.search.state
     subscribe(state)
-    show_options, set_show_options = ft.use_state(None)
 
     def first_visit() -> None:
         if not shell.search.state.searched:
             shell.search.auto_search()  # opening the page shows results, as the classic page does
 
     ft.use_effect(first_visit, [])
-    view = shell.state.layout
-    short = view.height_class == layout.HEIGHT_COMPACT
-    compact = view.width_class == layout.WIDTH_COMPACT
-    cover_size_in_header = view.body_width() >= MIN_SEARCH_COVER_WIDTH
-    has_status = bool(state.status) or state.loading
-    default_expanded = compact or (view.is_desktop and not short)
-    expanded = not state.searched or (default_expanded if show_options is None else show_options)
-    toggle_label = (tr("Hide search options", "收起搜索选项", "検索条件を閉じる") if expanded
-                    else tr("Search options", "搜索选项", "検索条件"))
-    toggle = None
-    if state.searched:
-        icon = StateIcon.EXPAND.pick(expanded)
-        if compact:
-            toggle = ft.IconButton(icon=icon if expanded else AppIcon.TUNE, tooltip=toggle_label,
-                                   on_click=lambda _e: set_show_options(not expanded))
-        else:
-            toggle = ft.TextButton(content=toggle_label, icon=icon, on_click=lambda _e: set_show_options(not expanded))
     body = ft.Column(
         expand=True,
         spacing=Space.SM,
         controls=[
-            *([QueryBar(key="query"), ScopeChips(not cover_size_in_header, key="scope")] if expanded else []),
-            *([StatusRow(key="status")] if has_status or state.searched else []),
+            Suggestions(key="suggestions"),
+            *([OptionsRow(key="options")] if state.options_open else []),
+            StatusLine(key="status"),
             *([SelectionBar(key="selection")] if state.selecting else []),
             Results(key="results"),
         ],
     )
-    actions = [
-        *([CoverSizeSlider(wide_touch=True, key="search-cover-size")] if cover_size_in_header else []),
-        *([toggle] if toggle is not None else []),
-        _history_menu(shell),
-    ]
-    return PageFrame(title=routes.label(routes.SEARCH), body=body, actions=actions,
-                     compact_header=view.is_mobile or not expanded)
+    return PageFrame(title=routes.label(routes.SEARCH), body=body, title_content=QueryBar(key="query"),
+                     compact_header=True)
