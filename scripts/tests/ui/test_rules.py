@@ -87,6 +87,24 @@ class RulesStoreTests(unittest.TestCase):
         self.assertIsNone(store.save())
         self.assertTrue(store.state.error)
 
+    def test_page_rules_dialog_opens_from_a_click(self):
+        """The dialog is built in a click handler, outside any render (issue #41)."""
+        import flet as ft
+
+        from app.core.rules import PAGE_RULE_SCOPES
+        from app.ui.pages.rules.page import open_page_rules
+        from app.ui.stores.rules import RulesStore
+
+        store = RulesStore(SimpleNamespace())
+        store.load()
+        shown: list = []
+        page = SimpleNamespace(theme_mode=ft.ThemeMode.LIGHT, platform_brightness=ft.Brightness.LIGHT,
+                               show_dialog=shown.append, pop_dialog=lambda: None)
+        open_page_rules(SimpleNamespace(rules=store, page=page))
+        self.assertEqual(len(shown), 1)
+        pickers = [c for c in shown[0].content.content.controls if isinstance(c, ft.Dropdown)]
+        self.assertEqual(len(pickers), len(PAGE_RULE_SCOPES))
+
 
 if __name__ == "__main__":
     unittest.main()

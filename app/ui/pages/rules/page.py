@@ -4,7 +4,7 @@ Wide windows: the rule list on the left (● marks the default, "used by"
 lists the pages), the editor on the right.  Phones: the list, and a rule
 opens ``/rules/<id>``.  The editor leads with the sample file name; the
 template can be typed, picked from presets or extended field by field.
-"Rules per page" is a folding card above the list.
+"Rules per page" opens as a dialog from the workspace header.
 """
 from __future__ import annotations
 
@@ -59,12 +59,14 @@ async def choose(shell, rule_id: str) -> None:
 # ── page bindings ────────────────────────────────────────────────────────────
 
 
-@ft.component
-def PageRulePickers():
-    """One picker per page: which rule that page downloads with."""
-    shell = use_shell()
+def page_rule_pickers(shell) -> ft.Column:
+    """One picker per page: which rule that page downloads with.
+
+    Plain controls, not a component: the dialog is built in a click handler,
+    outside any render, and a component called there raises "No current
+    renderer is set".
+    """
     store: RulesStore = shell.rules
-    subscribe(store.state)
     palette = palette_for(shell.page)
     saved = [r for r in store.rules if r["id"] != DRAFT_RULE_ID]
     choices = rule_choices(saved, store.active_id)
@@ -87,7 +89,7 @@ def open_page_rules(shell) -> None:
     page = shell.page
     page.show_dialog(ft.AlertDialog(
         title=ft.Text(rules.page_rules_title()),
-        content=ft.Container(width=Size.DIALOG_MAX_WIDTH * 0.8, content=PageRulePickers()),
+        content=ft.Container(width=Size.DIALOG_MAX_WIDTH * 0.8, content=page_rule_pickers(shell)),
         actions=[ft.TextButton(content=tr("Done", "完成", "完了"), on_click=lambda _e: page.pop_dialog())],
     ))
 
