@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from app.core import backup, classic_import
@@ -24,10 +26,41 @@ class ClassicImportTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def test_found_automatically_only_on_macos(self):
+    def test_found_automatically_on_macos(self):
         _classic(self.root / "Library" / "Application Support" / "IwaraTool")
         self.assertTrue(classic_import.classic_data_dir(platform="darwin", home=self.root))
-        self.assertEqual(classic_import.classic_data_dir(platform="win32", home=self.root), "")
+        new = self.root / "IwaraTool-v1.3.1"
+        new.mkdir()
+        self.assertEqual(classic_import.classic_data_dir(platform="win32", home=self.root, program_dir=new), "")
+
+    def test_found_beside_the_program_on_windows(self):
+        new = self.root / "IwaraTool-v1.3.1"
+        own = _classic(new / "data")
+        older = _classic(self.root / "IwaraTool-v1.2.2" / "data")
+        old = _classic(self.root / "IwaraTool-v1.2.3" / "data")
+        os.utime(older / "config.ini", (1, 1))
+        found = classic_import.classic_data_dir(platform="win32", program_dir=new, own=str(own))
+        self.assertEqual(found, str(old))  # the newest other copy, never this one
+
+    def test_found_one_level_into_an_iwara_folder(self):
+        new = self.root / "IwaraTool-v1.3.1"
+        new.mkdir()
+        nested = _classic(self.root / "IwaraTool_v1.2.3_win" / "IwaraTool" / "data")
+        _classic(self.root / "unrelated" / "app" / "data")
+        os.utime(nested / "config.ini", (1, 1))
+        self.assertEqual(classic_import.classic_data_dir(platform="linux", program_dir=new), str(nested))
+
+    def test_looks_unused_until_something_is_downloaded_or_subscribed(self):
+        data = self.root / "data"
+        data.mkdir()
+        self.assertTrue(classic_import.looks_unused(str(data)))
+        with closing(sqlite3.connect(data / "history.db")) as conn, conn:
+            conn.execute("CREATE TABLE downloaded (video_id TEXT)")
+            conn.execute("CREATE TABLE sources (id INTEGER)")
+        self.assertTrue(classic_import.looks_unused(str(data)))
+        with closing(sqlite3.connect(data / "history.db")) as conn, conn:
+            conn.execute("INSERT INTO sources VALUES (1)")
+        self.assertFalse(classic_import.looks_unused(str(data)))
 
     def test_not_found_without_settings(self):
         (self.root / "Library" / "Application Support" / "IwaraTool").mkdir(parents=True)
