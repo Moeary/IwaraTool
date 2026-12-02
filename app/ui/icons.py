@@ -152,6 +152,7 @@ class AppIcon:
 
     # Content
     VIDEO = _I.MOVIE_OUTLINED
+    TEMPORARY = _I.HOURGLASS_EMPTY_ROUNDED  # temporary copies (search / detail downloads)
     IMAGE = _I.IMAGE_OUTLINED
     PLAYLIST = _I.PLAYLIST_PLAY_ROUNDED
     SKIP_NEXT = _I.SKIP_NEXT_ROUNDED

@@ -20,6 +20,8 @@ from ..rules import (
 )
 from ..subscription.automation import matches_rule_metadata
 
+_VIDEO_EXTENSIONS = frozenset({".mp4", ".mkv", ".webm", ".mov", ".m4v"})
+
 
 def active_rule_id() -> str:
     """Resolve the manager-level hook lazily for test/integration overrides."""
@@ -81,17 +83,73 @@ class TaskRulesMixin:
         # Finished tasks are not kept across restarts: look in the temporary folders by id.
         return self._find_in_temporary_folders(video_id)
 
-    def _find_in_temporary_folders(self, video_id: str) -> str:
+    def _temporary_folders(self) -> list[str]:
         root = app_config.download_dir
         if not root or not os.path.isdir(root):
-            return ""
-        wanted = video_id.lower()
+            return []
         base = os.path.abspath(root)
         # The folder set is normcased for comparing (lower case on Windows): rebuild each under
         # the real root so the path handed to the player keeps its case.
-        folders = [os.path.join(base, os.path.relpath(folder, os.path.normcase(base)))
-                   for folder in self._temporary_output_dirs(root)]
-        for folder in sorted(folders):
+        return sorted(os.path.join(base, os.path.relpath(folder, os.path.normcase(base)))
+                      for folder in self._temporary_output_dirs(root))
+
+    def list_temporary_copies(self) -> list[dict[str, Any]]:
+        """Every video file in the temporary rules' folders, newest first.
+
+        ``{"path", "name", "title", "video_id", "size", "mtime"}``; the id and title come
+        from the ``{title}_{id}`` file name the temporary rule writes (``""`` when unknown).
+        """
+
+        copies: list[dict[str, Any]] = []
+        for folder in self._temporary_folders():
+            if not os.path.isdir(folder):
+                continue
+            for dirpath, _dirnames, filenames in os.walk(folder):
+                for name in filenames:
+                    stem, ext = os.path.splitext(name)
+                    if ext.lower() not in _VIDEO_EXTENSIONS or name.endswith("_temp" + ext):
+                        continue
+                    full = os.path.join(dirpath, name)
+                    try:
+                        info = os.stat(full)
+                    except OSError:
+                        continue
+                    title, video_id = stem, ""
+                    head, sep, tail = stem.rpartition("_")
+                    if sep and re.fullmatch(r"[A-Za-z0-9-]{6,}", tail):
+                        title, video_id = head.strip() or stem, tail
+                    copies.append({"path": full, "name": name, "title": title, "video_id": video_id,
+                                   "size": int(info.st_size), "mtime": float(info.st_mtime)})
+        copies.sort(key=lambda copy: copy["mtime"], reverse=True)
+        return copies
+
+    def delete_temporary_copies(self, paths) -> tuple[int, list[str]]:
+        """Delete files inside the temporary folders only; ``(deleted, errors)``."""
+
+        folders = [os.path.normcase(os.path.abspath(folder)) for folder in self._temporary_folders()]
+        deleted, errors, ids = 0, [], []
+        for path in map(str, paths):
+            full = os.path.normcase(os.path.abspath(path))
+            if not any(full.startswith(folder + os.sep) for folder in folders):
+                errors.append(f"{path}: not a temporary copy")
+                continue
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                errors.append(f"{path}: {exc}")
+                continue
+            deleted += 1
+            ids.append(os.path.splitext(os.path.basename(path))[0].rpartition("_")[2])
+        if ids:
+            self._release_temporary_copies(ids)  # the finished task pointed at the deleted file
+        return deleted, errors
+
+    def _find_in_temporary_folders(self, video_id: str) -> str:
+        wanted = video_id.lower()
+        folders = self._temporary_folders()
+        for folder in folders:
             if not os.path.isdir(folder):
                 continue
             for dirpath, _dirnames, filenames in os.walk(folder):

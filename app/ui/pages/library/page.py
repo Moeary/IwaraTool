@@ -27,6 +27,8 @@ from ...stores.library import VIEW_COVER, VIEW_LIST, LibraryStore
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 from .filters import active_tag_row, filter_button, filter_sheet
+from .temporary import TEMP_PART, TemporaryPage
+from .temporary import title_text as temporary_title
 from .record import (
     _BADGES,
     SIDE_MIN_WIDTH,
@@ -375,6 +377,12 @@ def LibraryOverview():
     ])
     refresh = ft.IconButton(icon=AppIcon.REFRESH, tooltip=lib.reload_tooltip(), disabled=state.loading,
                             on_click=lambda _e: shell.page.run_task(store.load))
+    # Search and video-page downloads use the temporary rule and keep no history row: list them on their own page.
+    temporary = (ft.IconButton(icon=AppIcon.TEMPORARY, tooltip=temporary_title(),
+                               on_click=lambda _e: shell.open(routes.route(routes.LIBRARY, TEMP_PART)))
+                 if compact else
+                 ft.TextButton(content=temporary_title(), icon=AppIcon.TEMPORARY,
+                               on_click=lambda _e: shell.open(routes.route(routes.LIBRARY, TEMP_PART))))
     title = routes.label(routes.LIBRARY)
     side = view.content_width >= SIDE_MIN_WIDTH
     author_pane = state.scope == lib.SCOPE_AUTHOR and view.two_pane
@@ -447,7 +455,8 @@ def LibraryOverview():
     content = ft.Column(expand=True, spacing=Space.SM, controls=[
         *top, ft.Row(expand=True, spacing=Space.LG, vertical_alignment=ft.CrossAxisAlignment.STRETCH, controls=row),
     ])
-    return PageFrame(title=title, body=ft.Stack(expand=True, controls=[content, CoverViewer()]), actions=[refresh, menu])
+    return PageFrame(title=title, body=ft.Stack(expand=True, controls=[content, CoverViewer()]),
+                     actions=[temporary, refresh, menu])
 
 
 @ft.component
@@ -469,6 +478,8 @@ def LibraryPage(destination: str, path: str):
     # Leaving the library stops its player (and closes the cover viewer) instead of resuming on return.
     ft.use_effect(lambda: None, [], cleanup=lambda: (shell.library.stop(), shell.library.view_cover("")))
     route = routes.parse(path)
+    if route.parts and route.parts[0] == TEMP_PART:
+        return TemporaryPage(key="temporary")
     if route.parts:
         video_id = route.parts[0]
         if shell.state.layout.content_width >= SIDE_MIN_WIDTH:

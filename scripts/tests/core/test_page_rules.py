@@ -160,6 +160,33 @@ class TemporaryDownloadTests(_IsolatedRules):
         with patch.object(AppConfig, "download_dir", root):  # no task in memory
             self.assertEqual(self.manager.temporary_copy_path("tempVideo06"), path)
             self.assertEqual(self.manager.temporary_copy_path("otherVideo7"), "")
+    def test_temporary_copies_are_listed_and_deleted_only_inside_their_folder(self):
+        root = os.path.join(self.root, "dl")
+        folder = os.path.join(root, "temp_video")
+        os.makedirs(folder, exist_ok=True)
+        older = os.path.join(folder, "Old_title_tempVideo08.mp4")
+        newer = os.path.join(folder, "New title_tempVideo09.mp4")
+        for path, stamp in ((older, 1000), (newer, 2000)):
+            with open(path, "wb") as stream:
+                stream.write(b"xy")
+            os.utime(path, (stamp, stamp))
+        open(os.path.join(folder, "partial_tempVideo10.mp4_temp"), "wb").close()
+        kept = os.path.join(root, "author", "kept_keptVideo11.mp4")
+        os.makedirs(os.path.dirname(kept), exist_ok=True)
+        open(kept, "wb").close()
+        task = self._completed("tempVideo09", self.temp_payload)
+        with patch.object(AppConfig, "download_dir", root):
+            copies = self.manager.list_temporary_copies()
+            self.assertEqual([c["video_id"] for c in copies], ["tempVideo09", "tempVideo08"])
+            self.assertEqual(copies[1]["title"], "Old_title")
+            self.assertEqual(copies[0]["size"], 2)
+            deleted, errors = self.manager.delete_temporary_copies([newer, kept])
+        self.assertEqual(deleted, 1)
+        self.assertEqual(len(errors), 1)
+        self.assertFalse(os.path.exists(newer))
+        self.assertTrue(os.path.exists(kept))
+        self.assertIsNone(self.manager.get_task(task.task_id))  # its finished task went with the file
+
 
 if __name__ == "__main__":
     unittest.main()

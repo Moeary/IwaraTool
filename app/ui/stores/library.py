@@ -19,6 +19,7 @@ from ...logging_setup import get_logger
 from ...presentation.history import library as lib
 from ...presentation.media.cards import CardView
 from ..services.images import SUBSCRIPTION
+from .temporary import TemporaryCopies
 
 logger = get_logger(__name__)
 
@@ -68,6 +69,7 @@ class LibraryStore:
     def __init__(self, shell, manager: Any):
         self.shell = shell
         self.manager = manager
+        self.temporary = TemporaryCopies(manager)  # the temporary rule's files, kept out of the history
         self.state = LibraryState(
             view=_ui(_VIEW_KEY, VIEW_LIST, (VIEW_LIST, VIEW_COVER)),
             scope=_ui(_SCOPE_KEY, lib.SCOPE_ALL, lib.SCOPES),

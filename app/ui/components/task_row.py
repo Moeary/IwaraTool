@@ -45,7 +45,11 @@ def task_badge(task: DownloadTask, palette) -> ft.Control:
 async def _open_output(shell, task: DownloadTask, open_file: bool | None = None) -> None:
     """Completed task: the folder or the player (``None`` follows the setting); phones show the library record."""
     if not shell.caps.open_folder:
-        shell.open(routes.route(routes.LIBRARY, task.video_id))
+        # Phones: the library record, or the video's page for a copy kept out of the history
+        # (a temporary download), which has no record and showed "not found".
+        recorded = await asyncio.to_thread(shell.manager.history.get_record, task.video_id) if task.video_id else None
+        shell.open(routes.route(routes.LIBRARY, task.video_id) if recorded
+                   else routes.route(routes.DETAIL, "video", task.video_id))
         return
     if open_file is None:
         open_file = str(app_config.completed_task_click_action or "folder").lower() == "player"
