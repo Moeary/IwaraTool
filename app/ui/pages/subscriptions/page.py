@@ -326,10 +326,26 @@ def _progress(shell) -> ft.Control | None:
     ])
 
 
+def _load_error(shell) -> ft.Control:
+    store = shell.subscriptions
+    palette = palette_for(shell.page)
+    return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.Column(
+        tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=Space.MD, controls=[
+            ft.Icon(AppIcon.ERROR, color=palette.danger.fg, size=Size.ICON_LG * 2),
+            ft.Text(sub_text.load_failed_text(), style=text_style(TYPE.body), text_align=ft.TextAlign.CENTER),
+            ft.Text(store.state.error, style=text_style(TYPE.meta, color=palette.on_surface_variant),
+                    text_align=ft.TextAlign.CENTER, selectable=True, max_lines=6, overflow=ft.TextOverflow.ELLIPSIS),
+            ft.OutlinedButton(content=tr("Try again", "重试", "再試行"), icon=AppIcon.REFRESH,
+                              on_click=lambda _e: shell.page.run_task(store.load)),
+        ]))
+
+
 def _empty(shell) -> ft.Control:
     store = shell.subscriptions
     if store.state.loading or not store.state.loaded:
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
+    if store.state.error:
+        return _load_error(shell)
     return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.Column(
         tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=Space.MD, controls=[
             ft.Icon(NavIcon.SUBSCRIPTIONS.rest, size=Size.ICON_LG * 2),
@@ -405,6 +421,9 @@ def SubscriptionsOverview():
                            style=text_style(TYPE.meta, color=palette_for(shell.page).on_surface_variant)))
     if progress is not None:
         top.append(progress)
+    if state.error and store.sources:
+        top.append(ft.Text(f"{sub_text.load_failed_text()} {state.error}", max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
+                           style=text_style(TYPE.meta, color=palette_for(shell.page).danger.fg)))
     if not store.sources:
         return PageFrame(title=title, body=ft.Column(expand=True, controls=[*top, _empty(shell)]), actions=[add, menu])
 

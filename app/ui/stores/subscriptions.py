@@ -48,6 +48,7 @@ RECENT_PER_SOURCE = 8
 class SubscriptionState:
     loaded: bool = False
     loading: bool = False
+    error: str = ""  # reading the sources failed: shown instead of "no subscriptions yet"
     query: str = ""
     sort: str = "title"
     revision: int = 0  # sources or their recent works changed
@@ -191,9 +192,16 @@ class SubscriptionStore:
 
         try:
             sources, recent = await asyncio.to_thread(read)
-        except Exception:
+        except Exception as exc:
+            # Never paint a read failure as an empty list: that told users to import
+            # subscriptions they still have.  Keep what was shown and say what failed.
             logger.exception("Reading subscriptions failed")
-            sources, recent = [], {}
+            state.error = f"{type(exc).__name__}: {exc}"
+            state.loading = False
+            state.loaded = True
+            state.revision += 1
+            return
+        state.error = ""
         self.sources = list(sources)
         self.recent, self.recent_videos = {}, {}
         for source in self.sources:
