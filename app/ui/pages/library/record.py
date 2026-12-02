@@ -47,7 +47,7 @@ def badge_for(store: LibraryStore, record: dict, page: ft.Page) -> ft.Control | 
 
 
 def record_menu(shell, store: LibraryStore) -> VideoMenu:
-    return VideoMenu(shell, scope=SCOPE, download=False,
+    return VideoMenu(shell, scope=SCOPE, download=False, upgrade=True,
                      item_for=lambda card: lib.record_video(store.by_id.get(card.history_id, {})) if card.history_id in store.by_id else None,
                      on_select=lambda card: store.toggle(card.history_id),
                      play_here=lambda card: play_record(shell, card.history_id))

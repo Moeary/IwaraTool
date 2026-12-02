@@ -62,13 +62,35 @@ class ResolvingMixin:
         meta = self._store_task_metadata(task, task_id, video_info)
         if self._cancel_if_requested(task_id):
             return
-        if not self._task_passes_filters(task_id, meta, rule_payload):
+        # An upgrade replaces a file the user already chose to keep: the rule's filters do not apply.
+        if not task.replace_path and not self._task_passes_filters(task_id, meta, rule_payload):
             return
         resolved = self._resolve_download_url(task, task_id, video_info, meta)
         if resolved is None:
             return
         dl_url, quality = resolved
+        if self._upgrade_not_better(task, quality):
+            self._keep_replaced_file(task, task_id, quality)
+            return
         self._queue_resolved_download(task, task_id, meta, rule_payload, dl_url, quality)
+
+    def _keep_replaced_file(self, task, task_id: str, offered: str) -> None:
+        """Nothing better than the recorded file: finish without downloading, old file kept."""
+
+        signal_bus.log_message.emit(tr(
+            f"[Quality] \"{task.title}\": the best offered is {offered or '?'}, not better than "
+            f"{task.replace_quality or '?'}; the file is kept",
+            f"[画质] 《{task.title}》 当前最高只有 {offered or '?'}，不比现有的 {task.replace_quality or '?'} 更好，保留原文件",
+            f"[画質] 「{task.title}」は最高でも {offered or '?'} で、{task.replace_quality or '?'} より良くないため元のファイルを残します",
+        ))
+        with self._lock:
+            task.file_path = task.replace_path
+            task.filename = os.path.basename(task.replace_path)
+            task.quality = task.replace_quality
+            task.error_msg = tr(f"No higher quality than {task.replace_quality or '?'} available",
+                                f"没有比 {task.replace_quality or '?'} 更高的画质",
+                                f"{task.replace_quality or '?'} より高い画質はありません")
+        self._complete_task(task_id)
 
     def _cancel_if_requested(self, task_id: str) -> bool:
         """End the task as cancelled when the user asked for it; True if so."""
@@ -215,8 +237,8 @@ class ResolvingMixin:
             )
         )
 
-        # Pass quality preference and a logging callback
-        pref_quality = app_config.preferred_quality
+        # Pass quality preference and a logging callback; an upgrade always asks for the best.
+        pref_quality = "Source" if task.replace_path else app_config.preferred_quality
         signal_bus.log_message.emit(
             tr(
                 f"[Resolve] Preferred quality: {pref_quality}, fetching source list...",
@@ -291,7 +313,13 @@ class ResolvingMixin:
             rating=meta["rating"],
             filename_template=rule_payload["filename_template"],
         )
-        if remote_mode_enabled():
+        if task.replace_path:
+            # Upgrade: download beside the old file and swap it in when complete (_finalize_temp_file).
+            storage, remote_path, file_path = "", "", task.replace_path
+            filename = os.path.basename(file_path)
+            exists = False
+            skipped_text = ""
+        elif remote_mode_enabled():
             # aria2 on the NAS / server writes straight into its own folder.
             storage = STORAGE_REMOTE
             remote_path = join_remote_path(app_config.aria2_remote_dir, output_rel_path)

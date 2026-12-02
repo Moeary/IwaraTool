@@ -152,6 +152,7 @@ class AppIcon:
 
     # Content
     VIDEO = _I.MOVIE_OUTLINED
+    UPGRADE = _I.HIGH_QUALITY_ROUNDED  # download again in a higher quality
     TEMPORARY = _I.HOURGLASS_EMPTY_ROUNDED  # temporary copies (search / detail downloads)
     IMAGE = _I.IMAGE_OUTLINED
     PLAYLIST = _I.PLAYLIST_PLAY_ROUNDED

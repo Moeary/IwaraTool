@@ -94,6 +94,32 @@ async def clean_moved(shell, selected: bool = False) -> None:
                                else lib.synced_notice(result)))
 
 
+async def upgrade_quality(shell, video_ids: list[str] | None = None) -> None:
+    """Download again in a higher quality: the chosen records, or every one below the source quality."""
+    import asyncio
+
+    from ....presentation.media import video_actions as va
+
+    manager = shell.library.manager
+    page = shell.page
+    if video_ids is None:
+        video_ids = await asyncio.to_thread(manager.upgradable_ids)
+        if not video_ids:
+            notice(page, "info", tr("Every file is in source quality", "所有文件都已是原画", "すべて元画質です"))
+            return
+        if not await confirm(page, va.upgrade_label(),
+                             tr(f"Download {len(video_ids)} lower-quality video(s) again in the best quality?",
+                                f"以最高画质重新下载 {len(video_ids)} 个低画质视频？",
+                                f"低画質の {len(video_ids)} 件を最高画質で再ダウンロードしますか？"),
+                             informative=tr("Each old file is replaced only when a higher quality arrives.",
+                                            "只有拿到更高画质时才替换对应的旧文件，否则保留。",
+                                            "より高い画質が得られた場合のみ元のファイルを置き換えます。"),
+                             confirm_label=tr("Download", "开始下载", "ダウンロード")):
+            return
+    summary = await asyncio.to_thread(manager.upgrade_quality, video_ids, force=True)
+    notice(page, *va.upgrade_notice(summary))
+
+
 async def export_csv(shell) -> None:
     store = shell.library
     page = shell.page
@@ -337,6 +363,11 @@ def _selection_bar(shell, store: LibraryStore) -> ft.Control | None:
                              on_click=lambda _e: shell.page.run_task(remove_records, shell, list(state.selected))),
         *([ft.OutlinedButton(content=lib.clean_selected_texts(moved)[0] + f" ({moved})", icon=AppIcon.CLEAN,
                              on_click=lambda _e: shell.page.run_task(clean_moved, shell, True))] if moved else []),
+        ft.OutlinedButton(content=tr("Higher quality", "更高画质重下", "高画質で再取得"), icon=AppIcon.UPGRADE,
+                          tooltip=tr("Download the selected videos again in a higher quality, replacing the files",
+                                     "以更高画质重新下载选中的视频，并替换原文件",
+                                     "選択した動画を高画質で再ダウンロードし、ファイルを置き換えます"),
+                          on_click=lambda _e: shell.page.run_task(upgrade_quality, shell, list(state.selected))),
         ft.OutlinedButton(content=lib.watched_texts(False), icon=AppIcon.WATCHED,
                           on_click=lambda _e: shell.page.run_task(toggle_watched, shell, list(state.selected), True)),
         ft.TextButton(content=lib.watched_texts(True),
@@ -374,6 +405,8 @@ def LibraryOverview():
     menu = ft.PopupMenuButton(icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=[
         ft.PopupMenuItem(content=lib.clean_moved_text(), icon=AppIcon.CLEAN, on_click=lambda _e: shell.page.run_task(clean_moved, shell)),
         ft.PopupMenuItem(content=lib.export_csv_text(), icon=AppIcon.EXPORT, on_click=lambda _e: shell.page.run_task(export_csv, shell)),
+        ft.PopupMenuItem(content=tr("Download all lower-quality videos again", "重新下载全部低画质视频", "低画質の動画をすべて再取得"),
+                         icon=AppIcon.UPGRADE, on_click=lambda _e: shell.page.run_task(upgrade_quality, shell)),
     ])
     refresh = ft.IconButton(icon=AppIcon.REFRESH, tooltip=lib.reload_tooltip(), disabled=state.loading,
                             on_click=lambda _e: shell.page.run_task(store.load))

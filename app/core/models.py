@@ -96,3 +96,7 @@ class DownloadTask:
     stage_reason: str = ""
     stage_path: str = ""  # where it would be saved, relative to the download folder
     stage_raw_json: str = ""  # the video's API data, to re-check under another rule offline
+    # A higher-quality download of a recorded video (download.quality_upgrade): the file it
+    # replaces in place, and that file's quality; the task downloads only something better.
+    replace_path: str = ""
+    replace_quality: str = ""

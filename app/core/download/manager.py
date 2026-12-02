@@ -49,6 +49,7 @@ from .diagnosis import DownloadDiagnosisMixin
 from .enqueueing import EnqueueingMixin
 from .listing_preview import ListingPreviewMixin
 from .staging import StagingMixin
+from .quality_upgrade import QualityUpgradeMixin
 from .history_actions import HistoryActionsMixin
 from .session import SessionMixin
 from .task_control import TaskControlMixin
@@ -65,6 +66,7 @@ class DownloadManager(
     UrlIntakeMixin,
     ListingPreviewMixin,
     StagingMixin,
+    QualityUpgradeMixin,
     DownloadDiagnosisMixin,
     EnqueueingMixin,
     DownloadRuntimeMixin,
