@@ -50,6 +50,8 @@ TEXTS: dict[str, tuple[str, str, str]] = {
     'auto_cancel_idle_task_after_seconds': ('Auto-cancel idle task after seconds (0 disables)', '无响应自动中断秒数（0 关闭）', '無応答の自動中断秒数（0 で無効）'),
     'auto_restore_idle_cancelled_tasks_when': ('Auto-restore idle-cancelled tasks when the queue becomes idle', '任务空闲后自动恢复超时中断项', '待機状態になったら自動中断タスクを復元'),
     'auto_retry_failed_tasks_with_network': ('Auto-retry failed tasks with network errors when the queue becomes idle', '任务空闲后立即重试网络类失败项', '待機状態になったらネットワーク系の失敗タスクを再試行'),
+    'retry_right_after_a_failure': ('Retry right after a failure', '失败后立即重试', '失敗したらすぐに再試行'),
+    'retry_right_after_a_failure_help': ("Don't wait for the whole queue to finish: a failed task is queued again after 10 s, 30 s, then 60 s, until the retry limit.", '不必等整个队列下完：失败的任务会在 10 秒、30 秒、之后每 60 秒重新排队，直到达到重试上限。', 'キュー全体の完了を待たず、失敗したタスクを 10 秒後、30 秒後、以降 60 秒ごとに再びキューへ入れます（上限まで）。'),
     'max_automatic_retries_per_task': ('Max automatic retries per task', '每个任务最多自动重试次数', 'タスクごとの自動再試行の上限'),
     'separate_keywords_with_commas_never_wins': ('Separate keywords with commas. "Never" wins over "always"; other errors follow the built-in rules.', '关键词用逗号分隔，匹配报错原文。“不重试”优先于“总是重试”；未匹配的按内置规则判断。', 'キーワードはカンマ区切りです。「再試行しない」が優先され、それ以外は内蔵ルールで判断します。'),
     'download_policy': ('Download Policy', '下载策略', 'ダウンロード方針'),

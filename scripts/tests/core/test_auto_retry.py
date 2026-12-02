@@ -39,6 +39,7 @@ _KEYS = (
     "auto_restore_stalled_cancelled",
     "auto_retry_failed_enabled",
     "auto_retry_failed_max_attempts",
+    "auto_retry_failed_immediately",
     "auto_retry_failed_retry_keywords",
     "auto_retry_failed_skip_keywords",
 )
@@ -116,6 +117,7 @@ class AutoRetryManagerTests(unittest.TestCase):
         app_config.auto_restore_stalled_cancelled = False
         app_config.auto_retry_failed_enabled = True
         app_config.auto_retry_failed_max_attempts = 2
+        app_config.auto_retry_failed_immediately = False
         app_config.auto_retry_failed_retry_keywords = ""
         app_config.auto_retry_failed_skip_keywords = ""
         self._tmp = tempfile.mkdtemp(prefix="iwaratool-retry-")
@@ -180,6 +182,46 @@ class AutoRetryManagerTests(unittest.TestCase):
 
         self.mgr.retry_task(task.task_id)
         self.assertEqual(task.auto_retry_count, 0)
+
+    def test_immediate_retry_does_not_wait_for_an_idle_queue(self):
+        """#30: with an unreliable connection, retry while other downloads still run."""
+        from unittest import mock
+
+        from app.core.download import task_control
+
+        network = self._add("network", TaskStatus.FAILED, INCOMPLETE_READ)
+        denied = self._add("denied", TaskStatus.FAILED, "私有作品，当前登录账号没有权限下载。")
+        self._add("busy", TaskStatus.RESOLVING)
+        self.assertEqual(self.mgr._auto_retry_failed_if_idle(), 0)  # default: wait for the queue
+
+        app_config.auto_retry_failed_immediately = True
+        clock = [1000.0]
+        with mock.patch.object(task_control.time, "monotonic", lambda: clock[0]):
+            with self.mgr._lock:
+                self.mgr._task_failed_at[network.task_id] = clock[0]
+            self.assertEqual(self.mgr._auto_retry_failed_if_idle(), 0)  # still backing off
+            clock[0] += 10
+            self.assertEqual(self.mgr._auto_retry_failed_if_idle(), 1)
+            self.assertEqual(network.auto_retry_count, 1)
+            self.assertEqual(denied.status, TaskStatus.FAILED)
+
+            self._fail_again(network, INCOMPLETE_READ)
+            with self.mgr._lock:
+                self.mgr._task_failed_at[network.task_id] = clock[0]
+            clock[0] += 10
+            self.assertEqual(self.mgr._auto_retry_failed_if_idle(), 0)  # the second wait is longer
+            clock[0] += 20
+            self.assertEqual(self.mgr._auto_retry_failed_if_idle(), 1)
+            self.assertEqual(network.auto_retry_count, 2)
+
+            self._fail_again(network, INCOMPLETE_READ)
+            clock[0] += 3600
+            self.assertEqual(self.mgr._auto_retry_failed_if_idle(), 0)  # the limit still holds
+
+    def test_a_failure_records_when_it_happened(self):
+        task = self._add("network", TaskStatus.RESOLVING)
+        self.mgr._fail_task(task.task_id, INCOMPLETE_READ)
+        self.assertIn(task.task_id, self.mgr._task_failed_at)
 
     def test_disabled_switch_and_skip_keywords_block_retry(self):
         self._add("network", TaskStatus.FAILED, INCOMPLETE_READ)

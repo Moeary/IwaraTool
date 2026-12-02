@@ -60,6 +60,7 @@ class AppConfig:
         # Failed tasks whose error looks transient are re-queued once the queue is idle.
         "auto_retry_failed_enabled": False,
         "auto_retry_failed_max_attempts": 3,
+        "auto_retry_failed_immediately": False,  # do not wait for the queue to empty
         "auto_retry_failed_retry_keywords": "",  # always retry errors containing these
         "auto_retry_failed_skip_keywords": "",  # never retry errors containing these
         "api_proxy_enabled": False,
@@ -334,6 +335,8 @@ class AppConfig:
     @auto_retry_failed_max_attempts.setter
     def auto_retry_failed_max_attempts(self, v: int):
         self._set("auto_retry_failed_max_attempts", max(1, min(20, int(v))))
+
+    auto_retry_failed_immediately = _Setting()
 
     auto_retry_failed_retry_keywords = _Setting()
 

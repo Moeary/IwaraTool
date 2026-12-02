@@ -536,6 +536,8 @@ def ConcurrencyCard():
     if retry_on:
         attempts = app_config.auto_retry_failed_max_attempts
         rows += [
+            switch_row(page, stext("retry_right_after_a_failure"), app_config.auto_retry_failed_immediately,
+                       lambda v: put("auto_retry_failed_immediately", v), help=stext("retry_right_after_a_failure_help")),
             row(page, stext("max_automatic_retries_per_task"), number_field(attempts, lambda t: put(
                 "auto_retry_failed_max_attempts", sv.parse_int(t, current=attempts, low=sv.RETRY_ATTEMPTS_RANGE[0],
                                                                high=sv.RETRY_ATTEMPTS_RANGE[1])), key=f"att:{tick}"),

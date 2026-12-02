@@ -32,6 +32,7 @@ class TerminalStatesMixin:
         self._active_task_ids.discard(task_id)
         self._terminal_task_id_set.discard(task_id)
         self._task_last_activity.pop(task_id, None)
+        self._task_failed_at.pop(task_id, None)
         self._aria2_jobs.discard(task_id)
         return task
 
@@ -204,6 +205,7 @@ class TerminalStatesMixin:
             else:
                 task.status = TaskStatus.FAILED
                 task.error_msg = reason
+                self._task_failed_at[task_id] = time.monotonic()
                 self._mark_terminal_locked(task)
         if cancel_requested:
             self._cancel_task_terminal(

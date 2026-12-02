@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import time
+
 from ...config import app_config
 from ...i18n import tr
 from ...signal_bus import signal_bus
 from .manager_state import (
+    AUTO_RETRY_BACKOFF_SECONDS as _AUTO_RETRY_BACKOFF_SECONDS,
     CANCEL_ORIGIN_AUTO_STALL as _CANCEL_ORIGIN_AUTO_STALL,
     CANCEL_ORIGIN_MANUAL as _CANCEL_ORIGIN_MANUAL,
     STALL_AUTO_RESTORE_LIMIT as _STALL_AUTO_RESTORE_LIMIT,
@@ -184,6 +187,10 @@ class TaskControlMixin:
         * failed tasks whose error looks transient (``auto_retry_failed_enabled``),
           at most ``auto_retry_failed_max_attempts`` times each.
 
+        With ``auto_retry_failed_immediately`` failed tasks do not wait for the
+        queue to empty, only for the back-off since their failure
+        (``AUTO_RETRY_BACKOFF_SECONDS``; issue #30).
+
         Both keep the partial file so the download resumes.  Counters reset when
         the user retries or restores the task by hand.  Nothing happens before
         :meth:`start`, while the startup sign-in is still running, or during
@@ -193,19 +200,21 @@ class TaskControlMixin:
         retry_failed = retry_failed and bool(app_config.auto_retry_failed_enabled)
         if not (restore_stalled or retry_failed):
             return 0, 0
+        immediate = retry_failed and bool(app_config.auto_retry_failed_immediately)
         max_attempts = app_config.auto_retry_failed_max_attempts
         retry_keywords = app_config.auto_retry_failed_retry_keywords
         skip_keywords = app_config.auto_retry_failed_skip_keywords
         restored: list[str] = []
         retried: list[tuple[str, str, int]] = []
+        now = time.monotonic()
         with self._lock:
-            if (
-                not self._started
-                or self._shutting_down
-                or self._login_pending
-                or not self._queue_idle_locked()
-            ):
+            if not self._started or self._shutting_down or self._login_pending:
                 return 0, 0
+            idle = self._queue_idle_locked()
+            if not idle:
+                if not immediate:
+                    return 0, 0
+                restore_stalled = False  # stalled tasks still wait for an idle queue
             for task in list(self._tasks.values()):
                 if not self._auto_requeue_candidate_locked(task):
                     continue
@@ -224,6 +233,7 @@ class TaskControlMixin:
                     and task.status == TaskStatus.FAILED
                     and task.auto_retry_count < max_attempts
                     and should_auto_retry(task.error_msg, retry_keywords=retry_keywords, skip_keywords=skip_keywords)
+                    and (not immediate or self._retry_backoff_over_locked(task, now))
                 ):
                     attempt = task.auto_retry_count + 1
                     self._restore_cancelled_task_locked(task)
@@ -252,6 +262,14 @@ class TaskControlMixin:
             self._schedule_task_persist()
             self._try_activate()
         return len(restored), len(retried)
+
+    def _retry_backoff_over_locked(self, task: DownloadTask, now: float) -> bool:
+        """The back-off since the task's last failure has passed (unknown failure time: it has)."""
+        failed_at = self._task_failed_at.get(task.task_id)
+        if failed_at is None:
+            return True
+        step = min(task.auto_retry_count, len(_AUTO_RETRY_BACKOFF_SECONDS) - 1)
+        return now - failed_at >= _AUTO_RETRY_BACKOFF_SECONDS[step]
 
     def _restore_cancelled_tasks(self, *, origin_filter: str = "") -> int:
         """Put cancelled tasks back into the queue, optionally filtered by origin."""

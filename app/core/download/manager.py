@@ -113,6 +113,8 @@ class DownloadManager(
         self._terminal_events_since_gc = 0
         self._last_gc_at = 0.0
         self._task_last_activity: dict[str, float] = {}
+        # When each task last failed (monotonic), for the back-off of an immediate retry.
+        self._task_failed_at: dict[str, float] = {}
         # Resolve / download jobs submitted per task and not yet returned.  A task
         # is only re-queued automatically once its previous job has exited.
         self._task_workers: dict[str, int] = {}
