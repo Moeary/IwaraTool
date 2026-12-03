@@ -241,7 +241,14 @@ class TerminalStatesMixin:
                 self._download_thumbnail(task)
             if rule_payload["collect_nfo_info"]:
                 self._write_nfo(task)
-        if rule_payload["record_to_history"]:
+        if task.replace_path and not remote:
+            # An upgrade keeps the record (cover, NFO, date, path): only a better quality is written.
+            if task.quality and task.quality != task.replace_quality:
+                try:
+                    self.history.update_details(task.video_id, {"quality": task.quality})
+                except Exception:
+                    logger.exception("Failed to record the new quality of task %s", task_id)
+        elif rule_payload["record_to_history"]:
             try:
                 self.history.upsert_downloaded(
                     {

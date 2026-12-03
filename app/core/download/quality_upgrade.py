@@ -122,4 +122,10 @@ class QualityUpgradeMixin:
 
     def _upgrade_not_better(self, task: DownloadTask, quality: str) -> bool:
         """An upgrade task whose best offer is no better than the file it would replace."""
-        return bool(task.replace_path) and quality_rank(quality) <= quality_rank(task.replace_quality)
+        if not task.replace_path:
+            return False
+        recorded = quality_rank(task.replace_quality)
+        if recorded < 0:
+            # The old file's quality is unknown, so only the source file is sure not to be worse.
+            return quality_rank(quality) < _RANKS["source"]
+        return quality_rank(quality) <= recorded

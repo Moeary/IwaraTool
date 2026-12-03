@@ -92,6 +92,26 @@ class QualityUpgradeTests(unittest.TestCase):
         start.assert_called_once_with(task.task_id)
         self.assertEqual((task.file_path, task.quality), (self.files["lowVideo01"], "Source"))
 
+    def test_a_file_of_unknown_quality_is_only_replaced_by_the_source_file(self):
+        self.mgr.upgrade_quality(["unknownVid03"], force=True)
+        task = self.mgr.get_task(self.mgr._task_id_by_video_id["unknownvid03"])
+        self.assertTrue(self.mgr._upgrade_not_better(task, "540"))
+        self.assertFalse(self.mgr._upgrade_not_better(task, "Source"))
+
+    def test_finishing_an_upgrade_keeps_the_record_and_only_changes_the_quality(self):
+        self.mgr.history.upsert_downloaded({"video_id": "lowVideo01", "title": "kept", "file_path": self.files["lowVideo01"],
+                                            "thumbnail_path": "/covers/low.jpg", "quality": "360"})
+        before = self.mgr.history.get_record("lowVideo01")
+        for offered in ("360", "Source"):  # nothing better, then a real upgrade
+            self.mgr.upgrade_quality(["lowVideo01"])
+            task = self.mgr.get_task(self.mgr._task_id_by_video_id["lowvideo01"])
+            task.file_path, task.quality, task.title, task.thumbnail_path = self.files["lowVideo01"], offered, "new", ""
+            self.mgr._complete_task(task.task_id)
+            record = self.mgr.history.get_record("lowVideo01")
+            self.assertEqual((record["thumbnail_path"], record["title"], record["downloaded_at"]),
+                             ("/covers/low.jpg", "kept", before["downloaded_at"]))
+            self.assertEqual(record["quality"], offered)
+
 
 if __name__ == "__main__":
     unittest.main()
