@@ -185,6 +185,16 @@ async def storage_access(page: ft.Page) -> bool:
     return False
 
 
+async def notification_access() -> bool:
+    """Android 13+: allow notifications (background playback shows its controls there); False when refused."""
+    try:
+        from flet_permission_handler import Permission, PermissionHandler
+    except ImportError:
+        return False
+    handler = PermissionHandler()
+    return await _granted(handler, Permission.NOTIFICATION) or await _request(handler, Permission.NOTIFICATION)
+
+
 async def prepare_phone_storage(page: ft.Page) -> None:
     """Android: downloads and the image cache to ``Download/IwaraTool`` (see the module notes)."""
     if page.platform != ft.PagePlatform.ANDROID:

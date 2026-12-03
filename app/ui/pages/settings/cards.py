@@ -17,7 +17,7 @@ from ....core import account, backup, login_items
 from ....core import site as sites
 from ....core.home.cache import DEFAULT_CACHE_MINUTES, HOME_CACHE_MINUTES_KEY, shared_cache
 from ....core.home.feed import default_specs, load_specs, save_specs
-from ....core.playback import video_player
+from ....core.playback import preview_stream, video_player
 from ....core.rating import RATINGS, rating_label
 from ....core.rules import rule_store
 from ....i18n import tr
@@ -36,6 +36,7 @@ from ...shortcuts import HANDLED
 from ...services.save_file import save_made_file
 from ...services.dialogs import confirm
 from ...platform import tray
+from ...platform.storage import notification_access
 from ...services.notify import notice
 from ...stores.app_state import use_shell
 from ...theme import palette_for, text_style
@@ -982,9 +983,27 @@ def PlaybackCard():
             ]),
             hint(page, stext("file_is_replaced_by_the_video")),
         ]
-    rows.append(row(page, stext("streaming_quality"), dropdown(
-        app_config.preview_quality, sv.quality_choices(streaming=True), lambda v: put("preview_quality", v)),
-        compact=_compact(shell)))
+    rows += [
+        row(page, stext("streaming_quality"), dropdown(
+            preview_stream.preview_quality(), sv.quality_choices(streaming=True, logged_in=shell.state.logged_in),
+            lambda v: put("preview_quality", v)), compact=_compact(shell)),
+        hint(page, stext("source_quality_needs_an_account")),
+        switch_row(page, stext("resume_where_playback_stopped"), app_config.playback_resume_enabled,
+                   lambda v: put("playback_resume_enabled", v)),
+    ]
+    if shell.caps.picture_in_picture:
+
+        async def background(value: bool) -> None:
+            put("playback_background_enabled", value)
+            if value:
+                await notification_access()  # the pause / stop notification (Android 13+ asks)
+
+        rows += [
+            switch_row(page, stext("keep_playing_in_the_background"), app_config.playback_background_enabled,
+                       lambda v: page.run_task(background, v), help=stext("keep_playing_in_the_background_help")),
+            switch_row(page, stext("picture_in_picture_on_leaving"), app_config.playback_auto_pip_enabled,
+                       lambda v: put("playback_auto_pip_enabled", v), help=stext("picture_in_picture_on_leaving_help")),
+        ]
     return card(page, stext("video_playback"), rows, description=stext("when_a_video_is_played_in"))
 
 

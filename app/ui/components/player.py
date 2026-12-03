@@ -3,38 +3,78 @@
 A downloaded copy (or its NAS URL) plays directly; otherwise the Iwara file
 is signed and served through ``core.playback`` 's loopback proxy, which adds
 the account token and renews expired links.  Leaving the player releases the
-proxy entry.
+proxy entry and remembers where playback stopped.
+
+The settings menu switches the streamed quality (the original file needs an
+account), speed, loop and framing, and saves the current frame.  On Android
+the packaged client also shrinks the video to a picture-in-picture window and
+keeps playing in the background (``scripts/tools/player_android.dart``).
 """
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 
 import flet as ft
 import flet_video as ftv
 
+from ...config import app_config
 from ...core import site as sites
-from ...core.playback import preview_stream, video_player
+from ...core.playback import positions, preview_stream, snapshots, video_player
 from ...i18n import tr
 from ...logging_setup import get_logger
+from ...presentation.formatting import _format_duration
 from ..icons import AppIcon
+from ..services.notify import notice
 from ..stores.app_state import use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
 
 logger = get_logger(__name__)
-SEEK_STEP = 5000
+SEEK_STEP = 5000  # desktop buttons and double taps
+LONG_SEEK_STEP = 10_000  # the phone's buttons beside play
 PLAYBACK_RATES = (0.5, 0.75, 1, 1.25, 1.5, 2)
+POSITION_POLL_SECONDS = 3
+RELEASE_DELAY_SECONDS = 10  # the old stream stays served while the player switches quality
 
 
-def resolve_source(manager, video_id: str, site: str) -> tuple[str, bool]:
-    """``(url or path, is_proxy_entry)``; blocking (history lookup, signing the file URL)."""
+@ft.control("Video")
+class PlayerVideo(ftv.Video):
+    """flet-video's ``Video`` with the switches the packaged Android client reads.
 
-    local = video_player.downloaded_copy(video_id, manager)
-    if local:
-        return local, False
+    Other clients ignore the extra properties.
+    """
+
+    background_playback: bool = False
+    auto_picture_in_picture: bool = False
+
+    async def enter_picture_in_picture(self) -> bool:
+        """Shrink the app to a floating window showing this video; False where unsupported."""
+        return bool(await self._invoke_method("enter_picture_in_picture"))
+
+
+@dataclass(frozen=True)
+class PlaySource:
+    url: str = ""
+    proxied: bool = False  # a loopback proxy entry to release
+    quality: str = ""  # the streamed quality; "" for a downloaded copy
+    qualities: tuple[str, ...] = ()  # qualities that can be streamed instead
+    local: bool = False
+
+
+def resolve_source(manager, video_id: str, site: str, quality: str | None = None) -> PlaySource:
+    """The downloaded copy, else a stream; ``quality`` streams that quality even when a copy exists.
+
+    Blocking (history lookup, signing the file URL).
+    """
+    if quality is None:
+        local = video_player.downloaded_copy(video_id, manager)
+        if local:
+            signed_in = preview_stream.logged_in(manager.api)
+            return PlaySource(local, local=True, qualities=preview_stream.allowed_qualities(signed_in))
     with sites.site_scope(site):
-        stream = preview_stream.open_stream(manager.api, video_id)
-    return stream.url, True
+        stream = preview_stream.open_stream(manager.api, video_id, quality)
+    return PlaySource(stream.url, proxied=True, quality=stream.quality, qualities=stream.qualities)
 
 
 def release(url: str) -> None:
@@ -45,7 +85,28 @@ def release(url: str) -> None:
             logger.debug("Releasing a stream failed", exc_info=True)
 
 
-def _player_controls(mobile: bool, width: float, accent: str, settings: ft.Control, seek) -> ftv.VideoControls:
+def quality_label(quality: str) -> str:
+    return tr("Source", "原画", "ソース") if quality == "Source" else f"{quality}p"
+
+
+def _milliseconds(value) -> int:
+    if value is None:
+        return 0
+    if isinstance(value, (int, float)):
+        return int(value)
+    try:
+        return int(value.in_milliseconds)
+    except AttributeError:
+        return 0
+
+
+def _player_controls(mobile: bool, width: float, accent: str, extras: list[ft.Control], seek) -> ftv.VideoControls:
+    def jump(icon, label, offset, size=None):
+        async def click(_event):
+            await seek(offset)
+
+        return ft.IconButton(icon=icon, icon_color=ft.Colors.WHITE, icon_size=size, tooltip=label, on_click=click)
+
     if mobile:
         return ftv.MaterialVideoControls(
             visible_on_mount=True,
@@ -60,15 +121,15 @@ def _player_controls(mobile: bool, width: float, accent: str, settings: ft.Contr
             initial_volume=1,
             seek_bar_position_color=accent,
             seek_bar_thumb_color=accent,
-            primary_button_bar=[ftv.VideoPlayOrPauseButton(icon_size=44)],
-            bottom_button_bar=[ftv.VideoPositionIndicator(), ftv.VideoSpacer(), settings, ftv.VideoFullscreenButton()],
+            primary_button_bar=[
+                jump(AppIcon.REPLAY_TEN, tr("Back 10 seconds", "后退 10 秒", "10 秒戻る"), -LONG_SEEK_STEP, 32),
+                ftv.VideoSpacer(),
+                ftv.VideoPlayOrPauseButton(icon_size=44),
+                ftv.VideoSpacer(),
+                jump(AppIcon.FORWARD_TEN, tr("Forward 10 seconds", "前进 10 秒", "10 秒進む"), LONG_SEEK_STEP, 32),
+            ],
+            bottom_button_bar=[ftv.VideoPositionIndicator(), ftv.VideoSpacer(), *extras, ftv.VideoFullscreenButton()],
         )
-
-    def jump(icon, label, offset):
-        async def click(_event):
-            await seek(offset)
-
-        return ft.IconButton(icon=icon, icon_color=ft.Colors.WHITE, tooltip=label, on_click=click)
 
     return ftv.MaterialDesktopVideoControls(
         visible_on_mount=True,
@@ -76,52 +137,83 @@ def _player_controls(mobile: bool, width: float, accent: str, settings: ft.Contr
         seek_bar_position_color=accent,
         seek_bar_thumb_color=accent,
         top_button_bar=[
-            jump(AppIcon.REPLAY_FIVE, tr("Back 5 seconds", "后退 5 秒", "5 秒戻る"), -SEEK_STEP),
-            jump(AppIcon.FORWARD_FIVE, tr("Forward 5 seconds", "前进 5 秒", "5 秒進む"), SEEK_STEP),
+            jump(AppIcon.REPLAY_FIVE, tr("Back 5 seconds (←)", "后退 5 秒（←）", "5 秒戻る（←）"), -SEEK_STEP),
+            jump(AppIcon.FORWARD_FIVE, tr("Forward 5 seconds (→)", "前进 5 秒（→）", "5 秒進む（→）"), SEEK_STEP),
         ],
         bottom_button_bar=[ftv.VideoPlayOrPauseButton(), ftv.VideoVolumeButton(slider_width=48 if width < 380 else None),
                            ftv.VideoPositionIndicator(),
-                           ftv.VideoSpacer(), settings, ftv.VideoFullscreenButton()],
+                           ftv.VideoSpacer(), *extras, ftv.VideoFullscreenButton()],
     )
 
 
 @ft.component
 def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=None, on_complete=None):
     shell = use_shell()
-    palette = palette_for(shell.page)
-    source, set_source = ft.use_state(lambda: {"url": "", "error": ""})
+    page = shell.page
+    palette = palette_for(page)
+    source, set_source = ft.use_state(lambda: {"play": None, "error": ""})
+    switching, set_switching = ft.use_state("")  # the quality being fetched
     rate, set_rate = ft.use_state(1)
     loop, set_loop = ft.use_state(False)
     crop, set_crop = ft.use_state(False)
     fullscreen, set_fullscreen = ft.use_state(False)
+    background, set_background = ft.use_state(lambda: bool(app_config.playback_background_enabled))
     player = ft.use_ref(None)
+    alive = ft.use_ref(None)  # this mount's session token; None once left
+    held = ft.use_ref(None)  # proxy entries this player owns
+    start_at = ft.use_ref(0)  # where to seek once the next file is loaded
+    resumed = ft.use_ref(False)  # the next seek continues an earlier session: offer to start over
+    last = ft.use_ref(None)  # (position ms, duration ms) last read from the player
+    pip = shell.caps.picture_in_picture
 
     def prepare():
-        active = True
-        held = ""
+        session = alive.current = object()
+        held.current = []
+        last.current = None
+        manager = shell.home.manager
 
         async def resolve() -> None:
-            nonlocal held
             try:
-                url, proxied = await asyncio.to_thread(resolve_source, shell.home.manager, video_id, site)
+                play = await asyncio.to_thread(resolve_source, manager, video_id, site)
             except Exception as exc:
-                if active:
+                if alive.current is session:
                     logger.warning("Could not prepare %s for playback", video_id, exc_info=True)
-                    set_source({"url": "", "error": str(exc)})
+                    set_source({"play": None, "error": str(exc)})
                 return
-            if active:
-                held = url if proxied else ""
-                set_source({"url": url, "error": ""})
-            elif proxied:
-                release(url)
+            if alive.current is not session:
+                if play.proxied:
+                    release(play.url)
+                return
+            if play.proxied:
+                held.current.append(play.url)
+            start_at.current = await asyncio.to_thread(positions.resume_position, video_id)
+            resumed.current = start_at.current > 0
+            set_source({"play": play, "error": ""})
+
+        async def track() -> None:
+            while alive.current is session:
+                await asyncio.sleep(POSITION_POLL_SECONDS)
+                video = player.current
+                if alive.current is not session or video is None:
+                    continue
+                try:
+                    position, duration = await video.get_current_position(), await video.get_duration()
+                except Exception:
+                    continue
+                if alive.current is session and player.current is video and _milliseconds(duration) > 0:
+                    last.current = (_milliseconds(position), _milliseconds(duration))
 
         # Let an in-flight source lookup finish, so a newly registered proxy entry can still be released.
-        shell.page.run_task(resolve)
+        page.run_task(resolve)
+        page.run_task(track)
 
         def cleanup() -> None:
-            nonlocal active
-            active = False
-            release(held)
+            alive.current = None
+            for url in held.current or []:
+                release(url)
+            held.current = []
+            if last.current:
+                positions.remember(video_id, *last.current)
             player.current = None
             shell.set_video_fullscreen(False)
 
@@ -135,17 +227,46 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             done = await e.control.is_completed()
         except Exception:
             done = False
-        if done and not loop and on_complete is not None:
+        if not done:
+            return
+        last.current = None
+        await asyncio.to_thread(positions.remember, video_id, 0, 0)
+        if not loop and on_complete is not None:
             on_complete()
+
+    async def loaded(e) -> None:
+        """A file reported its length: continue where the last session (or the previous quality) stopped."""
+        start, start_at.current = start_at.current, 0
+        offer, resumed.current = resumed.current, False
+        if not start:
+            return
+        try:
+            await e.control.seek(start)
+        except Exception:
+            logger.debug("Seeking to %s ms failed", start, exc_info=True)
+            return
+        if offer:
+            notice(page, "info", tr(f"Continuing from {_format_duration(start / 1000)}",
+                                    f"已从 {_format_duration(start / 1000)} 继续播放",
+                                    f"{_format_duration(start / 1000)} から再生を続けます"),
+                   action=tr("Start over", "从头播放", "最初から"),
+                   on_action=lambda: page.run_task(seek_to, 0), duration_ms=5000)
 
     def change_fullscreen(value: bool) -> None:
         shell.set_video_fullscreen(value)
         set_fullscreen(value)
 
     def failed(message: str) -> None:
+        if switching:
+            return  # the previous file stops as the next opens; the switch reports its own failure
         change_fullscreen(False)  # the error replaces the video, whose exit event never comes
         player.current = None
-        set_source({"url": "", "error": message})
+        set_source({"play": None, "error": message})
+
+    async def seek_to(position: int) -> None:
+        video = player.current
+        if video is not None:
+            await video.seek(max(0, position))
 
     async def seek(offset: int) -> None:
         video = player.current
@@ -154,9 +275,138 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         position = await video.get_current_position()
         duration = await video.get_duration()
         if player.current is video and position is not None and duration is not None:
-            await video.seek(max(0, min(duration.in_milliseconds, position.in_milliseconds + offset)))
+            await video.seek(max(0, min(_milliseconds(duration), _milliseconds(position) + offset)))
+
+    async def release_later(url: str) -> None:
+        await asyncio.sleep(RELEASE_DELAY_SECONDS)
+        if url in (held.current or []):
+            held.current.remove(url)
+            release(url)
+
+    async def switch_quality(quality: str) -> None:
+        """Stream ``quality`` from where the current file is, keeping the player (and fullscreen) as it is."""
+        current = source["play"]
+        if current is None or switching or (not current.local and current.quality == quality):
+            return
+        video = player.current
+        position = 0
+        if video is not None:
+            try:
+                position = _milliseconds(await video.get_current_position())
+            except Exception:
+                position = 0
+        session = alive.current
+        set_switching(quality)
+        try:
+            play = await asyncio.to_thread(resolve_source, shell.home.manager, video_id, site, quality)
+        except Exception as exc:
+            logger.warning("Could not switch %s to %s", video_id, quality, exc_info=True)
+            if alive.current is session:
+                set_switching("")
+                notice(page, "error", tr("Could not switch the quality", "无法切换画质", "画質を切り替えられません"), str(exc))
+            return
+        if alive.current is not session:
+            release(play.url)
+            return
+        held.current.append(play.url)
+        start_at.current, resumed.current = position, False
+        set_source({"play": play, "error": ""})
+        set_switching("")
+        if current.proxied:
+            page.run_task(release_later, current.url)
+        if play.quality != quality:
+            notice(page, "info", tr(f"{quality_label(quality)} is not available; playing {quality_label(play.quality)}",
+                                    f"没有{quality_label(quality)}，改为播放{quality_label(play.quality)}",
+                                    f"{quality_label(quality)} はないため {quality_label(play.quality)} で再生します"))
+
+    async def screenshot() -> None:
+        video = player.current
+        if video is None:
+            return
+        try:
+            position = _milliseconds(await video.get_current_position())
+            data = await video.take_screenshot()
+            if not data:
+                raise RuntimeError(tr("The player returned no picture", "播放器没有返回画面", "プレイヤーが画像を返しませんでした"))
+            path = await asyncio.to_thread(snapshots.save_snapshot, bytes(data), video_id, position)
+        except Exception as exc:
+            logger.warning("Saving a frame of %s failed", video_id, exc_info=True)
+            notice(page, "error", tr("Could not save the frame", "截图保存失败", "スクリーンショットを保存できません"), str(exc))
+            return
+        notice(page, "success", tr("Frame saved", "截图已保存", "スクリーンショットを保存しました"), path)
+
+    async def picture_in_picture() -> None:
+        video = player.current
+        if video is None:
+            return
+        try:
+            entered = await video.enter_picture_in_picture()
+        except Exception:
+            logger.debug("Picture-in-picture failed", exc_info=True)
+            entered = False
+        if not entered:
+            notice(page, "error", tr("Picture-in-picture is unavailable", "无法进入画中画", "ピクチャー・イン・ピクチャーを利用できません"),
+                   tr("It may be turned off for IwaraTool in the system settings.",
+                      "可能在系统设置中关闭了 IwaraTool 的画中画权限。",
+                      "システム設定で IwaraTool のピクチャー・イン・ピクチャーがオフになっている可能性があります。"))
+
+    def toggle_background() -> None:
+        value = not background
+        set_background(value)
+        app_config.playback_background_enabled = value
+        if value:
+            from ..platform.storage import notification_access
+
+            page.run_task(notification_access)
+
+    def settings_menu(play: PlaySource) -> ft.Control:
+        signed_in = shell.state.logged_in
+        quality_items: list[ft.PopupMenuItem] = []
+        if play.local:
+            quality_items.append(ft.PopupMenuItem(content=tr("Downloaded copy", "已下载的文件", "ダウンロード済みファイル"),
+                                                  checked=True))
+        for quality in preview_stream.PREVIEW_QUALITIES:
+            offered = quality in play.qualities
+            label = quality_label(quality)
+            if quality == "Source" and not signed_in:
+                label = tr("Source (sign in first)", "原画（需先登录）", "ソース（要ログイン）")
+            elif play.local and offered:
+                label = tr(f"Stream {label}", f"在线播放 {label}", f"{label} をストリーミング")
+            if switching == quality:
+                label = tr(f"{label} (loading…)", f"{label}（加载中…）", f"{label}（読み込み中…）")
+            quality_items.append(ft.PopupMenuItem(
+                content=label, checked=not play.local and play.quality == quality,
+                disabled=not offered or bool(switching),
+                on_click=lambda _e, quality=quality: page.run_task(switch_quality, quality),
+            ))
+        items = [
+            *quality_items,
+            ft.PopupMenuItem(),
+            *[ft.PopupMenuItem(
+                content=tr(f"{value:g}× speed", f"{value:g}× 倍速", f"{value:g}× 再生速度"),
+                checked=rate == value, on_click=lambda _e, value=value: set_rate(value),
+            ) for value in PLAYBACK_RATES],
+            ft.PopupMenuItem(),
+            ft.PopupMenuItem(content=tr("Loop this video", "单集循环", "この動画をループ"), checked=loop,
+                             on_click=lambda _e: set_loop(not loop)),
+            ft.PopupMenuItem(content=tr("Fill frame", "填满画面（裁切）", "画面いっぱいに表示（切り抜き）"), checked=crop,
+                             on_click=lambda _e: set_crop(not crop)),
+        ]
+        if pip:
+            items.append(ft.PopupMenuItem(content=tr("Keep playing in the background", "后台播放", "バックグラウンド再生"),
+                                          checked=background, on_click=lambda _e: toggle_background()))
+        items += [
+            ft.PopupMenuItem(),
+            ft.PopupMenuItem(content=tr("Save this frame", "截图", "スクリーンショット"), icon=AppIcon.SCREENSHOT,
+                             on_click=lambda _e: page.run_task(screenshot)),
+        ]
+        return ft.PopupMenuButton(
+            icon=AppIcon.TUNE, icon_color=palette.on_cover_scrim,
+            tooltip=tr("Playback settings", "播放设置", "再生設定"), items=items,
+        )
 
     height = width * 9 / 16
+    play: PlaySource | None = source["play"]
     if source["error"]:
         content: ft.Control = ft.Column(
             alignment=ft.MainAxisAlignment.CENTER,
@@ -170,7 +420,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                         max_lines=3, overflow=ft.TextOverflow.ELLIPSIS, text_align=ft.TextAlign.CENTER),
             ],
         )
-    elif not source["url"]:
+    elif play is None:
         content = ft.Column(
             alignment=ft.MainAxisAlignment.CENTER,
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
@@ -182,23 +432,17 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             ],
         )
     else:
-        settings = ft.PopupMenuButton(
-            icon=AppIcon.TUNE, icon_color=palette.on_cover_scrim,
-            tooltip=tr("Playback settings", "播放设置", "再生設定"),
-            items=[
-                *[ft.PopupMenuItem(
-                    content=tr(f"{value:g}× speed", f"{value:g}× 倍速", f"{value:g}× 再生速度"),
-                    checked=rate == value, on_click=lambda _e, value=value: set_rate(value),
-                ) for value in PLAYBACK_RATES],
-                ft.PopupMenuItem(),
-                ft.PopupMenuItem(content=tr("Loop this video", "单集循环", "この動画をループ"), checked=loop,
-                                 on_click=lambda _e: set_loop(not loop)),
-                ft.PopupMenuItem(content=tr("Fill frame", "填满画面（裁切）", "画面いっぱいに表示（切り抜き）"), checked=crop,
-                                 on_click=lambda _e: set_crop(not crop)),
-            ],
-        )
-        content = ftv.Video(
-            playlist=[ftv.VideoMedia(source["url"])],
+        extras: list[ft.Control] = []
+        if not play.local and play.quality:
+            extras.append(ft.Text(quality_label(play.quality), style=text_style(TYPE.badge, color=palette.on_cover_scrim)))
+        extras.append(settings_menu(play))
+        if pip:
+            extras.append(ft.IconButton(
+                icon=AppIcon.PICTURE_IN_PICTURE, icon_color=palette.on_cover_scrim,
+                tooltip=tr("Picture-in-picture", "画中画", "ピクチャー・イン・ピクチャー"),
+                on_click=lambda _e: page.run_task(picture_in_picture)))
+        content = PlayerVideo(
+            playlist=[ftv.VideoMedia(play.url)],
             title=title,
             autoplay=True,
             fill_color=palette.scrim,
@@ -206,10 +450,14 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             playback_rate=rate,
             playlist_mode=ftv.PlaylistMode.SINGLE if loop else ftv.PlaylistMode.NONE,
             fullscreen=fullscreen,
-            controls=_player_controls(shell.caps.mobile, width, palette.primary, settings, seek),
+            pause_upon_entering_background_mode=not (pip and background),
+            background_playback=pip and background,
+            auto_picture_in_picture=pip and bool(app_config.playback_auto_pip_enabled),
+            controls=_player_controls(shell.caps.mobile, width, palette.primary, extras, seek),
             expand=True,
             on_error=lambda e: failed(str(e.data or "")),
-            on_complete=completed if on_complete is not None else None,
+            on_complete=completed,
+            on_duration_change=loaded,
             on_enter_fullscreen=lambda _e: change_fullscreen(True),
             on_exit_fullscreen=lambda _e: change_fullscreen(False),
         )

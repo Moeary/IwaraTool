@@ -333,9 +333,11 @@ def player_modes() -> list[tuple[str, str]]:
     ]
 
 
-def quality_choices(*, streaming: bool = False) -> list[tuple[str, str]]:
-    first = stext("source_largest") if streaming else stext("source")
-    return [("Source", first), ("540", "540p"), ("360", "360p")]
+def quality_choices(*, streaming: bool = False, logged_in: bool = True) -> list[tuple[str, str]]:
+    if not streaming:
+        return [("Source", stext("source")), ("540", "540p"), ("360", "360p")]
+    source = stext("source_largest") if logged_in else stext("source_needs_login")
+    return [("auto", stext("streaming_quality_auto")), ("Source", source), ("540", "540p"), ("360", "360p")]
 
 
 def player_command_for(path: str) -> str:

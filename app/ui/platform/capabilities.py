@@ -70,6 +70,11 @@ class Capabilities:
         return self.desktop
 
     @property
+    def picture_in_picture(self) -> bool:
+        """The player can shrink to a floating window and keep playing in the background (Android)."""
+        return self.platform == "android"
+
+    @property
     def keep_awake(self) -> bool:
         """Downloads stop when the app sleeps, so keep the screen on while they run (8.2)."""
         return self.mobile
