@@ -194,6 +194,12 @@ class QualityUpgradeTests(unittest.TestCase):
         task, temp = self._downloaded_upgrade()
         os.remove(self.files["lowVideo01"])
         self.assertFalse(self.mgr._retarget_upgrade(task.task_id))
+        with self.mgr._lock:
+            task.status = TaskStatus.FAILED
+        self.mgr._retry_claimed_task(task.task_id, "t", task.file_path)
+        self.assertEqual(task.status, TaskStatus.FAILED)
+        self.assertEqual(task.error_msg, self.mgr._upgrade_target_lost_text())  # the row says why
+        self.assertTrue(os.path.exists(temp))  # and the finished download was not cleared
         stem = os.path.splitext(self.files["lowVideo01"])[0]
         with open(f"{stem} (upgrade).mp4", "wb") as stream:
             stream.write(b"taken")

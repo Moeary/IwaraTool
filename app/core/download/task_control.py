@@ -78,7 +78,7 @@ class TaskControlMixin:
 
     def _retry_claimed_task(self, task_id: str, temp_title: str, temp_file_path: str):
         if not self._retarget_upgrade(task_id):
-            signal_bus.task_error.emit(task_id, self._upgrade_target_lost_text())
+            self._refuse_upgrade_retry(task_id)
             return
         task = self._tasks.get(task_id)
         if task is not None and task.replace_path:
@@ -141,6 +141,16 @@ class TaskControlMixin:
                 task.filename = os.path.basename(path)
                 task.replace_quality = str(record.get("quality", "") or "")
         return True
+
+    def _refuse_upgrade_retry(self, task_id: str) -> None:
+        """The task stays failed and its row says why (the row shows ``error_msg``)."""
+        text = self._upgrade_target_lost_text()
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is not None:
+                task.error_msg = text
+        signal_bus.task_error.emit(task_id, text)
+        self._schedule_task_persist()
 
     @staticmethod
     def _upgrade_target_lost_text() -> str:
@@ -375,7 +385,7 @@ class TaskControlMixin:
                 if self._retarget_upgrade(task.task_id):
                     to_retry.append((task.task_id, task.file_path, task.title or task.video_id))
                 else:
-                    signal_bus.task_error.emit(task.task_id, self._upgrade_target_lost_text())
+                    self._refuse_upgrade_retry(task.task_id)
                 continue
             if exclude_downloaded and self._find_existing_local_file(task.video_id):
                 to_complete.append(task.task_id)
