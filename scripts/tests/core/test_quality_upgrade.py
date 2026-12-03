@@ -122,6 +122,40 @@ class QualityUpgradeTests(unittest.TestCase):
         self.mgr._complete_task(task.task_id)
         self.assertEqual(self.mgr.history.get_record("lowVideo01")["quality"], "360")
 
+    def _downloaded_upgrade(self):
+        self.mgr.upgrade_quality(["lowVideo01"])
+        task = self.mgr.get_task(self.mgr._task_id_by_video_id["lowvideo01"])
+        temp = self.files["lowVideo01"] + "_temp"
+        with open(temp, "wb") as stream:
+            stream.write(b"new")
+        return task, temp
+
+    def test_a_file_moved_by_the_repair_center_during_the_upgrade_is_not_replaced(self):
+        task, temp = self._downloaded_upgrade()
+        a, b = self.files["lowVideo01"], os.path.join(self._tmp, "moved", "lowVideo01.mp4")
+        os.makedirs(os.path.dirname(b))
+        os.rename(a, b)  # the repair center moves the old video and points its record at B
+        self.mgr.history.update_file_paths("lowVideo01", file_path=b)
+        with open(a, "wb") as stream:  # and another file takes A
+            stream.write(b"someone else")
+        self.assertFalse(self.mgr._finalize_temp_file(task.task_id, temp_path=temp, final_path=a))
+        with open(a, "rb") as stream:
+            self.assertEqual(stream.read(), b"someone else")
+        with open(b, "rb") as stream:
+            self.assertEqual(stream.read(), b"old")
+        with open(temp, "rb") as stream:  # the new download is kept
+            self.assertEqual(stream.read(), b"new")
+        record = self.mgr.history.get_record("lowVideo01")
+        self.assertEqual((record["file_path"], record["quality"]), (b, "360"))
+        self.assertEqual(task.status, TaskStatus.FAILED)
+
+    def test_an_untouched_file_is_replaced(self):
+        task, temp = self._downloaded_upgrade()
+        self.assertTrue(self.mgr._finalize_temp_file(task.task_id, temp_path=temp, final_path=self.files["lowVideo01"]))
+        with open(self.files["lowVideo01"], "rb") as stream:
+            self.assertEqual(stream.read(), b"new")
+        self.assertFalse(os.path.exists(temp))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -407,6 +407,26 @@ class TransferMixin(SegmentedTransferMixin):
         remove_resume_meta(temp_path)
         return True
 
+    def _upgrade_target_moved(self, task_id: str, final_path: str) -> str:
+        """For an upgrade, where the library now keeps the video if not at ``final_path``; else ""."""
+        task = self._tasks.get(task_id)
+        if task is None or not task.replace_path:
+            return ""
+        try:
+            record = self.history.get_record(task.video_id) or {}
+        except Exception as exc:
+            return f"history unreadable: {exc}"
+        current = str(record.get("file_path", "") or "")
+
+        def same(a: str, b: str) -> bool:
+            return bool(a and b) and os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+        if not same(current, final_path) or not same(task.replace_path, final_path):
+            return current or tr("no longer in the library", "已不在资料库中", "ライブラリにありません")
+        if not os.path.isfile(final_path):
+            return tr("the file is gone", "文件已不存在", "ファイルがありません")
+        return ""
+
     def _finalize_temp_file(self, task_id: str, temp_path: str, final_path: str) -> bool:
         if self._is_cancel_requested(task_id):
             self._cancel_task_terminal(
@@ -423,6 +443,18 @@ class TransferMixin(SegmentedTransferMixin):
                     "一時ファイルが存在しないため確定できません",
                 ),
             )
+            return False
+        moved = self._upgrade_target_moved(task_id, final_path)
+        if moved:
+            # The repair center or the library moved / renamed the old file meanwhile: writing to the
+            # old path would leave an unrecorded copy or overwrite whatever took its place.
+            self._fail_task(task_id, tr(
+                f"The original file was moved or renamed during the upgrade ({moved}); it was not replaced. "
+                f"The new download is kept at {temp_path}",
+                f"升级期间原文件已被移动或重命名（{moved}），未替换；新下载保留在 {temp_path}",
+                f"アップグレード中に元のファイルが移動または名前変更されたため（{moved}）置き換えていません。"
+                f"新しいダウンロードは {temp_path} に残しています",
+            ))
             return False
         size = os.path.getsize(temp_path)
         if size <= 0:
