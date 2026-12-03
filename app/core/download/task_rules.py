@@ -101,6 +101,7 @@ class TaskRulesMixin:
         """
 
         copies: list[dict[str, Any]] = []
+        recorded = self._recorded_paths()  # a library file moved into (or saved to) the same folder is no copy
         for folder in self._temporary_folders():
             if not os.path.isdir(folder):
                 continue
@@ -110,6 +111,8 @@ class TaskRulesMixin:
                     if ext.lower() not in _VIDEO_EXTENSIONS or name.endswith("_temp" + ext):
                         continue
                     full = os.path.join(dirpath, name)
+                    if os.path.normcase(os.path.abspath(full)) in recorded:
+                        continue
                     try:
                         info = os.stat(full)
                     except OSError:
@@ -127,10 +130,11 @@ class TaskRulesMixin:
         """Delete files inside the temporary folders only; ``(deleted, errors)``."""
 
         folders = [os.path.normcase(os.path.abspath(folder)) for folder in self._temporary_folders()]
+        recorded = self._recorded_paths()
         deleted, errors, ids = 0, [], []
         for path in map(str, paths):
             full = os.path.normcase(os.path.abspath(path))
-            if not any(full.startswith(folder + os.sep) for folder in folders):
+            if not any(full.startswith(folder + os.sep) for folder in folders) or full in recorded:
                 errors.append(f"{path}: not a temporary copy")
                 continue
             try:
@@ -145,6 +149,10 @@ class TaskRulesMixin:
         if ids:
             self._release_temporary_copies(ids)  # the finished task pointed at the deleted file
         return deleted, errors
+
+    def _recorded_paths(self) -> set[str]:
+        """Library files; failing to read them stops a listing or deletion rather than risk one."""
+        return self.history.recorded_file_paths()
 
     def _find_in_temporary_folders(self, video_id: str) -> str:
         wanted = video_id.lower()

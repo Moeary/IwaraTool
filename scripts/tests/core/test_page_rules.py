@@ -187,6 +187,20 @@ class TemporaryDownloadTests(_IsolatedRules):
         self.assertTrue(os.path.exists(kept))
         self.assertIsNone(self.manager.get_task(task.task_id))  # its finished task went with the file
 
+    def test_a_library_file_in_the_temporary_folder_is_neither_listed_nor_deleted(self):
+        root = os.path.join(self.root, "dl")
+        folder = os.path.join(root, "temp_video")
+        os.makedirs(folder, exist_ok=True)
+        recorded = os.path.join(folder, "Moved here_keptVideo12.mp4")
+        open(recorded, "wb").close()
+        with patch.object(AppConfig, "download_dir", root), \
+                patch.object(self.manager.history, "recorded_file_paths",
+                             return_value={os.path.normcase(os.path.abspath(recorded))}):
+            self.assertEqual(self.manager.list_temporary_copies(), [])
+            deleted, errors = self.manager.delete_temporary_copies([recorded])
+        self.assertEqual((deleted, len(errors)), (0, 1))
+        self.assertTrue(os.path.exists(recorded))
+
 
 if __name__ == "__main__":
     unittest.main()
