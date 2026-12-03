@@ -344,6 +344,8 @@ def _sidebar(shell, model: DetailModel, width: float) -> ft.Control:
         controls.append(ft.Text(tr("Related", "类似视频", "関連動画") if model.kind == "video" else
                                 tr("Related", "相关作品", "関連作品"), style=text_style(TYPE.label)))
         controls.extend(RelatedRow(card, model, cover_width, key=card.key) for card in related)
+    if not controls and state.loading:
+        controls.append(ft.Container(alignment=ft.Alignment.TOP_CENTER, padding=Space.XL, content=ft.ProgressRing()))
     return ft.ListView(width=width, spacing=Space.SM, padding=ft.Padding.only(bottom=Space.XL), controls=controls)
 
 
@@ -403,7 +405,9 @@ def DetailBody(model: DetailModel):
     side_gap = Space.LG
     candidate = sidebar_width(available, side_gap)
     recent_enabled = bool(candidate and model.kind == "video" and state.author)
-    side = candidate if recent_enabled or state.related else 0
+    # Reserve the side column before the author and related posts arrive: opening it
+    # later shrank the stage, so the cover first filled a tablet screen and then jumped.
+    side = candidate if model.kind == "video" or state.loading or state.related else 0
     main_width = available - side - side_gap if side else available
 
     async def start() -> None:

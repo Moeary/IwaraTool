@@ -482,7 +482,7 @@ def seed(root: Path, *, refresh: bool = True):
             "duration": post["file"]["duration"], "comments": post["numComments"], "rating": "general",
             "tags_json": json.dumps([tag["id"] for tag in post["tags"]]), "raw_json": json.dumps(post),
             "source_url": f"https://www.iwara.tv/video/{post['id']}", "file_path": str(file_path),
-            "thumbnail_path": str(thumb), "quality": "Source",
+            "thumbnail_path": str(thumb), "quality": "540" if index % 5 == 0 else "Source",  # some can be upgraded
         })
     for username, name in AUTHORS[:6]:
         download_manager.add_author_subscription(username, title=name, remote_id=f"user-{username}")

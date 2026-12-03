@@ -18,6 +18,8 @@ class CapabilitiesTests(unittest.TestCase):
         phone = capabilities(SimpleNamespace(platform="android"))
         self.assertTrue(phone.mobile)
         self.assertTrue(phone.keep_awake)
+        self.assertTrue(phone.picture_in_picture)
+        self.assertFalse(capabilities(SimpleNamespace(platform="ios")).picture_in_picture)
         for name in ("repair", "tools", "open_folder", "local_aria2", "player_command", "keyboard_shortcuts", "window"):
             self.assertFalse(getattr(phone, name), name)
 
@@ -27,7 +29,7 @@ class CapabilitiesTests(unittest.TestCase):
         for platform in ("macos", "windows", "linux", ""):
             caps = capabilities(SimpleNamespace(platform=platform))
             self.assertTrue(caps.desktop and caps.repair and caps.tools and caps.open_folder and caps.local_aria2)
-            self.assertFalse(caps.keep_awake)
+            self.assertFalse(caps.keep_awake or caps.picture_in_picture)
 
     def test_override_variable(self):
         from app.ui.platform import capabilities as module

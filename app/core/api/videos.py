@@ -98,6 +98,35 @@ class VideoApiMixin:
 
         return self._pick_download_quality(sources, preferred_quality, _log)
 
+    def get_stream_sources(self, video_info: dict) -> tuple[list[tuple[str, str]], str]:
+        """Every quality the server offers for this video: ``([(name, url), ...], error)``.
+
+        The built-in player lists them so the viewer can switch; names keep the
+        server's casing ("Source", "540", "360").
+        """
+        file_url: Optional[str] = video_info.get("fileUrl")
+        if not file_url:
+            return [], self._missing_file_url_error(video_info)
+        sources, last_error = self._fetch_file_sources(file_url, lambda _msg: None)
+        if not isinstance(sources, list) or not sources:
+            return [], tr(
+                f"Failed to get file source list: {last_error or 'unknown error'}",
+                f"获取文件列表失败: {last_error or '未知错误'}",
+                f"ファイルソース一覧の取得に失敗: {last_error or '不明なエラー'}",
+            )
+        found: list[tuple[str, str]] = []
+        for entry in sources:
+            if not isinstance(entry, dict):
+                continue
+            src = entry.get("src")
+            raw = src.get("download", "") if isinstance(src, dict) else ""
+            name = str(entry.get("name", "") or "")
+            if raw and name:
+                found.append((name, f"https:{raw}" if raw.startswith("//") else raw))
+        if not found:
+            return [], tr("No playable file was found", "没有找到可播放的文件", "再生可能なファイルが見つかりません")
+        return found, ""
+
     @staticmethod
     def _missing_file_url_error(video_info: dict) -> str:
         """Why a video without ``fileUrl`` cannot be downloaded."""

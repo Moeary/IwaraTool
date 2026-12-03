@@ -129,6 +129,14 @@ def no_sources_text() -> str:
     )
 
 
+def load_failed_text() -> str:
+    return tr(
+        "Could not read the subscriptions. They are still saved; try again, or save the logs in Settings and report it.",
+        "读取订阅失败（订阅仍保存在本地）。请重试，或在设置中保存日志后反馈。",
+        "購読を読み込めませんでした（購読は保存されたままです）。再試行するか、設定でログを保存して報告してください。",
+    )
+
+
 def refresh_source_tooltip() -> str:
     return tr("Refresh this source", "刷新此订阅源", "この購読元を更新")
 

@@ -44,5 +44,9 @@ CANCEL_ORIGIN_AUTO_STALL_UNCONFIRMED = "auto_stall_unconfirmed"
 AUTO_STALL_ORIGINS = frozenset({CANCEL_ORIGIN_AUTO_STALL, CANCEL_ORIGIN_AUTO_STALL_UNCONFIRMED})
 # Automatic restores of one idle-cancelled task before it waits for the user.
 STALL_AUTO_RESTORE_LIMIT = 10
+# Retrying a failure at once (``auto_retry_failed_immediately``) waits this
+# long after the failure, by attempt (the last value repeats), so a dropped
+# connection gets a moment to come back before an attempt is used up.
+AUTO_RETRY_BACKOFF_SECONDS = (10.0, 30.0, 60.0)
 CANCEL_ORIGIN_MANUAL = "manual"
 CANCEL_ORIGIN_SHUTDOWN = "shutdown"

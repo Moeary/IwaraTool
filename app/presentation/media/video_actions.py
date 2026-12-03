@@ -30,6 +30,7 @@ OPEN_BROWSER = "open_browser"
 COPY_LINK = "copy_link"
 AUTHOR_PAGE = "author_page"
 SELECT = "select"
+UPGRADE = "upgrade_quality"  # download again at a higher quality, replacing the file (library)
 
 GROUP_DETAIL, GROUP_PLAY, GROUP_DOWNLOAD, GROUP_LINK, GROUP_AUTHOR, GROUP_PAGE = range(6)
 
@@ -119,6 +120,33 @@ def download_label() -> str:
 
 def author_page_label() -> str:
     return tr("Author page", "作者主页", "作者ページ")
+
+
+def upgrade_label(quality: str = "") -> str:
+    current = f" ({quality})" if quality else ""
+    return tr(f"Download again in higher quality{current}", f"以更高画质重新下载{current}",
+              f"高画質で再ダウンロード{current}")
+
+
+def upgrade_notice(summary: dict) -> tuple[str, str, str]:
+    """``(kind, title, content)`` after queueing higher-quality downloads."""
+    queued, best = int(summary.get("queued", 0) or 0), int(summary.get("best", 0) or 0)
+    busy, missing = int(summary.get("busy", 0) or 0), int(summary.get("missing", 0) or 0)
+    parts = []
+    if best:
+        parts.append(tr(f"{best} already in source quality", f"{best} 个已是原画", f"{best} 件は元画質"))
+    if busy:
+        parts.append(tr(f"{busy} already in the queue", f"{busy} 个已在下载队列中", f"{busy} 件はキューにあります"))
+    if missing:
+        parts.append(tr(f"{missing} without a local file", f"{missing} 个没有本地文件", f"{missing} 件はローカルファイルなし"))
+    content = "；".join(parts) if parts else tr(
+        "The old file is replaced only when a higher quality arrives.",
+        "只有拿到更高画质时才会替换原文件，否则保留原文件。",
+        "より高い画質が得られた場合のみ元のファイルを置き換えます。")
+    if not queued:
+        return "info", tr("Nothing to download again", "没有需要重新下载的视频", "再ダウンロードするものはありません"), content
+    return "success", tr(f"{queued} queued in higher quality", f"已加入 {queued} 个更高画质下载",
+                         f"{queued} 件を高画質でキューに追加"), content
 
 
 def select_label() -> str:

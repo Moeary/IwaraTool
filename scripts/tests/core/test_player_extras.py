@@ -1,0 +1,118 @@
+"""Built-in player extras: resume positions, saved frames and the Android build wiring."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from app.config import app_config
+from app.core.playback import positions, snapshots
+
+TOOLS = Path(__file__).resolve().parents[3] / "scripts" / "tools"
+
+
+class ResumePositionTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        patcher = mock.patch.object(positions, "_path", lambda: str(Path(self.folder.name) / positions.FILE_NAME))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        positions._cache = None
+        self.addCleanup(setattr, positions, "_cache", None)
+        saved = app_config.playback_resume_enabled
+        app_config.playback_resume_enabled = True
+        self.addCleanup(setattr, app_config, "playback_resume_enabled", saved)
+
+    def test_a_video_continues_where_it_stopped_after_a_restart(self):
+        positions.remember("abc", 95_000, 600_000)
+        positions._cache = None  # as if the app started again
+        self.assertEqual(positions.resume_position("abc"), 95_000)
+
+    def test_barely_started_or_finished_videos_start_over(self):
+        positions.remember("abc", 95_000, 600_000)
+        positions.remember("abc", 590_000, 600_000)
+        self.assertEqual(positions.resume_position("abc"), 0)
+        positions.remember("abc", 3_000, 600_000)
+        self.assertEqual(positions.resume_position("abc"), 0)
+
+    def test_the_setting_turns_resuming_off(self):
+        positions.remember("abc", 95_000, 600_000)
+        app_config.playback_resume_enabled = False
+        self.assertEqual(positions.resume_position("abc"), 0)
+
+    def test_only_the_most_recent_videos_are_kept(self):
+        with mock.patch.object(positions, "KEEP", 2):
+            for video_id in ("a", "b", "c"):
+                positions.remember(video_id, 60_000, 600_000)
+        self.assertEqual([positions.resume_position(v) for v in ("a", "b", "c")], [0, 60_000, 60_000])
+
+
+class SnapshotTests(unittest.TestCase):
+    def test_frames_go_to_a_screenshots_folder_beside_the_downloads(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(type(app_config), "download_dir", folder):
+            path = snapshots.save_snapshot(b"png", "abc", 3_725_000)
+            self.assertEqual(Path(path).parent, Path(folder) / snapshots.FOLDER)
+            self.assertTrue(Path(path).name.startswith("abc_1-02-05_"))
+            self.assertEqual(Path(path).read_bytes(), b"png")
+
+
+ACTIVITY = """package io.example.app
+
+import io.flutter.embedding.android.FlutterFragmentActivity
+
+class MainActivity : FlutterFragmentActivity()
+"""
+MANIFEST = """<manifest><application><activity
+            android:name=".MainActivity"
+            android:exported="true"></activity></application></manifest>"""
+
+
+class AndroidWiringTests(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(TOOLS))
+        self.addCleanup(sys.path.remove, str(TOOLS))
+
+    def test_activity_bridge_service_and_picture_in_picture_are_installed_once(self):
+        import flet_build
+
+        with tempfile.TemporaryDirectory() as folder:
+            android = Path(folder)
+            kotlin = android / "app" / "src" / "main" / "kotlin" / "io" / "example" / "app"
+            kotlin.mkdir(parents=True)
+            (kotlin / "MainActivity.kt").write_text(ACTIVITY)
+            manifest = android / "app" / "src" / "main" / "AndroidManifest.xml"
+            manifest.write_text(MANIFEST)
+            flet_build.install_android_playback(android)
+            flet_build.install_android_playback(android)  # a later build over the same project
+            self.assertEqual(sorted(p.name for p in kotlin.iterdir()),
+                             ["MainActivity.kt", "PlaybackBridge.kt", "PlaybackService.kt"])
+            for file in kotlin.iterdir():
+                self.assertTrue(file.read_text(encoding="utf-8").startswith("package io.example.app\n"), file.name)
+            self.assertEqual(manifest.read_text(encoding="utf-8").count('android:supportsPictureInPicture="true"'), 1)
+
+    def test_an_unknown_activity_stops_the_build(self):
+        import flet_build
+
+        with tempfile.TemporaryDirectory() as folder:
+            kotlin = Path(folder) / "app" / "src" / "main" / "kotlin" / "x"
+            kotlin.mkdir(parents=True)
+            (kotlin / "MainActivity.kt").write_text("package x\n\nclass MainActivity : FlutterActivity()\n")
+            with self.assertRaises(SystemExit):
+                flet_build.install_android_playback(Path(folder))
+
+    def test_the_build_declares_the_playback_service(self):
+        import tomllib
+
+        import build
+
+        android = tomllib.loads(build.PYPROJECT.format(version="1.0"))["tool"]["flet"]["android"]
+        self.assertTrue(android["permission"]["android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"])
+        self.assertEqual(android["service"][".PlaybackService"]["foregroundServiceType"], "mediaPlayback")
+
+
+if __name__ == "__main__":
+    unittest.main()

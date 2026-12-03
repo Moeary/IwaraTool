@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import os
 import time
 
 from ...i18n import tr
@@ -32,6 +33,7 @@ class TerminalStatesMixin:
         self._active_task_ids.discard(task_id)
         self._terminal_task_id_set.discard(task_id)
         self._task_last_activity.pop(task_id, None)
+        self._task_failed_at.pop(task_id, None)
         self._aria2_jobs.discard(task_id)
         return task
 
@@ -204,6 +206,7 @@ class TerminalStatesMixin:
             else:
                 task.status = TaskStatus.FAILED
                 task.error_msg = reason
+                self._task_failed_at[task_id] = time.monotonic()
                 self._mark_terminal_locked(task)
         if cancel_requested:
             self._cancel_task_terminal(
@@ -239,7 +242,19 @@ class TerminalStatesMixin:
                 self._download_thumbnail(task)
             if rule_payload["collect_nfo_info"]:
                 self._write_nfo(task)
-        if rule_payload["record_to_history"]:
+        if task.replace_path and not remote:
+            # An upgrade keeps the record (cover, NFO, date, path): only a better quality is written.
+            # A failing history read or write must not keep the task from finishing.
+            try:
+                if task.quality and task.quality != task.replace_quality:
+                    record = self.history.get_record(task.video_id) or {}
+                    same_file = os.path.normcase(os.path.realpath(str(record.get("file_path", "") or ""))) == \
+                        os.path.normcase(os.path.realpath(task.replace_path))
+                    if same_file:  # not renamed meanwhile
+                        self.history.update_details(task.video_id, {"quality": task.quality})
+            except Exception:
+                logger.exception("Failed to record the new quality of task %s", task_id)
+        elif rule_payload["record_to_history"]:
             try:
                 self.history.upsert_downloaded(
                     {

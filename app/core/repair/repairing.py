@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 from typing import Any, Callable
 
@@ -15,6 +16,8 @@ from .. import site as sites
 
 class RepairingMixin:
     """Repair scanned files: rename / move them and add cover, NFO and history."""
+    _library_files_lock = threading.RLock()  # the manager sets its own (manager.py)
+
 
     @pin_language
     def repair_folder_files(
@@ -120,8 +123,17 @@ class RepairingMixin:
         # Use the batch plan, including the exact paths shown by the preview.
         target_path = str(item.get("target_path", "") or path)
 
-        if not self._apply_repair_rename(task, path, target_path, cached_meta, options, result):
-            return result
+        # The move and the record's new path together, never in the middle of an upgrade's swap
+        # (download/transfer.py); covers and NFO are fetched afterwards, outside the lock.
+        with self._library_files_lock:
+            if not self._apply_repair_rename(task, path, target_path, cached_meta, options, result):
+                return result
+            if result.get("renamed"):
+                existing = self.history.get_record(video_id) if video_id else None
+                if existing and self._repair_normalize_path(existing.get("file_path", "")) == self._repair_normalize_path(path):
+                    self.history.update_file_paths(
+                        video_id, file_path=task.file_path,
+                        thumbnail_path=task.thumbnail_path or str(existing.get("thumbnail_path", "") or ""))
         result["file_path"] = task.file_path
 
         # A folder repair is metadata-only for the media file itself. Existing

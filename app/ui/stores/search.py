@@ -53,6 +53,7 @@ class SearchState:
     history: list[dict[str, str]] = field(default_factory=list)
     post_filter: PostFilter = field(default_factory=PostFilter)
     suggestions: list[tuple[str, str, str]] = field(default_factory=list)  # (tag key, label, tooltip)
+    options_open: bool = True  # scope / sort / filter row under the query bar
 
 
 class SearchStore:
@@ -293,6 +294,16 @@ class SearchStore:
         self.shell.page.run_task(self.refresh_statuses)
         if result.videos and resolution_mode() == "eager":
             self.shell.page.run_task(self._resolve_oreno, list(result.videos), generation, token)
+
+    def notice_text(self) -> str:
+        """The status worth a line of its own: failures and slow steps, not counts or "Searching…"."""
+        status = self.state.status
+        if not status or status in (self.found_text(), options.searching_text()):
+            return ""
+        return status
+
+    def set_options_open(self, open_: bool) -> None:
+        self.state.options_open = bool(open_)
 
     def found_text(self) -> str:
         return options.found_text(

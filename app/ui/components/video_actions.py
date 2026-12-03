@@ -17,6 +17,7 @@ from ...core.download.locations import FileLocation
 from ...core.playback import video_player
 from ...core.rules import page_rule_id
 from ...core.search.models import SearchVideo
+from ...core.download.quality_upgrade import BEST_QUALITY, quality_rank
 from ...presentation.media import detail_info
 from ...presentation.media import video_actions as va
 from ...presentation.media.cards import KIND_IMAGE, CardView
@@ -40,6 +41,7 @@ _ICONS = {
     va.COPY_LINK: AppIcon.LINK,
     va.AUTHOR_PAGE: AppIcon.AUTHOR,
     va.SELECT: StateIcon.SELECT.rest,
+    va.UPGRADE: AppIcon.UPGRADE,
 }
 
 
@@ -55,6 +57,7 @@ class VideoMenu:
         on_select: Callable[[CardView], None] | None = None,
         download: bool = True,
         play_here: Callable[[CardView], None] | None = None,
+        upgrade: bool = False,
     ):
         """``play_here``: play a downloaded file in this page's own player instead of on the post's page."""
         self.shell = shell
@@ -63,6 +66,7 @@ class VideoMenu:
         self.play_here = play_here
         self.on_select = on_select
         self.download = download  # False on the library: its records are downloaded already
+        self.upgrade = upgrade  # the library: download a lower-quality file again in a better one
 
     @property
     def manager(self):
@@ -81,7 +85,7 @@ class VideoMenu:
         if history_id and not image:
             location = await asyncio.to_thread(va.record_location, self.manager, history_id)
         url = detail_info.page_url(self._kind(card), history_id) if history_id else str(video.source_url or "")
-        return va.video_actions(
+        actions = va.video_actions(
             location,
             url=url,
             detail=bool(history_id),
@@ -92,6 +96,12 @@ class VideoMenu:
             open_folder=self.shell.caps.open_folder,
             external_default=self._external_default(location),
         )
+        if self.upgrade and history_id and not image and location.local_path and not location.is_remote:
+            record = await asyncio.to_thread(self.manager.history.get_record, history_id) or {}
+            quality = str(record.get("quality", "") or "")
+            if quality_rank(quality) < quality_rank(BEST_QUALITY):
+                actions.append(va.VideoAction(va.UPGRADE, va.upgrade_label(quality), va.GROUP_DOWNLOAD))
+        return actions
 
     def _external_default(self, location) -> bool | None:
         """Where Settings plays this downloaded file; None where no choice is offered."""
@@ -161,6 +171,9 @@ class VideoMenu:
             shell.open(routes.route(routes.AUTHOR, action.value))
         elif action.id == va.SELECT and self.on_select is not None:
             self.on_select(card)
+        elif action.id == va.UPGRADE and card.history_id:
+            summary = await asyncio.to_thread(self.manager.upgrade_quality, [card.history_id], force=True)
+            notice(page, *va.upgrade_notice(summary))
 
 
 def menu_items(actions: list[va.VideoAction], on_pick: Callable[[va.VideoAction], None]) -> list[ft.PopupMenuItem]:

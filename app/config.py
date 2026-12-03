@@ -60,6 +60,7 @@ class AppConfig:
         # Failed tasks whose error looks transient are re-queued once the queue is idle.
         "auto_retry_failed_enabled": False,
         "auto_retry_failed_max_attempts": 3,
+        "auto_retry_failed_immediately": False,  # do not wait for the queue to empty
         "auto_retry_failed_retry_keywords": "",  # always retry errors containing these
         "auto_retry_failed_skip_keywords": "",  # never retry errors containing these
         "api_proxy_enabled": False,
@@ -143,7 +144,10 @@ class AppConfig:
         "shortcut_overrides": "{}",  # JSON {action_id: "Ctrl+K"}, see ui/shortcuts/catalog
         "preview_player_mode": "system",  # system / builtin / custom
         "preview_player_command": "",  # custom player, "{file}" is the video path
-        "preview_quality": "540",  # Source / 540 / 360 for streamed previews
+        "preview_quality": "auto",  # auto (original when signed in, else 540) / Source / 540 / 360 for streaming
+        "playback_resume_enabled": True,  # continue a video where the built-in player stopped
+        "playback_background_enabled": False,  # Android: keep playing after leaving the app or locking the screen
+        "playback_auto_pip_enabled": True,  # Android: leaving the app during playback shrinks the video to a window
         "iwara_site": "tv",  # tv / ai: the site browsing follows, see core/site
         "ffmpeg_path": "",  # empty: find ffmpeg on PATH / usual install folders, see core/tools/ffmpeg
     }
@@ -334,6 +338,8 @@ class AppConfig:
     @auto_retry_failed_max_attempts.setter
     def auto_retry_failed_max_attempts(self, v: int):
         self._set("auto_retry_failed_max_attempts", max(1, min(20, int(v))))
+
+    auto_retry_failed_immediately = _Setting()
 
     auto_retry_failed_retry_keywords = _Setting()
 
@@ -631,6 +637,9 @@ class AppConfig:
     preview_player_mode = _Setting()
     preview_player_command = _Setting()
     preview_quality = _Setting()
+    playback_resume_enabled = _Setting()
+    playback_background_enabled = _Setting()
+    playback_auto_pip_enabled = _Setting()
     ffmpeg_path = _Setting()
     iwara_site = _Setting()
 

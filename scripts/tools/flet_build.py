@@ -1,4 +1,9 @@
-"""Flet's pinned build command with the native video gesture callbacks wired in."""
+"""Flet's pinned build command with the player's native additions wired in.
+
+* the mobile gesture callbacks (``player_gestures.dart``);
+* Android picture-in-picture, background playback and portrait fullscreen
+  (``player_android.dart`` and the Kotlin files in ``android/``).
+"""
 
 from __future__ import annotations
 
@@ -10,6 +15,16 @@ from pathlib import Path
 from flet_cli.commands.build import Command
 
 _DART = Path(__file__).with_name("player_gestures.dart")
+_ANDROID_DART = Path(__file__).with_name("player_android.dart")
+_KOTLIN = Path(__file__).with_name("android")
+_FLET_ACTIVITY = "class MainActivity : FlutterFragmentActivity()"
+_PIP_ATTRIBUTE = 'android:supportsPictureInPicture="true"'
+
+
+def _replace_once(text: str, old: str, new: str, what: str) -> str:
+    if text.count(old) != 1:
+        raise SystemExit(f"The pinned {what} changed near {old!r}; review the player integration")
+    return text.replace(old, new)
 
 
 def wire_player_gestures(extension: Path) -> None:
@@ -68,10 +83,70 @@ Widget wrapVideoControlsTheme(Widget child, dynamic value, ThemeData theme,
     source_path.write_text(source, encoding="utf-8")
 
 
+def wire_player_android(extension: Path) -> None:
+    """Picture-in-picture, background playback and portrait fullscreen in flet-video (after the gestures)."""
+    source_path = extension / "lib" / "src" / "video.dart"
+    source = source_path.read_text(encoding="utf-8")
+    if "PlayerSession? _android;" in source:
+        return
+    for old, new in (
+        ("import 'player_gestures.dart';", "import 'player_android.dart';\nimport 'player_gestures.dart';"),
+        ("  late PlayerGestures _gestures;", "  late PlayerGestures _gestures;\n  PlayerSession? _android;"),
+        ("""    _controller =
+        VideoController(_player, configuration: videoControllerConfiguration);""",
+         """    _controller =
+        VideoController(_player, configuration: videoControllerConfiguration);
+    _android = PlayerAndroid.supported
+        ? PlayerAndroid.instance.attach(_player, _controller)
+        : null;"""),
+        ("    unawaited(_gestures.dispose());", "    _android?.dispose();\n    _android = null;\n    unawaited(_gestures.dispose());"),
+        ("    await defaultEnterNativeFullscreen();", "    await enterPlayerFullscreen(_player);"),
+        ("""      default:
+        throw Exception("Unknown Video method: $name");""",
+         """      case "enter_picture_in_picture":
+        return await _android?.enterPictureInPicture() ?? false;
+      default:
+        throw Exception("Unknown Video method: $name");"""),
+        ("Theme.of(context), _gestures.bind);",
+         "Theme.of(context), _gestures.bind);\n    _android?.configure(widget.control, context);"),
+    ):
+        source = _replace_once(source, old, new, "flet-video source")
+    shutil.copyfile(_ANDROID_DART, source_path.with_name(_ANDROID_DART.name))
+    source_path.write_text(source, encoding="utf-8")
+
+
+def install_android_playback(android: Path) -> None:
+    """The player's MainActivity, bridge and service, and picture-in-picture on the activity."""
+    activities = sorted((android / "app" / "src" / "main" / "kotlin").rglob("MainActivity.kt"))
+    if len(activities) != 1:
+        raise SystemExit(f"Expected one MainActivity.kt in {android}, found {len(activities)}")
+    activity = activities[0]
+    current = activity.read_text(encoding="utf-8")
+    package = re.search(r"^package\s+([\w.]+)", current, re.M)
+    if package is None or (_FLET_ACTIVITY not in current and "PlaybackBridge(this)" not in current):
+        raise SystemExit(f"Flet's MainActivity changed ({activity}); review the player integration")
+    for kotlin in sorted(_KOTLIN.glob("*.kt")):
+        text = kotlin.read_text(encoding="utf-8").replace("__PACKAGE__", package.group(1))
+        activity.with_name(kotlin.name).write_text(text, encoding="utf-8")
+
+    manifest_path = android / "app" / "src" / "main" / "AndroidManifest.xml"
+    manifest = manifest_path.read_text(encoding="utf-8")
+    if _PIP_ATTRIBUTE not in manifest:
+        manifest = _replace_once(manifest, 'android:name=".MainActivity"',
+                                 f'android:name=".MainActivity"\n            {_PIP_ATTRIBUTE}', "Flet Android manifest")
+        manifest_path.write_text(manifest, encoding="utf-8")
+
+
 class IwaraBuild(Command):
     def register_flutter_extensions(self) -> None:
         super().register_flutter_extensions()
         wire_player_gestures(self.flutter_packages_dir / "flet_video")
+        wire_player_android(self.flutter_packages_dir / "flet_video")
+
+    def copy_android_resources(self) -> None:
+        super().copy_android_resources()
+        if self.package_platform == "Android":
+            install_android_playback(self.flutter_dir / "android")
 
 
 if __name__ == "__main__":

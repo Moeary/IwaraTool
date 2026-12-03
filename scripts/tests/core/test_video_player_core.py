@@ -220,27 +220,29 @@ class StreamProxyTests(unittest.TestCase):
 class _FakeAPI:
     token = "tok"
 
-    def __init__(self, info=None, url="https://files.example/v.mp4", error=""):
-        self.info, self.url, self.error = info, url, error
-        self.quality_asked = None
+    def __init__(self, info=None, url="https://files.example/v.mp4", error="", names=("Source", "540", "360"), token="tok"):
+        self.info, self.url, self.error, self.names, self.token = info, url, error, names, token
 
     def get_video_info(self, video_id):
         return (self.info, "") if self.info else (None, "no such video")
 
-    def get_download_info(self, info, quality):
-        self.quality_asked = quality
-        return (self.url, "540", "") if self.url else (None, None, self.error or "nothing")
+    def get_stream_sources(self, info):
+        if not self.url:
+            return [], self.error or "nothing"
+        return [(name, f"{self.url}?q={name}") for name in self.names], ""
 
 
 class PreviewStreamTests(unittest.TestCase):
     def tearDown(self):
         preview_stream.shutdown_proxy()
 
-    def test_open_stream_returns_loopback_url_and_title(self):
-        api = _FakeAPI(info={"title": "Hello"})
-        stream = preview_stream.open_stream(api, "abc", "360")
+    def test_open_stream_returns_loopback_url_title_and_offered_qualities(self):
+        api = _FakeAPI(info={"title": "Hello"}, names=("540", "360"))
+        stream = preview_stream.open_stream(api, "abc", "Source")
         self.assertTrue(stream.url.startswith("http://127.0.0.1:"))
-        self.assertEqual((stream.title, stream.quality, api.quality_asked), ("Hello", "540", "360"))
+        self.assertEqual((stream.title, stream.quality, stream.qualities), ("Hello", "540", ("540", "360")))
+        source = preview_stream.get_proxy().source_for("/" + stream.url.split("/", 3)[3])
+        self.assertTrue(source.url.endswith("q=540"))
 
     def test_errors_surface_as_preview_error(self):
         with self.assertRaises(preview_stream.PreviewError) as ctx:
@@ -249,11 +251,25 @@ class PreviewStreamTests(unittest.TestCase):
         with self.assertRaises(preview_stream.PreviewError):
             preview_stream.open_stream(_FakeAPI(info={"title": "x"}, url=None, error="private"), "abc")
 
+    def test_original_quality_needs_an_account(self):
+        signed_out = _FakeAPI(info={"title": "x"}, token="")
+        stream = preview_stream.open_stream(signed_out, "abc", "Source")
+        self.assertEqual((stream.quality, stream.qualities), ("540", ("540", "360")))
+        self.assertEqual(preview_stream.open_stream(_FakeAPI(info={"title": "x"}), "abc", "auto").quality, "Source")
+        self.assertEqual(preview_stream.open_stream(signed_out, "abc", "auto").quality, "540")
+        self.assertEqual(preview_stream.open_stream(signed_out, "abc", "360").quality, "360")
+
+    def test_missing_quality_falls_back_downwards_then_to_the_best_left(self):
+        offered = [("540", "a"), ("360", "b")]
+        self.assertEqual(preview_stream.pick_quality(offered, "Source", True), ("540", "a"))
+        self.assertEqual(preview_stream.pick_quality([("Source", "s")], "360", True), ("Source", "s"))
+        self.assertIsNone(preview_stream.pick_quality([("Source", "s")], "540", False))
+
     def test_quality_setting_is_validated(self):
         saved = app_config.preview_quality
         try:
             app_config.preview_quality = "bogus"
-            self.assertEqual(preview_stream.preview_quality(), "540")
+            self.assertEqual(preview_stream.preview_quality(), "auto")
             app_config.preview_quality = "Source"
             self.assertEqual(preview_stream.preview_quality(), "Source")
         finally:

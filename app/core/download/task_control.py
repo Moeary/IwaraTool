@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import os
+import threading
+import time
+
 from ...config import app_config
 from ...i18n import tr
 from ...signal_bus import signal_bus
 from .manager_state import (
+    AUTO_RETRY_BACKOFF_SECONDS as _AUTO_RETRY_BACKOFF_SECONDS,
     CANCEL_ORIGIN_AUTO_STALL as _CANCEL_ORIGIN_AUTO_STALL,
     CANCEL_ORIGIN_MANUAL as _CANCEL_ORIGIN_MANUAL,
     STALL_AUTO_RESTORE_LIMIT as _STALL_AUTO_RESTORE_LIMIT,
@@ -17,6 +22,8 @@ from .retry_policy import should_auto_retry
 
 class TaskControlMixin:
     """User commands on queued tasks: priority, retry, restore, cancel, remove, clear."""
+    _library_files_lock = threading.RLock()  # the manager sets its own (manager.py)
+
 
     def get_tasks(self) -> list[DownloadTask]:
         with self._lock:
@@ -70,6 +77,12 @@ class TaskControlMixin:
                 self._manual_retry_claims.discard(task_id)
 
     def _retry_claimed_task(self, task_id: str, temp_title: str, temp_file_path: str):
+        if not self._retarget_upgrade(task_id):
+            self._refuse_upgrade_retry(task_id)
+            return
+        task = self._tasks.get(task_id)
+        if task is not None and task.replace_path:
+            temp_file_path = task.file_path  # the file's current place, not the stale one
         _, cleanup_failed = self._log_retry_temp_cleanup(temp_title, temp_file_path)
         if cleanup_failed:
             signal_bus.task_error.emit(
@@ -106,6 +119,44 @@ class TaskControlMixin:
         signal_bus.task_status_changed.emit(task_id, TaskStatus.QUEUED_META.value)
         self._schedule_task_persist()
         self._try_activate()
+
+    def _retarget_upgrade(self, task_id: str) -> bool:
+        """An upgrade retried after its file moved upgrades the file where the library keeps it now.
+
+        False when the library's file cannot be found: the retry would only be refused again.
+        """
+        task = self._tasks.get(task_id)
+        if task is None or not task.replace_path:
+            return True
+        with self._library_files_lock:  # not in the middle of a library rename or repair move
+            try:
+                record = self.history.get_record(task.video_id) or {}
+            except Exception:
+                return False
+            path = str(record.get("file_path", "") or "")
+            if not path or not os.path.isfile(path):
+                return False
+            with self._lock:
+                task.replace_path = task.file_path = path
+                task.filename = os.path.basename(path)
+                task.replace_quality = str(record.get("quality", "") or "")
+        return True
+
+    def _refuse_upgrade_retry(self, task_id: str) -> None:
+        """The task stays failed and its row says why (the row shows ``error_msg``)."""
+        text = self._upgrade_target_lost_text()
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is not None:
+                task.error_msg = text
+        signal_bus.task_error.emit(task_id, text)
+        self._schedule_task_persist()
+
+    @staticmethod
+    def _upgrade_target_lost_text() -> str:
+        return tr("The library's copy of this video cannot be found, so it cannot be upgraded; relocate it first",
+                  "资料库中找不到这个视频的文件，无法升级；请先重新定位文件",
+                  "ライブラリにこの動画のファイルが見つからないためアップグレードできません。先に場所を指定してください")
 
     def restore_cancelled_task(self, task_id: str) -> bool:
         """Put a cancelled task back into the queue without deleting temp data."""
@@ -184,6 +235,10 @@ class TaskControlMixin:
         * failed tasks whose error looks transient (``auto_retry_failed_enabled``),
           at most ``auto_retry_failed_max_attempts`` times each.
 
+        With ``auto_retry_failed_immediately`` failed tasks do not wait for the
+        queue to empty, only for the back-off since their failure
+        (``AUTO_RETRY_BACKOFF_SECONDS``; issue #30).
+
         Both keep the partial file so the download resumes.  Counters reset when
         the user retries or restores the task by hand.  Nothing happens before
         :meth:`start`, while the startup sign-in is still running, or during
@@ -193,19 +248,21 @@ class TaskControlMixin:
         retry_failed = retry_failed and bool(app_config.auto_retry_failed_enabled)
         if not (restore_stalled or retry_failed):
             return 0, 0
+        immediate = retry_failed and bool(app_config.auto_retry_failed_immediately)
         max_attempts = app_config.auto_retry_failed_max_attempts
         retry_keywords = app_config.auto_retry_failed_retry_keywords
         skip_keywords = app_config.auto_retry_failed_skip_keywords
         restored: list[str] = []
         retried: list[tuple[str, str, int]] = []
+        now = time.monotonic()
         with self._lock:
-            if (
-                not self._started
-                or self._shutting_down
-                or self._login_pending
-                or not self._queue_idle_locked()
-            ):
+            if not self._started or self._shutting_down or self._login_pending:
                 return 0, 0
+            idle = self._queue_idle_locked()
+            if not idle:
+                if not immediate:
+                    return 0, 0
+                restore_stalled = False  # stalled tasks still wait for an idle queue
             for task in list(self._tasks.values()):
                 if not self._auto_requeue_candidate_locked(task):
                     continue
@@ -224,6 +281,7 @@ class TaskControlMixin:
                     and task.status == TaskStatus.FAILED
                     and task.auto_retry_count < max_attempts
                     and should_auto_retry(task.error_msg, retry_keywords=retry_keywords, skip_keywords=skip_keywords)
+                    and (not immediate or self._retry_backoff_over_locked(task, now))
                 ):
                     attempt = task.auto_retry_count + 1
                     self._restore_cancelled_task_locked(task)
@@ -252,6 +310,14 @@ class TaskControlMixin:
             self._schedule_task_persist()
             self._try_activate()
         return len(restored), len(retried)
+
+    def _retry_backoff_over_locked(self, task: DownloadTask, now: float) -> bool:
+        """The back-off since the task's last failure has passed (unknown failure time: it has)."""
+        failed_at = self._task_failed_at.get(task.task_id)
+        if failed_at is None:
+            return True
+        step = min(task.auto_retry_count, len(_AUTO_RETRY_BACKOFF_SECONDS) - 1)
+        return now - failed_at >= _AUTO_RETRY_BACKOFF_SECONDS[step]
 
     def _restore_cancelled_tasks(self, *, origin_filter: str = "") -> int:
         """Put cancelled tasks back into the queue, optionally filtered by origin."""
@@ -314,6 +380,13 @@ class TaskControlMixin:
         to_complete: list[str] = []
 
         for task in failed_tasks:
+            if task.replace_path:
+                # An upgrade is never "already downloaded": it re-checks where the library's file is.
+                if self._retarget_upgrade(task.task_id):
+                    to_retry.append((task.task_id, task.file_path, task.title or task.video_id))
+                else:
+                    self._refuse_upgrade_retry(task.task_id)
+                continue
             if exclude_downloaded and self._find_existing_local_file(task.video_id):
                 to_complete.append(task.task_id)
                 continue

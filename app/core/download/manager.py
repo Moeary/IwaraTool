@@ -49,6 +49,7 @@ from .diagnosis import DownloadDiagnosisMixin
 from .enqueueing import EnqueueingMixin
 from .listing_preview import ListingPreviewMixin
 from .staging import StagingMixin
+from .quality_upgrade import QualityUpgradeMixin
 from .history_actions import HistoryActionsMixin
 from .session import SessionMixin
 from .task_control import TaskControlMixin
@@ -65,6 +66,7 @@ class DownloadManager(
     UrlIntakeMixin,
     ListingPreviewMixin,
     StagingMixin,
+    QualityUpgradeMixin,
     DownloadDiagnosisMixin,
     EnqueueingMixin,
     DownloadRuntimeMixin,
@@ -99,6 +101,10 @@ class DownloadManager(
         self._terminal_task_ids: deque[str] = deque()
         self._terminal_task_id_set: set[str] = set()
         self._lock = threading.Lock()
+        # An upgrade's last check and swap, the library's rename / relocate and one repair item's
+        # move + record update run one at a time, so a swap never lands on a path just moved.
+        # Taken before _lock, never inside it.
+        self._library_files_lock = threading.RLock()
         self._api_lock = threading.RLock()
         # Short lock for token/proxy writes. _api_lock is held across network
         # requests, so UI-thread readers must never wait on it; readers take a
@@ -113,6 +119,8 @@ class DownloadManager(
         self._terminal_events_since_gc = 0
         self._last_gc_at = 0.0
         self._task_last_activity: dict[str, float] = {}
+        # When each task last failed (monotonic), for the back-off of an immediate retry.
+        self._task_failed_at: dict[str, float] = {}
         # Resolve / download jobs submitted per task and not yet returned.  A task
         # is only re-queued automatically once its previous job has exited.
         self._task_workers: dict[str, int] = {}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 
 from ...config import app_config
@@ -31,6 +32,8 @@ logger = get_logger(__name__)
 
 class TransferMixin(SegmentedTransferMixin):
     """Transfer a resolved task's file with the built-in downloader (or hand it to aria2)."""
+    _library_files_lock = threading.RLock()  # the manager sets its own (manager.py)
+
 
     def _download_task(self, task_id: str):
         with self._lock:
@@ -407,7 +410,71 @@ class TransferMixin(SegmentedTransferMixin):
         remove_resume_meta(temp_path)
         return True
 
+    def _upgrade_target_moved(self, task_id: str, final_path: str) -> str:
+        """For an upgrade, where the library now keeps the video if not at ``final_path``; else ""."""
+        task = self._tasks.get(task_id)
+        if task is None or not task.replace_path:
+            return ""
+        try:
+            record = self.history.get_record(task.video_id) or {}
+        except Exception as exc:
+            return f"history unreadable: {exc}"
+        current = str(record.get("file_path", "") or "")
+
+        def same(a: str, b: str) -> bool:
+            return bool(a and b) and os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+        if not same(current, final_path) or not same(task.replace_path, final_path):
+            return current or tr("no longer in the library", "已不在资料库中", "ライブラリにありません")
+        if not os.path.isfile(final_path):
+            return tr("the file is gone", "文件已不存在", "ファイルがありません")
+        return ""
+
     def _finalize_temp_file(self, task_id: str, temp_path: str, final_path: str) -> bool:
+        task = self._tasks.get(task_id)
+        if task is not None and task.replace_path:
+            with self._library_files_lock:
+                done = self._finalize_temp_file_now(task_id, temp_path, final_path)
+                if done and task.quality and task.quality != task.replace_quality:
+                    # Recorded before a waiting rename can move the new file (_complete_task checks the path).
+                    try:
+                        self.history.update_details(task.video_id, {"quality": task.quality})
+                    except Exception:
+                        logger.exception("Failed to record the new quality of task %s", task_id)
+                return done
+        return self._finalize_temp_file_now(task_id, temp_path, final_path)
+
+    def _keep_upgrade_download(self, task_id: str, temp_path: str, final_path: str) -> str:
+        """Move a finished upgrade download out of the ``_temp`` name (a retry clears those) beside the old path.
+
+        Never over an existing file; ``temp_path`` when no name could be used.
+        """
+        from ..repair.file_moves import RepairFileMovesMixin
+
+        task = self._tasks.get(task_id)
+        folder, (stem, ext) = os.path.dirname(final_path), os.path.splitext(final_path)
+        label = (task.quality if task is not None else "") or "upgrade"
+        video_id = (task.video_id if task is not None else "") or "video"
+        names = [f"{stem} ({label}){ext}", *(f"{stem} ({label} {n}){ext}" for n in range(2, 10)),
+                 *(os.path.join(folder, f"{video_id}_{label}_{n}{ext}") for n in range(1, 10))]  # short names last
+        for target in names:
+            if os.path.lexists(target):
+                continue
+            try:
+                RepairFileMovesMixin._move_repair_file(temp_path, target)
+            except OSError:
+                continue
+            remove_resume_meta(temp_path)
+            if os.path.exists(f"{temp_path}.aria2"):
+                try:
+                    os.remove(f"{temp_path}.aria2")
+                except OSError:
+                    pass
+            return target
+        logger.warning("Could not keep the upgrade download %s under another name", temp_path)
+        return temp_path
+
+    def _finalize_temp_file_now(self, task_id: str, temp_path: str, final_path: str) -> bool:
         if self._is_cancel_requested(task_id):
             self._cancel_task_terminal(
                 task_id,
@@ -423,6 +490,19 @@ class TransferMixin(SegmentedTransferMixin):
                     "一時ファイルが存在しないため確定できません",
                 ),
             )
+            return False
+        moved = self._upgrade_target_moved(task_id, final_path)
+        if moved:
+            # The repair center or the library moved / renamed the old file meanwhile: writing to the
+            # old path would leave an unrecorded copy or overwrite whatever took its place.
+            kept = self._keep_upgrade_download(task_id, temp_path, final_path)
+            self._fail_task(task_id, tr(
+                f"The original file was moved or renamed during the upgrade ({moved}); it was not replaced. "
+                f"The new download is kept at {kept}; retrying upgrades the file where the library has it now",
+                f"升级期间原文件已被移动或重命名（{moved}），未替换；新下载保留在 {kept}。重试会升级资料库当前记录的文件",
+                f"アップグレード中に元のファイルが移動または名前変更されたため（{moved}）置き換えていません。"
+                f"新しいダウンロードは {kept} に残しています。再試行するとライブラリの現在のファイルをアップグレードします",
+            ))
             return False
         size = os.path.getsize(temp_path)
         if size <= 0:

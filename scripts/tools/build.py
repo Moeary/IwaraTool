@@ -107,6 +107,15 @@ extract_packages = ["cloudscraper"]
 "android.permission.MANAGE_EXTERNAL_STORAGE" = true
 "android.permission.READ_EXTERNAL_STORAGE" = {{ maxSdkVersion = "32" }}
 "android.permission.WRITE_EXTERNAL_STORAGE" = {{ maxSdkVersion = "29" }}
+# Background playback: a media playback service with a pause / stop notification
+# (scripts/tools/android/PlaybackService.kt, wired in by scripts/tools/flet_build.py).
+"android.permission.FOREGROUND_SERVICE" = true
+"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" = true
+"android.permission.POST_NOTIFICATIONS" = true
+
+[tool.flet.android.service.".PlaybackService"]
+exported = false
+foregroundServiceType = "mediaPlayback"
 
 # Remote videos play through the loopback stream proxy at http://127.0.0.1,
 # which Android refuses unless cleartext traffic is allowed.

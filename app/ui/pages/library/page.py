@@ -27,6 +27,8 @@ from ...stores.library import VIEW_COVER, VIEW_LIST, LibraryStore
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 from .filters import active_tag_row, filter_button, filter_sheet
+from .temporary import TEMP_PART, TemporaryPage
+from .temporary import title_text as temporary_title
 from .record import (
     _BADGES,
     SIDE_MIN_WIDTH,
@@ -90,6 +92,32 @@ async def clean_moved(shell, selected: bool = False) -> None:
     result = await store.clean_moved(ids)
     notice(page, "success", *(lib.cleaned_selected_notice(int(result.get("removed", 0) or 0)) if selected
                                else lib.synced_notice(result)))
+
+
+async def upgrade_quality(shell, video_ids: list[str] | None = None) -> None:
+    """Download again in a higher quality: the chosen records, or every one below the source quality."""
+    import asyncio
+
+    from ....presentation.media import video_actions as va
+
+    manager = shell.library.manager
+    page = shell.page
+    if video_ids is None:
+        video_ids = await asyncio.to_thread(manager.upgradable_ids)
+        if not video_ids:
+            notice(page, "info", tr("Every file is in source quality", "所有文件都已是原画", "すべて元画質です"))
+            return
+        if not await confirm(page, va.upgrade_label(),
+                             tr(f"Download {len(video_ids)} lower-quality video(s) again in the best quality?",
+                                f"以最高画质重新下载 {len(video_ids)} 个低画质视频？",
+                                f"低画質の {len(video_ids)} 件を最高画質で再ダウンロードしますか？"),
+                             informative=tr("Each old file is replaced only when a higher quality arrives.",
+                                            "只有拿到更高画质时才替换对应的旧文件，否则保留。",
+                                            "より高い画質が得られた場合のみ元のファイルを置き換えます。"),
+                             confirm_label=tr("Download", "开始下载", "ダウンロード")):
+            return
+    summary = await asyncio.to_thread(manager.upgrade_quality, video_ids, force=True)
+    notice(page, *va.upgrade_notice(summary))
 
 
 async def export_csv(shell) -> None:
@@ -335,6 +363,11 @@ def _selection_bar(shell, store: LibraryStore) -> ft.Control | None:
                              on_click=lambda _e: shell.page.run_task(remove_records, shell, list(state.selected))),
         *([ft.OutlinedButton(content=lib.clean_selected_texts(moved)[0] + f" ({moved})", icon=AppIcon.CLEAN,
                              on_click=lambda _e: shell.page.run_task(clean_moved, shell, True))] if moved else []),
+        ft.OutlinedButton(content=tr("Higher quality", "更高画质重下", "高画質で再取得"), icon=AppIcon.UPGRADE,
+                          tooltip=tr("Download the selected videos again in a higher quality, replacing the files",
+                                     "以更高画质重新下载选中的视频，并替换原文件",
+                                     "選択した動画を高画質で再ダウンロードし、ファイルを置き換えます"),
+                          on_click=lambda _e: shell.page.run_task(upgrade_quality, shell, list(state.selected))),
         ft.OutlinedButton(content=lib.watched_texts(False), icon=AppIcon.WATCHED,
                           on_click=lambda _e: shell.page.run_task(toggle_watched, shell, list(state.selected), True)),
         ft.TextButton(content=lib.watched_texts(True),
@@ -372,9 +405,17 @@ def LibraryOverview():
     menu = ft.PopupMenuButton(icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=[
         ft.PopupMenuItem(content=lib.clean_moved_text(), icon=AppIcon.CLEAN, on_click=lambda _e: shell.page.run_task(clean_moved, shell)),
         ft.PopupMenuItem(content=lib.export_csv_text(), icon=AppIcon.EXPORT, on_click=lambda _e: shell.page.run_task(export_csv, shell)),
+        ft.PopupMenuItem(content=tr("Download all lower-quality videos again", "重新下载全部低画质视频", "低画質の動画をすべて再取得"),
+                         icon=AppIcon.UPGRADE, on_click=lambda _e: shell.page.run_task(upgrade_quality, shell)),
     ])
     refresh = ft.IconButton(icon=AppIcon.REFRESH, tooltip=lib.reload_tooltip(), disabled=state.loading,
                             on_click=lambda _e: shell.page.run_task(store.load))
+    # Search and video-page downloads use the temporary rule and keep no history row: list them on their own page.
+    temporary = (ft.IconButton(icon=AppIcon.TEMPORARY, tooltip=temporary_title(),
+                               on_click=lambda _e: shell.open(routes.route(routes.LIBRARY, TEMP_PART)))
+                 if compact else
+                 ft.TextButton(content=temporary_title(), icon=AppIcon.TEMPORARY,
+                               on_click=lambda _e: shell.open(routes.route(routes.LIBRARY, TEMP_PART))))
     title = routes.label(routes.LIBRARY)
     side = view.content_width >= SIDE_MIN_WIDTH
     author_pane = state.scope == lib.SCOPE_AUTHOR and view.two_pane
@@ -447,7 +488,8 @@ def LibraryOverview():
     content = ft.Column(expand=True, spacing=Space.SM, controls=[
         *top, ft.Row(expand=True, spacing=Space.LG, vertical_alignment=ft.CrossAxisAlignment.STRETCH, controls=row),
     ])
-    return PageFrame(title=title, body=ft.Stack(expand=True, controls=[content, CoverViewer()]), actions=[refresh, menu])
+    return PageFrame(title=title, body=ft.Stack(expand=True, controls=[content, CoverViewer()]),
+                     actions=[temporary, refresh, menu])
 
 
 @ft.component
@@ -469,6 +511,8 @@ def LibraryPage(destination: str, path: str):
     # Leaving the library stops its player (and closes the cover viewer) instead of resuming on return.
     ft.use_effect(lambda: None, [], cleanup=lambda: (shell.library.stop(), shell.library.view_cover("")))
     route = routes.parse(path)
+    if route.parts and route.parts[0] == TEMP_PART:
+        return TemporaryPage(key="temporary")
     if route.parts:
         video_id = route.parts[0]
         if shell.state.layout.content_width >= SIDE_MIN_WIDTH:

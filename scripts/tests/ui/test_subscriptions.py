@@ -80,6 +80,20 @@ class SubscriptionStoreTests(unittest.TestCase):
         self.assertEqual(len(store.recent[1]), 3)
         self.assertEqual(store.state.selected_source, 1)
 
+    def test_read_failure_is_an_error_not_an_empty_list(self):
+        store, manager, _staged = self.make()
+        asyncio.run(store.load())
+        manager.get_subscription_sources = mock.Mock(side_effect=RuntimeError("database is locked"))
+        with mock.patch("app.ui.stores.subscriptions.logger") as log:
+            asyncio.run(store.load())
+        log.exception.assert_called_once()
+        self.assertIn("database is locked", store.state.error)
+        self.assertFalse(store.state.loading)
+        self.assertEqual([s["id"] for s in store.sources], [1, 2])  # what was shown stays
+        manager.get_subscription_sources = lambda: list(manager.sources)
+        asyncio.run(store.load())
+        self.assertEqual(store.state.error, "")
+
     def test_query_and_sort(self):
         store, _manager, _staged = self.make()
         asyncio.run(store.load())
