@@ -456,7 +456,7 @@ class DownloadHistory:
                     return [r[0] for r in rows]
 
     def recorded_file_paths(self) -> set[str]:
-        """Every file a library record points at, as ``normcase(abspath(...))``."""
+        """Every file a library record points at, as ``normcase(realpath(...))`` (links resolved)."""
         def read() -> list:
             with closing(_sqlite_connect(self._db_path)) as conn:
                 return conn.execute("SELECT file_path FROM downloaded WHERE file_path <> ''").fetchall()
@@ -470,7 +470,7 @@ class DownloadHistory:
                     raise
                 self._ensure_db_ready()
                 rows = read()
-        return {os.path.normcase(os.path.abspath(str(r[0]))) for r in rows if r[0]}
+        return {os.path.normcase(os.path.realpath(str(r[0]))) for r in rows if r[0]}
 
     # Fields the library may correct by hand (its "Edit details"); paths change through update_file_paths.
     EDITABLE_COLUMNS = ("title", "author", "quality", "published_at")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import os
 import time
 
 from ...i18n import tr
@@ -243,7 +244,10 @@ class TerminalStatesMixin:
                 self._write_nfo(task)
         if task.replace_path and not remote:
             # An upgrade keeps the record (cover, NFO, date, path): only a better quality is written.
-            if task.quality and task.quality != task.replace_quality:
+            record = self.history.get_record(task.video_id) or {}
+            same_file = os.path.normcase(os.path.realpath(str(record.get("file_path", "") or ""))) == \
+                os.path.normcase(os.path.realpath(task.replace_path))
+            if task.quality and task.quality != task.replace_quality and same_file:  # not renamed meanwhile
                 try:
                     self.history.update_details(task.video_id, {"quality": task.quality})
                 except Exception:

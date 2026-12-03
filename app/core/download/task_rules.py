@@ -111,7 +111,7 @@ class TaskRulesMixin:
                     if ext.lower() not in _VIDEO_EXTENSIONS or name.endswith("_temp" + ext):
                         continue
                     full = os.path.join(dirpath, name)
-                    if os.path.normcase(os.path.abspath(full)) in recorded:
+                    if os.path.normcase(os.path.realpath(full)) in recorded:
                         continue
                     try:
                         info = os.stat(full)
@@ -134,7 +134,8 @@ class TaskRulesMixin:
         deleted, errors, ids = 0, [], []
         for path in map(str, paths):
             full = os.path.normcase(os.path.abspath(path))
-            if not any(full.startswith(folder + os.sep) for folder in folders) or full in recorded:
+            if not any(full.startswith(folder + os.sep) for folder in folders) \
+                    or os.path.normcase(os.path.realpath(path)) in recorded:
                 errors.append(f"{path}: not a temporary copy")
                 continue
             try:

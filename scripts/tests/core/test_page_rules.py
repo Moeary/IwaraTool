@@ -195,10 +195,25 @@ class TemporaryDownloadTests(_IsolatedRules):
         open(recorded, "wb").close()
         with patch.object(AppConfig, "download_dir", root), \
                 patch.object(self.manager.history, "recorded_file_paths",
-                             return_value={os.path.normcase(os.path.abspath(recorded))}):
+                             return_value={os.path.normcase(os.path.realpath(recorded))}):
             self.assertEqual(self.manager.list_temporary_copies(), [])
             deleted, errors = self.manager.delete_temporary_copies([recorded])
         self.assertEqual((deleted, len(errors)), (0, 1))
+        self.assertTrue(os.path.exists(recorded))
+
+    @unittest.skipIf(os.name == "nt", "symbolic links need extra rights on Windows")
+    def test_a_library_file_reached_through_a_linked_download_folder_is_protected(self):
+        real = os.path.join(self.root, "real")
+        os.makedirs(os.path.join(real, "temp_video"))
+        recorded = os.path.join(real, "temp_video", "Kept_keptVideo13.mp4")
+        open(recorded, "wb").close()
+        self.manager.history.upsert_downloaded({"video_id": "keptVideo13", "file_path": recorded})
+        linked = os.path.join(self.root, "linked")
+        os.symlink(real, linked)
+        with patch.object(AppConfig, "download_dir", linked):
+            self.assertEqual(self.manager.list_temporary_copies(), [])
+            deleted, _errors = self.manager.delete_temporary_copies([os.path.join(linked, "temp_video", "Kept_keptVideo13.mp4")])
+        self.assertEqual(deleted, 0)
         self.assertTrue(os.path.exists(recorded))
 
 

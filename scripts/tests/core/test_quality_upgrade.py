@@ -112,6 +112,16 @@ class QualityUpgradeTests(unittest.TestCase):
                              ("/covers/low.jpg", "kept", before["downloaded_at"]))
             self.assertEqual(record["quality"], offered)
 
+    def test_a_record_renamed_during_the_upgrade_keeps_its_quality(self):
+        self.mgr.upgrade_quality(["lowVideo01"])
+        task = self.mgr.get_task(self.mgr._task_id_by_video_id["lowvideo01"])
+        renamed = os.path.join(self._tmp, "author", "renamed.mp4")
+        os.rename(self.files["lowVideo01"], renamed)
+        self.mgr.history.update_file_paths("lowVideo01", file_path=renamed)
+        task.file_path, task.quality = self.files["lowVideo01"], "Source"
+        self.mgr._complete_task(task.task_id)
+        self.assertEqual(self.mgr.history.get_record("lowVideo01")["quality"], "360")
+
 
 if __name__ == "__main__":
     unittest.main()
