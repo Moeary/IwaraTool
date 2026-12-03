@@ -35,6 +35,7 @@ SEEK_STEP = 5000  # desktop buttons and double taps
 LONG_SEEK_STEP = 10_000  # the phone's buttons beside play
 PLAYBACK_RATES = (0.5, 0.75, 1, 1.25, 1.5, 2)
 POSITION_POLL_SECONDS = 3
+SEEK_ATTEMPTS = 3
 RELEASE_DELAY_SECONDS = 10  # the old stream stays served while the player switches quality
 
 
@@ -235,13 +236,29 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             on_complete()
 
     async def loaded(e) -> None:
-        """A file reported its length: continue where the last session (or the previous quality) stopped."""
-        start, start_at.current = start_at.current, 0
-        offer, resumed.current = resumed.current, False
+        """A file reported its length: continue where the last session (or the previous quality) stopped.
+
+        media_kit first reports a zero length while a file opens; the position waits for the real one.
+        """
+        start = start_at.current
         if not start:
             return
+        video = e.control
         try:
-            await e.control.seek(start)
+            duration = _milliseconds(await video.get_duration())
+        except Exception:
+            duration = 0
+        if duration <= 0 or start_at.current != start:
+            return
+        start_at.current = 0
+        offer, resumed.current = resumed.current, False
+        start = min(start, max(0, duration - 1000))
+        try:
+            for _attempt in range(SEEK_ATTEMPTS):  # a stream that is still buffering may ignore the first seek
+                await video.seek(start)
+                await asyncio.sleep(0.5)
+                if _milliseconds(await video.get_current_position()) >= start - 2000:
+                    break
         except Exception:
             logger.debug("Seeking to %s ms failed", start, exc_info=True)
             return
