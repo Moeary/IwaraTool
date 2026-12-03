@@ -105,7 +105,7 @@ class PlaybackService : Service() {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .addAction(
                     if (playing) {
                         button(android.R.drawable.ic_media_pause, PlaybackBridge.text("Pause", "暂停", "一時停止"), "pause", 21)
@@ -122,6 +122,24 @@ class PlaybackService : Service() {
                     ),
                 )
             open?.let { builder.setContentIntent(it) }
+            // The lock screen shows no title unless the user lets it show private content.
+            val lockScreen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, CHANNEL)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+            lockScreen
+                .setSmallIcon(if (playing) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause)
+                .setContentTitle("IwaraTool")
+                .setContentText(
+                    if (playing) {
+                        PlaybackBridge.text("Playing in the background", "正在后台播放", "バックグラウンドで再生中")
+                    } else {
+                        PlaybackBridge.text("Paused", "已暂停", "一時停止中")
+                    },
+                )
+            builder.setPublicVersion(lockScreen.build())
             return builder.build()
         }
     }

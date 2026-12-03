@@ -29,6 +29,13 @@ class PlaybackBridge(private val activity: Activity) {
     companion object {
         private const val TAG = "IwaraPlayback"
         const val EXTRA_COMMAND = "command"
+        private const val EXTRA_TOKEN = "token"
+
+        // Only this process's own PendingIntents carry it: before Android 13 a receiver
+        // registered at run time cannot be closed to other apps' broadcasts.
+        private val token = java.util.UUID.randomUUID().toString()
+
+        fun isOwn(intent: Intent): Boolean = intent.getStringExtra(EXTRA_TOKEN) == token
 
         fun action(context: Context) = "${context.packageName}.PLAYBACK"
 
@@ -37,7 +44,10 @@ class PlaybackBridge(private val activity: Activity) {
             PendingIntent.getBroadcast(
                 context,
                 code,
-                Intent(action(context)).setPackage(context.packageName).putExtra(EXTRA_COMMAND, command),
+                Intent(action(context))
+                    .setPackage(context.packageName)
+                    .putExtra(EXTRA_COMMAND, command)
+                    .putExtra(EXTRA_TOKEN, token),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
 
@@ -78,6 +88,7 @@ class PlaybackBridge(private val activity: Activity) {
         if (receiver != null) return
         val commands = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                if (!isOwn(intent)) return
                 val command = intent.getStringExtra(EXTRA_COMMAND) ?: return
                 if (command == "stop") {
                     active = false
