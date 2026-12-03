@@ -91,8 +91,8 @@ class AndroidWiringTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in kotlin.iterdir()),
                              ["MainActivity.kt", "PlaybackBridge.kt", "PlaybackService.kt"])
             for file in kotlin.iterdir():
-                self.assertTrue(file.read_text().startswith("package io.example.app\n"), file.name)
-            self.assertEqual(manifest.read_text().count('android:supportsPictureInPicture="true"'), 1)
+                self.assertTrue(file.read_text(encoding="utf-8").startswith("package io.example.app\n"), file.name)
+            self.assertEqual(manifest.read_text(encoding="utf-8").count('android:supportsPictureInPicture="true"'), 1)
 
     def test_an_unknown_activity_stops_the_build(self):
         import flet_build
