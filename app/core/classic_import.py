@@ -57,7 +57,7 @@ def _is_iwaratool_data(folder: Path) -> bool:
     if not db.is_file():
         return False
     try:
-        with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+        with closing(sqlite3.connect(f"{db.absolute().as_uri()}?mode=ro", uri=True)) as conn:
             return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'downloaded'").fetchone() is not None
     except sqlite3.Error:
         return False
@@ -132,7 +132,7 @@ def looks_unused(data_dir: str) -> bool:
     if not db.is_file():
         return True
     try:
-        with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+        with closing(sqlite3.connect(f"{db.absolute().as_uri()}?mode=ro", uri=True)) as conn:
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             for table in ("downloaded", "sources"):
                 if table in tables and conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():

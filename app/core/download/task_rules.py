@@ -135,7 +135,7 @@ class TaskRulesMixin:
         for path in map(str, paths):
             full = os.path.normcase(os.path.abspath(path))
             if not any(full.startswith(folder + os.sep) for folder in folders) \
-                    or os.path.normcase(os.path.realpath(path)) in recorded:
+                    or full in recorded or os.path.normcase(os.path.realpath(path)) in recorded:
                 errors.append(f"{path}: not a temporary copy")
                 continue
             try:

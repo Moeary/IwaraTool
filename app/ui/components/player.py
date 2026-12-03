@@ -255,11 +255,13 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         start = min(start, max(0, duration - 1000))
         try:
             for _attempt in range(SEEK_ATTEMPTS):  # a stream that is still buffering may ignore the first seek
+                before = _milliseconds(await video.get_current_position())
                 await video.seek(start)
                 await asyncio.sleep(0.5)
-                position = _milliseconds(await video.get_current_position())
-                # Retry only a seek that did not take (still near the start), never a jump the viewer made.
-                if position >= start - 2000 or position > 3000 or start_at.current:
+                after = _milliseconds(await video.get_current_position())
+                # Done when it arrived, or the position jumped elsewhere (the viewer moved it); retry
+                # only when it merely played on from where it was.
+                if after >= start - 2000 or not 0 <= after - before <= 3000 or start_at.current:
                     break
         except Exception:
             logger.debug("Seeking to %s ms failed", start, exc_info=True)

@@ -244,14 +244,16 @@ class TerminalStatesMixin:
                 self._write_nfo(task)
         if task.replace_path and not remote:
             # An upgrade keeps the record (cover, NFO, date, path): only a better quality is written.
-            record = self.history.get_record(task.video_id) or {}
-            same_file = os.path.normcase(os.path.realpath(str(record.get("file_path", "") or ""))) == \
-                os.path.normcase(os.path.realpath(task.replace_path))
-            if task.quality and task.quality != task.replace_quality and same_file:  # not renamed meanwhile
-                try:
-                    self.history.update_details(task.video_id, {"quality": task.quality})
-                except Exception:
-                    logger.exception("Failed to record the new quality of task %s", task_id)
+            # A failing history read or write must not keep the task from finishing.
+            try:
+                if task.quality and task.quality != task.replace_quality:
+                    record = self.history.get_record(task.video_id) or {}
+                    same_file = os.path.normcase(os.path.realpath(str(record.get("file_path", "") or ""))) == \
+                        os.path.normcase(os.path.realpath(task.replace_path))
+                    if same_file:  # not renamed meanwhile
+                        self.history.update_details(task.video_id, {"quality": task.quality})
+            except Exception:
+                logger.exception("Failed to record the new quality of task %s", task_id)
         elif rule_payload["record_to_history"]:
             try:
                 self.history.upsert_downloaded(
