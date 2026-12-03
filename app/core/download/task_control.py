@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 
 from ...config import app_config
@@ -21,6 +22,8 @@ from .retry_policy import should_auto_retry
 
 class TaskControlMixin:
     """User commands on queued tasks: priority, retry, restore, cancel, remove, clear."""
+    _library_files_lock = threading.RLock()  # the manager sets its own (manager.py)
+
 
     def get_tasks(self) -> list[DownloadTask]:
         with self._lock:
@@ -74,7 +77,12 @@ class TaskControlMixin:
                 self._manual_retry_claims.discard(task_id)
 
     def _retry_claimed_task(self, task_id: str, temp_title: str, temp_file_path: str):
-        self._retarget_upgrade(task_id)
+        if not self._retarget_upgrade(task_id):
+            signal_bus.task_error.emit(task_id, self._upgrade_target_lost_text())
+            return
+        task = self._tasks.get(task_id)
+        if task is not None and task.replace_path:
+            temp_file_path = task.file_path  # the file's current place, not the stale one
         _, cleanup_failed = self._log_retry_temp_cleanup(temp_title, temp_file_path)
         if cleanup_failed:
             signal_bus.task_error.emit(
@@ -112,21 +120,33 @@ class TaskControlMixin:
         self._schedule_task_persist()
         self._try_activate()
 
-    def _retarget_upgrade(self, task_id: str) -> None:
-        """An upgrade retried after its file moved upgrades the file where the library keeps it now."""
+    def _retarget_upgrade(self, task_id: str) -> bool:
+        """An upgrade retried after its file moved upgrades the file where the library keeps it now.
+
+        False when the library's file cannot be found: the retry would only be refused again.
+        """
         task = self._tasks.get(task_id)
         if task is None or not task.replace_path:
-            return
-        try:
-            record = self.history.get_record(task.video_id) or {}
-        except Exception:
-            return
-        path = str(record.get("file_path", "") or "")
-        if path and os.path.isfile(path):
+            return True
+        with self._library_files_lock:  # not in the middle of a library rename or repair move
+            try:
+                record = self.history.get_record(task.video_id) or {}
+            except Exception:
+                return False
+            path = str(record.get("file_path", "") or "")
+            if not path or not os.path.isfile(path):
+                return False
             with self._lock:
                 task.replace_path = task.file_path = path
                 task.filename = os.path.basename(path)
                 task.replace_quality = str(record.get("quality", "") or "")
+        return True
+
+    @staticmethod
+    def _upgrade_target_lost_text() -> str:
+        return tr("The library's copy of this video cannot be found, so it cannot be upgraded; relocate it first",
+                  "资料库中找不到这个视频的文件，无法升级；请先重新定位文件",
+                  "ライブラリにこの動画のファイルが見つからないためアップグレードできません。先に場所を指定してください")
 
     def restore_cancelled_task(self, task_id: str) -> bool:
         """Put a cancelled task back into the queue without deleting temp data."""
@@ -350,6 +370,13 @@ class TaskControlMixin:
         to_complete: list[str] = []
 
         for task in failed_tasks:
+            if task.replace_path:
+                # An upgrade is never "already downloaded": it re-checks where the library's file is.
+                if self._retarget_upgrade(task.task_id):
+                    to_retry.append((task.task_id, task.file_path, task.title or task.video_id))
+                else:
+                    signal_bus.task_error.emit(task.task_id, self._upgrade_target_lost_text())
+                continue
             if exclude_downloaded and self._find_existing_local_file(task.video_id):
                 to_complete.append(task.task_id)
                 continue

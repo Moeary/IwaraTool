@@ -153,7 +153,7 @@ class QualityUpgradeTests(unittest.TestCase):
         self.assertEqual(task.status, TaskStatus.FAILED)
         self.assertIn(kept[0], task.error_msg)
         # A retry upgrades the file where the library has it now.
-        self.mgr._retarget_upgrade(task.task_id)
+        self.assertTrue(self.mgr._retarget_upgrade(task.task_id))
         self.assertEqual((task.replace_path, task.file_path, task.replace_quality), (b, b, "360"))
 
     def test_an_untouched_file_is_replaced(self):
@@ -167,6 +167,7 @@ class QualityUpgradeTests(unittest.TestCase):
         import threading
 
         task, temp = self._downloaded_upgrade()
+        task.quality = "Source"
         check = self.mgr._upgrade_target_moved
         renamer: list[threading.Thread] = []
 
@@ -186,7 +187,22 @@ class QualityUpgradeTests(unittest.TestCase):
         renamed = os.path.join(self._tmp, "author", "renamed.mp4")
         with open(renamed, "rb") as stream:  # the rename then carried the upgraded file along
             self.assertEqual(stream.read(), b"new")
-        self.assertEqual(self.mgr.history.get_record("lowVideo01")["file_path"], renamed)
+        record = self.mgr.history.get_record("lowVideo01")
+        self.assertEqual((record["file_path"], record["quality"]), (renamed, "Source"))  # quality written before the rename
+
+    def test_a_retry_without_the_librarys_file_is_refused_and_the_kept_copy_never_overwrites(self):
+        task, temp = self._downloaded_upgrade()
+        os.remove(self.files["lowVideo01"])
+        self.assertFalse(self.mgr._retarget_upgrade(task.task_id))
+        stem = os.path.splitext(self.files["lowVideo01"])[0]
+        with open(f"{stem} (upgrade).mp4", "wb") as stream:
+            stream.write(b"taken")
+        kept = self.mgr._keep_upgrade_download(task.task_id, temp, self.files["lowVideo01"])
+        self.assertNotEqual(kept, f"{stem} (upgrade).mp4")
+        with open(f"{stem} (upgrade).mp4", "rb") as stream:
+            self.assertEqual(stream.read(), b"taken")
+        with open(kept, "rb") as stream:
+            self.assertEqual(stream.read(), b"new")
 
 
 if __name__ == "__main__":

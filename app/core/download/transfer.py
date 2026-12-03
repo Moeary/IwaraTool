@@ -434,30 +434,45 @@ class TransferMixin(SegmentedTransferMixin):
         task = self._tasks.get(task_id)
         if task is not None and task.replace_path:
             with self._library_files_lock:
-                return self._finalize_temp_file_now(task_id, temp_path, final_path)
+                done = self._finalize_temp_file_now(task_id, temp_path, final_path)
+                if done and task.quality and task.quality != task.replace_quality:
+                    # Recorded before a waiting rename can move the new file (_complete_task checks the path).
+                    try:
+                        self.history.update_details(task.video_id, {"quality": task.quality})
+                    except Exception:
+                        logger.exception("Failed to record the new quality of task %s", task_id)
+                return done
         return self._finalize_temp_file_now(task_id, temp_path, final_path)
 
     def _keep_upgrade_download(self, task_id: str, temp_path: str, final_path: str) -> str:
-        """Move a finished upgrade download out of the ``_temp`` name (a retry clears those) beside the old path."""
+        """Move a finished upgrade download out of the ``_temp`` name (a retry clears those) beside the old path.
+
+        Never over an existing file; ``temp_path`` when no name could be used.
+        """
+        from ..repair.file_moves import RepairFileMovesMixin
+
         task = self._tasks.get(task_id)
-        stem, ext = os.path.splitext(final_path)
+        folder, (stem, ext) = os.path.dirname(final_path), os.path.splitext(final_path)
         label = (task.quality if task is not None else "") or "upgrade"
-        for index in range(1, 100):
-            target = f"{stem} ({label}){ext}" if index == 1 else f"{stem} ({label} {index}){ext}"
-            if not os.path.exists(target):
-                break
-        try:
-            os.rename(temp_path, target)
-        except OSError:
-            logger.warning("Could not keep the upgrade download %s", temp_path, exc_info=True)
-            return temp_path
-        remove_resume_meta(temp_path)
-        if os.path.exists(f"{temp_path}.aria2"):
+        video_id = (task.video_id if task is not None else "") or "video"
+        names = [f"{stem} ({label}){ext}", *(f"{stem} ({label} {n}){ext}" for n in range(2, 10)),
+                 *(os.path.join(folder, f"{video_id}_{label}_{n}{ext}") for n in range(1, 10))]  # short names last
+        for target in names:
+            if os.path.lexists(target):
+                continue
             try:
-                os.remove(f"{temp_path}.aria2")
+                RepairFileMovesMixin._move_repair_file(temp_path, target)
             except OSError:
-                pass
-        return target
+                continue
+            remove_resume_meta(temp_path)
+            if os.path.exists(f"{temp_path}.aria2"):
+                try:
+                    os.remove(f"{temp_path}.aria2")
+                except OSError:
+                    pass
+            return target
+        logger.warning("Could not keep the upgrade download %s under another name", temp_path)
+        return temp_path
 
     def _finalize_temp_file_now(self, task_id: str, temp_path: str, final_path: str) -> bool:
         if self._is_cancel_requested(task_id):
