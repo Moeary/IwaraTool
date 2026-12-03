@@ -13,7 +13,7 @@ from app.core import backup, classic_import
 
 def _classic(folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "config.ini").write_text("[General]\ndownload_dir = /x\nauth_token = secret\n", encoding="utf-8")
+    (folder / "config.ini").write_text("[General]\ndownload_dir = /x\npreferred_quality=Source\nauth_token = secret\n", encoding="utf-8")
     (folder / "rules.json").write_text("[]", encoding="utf-8")
     return folder
 
@@ -49,6 +49,23 @@ class ClassicImportTests(unittest.TestCase):
         _classic(self.root / "unrelated" / "app" / "data")
         os.utime(nested / "config.ini", (1, 1))
         self.assertEqual(classic_import.classic_data_dir(platform="linux", program_dir=new), str(nested))
+
+    def test_another_programs_data_folder_is_not_taken_for_iwaratool(self):
+        new = self.root / "IwaraTool-v1.3.1"
+        new.mkdir()
+        other = self.root / "OtherApp" / "data"
+        other.mkdir(parents=True)
+        (other / "config.ini").write_text("[General]\nlanguage=en\n", encoding="utf-8")
+        self.assertEqual(classic_import.classic_data_dir(platform="win32", program_dir=new), "")
+        with closing(sqlite3.connect(other / "history.db")) as conn, conn:
+            conn.execute("CREATE TABLE downloaded (video_id TEXT)")  # an old copy that never saved the setting
+        self.assertEqual(classic_import.classic_data_dir(platform="win32", program_dir=new), str(other))
+
+    def test_the_packaged_program_folder_comes_from_its_data_folder(self):
+        # sys.argv[0] points into the bundled Python app; the data folder sits beside the executable.
+        own = _classic(self.root / "IwaraTool-v1.3.2" / "data")
+        old = _classic(self.root / "IwaraTool-v1.2.3" / "data")
+        self.assertEqual(classic_import.classic_data_dir(platform="win32", own=str(own)), str(old))
 
     def test_looks_unused_until_something_is_downloaded_or_subscribed(self):
         data = self.root / "data"

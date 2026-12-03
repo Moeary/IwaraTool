@@ -39,6 +39,30 @@ def _has_data(folder: Path) -> bool:
     return (folder / MARKER).is_file()
 
 
+# A setting every IwaraTool version since v0.5 writes; another program's data/config.ini lacks it.
+SIGNATURE_KEY = "preferred_quality"
+
+
+def _is_iwaratool_data(folder: Path) -> bool:
+    """``folder`` holds IwaraTool's data, not just some program's ``data/config.ini``."""
+    if not _has_data(folder):
+        return False
+    try:
+        with open(folder / MARKER, encoding="utf-8", errors="replace") as handle:
+            if any(line.split("=", 1)[0].strip() == SIGNATURE_KEY for line in handle):
+                return True
+    except OSError:
+        pass
+    db = folder / "history.db"
+    if not db.is_file():
+        return False
+    try:
+        with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)) as conn:
+            return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'downloaded'").fetchone() is not None
+    except sqlite3.Error:
+        return False
+
+
 def classic_data_dir(
     *, platform: str | None = None, home: Path | None = None, own: str = "", program_dir: Path | None = None,
 ) -> str:
@@ -55,9 +79,14 @@ def classic_data_dir(
             return ""
         return str(folder) if _has_data(folder) else ""
     if program_dir is None:
-        from ..paths import app_root_dir
+        # The packaged program keeps its data in "<program folder>/data" (ui/runner.py finds that
+        # folder from the executable; sys.argv[0] points into the bundled Python app instead).
+        if own and Path(own).name == "data":
+            program_dir = Path(own).parent
+        else:
+            from ..paths import app_root_dir
 
-        program_dir = app_root_dir()
+            program_dir = app_root_dir()
     return _beside(Path(program_dir), own)
 
 
@@ -81,7 +110,7 @@ def _beside(program_dir: Path, own: str) -> str:
             except OSError:
                 pass
         for data in candidates:
-            if _same(data.parent, program_dir) or (own and _same(data, own)) or not _has_data(data):
+            if _same(data.parent, program_dir) or (own and _same(data, own)) or not _is_iwaratool_data(data):
                 continue
             found.append((_last_used(data), str(data)))
     return max(found)[1] if found else ""
