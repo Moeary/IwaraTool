@@ -101,6 +101,10 @@ class DownloadManager(
         self._terminal_task_ids: deque[str] = deque()
         self._terminal_task_id_set: set[str] = set()
         self._lock = threading.Lock()
+        # An upgrade's last check and swap, the library's rename / relocate and one repair item's
+        # move + record update run one at a time, so a swap never lands on a path just moved.
+        # Taken before _lock, never inside it.
+        self._library_files_lock = threading.RLock()
         self._api_lock = threading.RLock()
         # Short lock for token/proxy writes. _api_lock is held across network
         # requests, so UI-thread readers must never wait on it; readers take a

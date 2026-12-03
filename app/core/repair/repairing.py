@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 from typing import Any, Callable
 
@@ -15,6 +16,8 @@ from .. import site as sites
 
 class RepairingMixin:
     """Repair scanned files: rename / move them and add cover, NFO and history."""
+    _library_files_lock = threading.RLock()  # the manager sets its own (manager.py)
+
 
     @pin_language
     def repair_folder_files(
@@ -51,7 +54,8 @@ class RepairingMixin:
                 result = dict(item, status="failed", message=item["target_conflict"])
             else:
                 try:
-                    result = self._repair_one_file(item, normalized_options)
+                    with self._library_files_lock:  # the move and the record update, never mid-upgrade-swap
+                        result = self._repair_one_file(item, normalized_options)
                 except Exception as exc:
                     result = dict(item, status="failed", message=tr(
                         f"Repair failed: {exc}",

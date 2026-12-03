@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 
 from ...config import app_config
@@ -73,6 +74,7 @@ class TaskControlMixin:
                 self._manual_retry_claims.discard(task_id)
 
     def _retry_claimed_task(self, task_id: str, temp_title: str, temp_file_path: str):
+        self._retarget_upgrade(task_id)
         _, cleanup_failed = self._log_retry_temp_cleanup(temp_title, temp_file_path)
         if cleanup_failed:
             signal_bus.task_error.emit(
@@ -109,6 +111,22 @@ class TaskControlMixin:
         signal_bus.task_status_changed.emit(task_id, TaskStatus.QUEUED_META.value)
         self._schedule_task_persist()
         self._try_activate()
+
+    def _retarget_upgrade(self, task_id: str) -> None:
+        """An upgrade retried after its file moved upgrades the file where the library keeps it now."""
+        task = self._tasks.get(task_id)
+        if task is None or not task.replace_path:
+            return
+        try:
+            record = self.history.get_record(task.video_id) or {}
+        except Exception:
+            return
+        path = str(record.get("file_path", "") or "")
+        if path and os.path.isfile(path):
+            with self._lock:
+                task.replace_path = task.file_path = path
+                task.filename = os.path.basename(path)
+                task.replace_quality = str(record.get("quality", "") or "")
 
     def restore_cancelled_task(self, task_id: str) -> bool:
         """Put a cancelled task back into the queue without deleting temp data."""

@@ -143,11 +143,18 @@ class QualityUpgradeTests(unittest.TestCase):
             self.assertEqual(stream.read(), b"someone else")
         with open(b, "rb") as stream:
             self.assertEqual(stream.read(), b"old")
-        with open(temp, "rb") as stream:  # the new download is kept
+        kept = [n for n in os.listdir(os.path.dirname(a)) if n.startswith("lowVideo01 (")]
+        self.assertEqual(len(kept), 1)  # the new download is kept, out of the "_temp" name a retry clears
+        with open(os.path.join(os.path.dirname(a), kept[0]), "rb") as stream:
             self.assertEqual(stream.read(), b"new")
+        self.assertFalse(os.path.exists(temp))
         record = self.mgr.history.get_record("lowVideo01")
         self.assertEqual((record["file_path"], record["quality"]), (b, "360"))
         self.assertEqual(task.status, TaskStatus.FAILED)
+        self.assertIn(kept[0], task.error_msg)
+        # A retry upgrades the file where the library has it now.
+        self.mgr._retarget_upgrade(task.task_id)
+        self.assertEqual((task.replace_path, task.file_path, task.replace_quality), (b, b, "360"))
 
     def test_an_untouched_file_is_replaced(self):
         task, temp = self._downloaded_upgrade()
@@ -155,6 +162,31 @@ class QualityUpgradeTests(unittest.TestCase):
         with open(self.files["lowVideo01"], "rb") as stream:
             self.assertEqual(stream.read(), b"new")
         self.assertFalse(os.path.exists(temp))
+
+    def test_a_library_rename_waits_until_the_upgrade_has_swapped_the_file(self):
+        import threading
+
+        task, temp = self._downloaded_upgrade()
+        check = self.mgr._upgrade_target_moved
+        renamer: list[threading.Thread] = []
+
+        def check_then_rename(*args):
+            moved = check(*args)
+            # The library renames the file between the check and the swap.
+            thread = threading.Thread(target=self.mgr.rename_history_file, args=("lowVideo01", "renamed"))
+            thread.start()
+            thread.join(0.3)
+            self.assertTrue(thread.is_alive())  # held back by the shared lock
+            renamer.append(thread)
+            return moved
+
+        with patch.object(self.mgr, "_upgrade_target_moved", side_effect=check_then_rename):
+            self.assertTrue(self.mgr._finalize_temp_file(task.task_id, temp_path=temp, final_path=self.files["lowVideo01"]))
+        renamer[0].join(5)
+        renamed = os.path.join(self._tmp, "author", "renamed.mp4")
+        with open(renamed, "rb") as stream:  # the rename then carried the upgraded file along
+            self.assertEqual(stream.read(), b"new")
+        self.assertEqual(self.mgr.history.get_record("lowVideo01")["file_path"], renamed)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import shutil
 import subprocess
 from typing import Any
@@ -37,6 +38,8 @@ def remote_unreachable_message(location: FileLocation, *, for_folder: bool = Fal
 
 class HistoryActionsMixin:
     """Download history records and opening / renaming downloaded files."""
+    _library_files_lock = threading.RLock()  # the manager sets its own (manager.py)
+
 
     def get_history_records(self) -> list[dict[str, Any]]:
         return self.history.list_records()
@@ -49,6 +52,10 @@ class HistoryActionsMixin:
 
     def relocate_history_file(self, video_id: str, path: str) -> tuple[bool, str]:
         """Point a record at the file where it is now (a copy moved by hand); its thumbnail is looked up beside it."""
+        with self._library_files_lock:
+            return self._relocate_history_file(video_id, path)
+
+    def _relocate_history_file(self, video_id: str, path: str) -> tuple[bool, str]:
         record = self.history.get_record(video_id)
         if not record:
             return False, tr("History record does not exist", "历史记录不存在", "履歴が存在しません")
@@ -116,7 +123,11 @@ class HistoryActionsMixin:
             self.set_videos_watched([video_id])
         return ok, message
 
-    def rename_history_file(
+    def rename_history_file(self, video_id: str, new_filename: str) -> tuple[bool, str]:
+        with self._library_files_lock:  # never while an upgrade swaps this file (transfer.py)
+            return self._rename_history_file(video_id, new_filename)
+
+    def _rename_history_file(
         self, video_id: str, new_filename: str
     ) -> tuple[bool, str]:
         record = self.history.get_record(video_id)
