@@ -18,6 +18,7 @@
   <br>
   <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg==">
   <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black">
   <img alt="Android" src="https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white">
 </p>
 
@@ -34,18 +35,18 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 ## What you can do
 
 - **Download in bulk**: paste creator, playlist, search or video links on the Downloads page and download everything in one go. Unfinished tasks pick up again the next time you open the app, and large files download over several connections and resume part by part.
-- **Search and browse**: search Iwara and Oreno3D, get tag suggestions in Chinese, English and Japanese, and build a Home page of your own rows (your subscriptions, hot lists, any tag or keyword). Videos you already have are marked.
-- **Watch before you download**: click a cover to open its page with the built-in player, likes, the author, tags, related posts and comments. The player switches quality while playing (Source when signed in, otherwise 540p), resumes where you stopped, skips back and forward and saves screenshots.
+- **Search and browse**: search Iwara and Oreno3D, get tag suggestions in Chinese, English and Japanese, and build a Home page of your own rows (your subscriptions, hot lists, any tag or keyword). Videos you already have are marked. The search bar keeps the source, history, page jump and videos per row in one line and slides away while you scroll; back from a video, the results are where you left them.
+- **Watch before you download**: click a cover to open its page with the built-in player, likes, the author, tags, related posts and comments. The player switches quality while playing (Source when signed in, otherwise 540p), resumes where you stopped, remembers your speed, skips back and forward and saves screenshots. Leave the page while it plays and the video goes on in a corner window; it can also keep playing while the window is minimized.
 - **iwara.tv and iwara.ai**: switch the site you browse with Ctrl+Shift+S; both share one account, and pasted links and subscriptions always use their own site.
 - **Follow creators**: subscribe to authors and playlists, see new videos at a glance, and download only what's new.
 - **A library that plays**: every downloaded video in a table, list or cover view with filters, NFO tags, previous / next and autoplay; deletions can be undone. Videos saved in a low quality can be downloaded again in a better one, replacing the old file only when a better quality arrives, and a Temporary files page keeps the copies downloaded just for watching.
 - **Download only what you want**: rules filter by likes, views, date, tags and title keywords, and each page can remember its own rule.
 - **Name files your way**: pick a naming preset or edit the template, insert fields from a menu and see the resulting file name live.
 - **Save to a NAS or server**: hand downloads to aria2 running on your NAS; the library marks them "On NAS" (never as local files), covers stay cached here, and a mounted folder or HTTP address lets you play them.
-- **Tidy existing files**: the Repair Center renames or reorganizes downloaded videos in a step-by-step flow with a preview.
+- **Tidy existing files**: the Repair Center renames or reorganizes downloaded videos in a step-by-step flow with a preview. It reads the date in old file names to tell similar titles apart, filters the list by state, and lets you pick the right video when a name matches several.
 - **Get ready to upload**: the upload compressor fits a video under Iwara's 300 / 600 MB limit (H.264 + AAC, MP4, at least 720p) and the cover preview shows the 16 cover choices Iwara will offer. Needs ffmpeg.
 - **Fits every window**: a sidebar on wide windows, a navigation drawer and bottom bar on narrow ones and phones; Chinese / English / Japanese, light and dark themes, system notifications, a tray icon (Windows) or Dock (macOS), launch at login and backups.
-- **Android**: browse, search, subscribe, download and play on your phone, with picture-in-picture and optional background playback controlled from the notification; new APKs install over the old one as an update.
+- **Android**: browse, search, subscribe, download and play on your phone or tablet, with picture-in-picture and optional background playback controlled from the notification; new APKs install over the old one as an update.
 
 ## Quick Start
 
