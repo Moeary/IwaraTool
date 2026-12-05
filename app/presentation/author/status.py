@@ -94,3 +94,36 @@ def follow_done_title(wanted: bool) -> str:
 
 def follow_failed_title() -> str:
     return tr("Could not change the follow", "无法更改关注状态", "フォローを変更できません")
+
+
+# ── the two buttons (one per status; the state shows in the button itself) ──
+
+
+def subscribe_short_text(source: dict[str, Any] | None) -> str:
+    if source:
+        if not int(source.get("enabled", 1) or 0):
+            return tr("Subscribed (paused)", "已订阅（停用）", "購読中（停止）")
+        return tr("Subscribed", "已订阅", "購読中")
+    return tr("Subscribe", "订阅", "購読")
+
+
+def subscribe_tooltip(subscribed: bool) -> str:
+    if subscribed:
+        return tr("Subscribed in this app: open or remove it", "已在程序内订阅：可打开或取消", "アプリで購読中: 開く・解除")
+    return tr("Subscribe in this app: new works are fetched automatically", "在程序内订阅：自动获取该作者的新作品",
+              "アプリで購読: 新作を自動で取得します")
+
+
+def follow_short_text(following: bool) -> str:
+    return tr("Following", "已关注", "フォロー中") if following else tr("Follow", "关注", "フォロー")
+
+
+def follow_tooltip(state: str, following: bool, error: str = "") -> str:
+    """The follow button's tooltip for a web state (``WEB_*``)."""
+    if state == WEB_SIGNED_OUT:
+        return follow_unavailable_tooltip()
+    if state == WEB_LOADING:
+        return web_chip_state(state)[0]
+    if state == WEB_ERROR:
+        return error or web_chip_state(state)[0]
+    return follow_button_text(following)

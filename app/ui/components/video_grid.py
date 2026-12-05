@@ -6,6 +6,7 @@ length of the list (the caller loads the next page).
 """
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 
 import flet as ft
@@ -19,6 +20,23 @@ from .status_badge import BadgeKind
 from .video_card import VideoCard, text_height
 
 END_MARGIN = 600  # px before the end that count as "reached"
+
+# Scroll offsets by ``scroll_key``: a grid built again for the same results (back from a video's page)
+# returns to where it was instead of the top.  A new search uses a new key and starts at the top.
+_OFFSETS: dict[str, float] = {}
+_MAX_OFFSETS = 32
+RESTORE_DELAY = 0.08  # seconds for the grid's first frame before it can scroll
+
+
+def remember_offset(key: str, pixels: float) -> None:
+    _OFFSETS.pop(key, None)
+    _OFFSETS[key] = float(pixels or 0.0)
+    while len(_OFFSETS) > _MAX_OFFSETS:
+        _OFFSETS.pop(next(iter(_OFFSETS)))
+
+
+def saved_offset(key: str | None) -> float:
+    return _OFFSETS.get(key, 0.0) if key else 0.0
 
 # Cards are memoized: loading the next page builds only the new cards, not every card shown so far
 # (P9: thousands of cards took seconds per page).  Callers pass fresh lambdas and menus on every render,
@@ -69,6 +87,8 @@ def VideoGrid(
     width: float | None = None,
     cover_scale: float = 1.0,  # card_size.PANE_SCALE in a list-detail pane
     wide_touch_cover_size: bool = False,
+    on_scroll: Callable[[ft.OnScrollEvent], None] | None = None,  # every scroll report (a collapsing header)
+    scroll_key: str | None = None,  # keeps the scroll offset across visits (ScrollKeeper)
 ):
     shell = use_shell()
     state = shell.state.layout
@@ -86,22 +106,48 @@ def VideoGrid(
                           _LatestMenu(latest))
     open_card, toggle_card, menu_card = stable.current
     look = (palette_for(shell.page), shell.state.language)  # a theme or language change rebuilds the cards
+    grid_ref = ft.use_ref(None)
+    mounted = ft.use_ref(False)
+
+    def restore() -> None:
+        offset = saved_offset(scroll_key)
+        first, mounted.current = not mounted.current, True
+        if offset <= 0 and first:
+            return  # a fresh grid starts at the top anyway; a new key (another search) jumps back there
+
+        async def jump() -> None:
+            await asyncio.sleep(RESTORE_DELAY)
+            grid = grid_ref.current
+            if grid is None:
+                return
+            try:
+                await grid.scroll_to(offset=offset, duration=0)
+            except Exception:  # unmounted meanwhile
+                pass
+
+        shell.page.run_task(jump)
+
+    ft.use_effect(restore, [scroll_key])
 
     def scrolled(e: ft.OnScrollEvent) -> None:
+        if scroll_key:
+            remember_offset(scroll_key, e.pixels)
+        if on_scroll is not None:
+            on_scroll(e)
         if on_end_reached is None or asked_at == len(cards):
             return
         if e.max_scroll_extent and e.pixels >= e.max_scroll_extent - END_MARGIN:
             set_asked_at(len(cards))
             on_end_reached()
 
-    return ft.GridView(
+    grid = ft.GridView(
         expand=True,
         runs_count=metrics.columns,
         child_aspect_ratio=metrics.child_aspect_ratio,
         spacing=metrics.gap,
         run_spacing=metrics.gap,
         build_controls_on_demand=True,
-        on_scroll=scrolled if on_end_reached else None,
+        on_scroll=scrolled if on_end_reached or on_scroll or scroll_key else None,
         scroll_interval=100,
         controls=[
             MemoVideoCard(
@@ -121,3 +167,5 @@ def VideoGrid(
             for card in cards
         ],
     )
+    grid_ref.current = grid
+    return grid
