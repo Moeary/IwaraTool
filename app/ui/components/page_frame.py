@@ -26,6 +26,7 @@ def PageFrame(
     below: ft.Control | None = None,  # under the title row (the Tools tabs)
     compact_header: bool = False,
     title_content: ft.Control | None = None,  # takes the title's place (Search puts its query bar there)
+    hide_header: bool = False,  # scrolled away (components/scroll_collapse.py)
 ):
     shell = use_shell()
     state = shell.state
@@ -82,6 +83,10 @@ def PageFrame(
         padding=ft.Padding.only(left=padding, right=padding, bottom=padding),
         content=body,
     )
+    # Hidden, not removed: the body keeps its place in the tree, so its grid keeps the scroll offset.
+    header.visible = not hide_header
+    if hide_header:
+        content.padding = ft.Padding.only(left=padding, right=padding, bottom=padding, top=Space.XS)
     column = ft.Column(
         expand=True,
         spacing=0,

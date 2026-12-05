@@ -17,12 +17,14 @@ from ....presentation.search.history_entries import search_history_label
 from ... import layout, routes
 from ...components.download_sheet import open_download_sheet
 from ...components.filter_sheet import open_filter_sheet
-from ...components.cover_size import CoverSizeSlider, cover_size_available
+from ...components.cover_size import PerRowMenu
 from ...components.page_frame import PageFrame
+from ...components.scroll_collapse import use_scroll_collapse
 from ...components.status_badge import BadgeKind
 from ...components.video_actions import VideoMenu
 from ...components.video_grid import VideoGrid
 from ...icons import AppIcon, StateIcon
+from ...services.dialogs import prompt_text
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
@@ -58,9 +60,11 @@ def card_badges(shell, cards: list[CardView], statuses: dict) -> dict[str, tuple
 
 # ── query bar ────────────────────────────────────────────────────────────────
 #
-# One row in the page header carries everything above the covers (maintainer, 2026-12-02):
-# source, keyword, search, the pager and the options toggle.  The options row (scope,
-# sort, filter, cover size) shows under it while open, which is the default.
+# One row in the page header carries everything needed while the options are hidden
+# (maintainer, 2026-12-05): source, keyword, search, history, the pager (its number jumps
+# to a page), videos per row and the "all options" toggle.  The options row (scope, sort,
+# filter) shows under it while open.  With the options hidden, scrolling the covers down
+# hides the whole header; scrolling back up brings it back.
 
 
 def _source_menu(shell) -> ft.Control:
@@ -92,6 +96,24 @@ def _source_menu(shell) -> ft.Control:
     )
 
 
+async def _ask_page(shell) -> None:
+    store = shell.search
+    state = store.state
+    last = state.last_page + 1 if state.last_page is not None else None
+    label = tr(f"Page (1–{last})", f"页码（1–{last}）", f"ページ（1–{last}）") if last else tr("Page", "页码", "ページ")
+    text = await prompt_text(shell.page, tr("Go to page", "跳转到页", "ページへ移動"), label,
+                             confirm_label=tr("Go", "跳转", "移動"), value=str(state.current_page + 1))
+    if text is None:
+        return
+    try:
+        number = int(text.strip())
+    except ValueError:
+        notice(shell.page, "warning", tr("Enter a page number", "请输入页码", "ページ番号を入力してください"))
+        return
+    if number != state.current_page + 1:
+        await store.jump_to_page(number)
+
+
 def _pager(shell) -> ft.Control:
     store = shell.search
     state = store.state
@@ -104,8 +126,10 @@ def _pager(shell) -> ft.Control:
             ft.IconButton(icon=AppIcon.CHEVRON_LEFT, tooltip=tr("Previous page", "上一页", "前のページ"),
                           disabled=state.loading or state.current_page <= 0,
                           on_click=lambda _e: shell.page.run_task(store.previous_page)),
-            ft.Text(f"{page_number}{last}", style=text_style(TYPE.meta),
-                    tooltip=tr(f"Page {page_number}{last}", f"第 {page_number}{last} 页", f"{page_number}{last} ページ")),
+            ft.TextButton(content=ft.Text(f"{page_number}{last}", style=text_style(TYPE.label)),
+                          tooltip=tr("Go to page…", "跳转到页…", "ページへ移動…"), disabled=state.loading,
+                          style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=Space.SM)),
+                          on_click=lambda _e: shell.page.run_task(_ask_page, shell)),
             ft.IconButton(icon=AppIcon.CHEVRON_RIGHT, tooltip=tr("Next page", "下一页", "次のページ"),
                           disabled=state.loading or not state.has_next,
                           on_click=lambda _e: shell.page.run_task(store.next_page)),
@@ -131,7 +155,8 @@ def _options_toggle(shell) -> ft.Control:
         icon=AppIcon.TUNE, selected=open_, selected_icon=AppIcon.TUNE,
         style=ft.ButtonStyle(bgcolor={ft.ControlState.SELECTED: palette_for(shell.page).primary_container}),
         tooltip=(tr("Hide search options", "收起搜索选项", "検索条件を閉じる") if open_
-                 else tr("Show all search options", "显示全部搜索选项", "すべての検索条件を表示")),
+                 else tr("Show all search options (scope, sort, filter)", "显示完整搜索选项（范围、排序、筛选）",
+                         "すべての検索条件を表示（範囲・並べ替え・絞り込み）")),
         on_click=lambda _e: store.set_options_open(not open_),
     )
 
@@ -165,6 +190,7 @@ def QueryBar():
     # By paging state, not visible cards: filters may hide a whole page while more pages follow.
     paged = (not compact and state.searched
              and bool(store.cards or state.has_next or state.current_page > 0))
+    wide = shell.state.layout.width_class not in (layout.WIDTH_COMPACT, layout.WIDTH_MEDIUM)
     if compact:
         # Phones: the keyboard's search key submits; source and history sit in the options row.
         controls: list[ft.Control] = [
@@ -174,14 +200,19 @@ def QueryBar():
             _options_toggle(shell),
         ]
     else:
+        # Tablets (medium width) keep the field wide: the search button shows only its icon.
+        search_button = (ft.FilledButton(content=tr("Search", "搜索", "検索"), icon=AppIcon.SEARCH, on_click=submit,
+                                         disabled=state.loading) if wide else
+                         ft.FilledIconButton(icon=AppIcon.SEARCH, tooltip=tr("Search", "搜索", "検索"), on_click=submit,
+                                             disabled=state.loading))
         controls = [
             _source_menu(shell),
             field,
-            ft.FilledButton(content=tr("Search", "搜索", "検索"), icon=AppIcon.SEARCH, on_click=submit,
-                            disabled=state.loading),
-            *([_pager(shell)] if paged else []),
-            _options_toggle(shell),
+            search_button,
             _history_menu(shell),
+            *([_pager(shell)] if paged else []),
+            PerRowMenu(shell.state.layout.body_width(layout.MAX_WIDTH_GRID), key="per-row"),
+            _options_toggle(shell),
         ]
     # Always the same Row: swapping the root control rebuilt the field and dropped the focus.
     return ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=controls)
@@ -257,8 +288,6 @@ def OptionsRow():
             on_click=lambda _e: open_filter_sheet(shell, store.state.post_filter, store.set_post_filter),
         )
     )
-    if cover_size_available(shell, wide_touch=True):
-        chips.append(CoverSizeSlider(wide_touch=True))
     return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, vertical_alignment=ft.CrossAxisAlignment.CENTER,
                   controls=chips)
 
@@ -354,7 +383,7 @@ def _empty(icon, text: str) -> ft.Control:
 
 
 @ft.component
-def Results():
+def Results(on_scroll=None):
     shell = use_shell()
     store = shell.search
     state = store.state
@@ -412,6 +441,8 @@ def Results():
         on_end_reached=end_reached if compact and state.has_next else None,
         menu=VideoMenu(shell, scope="search", item_for=lambda c: store.items.get(c.key), on_select=store.toggle),
         wide_touch_cover_size=True,
+        on_scroll=on_scroll,
+        scroll_key=store.scroll_key,  # back from a video's page: where it was, not the top
     )
     if compact and state.loading:
         return ft.Column(expand=True, spacing=Space.SM, controls=[
@@ -431,6 +462,8 @@ def SearchPage(destination: str, path: str):
             shell.search.auto_search()  # opening the page shows results, as the classic page does
 
     ft.use_effect(first_visit, [])
+    # Options hidden: the header leaves while the covers scroll down and returns on the way up.
+    collapsed, on_scroll = use_scroll_collapse(reveal_on_scroll_up=True, enabled=not state.options_open)
     body = ft.Column(
         expand=True,
         spacing=Space.SM,
@@ -439,8 +472,8 @@ def SearchPage(destination: str, path: str):
             *([OptionsRow(key="options")] if state.options_open else []),
             StatusLine(key="status"),
             *([SelectionBar(key="selection")] if state.selecting else []),
-            Results(key="results"),
+            Results(on_scroll, key="results"),
         ],
     )
     return PageFrame(title=routes.label(routes.SEARCH), body=body, title_content=QueryBar(key="query"),
-                     compact_header=True)
+                     compact_header=True, hide_header=collapsed)
