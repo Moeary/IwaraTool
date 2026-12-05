@@ -144,6 +144,27 @@ def window_focused(page: ft.Page) -> bool:
     return _FOCUSED.get(id(page), True)
 
 
+def hiding_window() -> None:
+    """Called before the app minimizes or hides its own window: a player finishing its load now
+    must not start, even before ``pause_unless_background`` runs."""
+    if not app_config.playback_background_enabled:
+        from .components.player import window_hidden
+
+        window_hidden()
+
+
+async def pause_unless_background() -> None:
+    """The window went out of sight: videos pause unless background playback is on.
+
+    media_kit pauses only when the app is paused or detached, which a desktop window never is.
+    """
+    if app_config.playback_background_enabled:
+        return
+    from .components.player import pause_players
+
+    await pause_players()
+
+
 def install_close_handler(page: ft.Page) -> None:
     if page.platform not in DESKTOP_PLATFORMS:
         return
@@ -152,12 +173,28 @@ def install_close_handler(page: ft.Page) -> None:
     async def on_window_event(event: ft.WindowEvent) -> None:
         if event.type in (ft.WindowEventType.FOCUS, ft.WindowEventType.BLUR):
             _FOCUSED[id(page)] = event.type == ft.WindowEventType.FOCUS
+            if event.type == ft.WindowEventType.FOCUS:
+                from .components.player import window_shown
+
+                window_shown()
+            return
+        if event.type in (ft.WindowEventType.MINIMIZE, ft.WindowEventType.HIDE):
+            await pause_unless_background()
+            return
+        if event.type in (ft.WindowEventType.RESTORE, ft.WindowEventType.SHOW):
+            from .components.player import window_shown
+
+            window_shown()
             return
         if event.type == ft.WindowEventType.CLOSE:
             if app_config.minimize_to_tray and tray.available():
+                hiding_window()
+                page.run_task(pause_unless_background)  # not waited for: the window hides regardless
                 await tray.service(page).hide_window()  # the tray icon or the Dock brings it back
                 return
             if await _keep_running(page):
+                hiding_window()
+                page.run_task(pause_unless_background)  # macOS reports no MINIMIZE for the app's own request
                 page.window.minimized = True
                 return
             await shutdown(page)

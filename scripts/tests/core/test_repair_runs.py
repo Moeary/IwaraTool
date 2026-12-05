@@ -133,7 +133,12 @@ class RepairPresentationTests(unittest.TestCase):
         self.assertIn(rp.manual_id_hint(), rp.row_detail(items[2]))
         self.assertEqual(rp.row_detail(items[2], hint="H"), "none · H")
         self.assertFalse(rp.id_editable(items[3]))
-        self.assertEqual([n for _label, n in rp.summary_counts(items)], [4, 1, 1, 1, 1])
+        items.append({"path": "/e", "status": "ambiguous", "choices": [{"video_id": "v1", "title": "T"}, {"title": "no id"}]})
+        self.assertEqual([n for _key, _label, n in rp.summary_filters(items)], [5, 1, 1, 1, 1, 1])
+        self.assertEqual([i["path"] for i in rp.filter_items(items, rp.FILTER_CHECK)], ["/e"])
+        self.assertEqual([i["path"] for i in rp.filter_items(items, rp.FILTER_PROBLEM)], ["/b"])
+        self.assertEqual(len(rp.filter_items(items, rp.FILTER_ALL)), 5)
+        self.assertEqual([c["video_id"] for c in rp.choices_of(items[-1])], ["v1"])
         by_path: dict = {}
         self.assertEqual(len(rp.merge_batch(by_path, [{"path": "/x"}, {"path": ""}])), 1)
         self.assertEqual(set(rp.state_styles()), {"", "ready", "completed", "not_found", "ambiguous", "failed", "conflict", "skipped"})

@@ -391,7 +391,7 @@ def LibraryOverview():
     view = shell.state.layout
     compact = view.width_class == layout.WIDTH_COMPACT
     palette = palette_for(shell.page)
-    ft.use_effect(lambda: shell.page.run_task(store.load), [])
+    ft.use_effect(store.ensure_loaded, [])
     find, set_find = ft.use_state("")  # the sheet's tag search
 
     def set_sheet(value: str) -> None:
@@ -497,7 +497,7 @@ def RecordPage(video_id: str):
     shell = use_shell()
     store = shell.library
     subscribe(store.state)
-    ft.use_effect(lambda: None if store.state.loaded else shell.page.run_task(store.load), [])
+    ft.use_effect(store.ensure_loaded, [])
     record = store.record(video_id)
     title = str((record or {}).get("title", "") or routes.label(routes.LIBRARY))
     body = (RecordPanel(video_id, wide=False, key=f"record:{video_id}") if store.state.loaded
@@ -509,7 +509,9 @@ def RecordPage(video_id: str):
 def LibraryPage(destination: str, path: str):
     shell = use_shell()
     # Leaving the library stops its player (and closes the cover viewer) instead of resuming on return.
-    ft.use_effect(lambda: None, [], cleanup=lambda: (shell.library.stop(), shell.library.view_cover("")))
+    # The history is read again only while the page shows (request_reload), else on the next visit.
+    ft.use_effect(lambda: shell.library.set_active(True), [],
+                  cleanup=lambda: (shell.library.set_active(False), shell.library.stop(), shell.library.view_cover("")))
     route = routes.parse(path)
     if route.parts and route.parts[0] == TEMP_PART:
         return TemporaryPage(key="temporary")

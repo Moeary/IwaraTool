@@ -8,6 +8,7 @@ work on the in-memory list.  Removing records is undoable for a few seconds
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -24,6 +25,8 @@ from .temporary import TemporaryCopies
 logger = get_logger(__name__)
 
 PAGE_ROWS = 200  # rows built at a time; scrolling near the end adds the next batch
+RELOAD_DELAY = 1.0  # seconds a history change waits, so a burst of changes is read once
+RELOAD_DELAY_MAX = 30.0  # a slow disk waits as long as its last read took, up to this
 UNDO_SECONDS = 6.0
 _VIEW_KEY = "history_view_mode_v1"  # same keys as the old page (separate data folders)
 _SCOPE_KEY = "history_scope_v1"
@@ -90,6 +93,13 @@ class LibraryStore:
         self._play_order: list[str] = []  # the list as it was when playing started (see neighbour)
         self._pending_handle: asyncio.TimerHandle | None = None
         self._generation = 0
+        self.active = False  # the library page is mounted
+        self.stale = False  # the history changed while the page was away
+        self._load_future: asyncio.Future | None = None
+        self._load_again = False
+        self._load_queued = False  # a load() task is on its way (set_active and ensure_loaded share it)
+        self._reload_handle: asyncio.TimerHandle | None = None
+        self._last_load_seconds = 0.0
 
     # ── reading ──────────────────────────────────────────────────────────────
 
@@ -100,7 +110,95 @@ class LibraryStore:
     def record(self, video_id: str) -> dict[str, Any] | None:
         return self.by_id.get(video_id)
 
+    # ── loading ──────────────────────────────────────────────────────────────
+    #
+    # One read at a time (#44): history changes arrive in bursts (each finished download, every
+    # step of a quality upgrade), and on a slow or network disk one read can take many seconds.
+    # Overlapping reads used to pile up in the default thread pool, starving every other
+    # background job (covers, page loads) until the window stopped responding.
+
+    def set_active(self, active: bool) -> None:
+        """The library page is (not) on screen; a change seen while away is read on the next visit
+        (``ensure_loaded`` when the list or a record page mounts)."""
+        self.active = bool(active)
+        if self.active and self.stale and self.state.loaded:
+            self._refresh()  # changed while away (or during a read before the page showed)
+        if not self.active and self._reload_handle is not None:
+            # A refresh still waiting is left for the next visit instead of reading a page no one sees.
+            self._reload_handle.cancel()
+            self._reload_handle = None
+            self.stale = True
+
+    def ensure_loaded(self) -> None:
+        if not self.state.loaded or self.stale:
+            self._refresh()
+
+    def _refresh(self) -> None:
+        """One read for every caller until it starts; a read already running reads once more."""
+        if self._load_future is not None:
+            self._load_again = True
+            return
+        if self._load_queued:
+            return
+        self._load_queued = True
+
+        async def queued() -> None:
+            self._load_queued = False
+            await self.load()
+
+        self.shell.page.run_task(queued)
+
+    def request_reload(self) -> None:
+        """The history changed: read it again soon if the page is showing, else on the next visit."""
+        if self._load_future is not None:
+            # A read in progress (the first one too) may hold the old rows: read once more while
+            # the page shows, else on the next visit (a read starting later clears ``stale``).
+            if self.active:
+                self._load_again = True
+            else:
+                self.stale = True
+            return
+        if not self.state.loaded:
+            return
+        if not self.active:
+            self.stale = True
+            return
+        if self._reload_handle is not None:
+            return  # one is already scheduled; it reads everything that changed until then
+        delay = max(RELOAD_DELAY, min(self._last_load_seconds, RELOAD_DELAY_MAX))
+
+        def fire() -> None:
+            self._reload_handle = None
+            self.shell.page.run_task(self.load)
+
+        try:
+            self._reload_handle = asyncio.get_running_loop().call_later(delay, fire)
+        except RuntimeError:  # no loop (tests calling outside one)
+            self.stale = True
+
     async def load(self) -> None:
+        """Read the history and check the files; a call during a read waits for one more read."""
+        running = self._load_future
+        if running is not None:
+            self._load_again = True
+            await asyncio.shield(running)
+            return
+        future = self._load_future = asyncio.get_running_loop().create_future()
+        try:
+            while True:
+                self._load_again = False
+                self.stale = False
+                started = time.monotonic()
+                await self._read()
+                self._last_load_seconds = time.monotonic() - started
+                if not self._load_again:
+                    break
+        finally:
+            self._load_future = None
+            if not future.done():
+                future.set_result(None)
+
+    async def _read(self) -> None:
         state = self.state
         state.loading = True
         self._generation += 1
@@ -133,18 +231,28 @@ class LibraryStore:
             records, states, tags, infos = [], {}, {}, {}
         if generation != self._generation:
             return
-        self.records = [r for r in records if str(r.get("video_id", "") or "") not in self._pending]
+        # An unchanged record keeps its old object, so its memoized row and card are not built again.
+        old = self.by_id
+        fresh: list[dict[str, Any]] = []
+        for record in records:
+            video_id = str(record.get("video_id", "") or "")
+            if video_id in self._pending:
+                continue
+            previous = old.get(video_id)
+            fresh.append(previous if previous is not None and previous == record else record)
+        self.records = fresh
         self.by_id = {str(r.get("video_id", "") or ""): r for r in self.records if r.get("video_id")}
         self.states = states
         self.tags, self.nfo = tags, infos
-        self._cards = {}
+        self._cards = {video_id: card for video_id, card in self._cards.items()
+                       if video_id in self.by_id and old.get(video_id) is self.by_id[video_id]}
         self._rebuild_authors()
         self._rebuild_tags()
         state.loading = False
         state.loaded = True
         if state.focused and state.focused not in self.by_id:
             state.focused = ""
-        self.apply()
+        self.apply(keep_limit=True)  # a re-read keeps the rows already scrolled into view
 
     def _rebuild_authors(self) -> None:
         from ...i18n import current_language
@@ -162,7 +270,7 @@ class LibraryStore:
     def tags_of(self, record: dict[str, Any]) -> tuple[str, ...]:
         return self.tags.get(str(record.get("video_id", "") or ""), ())
 
-    def apply(self) -> None:
+    def apply(self, *, keep_limit: bool = False) -> None:
         state = self.state
         visible, self.counts = lib.filter_records(
             self.records, state_of=self.state_of, query=state.query, field=state.search_field,
@@ -171,7 +279,8 @@ class LibraryStore:
         )
         self.visible = lib.sort_records(visible, state.sort, state.reverse, state_of=self.state_of)
         state.selected = frozenset(i for i in state.selected if i in self.by_id)
-        state.limit = PAGE_ROWS
+        if not keep_limit:
+            state.limit = PAGE_ROWS
         state.revision += 1
 
     def shown(self) -> list[dict[str, Any]]:

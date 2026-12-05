@@ -32,7 +32,7 @@ def open_post(shell, card: CardView, videos: dict) -> None:
 
 
 @ft.component
-def FeedGrid(section: FeedSection, tab_id: str, rating: str, scope: str):
+def FeedGrid(section: FeedSection, tab_id: str, rating: str, scope: str, on_scroll=None):
     shell = use_shell()
     cards, set_cards = ft.use_state(list)
     videos, set_videos = ft.use_state(dict)
@@ -104,5 +104,6 @@ def FeedGrid(section: FeedSection, tab_id: str, rating: str, scope: str):
         on_toggle=toggle,
         menu=VideoMenu(shell, scope=scope, item_for=lambda c: videos.get(c.key), on_select=toggle),
         on_end_reached=(lambda: shell.page.run_task(load, paging["page"] + 1)) if paging["more"] else None,
+        on_scroll=on_scroll,
     )
     return ft.Column(expand=True, spacing=Space.SM, controls=[*bar, grid])

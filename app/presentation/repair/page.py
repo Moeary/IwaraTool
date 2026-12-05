@@ -173,19 +173,78 @@ def column_labels() -> list[str]:
             repair_text("date"), repair_text("target_path"), repair_text("detail")]
 
 
-def summary_counts(items: list[dict[str, Any]]) -> list[tuple[str, int]]:
+FILTER_ALL, FILTER_READY, FILTER_CHECK, FILTER_SKIPPED, FILTER_DONE, FILTER_PROBLEM = (
+    "", "ready", "check", "skipped", "done", "problem")
+_FILTER_STATES = {
+    FILTER_READY: {"ready"},
+    FILTER_CHECK: {"ambiguous"},
+    FILTER_SKIPPED: {"not_found", "skipped"},
+    FILTER_DONE: {"completed"},
+    FILTER_PROBLEM: {"conflict", "failed"},
+}
+
+
+def summary_filters(items: list[dict[str, Any]]) -> list[tuple[str, str, int]]:
+    """``(filter key, label, count)`` per summary chip; a chip shows only its rows when clicked."""
     counts: dict[str, int] = {}
     for item in items:
         key = state_key(item) or "unknown"
         counts[key] = counts.get(key, 0) + 1
-    skipped = counts.get("not_found", 0) + counts.get("ambiguous", 0) + counts.get("skipped", 0)
+
+    def total(key: str) -> int:
+        return sum(counts.get(state, 0) for state in _FILTER_STATES[key])
+
     return [
-        (tr("Total", "共", "合計"), len(items)),
-        (tr("Ready", "待修复", "待機"), counts.get("ready", 0)),
-        (tr("Done", "已完成", "完了"), counts.get("completed", 0)),
-        (tr("Skipped", "跳过", "スキップ"), skipped),
-        (tr("Conflict/failed", "冲突/失败", "競合/失敗"), counts.get("conflict", 0) + counts.get("failed", 0)),
+        (FILTER_ALL, tr("Total", "共", "合計"), len(items)),
+        (FILTER_READY, tr("Ready", "待修复", "待機"), total(FILTER_READY)),
+        (FILTER_CHECK, tr("Check", "待确认", "要確認"), total(FILTER_CHECK)),
+        (FILTER_SKIPPED, tr("Skipped", "跳过", "スキップ"), total(FILTER_SKIPPED)),
+        (FILTER_DONE, tr("Done", "已完成", "完了"), total(FILTER_DONE)),
+        (FILTER_PROBLEM, tr("Conflict/failed", "冲突/失败", "競合/失敗"), total(FILTER_PROBLEM)),
     ]
+
+
+def filter_items(items: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    states = _FILTER_STATES.get(key)
+    return list(items) if states is None else [item for item in items if state_key(item) in states]
+
+
+def choices_of(item: dict[str, Any]) -> list[dict[str, Any]]:
+    """The candidates an undecided match offers (``core.repair.matching.repair_choices``)."""
+    choices = item.get("choices")
+    return [c for c in choices if isinstance(c, dict) and c.get("video_id")] if isinstance(choices, list) else []
+
+
+def choice_text(choice: dict[str, Any]) -> tuple[str, str]:
+    """``(title, "author · date · id")`` for one candidate row."""
+    title = str(choice.get("title", "") or choice.get("video_id", ""))
+    meta = " · ".join(str(v) for v in (choice.get("author", ""), choice.get("published_at", ""), choice.get("video_id", "")) if v)
+    return title, meta
+
+
+def pick_title() -> str:
+    return tr("Which video is this?", "这是哪个视频？", "どの動画ですか？")
+
+
+def pick_hint(count: int) -> str:
+    if not count:
+        return tr("No likely video was found. Enter its Iwara ID or link.", "没有找到可能的视频，请填写 Iwara ID 或链接。",
+                  "候補が見つかりません。Iwara ID またはリンクを入力してください。")
+    return tr("Several videos match this file's name. Pick the right one, or enter its Iwara ID or link.",
+              "有多个视频与文件名相符，请选择正确的一个，或填写 Iwara ID / 链接。",
+              "ファイル名に一致する動画が複数あります。正しいものを選ぶか、Iwara ID / リンクを入力してください。")
+
+
+def pick_label() -> str:
+    return tr("Choose", "选择", "選択")
+
+
+def enter_id_label() -> str:
+    return tr("Enter ID…", "填写 ID…", "ID を入力…")
+
+
+def filter_empty_text() -> str:
+    return tr("No files in this group", "这一类没有文件", "このグループにファイルはありません")
 
 
 def merge_batch(by_path: dict[str, dict[str, Any]], batch: list[dict[str, Any]]) -> list[dict[str, Any]]:

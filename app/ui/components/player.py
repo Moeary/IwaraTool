@@ -6,9 +6,14 @@ the account token and renews expired links.  Leaving the player releases the
 proxy entry and remembers where playback stopped.
 
 The settings menu switches the streamed quality (the original file needs an
-account), speed, loop and framing, and saves the current frame.  On Android
-the packaged client also shrinks the video to a picture-in-picture window and
-keeps playing in the background (``scripts/tools/player_android.dart``).
+account), speed (kept for the next video), loop and framing, and saves the
+current frame.  "Background playback" keeps a minimized window playing; on
+Android the packaged client also shrinks the video to a picture-in-picture
+window and keeps playing in the background (``scripts/tools/player_android.dart``).
+
+Leaving a video's page while it plays hands it to the mini player in the
+corner (``handoff``; ``components/mini_player.py``), which plays on from the
+same second; its enlarge button hands it back.
 """
 from __future__ import annotations
 
@@ -34,7 +39,7 @@ logger = get_logger(__name__)
 SEEK_STEP = 5000  # desktop buttons and double taps
 LONG_SEEK_STEP = 10_000  # the phone's buttons beside play
 PLAYBACK_RATES = (0.5, 0.75, 1, 1.25, 1.5, 2)
-POSITION_POLL_SECONDS = 3
+POSITION_POLL_SECONDS = 1  # also how stale "playing" and a handed-over position can be
 SEEK_ATTEMPTS = 3
 RELEASE_DELAY_SECONDS = 10  # the old stream stays served while the player switches quality
 
@@ -147,14 +152,49 @@ def _player_controls(mobile: bool, width: float, accent: str, extras: list[ft.Co
     )
 
 
+def _saved_rate() -> float:
+    try:
+        value = float(app_config.playback_rate or 1)
+    except (TypeError, ValueError):
+        return 1
+    return value if value in PLAYBACK_RATES else 1
+
+
+_PLAYERS: set = set()  # refs to the mounted Video controls, for pause_players()
+_WINDOW = {"hidden": False}  # desktop: minimized or in the tray (a player loading then does not start)
+
+
+def window_shown() -> None:
+    _WINDOW["hidden"] = False
+
+
+def window_hidden() -> None:
+    _WINDOW["hidden"] = True
+
+
+async def pause_players() -> None:
+    """Desktop: the window was minimized or hidden while background playback is off."""
+    _WINDOW["hidden"] = True
+    for ref in list(_PLAYERS):
+        video = ref.current
+        if video is not None:
+            try:
+                await video.pause()
+            except Exception:
+                logger.debug("Pausing a player failed", exc_info=True)
+
+
 @ft.component
-def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=None, on_complete=None):
+def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=None, on_complete=None, *,
+                 handoff: bool = False, mini: bool = False, on_position=None):
+    """``handoff``: leaving while it plays continues in the mini player; ``mini``: that player
+    (no other player stops it); ``on_position(ms)``: the position about once a second."""
     shell = use_shell()
     page = shell.page
     palette = palette_for(page)
     source, set_source = ft.use_state(lambda: {"play": None, "error": ""})
     switching, set_switching = ft.use_state("")  # the quality being fetched
-    rate, set_rate = ft.use_state(1)
+    rate, set_rate_state = ft.use_state(_saved_rate)
     loop, set_loop = ft.use_state(False)
     crop, set_crop = ft.use_state(False)
     fullscreen, set_fullscreen = ft.use_state(False)
@@ -165,17 +205,42 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     start_at = ft.use_ref(0)  # where to seek once the next file is loaded
     resumed = ft.use_ref(False)  # the next seek continues an earlier session: offer to start over
     last = ft.use_ref(None)  # (position ms, duration ms) last read from the player
+    playing_now = ft.use_ref(False)  # last read "is playing": a paused video is not handed on
+    closing = ft.use_ref(False)  # stopped by its close button: nothing to hand on
+    chosen = ft.use_ref(None)  # the stream quality picked in the menu (None: the usual source)
     pip = shell.caps.picture_in_picture
+
+    def set_rate(value: float) -> None:
+        set_rate_state(value)
+        app_config.playback_rate = value
+
+    def close() -> None:
+        closing.current = True
+        if on_close is not None:
+            on_close()
+
+    def note_quality() -> None:
+        """The mini player keeps its quality where the enlarge button's video page finds it."""
+        if mini:
+            if chosen.current:
+                shell.handoff_quality[video_id] = chosen.current
+            else:
+                shell.handoff_quality.pop(video_id, None)
 
     def prepare():
         session = alive.current = object()
         held.current = []
         last.current = None
+        playing_now.current = closing.current = False
+        # Kept from the other player; the mini player leaves it for its enlarge button until it knows better.
+        chosen.current = (shell.handoff_quality.get if mini else shell.handoff_quality.pop)(video_id, None)
         manager = shell.home.manager
+        if not mini:
+            shell.stop_mini()  # one video at a time: a page's player replaces the corner one
 
         async def resolve() -> None:
             try:
-                play = await asyncio.to_thread(resolve_source, manager, video_id, site)
+                play = await asyncio.to_thread(resolve_source, manager, video_id, site, chosen.current)
             except Exception as exc:
                 if alive.current is session:
                     logger.warning("Could not prepare %s for playback", video_id, exc_info=True)
@@ -187,9 +252,16 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 return
             if play.proxied:
                 held.current.append(play.url)
-            start_at.current = await asyncio.to_thread(positions.resume_position, video_id)
-            resumed.current = start_at.current > 0
-            set_source({"play": play, "error": ""})
+            note_quality()
+            handed = shell.handoff_positions.pop(video_id, None)
+            if handed is not None:  # from the other player: on from the same second, no "continuing" notice
+                start_at.current, resumed.current = int(handed), False
+            else:
+                start_at.current = await asyncio.to_thread(positions.resume_position, video_id)
+                resumed.current = start_at.current > 0
+            # Loaded while the window is minimized or in the tray: wait for the user unless it may play there.
+            hidden = _WINDOW["hidden"] and not app_config.playback_background_enabled
+            set_source({"play": play, "error": "", "autoplay": not hidden})
 
         async def track() -> None:
             while alive.current is session:
@@ -199,10 +271,14 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                     continue
                 try:
                     position, duration = await video.get_current_position(), await video.get_duration()
+                    is_playing = bool(await video.is_playing())
                 except Exception:
                     continue
                 if alive.current is session and player.current is video and _milliseconds(duration) > 0:
                     last.current = (_milliseconds(position), _milliseconds(duration))
+                    playing_now.current = is_playing
+                    if on_position is not None:
+                        on_position(last.current[0])
 
         # Let an in-flight source lookup finish, so a newly registered proxy entry can still be released.
         page.run_task(resolve)
@@ -215,12 +291,25 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             held.current = []
             if last.current:
                 positions.remember(video_id, *last.current)
+            if (handoff and playing_now.current and not closing.current and last.current
+                    and app_config.playback_mini_player_enabled):
+                # The page was left while it played: on in the corner, from this second.
+                shell.handoff_positions[video_id] = last.current[0]
+                if chosen.current:
+                    shell.handoff_quality[video_id] = chosen.current
+                shell.loop.call_soon(shell.start_mini, video_id, title, site)
             player.current = None
             shell.set_video_fullscreen(False)
 
         return cleanup
 
     ft.use_effect(prepare, [video_id, site])
+
+    def register():
+        _PLAYERS.add(player)
+        return lambda: _PLAYERS.discard(player)
+
+    ft.use_effect(register, [])
 
     async def completed(e) -> None:
         # The client reports changes of "completed" (also back to false when a new file starts): ask first.
@@ -231,6 +320,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         if not done:
             return
         last.current = None
+        playing_now.current = False
         await asyncio.to_thread(positions.remember, video_id, 0, 0)
         if not loop and on_complete is not None:
             on_complete()
@@ -331,6 +421,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             return
         held.current.append(play.url)
         start_at.current, resumed.current = position, False
+        chosen.current = quality
+        note_quality()
         set_source({"play": play, "error": ""})
         set_switching("")
         if current.proxied:
@@ -375,7 +467,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         value = not background
         set_background(value)
         app_config.playback_background_enabled = value
-        if value:
+        if value and pip:
             from ..platform.storage import notification_access
 
             page.run_task(notification_access)
@@ -413,9 +505,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             ft.PopupMenuItem(content=tr("Fill frame", "填满画面（裁切）", "画面いっぱいに表示（切り抜き）"), checked=crop,
                              on_click=lambda _e: set_crop(not crop)),
         ]
-        if pip:
-            items.append(ft.PopupMenuItem(content=tr("Keep playing in the background", "后台播放", "バックグラウンド再生"),
-                                          checked=background, on_click=lambda _e: toggle_background()))
+        items.append(ft.PopupMenuItem(content=tr("Keep playing in the background", "后台播放", "バックグラウンド再生"),
+                                      checked=background, on_click=lambda _e: toggle_background()))
         items += [
             ft.PopupMenuItem(),
             ft.PopupMenuItem(content=tr("Save this frame", "截图", "スクリーンショット"), icon=AppIcon.SCREENSHOT,
@@ -465,13 +556,13 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         content = PlayerVideo(
             playlist=[ftv.VideoMedia(play.url)],
             title=title,
-            autoplay=True,
+            autoplay=source.get("autoplay", True),
             fill_color=palette.scrim,
             fit=ft.BoxFit.COVER if crop else ft.BoxFit.CONTAIN,
             playback_rate=rate,
             playlist_mode=ftv.PlaylistMode.SINGLE if loop else ftv.PlaylistMode.NONE,
             fullscreen=fullscreen,
-            pause_upon_entering_background_mode=not (pip and background),
+            pause_upon_entering_background_mode=not background,  # minimized / tray (desktop), home or lock (Android)
             background_playback=pip and background,
             auto_picture_in_picture=pip and bool(app_config.playback_auto_pip_enabled),
             controls=_player_controls(shell.caps.mobile, width, palette.primary, extras, seek),
@@ -488,7 +579,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         stack.append(ft.Container(
             right=Space.XS, top=Space.XS,
             content=ft.IconButton(icon=AppIcon.CLOSE, icon_color=palette.on_cover_scrim, bgcolor=palette.cover_scrim,
-                                  tooltip=tr("Stop playing", "停止播放", "再生を停止"), on_click=lambda _e: on_close()),
+                                  tooltip=tr("Stop playing", "停止播放", "再生を停止"), on_click=lambda _e: close()),
         ))
     return ft.Container(
         width=width,

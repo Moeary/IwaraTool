@@ -990,17 +990,22 @@ def PlaybackCard():
         hint(page, stext("source_quality_needs_an_account")),
         switch_row(page, stext("resume_where_playback_stopped"), app_config.playback_resume_enabled,
                    lambda v: put("playback_resume_enabled", v)),
+        switch_row(page, stext("mini_player_on_leaving"), app_config.playback_mini_player_enabled,
+                   lambda v: put("playback_mini_player_enabled", v), help=stext("mini_player_on_leaving_help")),
     ]
+
+    async def background(value: bool) -> None:
+        put("playback_background_enabled", value)
+        if value and shell.caps.picture_in_picture:
+            await notification_access()  # the pause / stop notification (Android 13+ asks)
+
+    rows.append(switch_row(
+        page, stext("keep_playing_in_the_background"), app_config.playback_background_enabled,
+        lambda v: page.run_task(background, v),
+        help=stext("keep_playing_in_the_background_help" if shell.caps.picture_in_picture
+                   else "keep_playing_in_the_background_desktop_help")))
     if shell.caps.picture_in_picture:
-
-        async def background(value: bool) -> None:
-            put("playback_background_enabled", value)
-            if value:
-                await notification_access()  # the pause / stop notification (Android 13+ asks)
-
         rows += [
-            switch_row(page, stext("keep_playing_in_the_background"), app_config.playback_background_enabled,
-                       lambda v: page.run_task(background, v), help=stext("keep_playing_in_the_background_help")),
             switch_row(page, stext("picture_in_picture_on_leaving"), app_config.playback_auto_pip_enabled,
                        lambda v: put("playback_auto_pip_enabled", v), help=stext("picture_in_picture_on_leaving_help")),
         ]

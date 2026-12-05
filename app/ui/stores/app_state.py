@@ -32,6 +32,7 @@ class AppState:
     drawer_open: bool = False  # phones: the navigation drawer (components/nav_drawer.py)
     profile: dict = field(default_factory=dict)  # the signed-in account (core/account.current_profile)
     cover_size: int = 224  # the shared cover width (presentation/media/card_size.py)
+    mini: dict = field(default_factory=dict)  # the video playing on in the corner: {video_id, title, site}
 
 
 # Provides the ``Shell`` controller (state + actions) to every component below the root.

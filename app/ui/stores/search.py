@@ -232,6 +232,20 @@ class SearchStore:
         self.state.selected = frozenset()
         await self._run_page(max(0, page), replace=True)
 
+    @property
+    def scroll_key(self) -> str:
+        """Names one set of results: back from a video's page, the grid returns to where it was."""
+        return f"search:{self._generation}"
+
+    async def jump_to_page(self, number: int) -> None:
+        """Pager: page ``number`` (1-based), typed by the user."""
+        if self._request is None or self.state.loading or number < 1:
+            return
+        last = self.state.last_page
+        target = min(number - 1, last) if last is not None else number - 1
+        self._page_starts = []  # "previous" steps back one page at a time from here
+        await self.go_page(target)
+
     async def next_page(self) -> None:
         """Pager: continue where the last page stopped.  A filtered keyword search
         (SFW / NSFW) may scan several server pages for one screen, so the next

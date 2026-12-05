@@ -84,7 +84,7 @@ def _stage(shell, model: DetailModel, width: float, playing: bool, set_playing) 
     width = video_stage_width(width, shell.state.layout.usable_height)
     if playing and video is not None:
         return InlinePlayer(video.video_id, video.title, model.site, width, on_close=lambda: set_playing(False),
-                            key=f"player:{video.video_id}")
+                            handoff=True, key=f"player:{video.video_id}")
     overlays: list[ft.Control] = [
         # No cover URL (opened from a library record whose post did not load): the cover cache finds it by id.
         Cover("video" if video and video.thumbnail_url else SUBSCRIPTION, model.item_id,
@@ -172,15 +172,17 @@ def _actions(shell, model: DetailModel, set_playing) -> ft.Control:
 
 
 def _author(shell, model: DetailModel) -> ft.Control | None:
+    """One line: the author (a tap opens their page), then subscribe and follow (``AuthorStatus``)."""
     author = model.state.author
     if author is None:
         return None
     palette = palette_for(shell.page)
-    return ft.Container(
-        padding=Space.MD,
-        border_radius=Radius.CARD,
-        bgcolor=palette.card,
-        content=ft.Column(spacing=Space.SM, controls=[ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+    icon_only = shell.state.layout.width_class == layout.WIDTH_COMPACT
+    open_author = lambda _e: shell.open(routes.route(routes.AUTHOR, author.username))  # noqa: E731
+    who = ft.Container(
+        expand=True, border_radius=Radius.CONTROL, on_click=open_author, tooltip=tr("Author page", "作者主页", "作者ページ"),
+        padding=ft.Padding.symmetric(vertical=Space.XXS),
+        content=ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
             Cover("avatar", author.user_id or author.username, author.avatar_url, AVATAR, aspect=1, round=True,
                   icon=AppIcon.AUTHOR),
             ft.Column(spacing=0, expand=True, controls=[
@@ -188,9 +190,18 @@ def _author(shell, model: DetailModel) -> ft.Control | None:
                 ft.Text(f"@{author.username}", style=text_style(TYPE.meta, color=palette.on_surface_variant),
                         max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
             ]),
-            ft.TextButton(content=tr("Author page", "作者主页", "作者ページ"), icon=AppIcon.AUTHOR,
-                          on_click=lambda _e: shell.open(routes.route(routes.AUTHOR, author.username))),
-        ]), AuthorStatus(author.username, author.name, author.user_id, author.avatar_url, key=f"status:{author.username}")]),
+            ft.Icon(AppIcon.CHEVRON_RIGHT, size=Size.ICON, color=palette.on_surface_variant),
+        ]),
+    )
+    return ft.Container(
+        padding=ft.Padding.symmetric(horizontal=Space.MD, vertical=Space.SM),
+        border_radius=Radius.CARD,
+        bgcolor=palette.card,
+        content=ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+            who,
+            AuthorStatus(author.username, author.name, author.user_id, author.avatar_url, icon_only=icon_only,
+                         key=f"status:{author.username}:{icon_only}"),
+        ]),
     )
 
 
@@ -411,6 +422,11 @@ def DetailBody(model: DetailModel):
     main_width = available - side - side_gap if side else available
 
     async def start() -> None:
+        mini = shell.state.mini
+        if model.kind == "video" and mini.get("video_id") == model.item_id:
+            # Its own page again: the corner player hands the video back, playing on.
+            shell.stop_mini(forget=False)
+            state.playing = True
         await model.check_local()
         await model.start(shell.details.previews.get(model.item_id))
 

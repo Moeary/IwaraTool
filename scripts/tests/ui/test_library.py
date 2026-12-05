@@ -142,6 +142,164 @@ class LibraryBrowsingTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_reads_never_overlap_and_a_call_during_one_waits_for_one_more(self):
+        """#44: bursts of history changes used to start overlapping reads that filled the thread pool."""
+        import threading
+        import time as _time
+
+        async def run():
+            store, manager, _ui = self.make()
+            lock = threading.Lock()
+            active, peak, reads = [0], [0], [0]
+            original = manager.get_history_records
+
+            def slow():
+                with lock:
+                    active[0] += 1
+                    peak[0] = max(peak[0], active[0])
+                    reads[0] += 1
+                _time.sleep(0.05)
+                with lock:
+                    active[0] -= 1
+                return original()
+
+            manager.get_history_records = slow
+            await asyncio.gather(*(store.load() for _ in range(6)))
+            self.assertEqual(peak[0], 1)
+            self.assertEqual(reads[0], 2)  # the first, then one for every call that came during it
+            self.assertTrue(store.state.loaded)
+
+        asyncio.run(run())
+
+    def test_history_changes_are_read_later_and_only_while_the_page_shows(self):
+        async def run():
+            store, manager, _ui = self.make()
+            await store.load()
+            first = store.by_id["v1"]
+            card = store.card(first)
+            manager.rows[0]["title"] = "renamed"
+            store.request_reload()  # page not on screen: just remembered
+            self.assertTrue(store.stale)
+            self.assertIsNone(store._reload_handle)
+            store.set_active(True)
+            store.ensure_loaded()
+            await asyncio.sleep(0.05)
+            self.assertFalse(store.stale)
+            self.assertEqual(store.by_id["v0"]["title"], "renamed")
+            self.assertIs(store.by_id["v1"], first)  # unchanged records keep their object (and memoized row)
+            self.assertIs(store.card(store.by_id["v1"]), card)
+            with mock.patch("app.ui.stores.library.RELOAD_DELAY", 0.01):
+                store.request_reload()
+                store.request_reload()  # coalesced into the one already scheduled
+                self.assertIsNotNone(store._reload_handle)
+                manager.rows[1]["title"] = "again"
+                await asyncio.sleep(0.1)
+            self.assertIsNone(store._reload_handle)
+            self.assertEqual(store.by_id["v1"]["title"], "again")
+
+        asyncio.run(run())
+
+    def test_a_change_during_the_first_read_is_read_too(self):
+        import threading
+
+        async def run():
+            store, manager, _ui = self.make()
+            store.set_active(True)
+            original = manager.get_history_records
+            snapshot_taken, release = threading.Event(), threading.Event()
+            reads = []
+
+            def slow():
+                rows = original()
+                reads.append(len(rows))
+                if len(reads) == 1:
+                    snapshot_taken.set()
+                    release.wait(5)
+                return rows
+
+            manager.get_history_records = slow
+            task = asyncio.ensure_future(store.load())
+            await asyncio.to_thread(snapshot_taken.wait, 5)
+            manager.rows.append(dict(manager.rows[0], video_id="new"))
+            store.request_reload()
+            release.set()
+            await task
+            self.assertIn("new", store.by_id)
+            self.assertEqual(len(reads), 2)
+
+        asyncio.run(run())
+
+    def test_a_change_during_a_read_while_away_waits_for_the_next_visit(self):
+        import threading
+
+        async def run():
+            store, manager, _ui = self.make()
+            original = manager.get_history_records
+            snapshot_taken, release = threading.Event(), threading.Event()
+            reads = []
+
+            def slow():
+                reads.append(1)
+                rows = original()
+                if len(reads) == 1:
+                    snapshot_taken.set()
+                    release.wait(5)
+                return rows
+
+            manager.get_history_records = slow
+            task = asyncio.ensure_future(store.load())
+            await asyncio.to_thread(snapshot_taken.wait, 5)
+            store.request_reload()  # the page is not showing
+            release.set()
+            await task
+            self.assertEqual(len(reads), 1)
+            self.assertTrue(store.stale)
+
+        asyncio.run(run())
+
+    def test_coming_back_after_a_change_reads_once(self):
+        async def run():
+            store, manager, _ui = self.make()
+            await store.load()
+            reads = []
+            original = manager.get_history_records
+            manager.get_history_records = lambda: reads.append(1) or original()
+            store.request_reload()  # away: remembered
+            store.set_active(True)
+            store.ensure_loaded()
+            await asyncio.sleep(0.1)
+            self.assertEqual(len(reads), 1)
+            self.assertFalse(store.stale)
+
+        asyncio.run(run())
+
+    def test_leaving_cancels_a_waiting_refresh(self):
+        async def run():
+            store, _manager, _ui = self.make()
+            await store.load()
+            store.set_active(True)
+            store.request_reload()
+            self.assertIsNotNone(store._reload_handle)
+            store.set_active(False)
+            self.assertIsNone(store._reload_handle)
+            self.assertTrue(store.stale)
+
+        asyncio.run(run())
+
+    def test_a_reread_keeps_the_rows_already_scrolled_into_view(self):
+        async def run():
+            store, manager, _ui = self.make()
+            manager.rows = [dict(manager.rows[0], video_id=f"x{i}") for i in range(450)]
+            await store.load()
+            store.more()
+            self.assertEqual(len(store.shown()), 400)
+            await store.load()
+            self.assertEqual(len(store.shown()), 400)
+            store.set_query("T")
+            self.assertEqual(len(store.shown()), 200)  # a new filter starts at the top
+
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()

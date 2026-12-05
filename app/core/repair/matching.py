@@ -295,14 +295,83 @@ def author_match_bonus(author_hint: str, candidate_author: str) -> float:
 
 
 def candidate_author_text(candidate: dict[str, Any]) -> str:
-    """The normalized author a candidate is matched against."""
+    """The normalized author a candidate is matched against (API results carry it under ``user``)."""
 
+    user = candidate.get("user") if isinstance(candidate.get("user"), dict) else {}
     return normalize_match_text(
         candidate.get("author")
         or candidate.get("username")
         or candidate.get("source_key")
+        or user.get("username")
+        or user.get("name")
         or ""
     )
+
+
+_DATE_DIGITS_RE = re.compile(r"(\d{4})[-_.]?(\d{1,2})[-_.]?(\d{1,2})")
+
+# A filename that starts with a date (``2025-06-08_Title``, the old default
+# ``{date}_{title}``) names the day the video was published. Among similar
+# titles (``Part 01`` / ``Part 02``) the one published that day is the file;
+# an exact title published years apart is likely another video of that name.
+DATE_MATCH_BONUS = 0.3  # the same day only: a series may publish a part every day
+DATE_MISMATCH_PENALTY = 0.9
+DATE_TOLERANCE_DAYS = 1  # a day apart is neither: the name may have used local time, the record UTC
+# Similar titles whose numbers differ (``Part 01`` / ``Part 02``) are different videos.
+NUMBER_MISMATCH_PENALTY = 0.6
+_NUMBER_RE = re.compile(r"\d+")
+
+
+def _parse_date(text: str):
+    match = _DATE_DIGITS_RE.match(str(text or "").strip())
+    if not match:
+        return None
+    try:
+        return datetime(int(match.group(1)), int(match.group(2)), int(match.group(3))).date()
+    except ValueError:
+        return None
+
+
+def filename_date(path: str):
+    """The date a filename starts with (``2025-06-08_…``, ``20250608 …``), or None."""
+
+    stem = filename_stem(path)
+    match = _DATE_PREFIX_RE.match(stem)
+    return _parse_date(match.group(0).strip(" ._()[]-")) if match else None
+
+
+def candidate_date(candidate: dict[str, Any]):
+    for key in ("published_at", "createdAt", "publishedAt"):
+        value = _parse_date(candidate.get(key, ""))
+        if value is not None:
+            return value
+    return None
+
+
+def date_match_adjustment(file_date, candidate: dict[str, Any]) -> float:
+    """Score change from the filename's date against the candidate's publish date (0 when either is unknown)."""
+
+    if file_date is None:
+        return 0.0
+    published = candidate_date(candidate)
+    if published is None:
+        return 0.0
+    apart = abs((published - file_date).days)
+    if apart == 0:
+        return DATE_MATCH_BONUS
+    return 0.0 if apart <= DATE_TOLERANCE_DAYS else -DATE_MISMATCH_PENALTY
+
+
+def number_conflict_penalty(title: str, candidate_title: str) -> float:
+    """``NUMBER_MISMATCH_PENALTY`` when two (normalized, not equal) titles disagree on a number at
+    the same place; a title cut short and missing its later numbers does not conflict."""
+
+    if title == candidate_title:
+        return 0.0
+    ours, theirs = _NUMBER_RE.findall(title), _NUMBER_RE.findall(candidate_title)
+    if any(int(a) != int(b) for a, b in zip(ours, theirs)):
+        return NUMBER_MISMATCH_PENALTY
+    return 0.0
 
 
 def candidate_match_score(
@@ -322,7 +391,9 @@ def candidate_match_score(
     score = ratio
     if filename_title == candidate_title:
         score += 1.0
-    return score + author_match_bonus(normalize_match_text(author_hint), candidate_author_text(candidate))
+    return (score + author_match_bonus(normalize_match_text(author_hint), candidate_author_text(candidate))
+            + date_match_adjustment(filename_date(path), candidate)
+            - number_conflict_penalty(filename_title, candidate_title))
 
 
 # A match on the filename's title with ID-like brackets removed counts a
@@ -354,6 +425,45 @@ def pick_repair_candidate(
     if top_score >= 1.15 and (len(ranked) == 1 or top_score - second_score >= 0.2):
         return top, False
     return None, top_score >= CANDIDATE_SCORE_FLOOR
+
+
+MAX_REPAIR_CHOICES = 8
+
+
+def repair_choices(ranked: list[tuple[float, dict[str, Any]]], limit: int = MAX_REPAIR_CHOICES) -> list[dict[str, Any]]:
+    """The likeliest candidates of an undecided match, for the user to pick from (best first)."""
+
+    choices: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for score, candidate in sorted(ranked, key=lambda pair: pair[0], reverse=True):
+        if score < CANDIDATE_SCORE_FLOOR:
+            break
+        video_id = str(candidate.get("video_id", "") or candidate.get("id", "") or "").strip()
+        if not video_id or video_id.casefold() in seen:
+            continue
+        seen.add(video_id.casefold())
+        user = candidate.get("user") if isinstance(candidate.get("user"), dict) else {}
+        choices.append({
+            "video_id": video_id,
+            "title": str(candidate.get("title", "") or ""),
+            "author": str(candidate.get("author", "") or user.get("name", "") or user.get("username", "") or ""),
+            "published_at": str(candidate.get("published_at", "") or candidate.get("createdAt", "") or "")[:10],
+            "score": round(float(score), 2),  # shown
+            "rank": float(score),  # compared: an undecided record must not pass a threshold by rounding
+        })
+        if len(choices) >= limit:
+            break
+    return choices
+
+
+def merge_repair_choices(*groups: list[dict[str, Any]], limit: int = MAX_REPAIR_CHOICES) -> list[dict[str, Any]]:
+    merged: dict[str, dict[str, Any]] = {}
+    for group in groups:
+        for choice in group or ():
+            key = str(choice.get("video_id", "")).casefold()
+            if key and (key not in merged or choice.get("score", 0) > merged[key].get("score", 0)):
+                merged[key] = choice
+    return sorted(merged.values(), key=lambda choice: choice.get("score", 0), reverse=True)[:limit]
 
 
 def _repair_template_values(metadata: dict[str, Any], original_path: str) -> dict[str, str]:
