@@ -217,9 +217,10 @@ def _row(page: ft.Page, store: RepairStore, item: dict, styles: dict, compact: b
     target = str(item.get("target_path", "") or "")
     title = str(item.get("title", "") or "")
     vid = str(item.get("video_id", "") or "")
-    detail = rp.row_detail(item, hint=tr("enter its Iwara ID with ✎", "可用 ✎ 填写 Iwara ID", "✎ で Iwara ID を入力できます"))
-
     choices = rp.choices_of(item) if key == "ambiguous" else []
+    detail = rp.row_detail(item, hint=tr("pick the right video with Choose", "可点「选择」挑选正确的视频", "「選択」で正しい動画を選べます")
+                           if choices else tr("enter its Iwara ID with ✎", "可用 ✎ 填写 Iwara ID", "✎ で Iwara ID を入力できます"))
+
 
     async def enter_id() -> None:
         text = await prompt_text(page, tr("Look up by Iwara ID", "按 Iwara ID 查询", "Iwara ID で検索"), "Iwara ID / URL",
