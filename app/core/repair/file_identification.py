@@ -34,7 +34,8 @@ def _with_local_choices(ranked: list[tuple[float, dict[str, Any]]], choices) -> 
     for choice in choices or ():
         video_id = str(choice.get("video_id", "") or "").strip()
         if video_id:
-            best[video_id.casefold()] = (float(choice.get("score", 0) or 0), {**choice, _LOCAL_CHOICE: True})
+            score = float(choice.get("rank", choice.get("score", 0)) or 0)
+            best[video_id.casefold()] = (score, {**choice, _LOCAL_CHOICE: True})
     for score, candidate in ranked:
         key = str(candidate.get("video_id", "") or candidate.get("id", "") or "").strip().casefold()
         if key and (key not in best or score > best[key][0]):

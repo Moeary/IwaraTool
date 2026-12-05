@@ -448,7 +448,8 @@ def repair_choices(ranked: list[tuple[float, dict[str, Any]]], limit: int = MAX_
             "title": str(candidate.get("title", "") or ""),
             "author": str(candidate.get("author", "") or user.get("name", "") or user.get("username", "") or ""),
             "published_at": str(candidate.get("published_at", "") or candidate.get("createdAt", "") or "")[:10],
-            "score": round(float(score), 2),
+            "score": round(float(score), 2),  # shown
+            "rank": float(score),  # compared: an undecided record must not pass a threshold by rounding
         })
         if len(choices) >= limit:
             break

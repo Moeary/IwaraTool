@@ -161,10 +161,16 @@ def _saved_rate() -> float:
 
 
 _PLAYERS: set = set()  # refs to the mounted Video controls, for pause_players()
+_WINDOW = {"hidden": False}  # desktop: minimized or in the tray (a player loading then does not start)
+
+
+def window_shown() -> None:
+    _WINDOW["hidden"] = False
 
 
 async def pause_players() -> None:
     """Desktop: the window was minimized or hidden while background playback is off."""
+    _WINDOW["hidden"] = True
     for ref in list(_PLAYERS):
         video = ref.current
         if video is not None:
@@ -222,7 +228,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         held.current = []
         last.current = None
         playing_now.current = closing.current = False
-        chosen.current = shell.handoff_quality.pop(video_id, None)  # kept from the other player
+        # Kept from the other player; the mini player leaves it for its enlarge button until it knows better.
+        chosen.current = (shell.handoff_quality.get if mini else shell.handoff_quality.pop)(video_id, None)
         manager = shell.home.manager
         if not mini:
             shell.stop_mini()  # one video at a time: a page's player replaces the corner one
@@ -248,7 +255,9 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             else:
                 start_at.current = await asyncio.to_thread(positions.resume_position, video_id)
                 resumed.current = start_at.current > 0
-            set_source({"play": play, "error": ""})
+            # Loaded while the window is minimized or in the tray: wait for the user unless it may play there.
+            hidden = _WINDOW["hidden"] and not app_config.playback_background_enabled
+            set_source({"play": play, "error": "", "autoplay": not hidden})
 
         async def track() -> None:
             while alive.current is session:
@@ -543,7 +552,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         content = PlayerVideo(
             playlist=[ftv.VideoMedia(play.url)],
             title=title,
-            autoplay=True,
+            autoplay=source.get("autoplay", True),
             fill_color=palette.scrim,
             fit=ft.BoxFit.COVER if crop else ft.BoxFit.CONTAIN,
             playback_rate=rate,

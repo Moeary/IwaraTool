@@ -201,27 +201,59 @@ class LibraryBrowsingTests(unittest.TestCase):
 
     def test_a_change_during_the_first_read_is_read_too(self):
         import threading
-        import time as _time
 
         async def run():
             store, manager, _ui = self.make()
+            store.set_active(True)
             original = manager.get_history_records
+            snapshot_taken, release = threading.Event(), threading.Event()
             reads = []
 
             def slow():
                 rows = original()
                 reads.append(len(rows))
-                _time.sleep(0.05)
+                if len(reads) == 1:
+                    snapshot_taken.set()
+                    release.wait(5)
                 return rows
 
             manager.get_history_records = slow
             task = asyncio.ensure_future(store.load())
-            await asyncio.sleep(0.01)
+            await asyncio.to_thread(snapshot_taken.wait, 5)
             manager.rows.append(dict(manager.rows[0], video_id="new"))
             store.request_reload()
+            release.set()
             await task
             self.assertIn("new", store.by_id)
             self.assertEqual(len(reads), 2)
+
+        asyncio.run(run())
+
+    def test_a_change_during_a_read_while_away_waits_for_the_next_visit(self):
+        import threading
+
+        async def run():
+            store, manager, _ui = self.make()
+            original = manager.get_history_records
+            snapshot_taken, release = threading.Event(), threading.Event()
+            reads = []
+
+            def slow():
+                reads.append(1)
+                rows = original()
+                if len(reads) == 1:
+                    snapshot_taken.set()
+                    release.wait(5)
+                return rows
+
+            manager.get_history_records = slow
+            task = asyncio.ensure_future(store.load())
+            await asyncio.to_thread(snapshot_taken.wait, 5)
+            store.request_reload()  # the page is not showing
+            release.set()
+            await task
+            self.assertEqual(len(reads), 1)
+            self.assertTrue(store.stale)
 
         asyncio.run(run())
 
