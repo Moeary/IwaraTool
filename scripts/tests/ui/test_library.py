@@ -257,6 +257,22 @@ class LibraryBrowsingTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_coming_back_after_a_change_reads_once(self):
+        async def run():
+            store, manager, _ui = self.make()
+            await store.load()
+            reads = []
+            original = manager.get_history_records
+            manager.get_history_records = lambda: reads.append(1) or original()
+            store.request_reload()  # away: remembered
+            store.set_active(True)
+            store.ensure_loaded()
+            await asyncio.sleep(0.1)
+            self.assertEqual(len(reads), 1)
+            self.assertFalse(store.stale)
+
+        asyncio.run(run())
+
     def test_leaving_cancels_a_waiting_refresh(self):
         async def run():
             store, _manager, _ui = self.make()

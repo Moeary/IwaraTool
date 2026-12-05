@@ -97,6 +97,7 @@ class LibraryStore:
         self.stale = False  # the history changed while the page was away
         self._load_future: asyncio.Future | None = None
         self._load_again = False
+        self._load_queued = False  # a load() task is on its way (set_active and ensure_loaded share it)
         self._reload_handle: asyncio.TimerHandle | None = None
         self._last_load_seconds = 0.0
 
@@ -121,7 +122,7 @@ class LibraryStore:
         (``ensure_loaded`` when the list or a record page mounts)."""
         self.active = bool(active)
         if self.active and self.stale and self.state.loaded:
-            self.shell.page.run_task(self.load)  # changed while away (or during a read before the page showed)
+            self._refresh()  # changed while away (or during a read before the page showed)
         if not self.active and self._reload_handle is not None:
             # A refresh still waiting is left for the next visit instead of reading a page no one sees.
             self._reload_handle.cancel()
@@ -130,7 +131,22 @@ class LibraryStore:
 
     def ensure_loaded(self) -> None:
         if not self.state.loaded or self.stale:
-            self.shell.page.run_task(self.load)
+            self._refresh()
+
+    def _refresh(self) -> None:
+        """One read for every caller until it starts; a read already running reads once more."""
+        if self._load_future is not None:
+            self._load_again = True
+            return
+        if self._load_queued:
+            return
+        self._load_queued = True
+
+        async def queued() -> None:
+            self._load_queued = False
+            await self.load()
+
+        self.shell.page.run_task(queued)
 
     def request_reload(self) -> None:
         """The history changed: read it again soon if the page is showing, else on the next visit."""

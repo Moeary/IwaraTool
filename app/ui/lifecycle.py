@@ -179,11 +179,11 @@ def install_close_handler(page: ft.Page) -> None:
             return
         if event.type == ft.WindowEventType.CLOSE:
             if app_config.minimize_to_tray and tray.available():
-                await pause_unless_background()
+                page.run_task(pause_unless_background)  # not waited for: the window hides regardless
                 await tray.service(page).hide_window()  # the tray icon or the Dock brings it back
                 return
             if await _keep_running(page):
-                await pause_unless_background()  # macOS reports no MINIMIZE for the app's own request
+                page.run_task(pause_unless_background)  # macOS reports no MINIMIZE for the app's own request
                 page.window.minimized = True
                 return
             await shutdown(page)
