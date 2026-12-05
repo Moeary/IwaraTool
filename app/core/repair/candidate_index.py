@@ -21,9 +21,13 @@ from typing import Any
 
 from .matching import (
     CANDIDATE_SCORE_FLOOR,
+    DATE_MATCH_BONUS,
     STRIPPED_READING_PENALTY,
     author_match_bonus,
     candidate_author_text,
+    date_match_adjustment,
+    filename_date,
+    number_conflict_penalty,
     filename_search_text,
     normalize_match_text,
     pick_repair_candidate,
@@ -123,10 +127,15 @@ class RepairCandidateIndex:
         whichever reading was tried first.
         """
 
+        return pick_repair_candidate(self.rank_titles(path, titles))
+
+    def rank_titles(self, path: str, titles: list[str]) -> list[tuple[float, dict[str, Any]]]:
+        """``(score, candidate)`` per local record that could match, each by its best title reading."""
+
         normalized = list(dict.fromkeys(normalize_match_text(title) for title in titles if title))
         normalized = [title for title in normalized if title]
         if not normalized or not self._entries:
-            return None, False
+            return []
         best: dict[int, tuple[float, dict[str, Any]]] = {}
         with self._select_lock:
             for reading, title in enumerate(normalized):
@@ -136,7 +145,7 @@ class RepairCandidateIndex:
                     key = id(candidate)
                     if key not in best or score > best[key][0]:
                         best[key] = (score, candidate)
-        return pick_repair_candidate(list(best.values()))
+        return list(best.values())
 
     def _select_title(self, path: str, title: str) -> tuple[dict[str, Any] | None, bool]:
         return pick_repair_candidate(self._rank_title(path, title))
@@ -150,14 +159,18 @@ class RepairCandidateIndex:
         matcher = SequenceMatcher(None)
         matcher.set_seq1(title)
         title_counts = Counter(title)
+        file_date = filename_date(path)
+        date_room = DATE_MATCH_BONUS if file_date is not None else 0.0
         ranked: list[tuple[float, dict[str, Any]]] = []
         for index in sorted(indices):
             candidate, candidate_title = self._entries[index]
             bonus = bonuses.get(index, 0.0)
-            ratio = self._bounded_ratio(matcher, title_counts, index, CANDIDATE_SCORE_FLOOR - bonus)
+            ratio = self._bounded_ratio(matcher, title_counts, index, CANDIDATE_SCORE_FLOOR - bonus - date_room)
             if ratio is None:
                 continue
-            score = ratio + bonus + (1.0 if title == candidate_title else 0.0)
+            score = (ratio + bonus + (1.0 if title == candidate_title else 0.0)
+                     + date_match_adjustment(file_date, candidate)
+                     - number_conflict_penalty(title, candidate_title))
             if score > 0:
                 ranked.append((score, candidate))
         return ranked

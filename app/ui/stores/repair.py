@@ -42,6 +42,7 @@ class RepairState:
     total: int = 0
     log_revision: int = 0
     result: dict = field(default_factory=dict)
+    filter: str = ""  # the summary chip whose rows are listed (rp.FILTER_*); "" lists every row
 
 
 class RepairStore:
@@ -95,6 +96,9 @@ class RepairStore:
         self.state.rule_id = rule_id
         if rule:
             self.update(template=str(rule["payload"].get("filename_template", "") or ""))
+
+    def set_filter(self, key: str) -> None:
+        self.state.filter = "" if key == self.state.filter else key  # the chosen chip again shows every row
 
     def go(self, step: int) -> None:
         if not self.state.busy:
@@ -183,6 +187,7 @@ class RepairStore:
         rp.save_form(form, folder=True)
         self.items, self.by_path = [], {}
         self.state.result = {}
+        self.state.filter = ""
         self.state.revision += 1
         self.state.step = STEP_PREVIEW
         self.state.status = rp.scanning_status()

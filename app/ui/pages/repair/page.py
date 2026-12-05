@@ -172,6 +172,42 @@ def OptionsStep():
     ])
 
 
+async def pick_candidate(page: ft.Page, choices: list[dict]) -> str | None:
+    """A candidate's video ID, ``""`` to type one instead, or ``None`` when cancelled."""
+    import asyncio
+
+    palette = palette_for(page)
+    answer: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
+
+    def done(result: str | None) -> None:
+        if not answer.done():
+            answer.set_result(result)
+        page.pop_dialog()
+
+    rows: list[ft.Control] = []
+    for choice in choices:
+        title, meta = rp.choice_text(choice)
+        rows.append(ft.ListTile(
+            title=ft.Text(title, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+            subtitle=ft.Text(meta, style=text_style(TYPE.meta, color=palette.on_surface_variant), max_lines=1,
+                             overflow=ft.TextOverflow.ELLIPSIS),
+            trailing=ft.Icon(AppIcon.FORWARD, size=Size.ICON_SM),
+            on_click=lambda _e, vid=str(choice["video_id"]): done(vid),
+        ))
+    page.show_dialog(ft.AlertDialog(
+        modal=True, scrollable=True,
+        title=ft.Text(rp.pick_title(), style=text_style(TYPE.section_title_compact)),
+        content=ft.Container(width=Size.DIALOG_MAX_WIDTH, content=ft.Column(tight=True, spacing=Space.XS, controls=[
+            _hint(page, rp.pick_hint(len(choices))), *rows])),
+        actions=[
+            ft.TextButton(content=tr("Cancel", "取消", "キャンセル"), on_click=lambda _e: done(None)),
+            ft.OutlinedButton(content=rp.enter_id_label(), icon=AppIcon.EDIT, on_click=lambda _e: done("")),
+        ],
+        on_dismiss=lambda _e: answer.done() or answer.set_result(None),
+    ))
+    return await answer
+
+
 def _row(page: ft.Page, store: RepairStore, item: dict, styles: dict, compact: bool) -> ft.Control:
     palette = palette_for(page)
     key = rp.state_key(item)
@@ -183,12 +219,23 @@ def _row(page: ft.Page, store: RepairStore, item: dict, styles: dict, compact: b
     vid = str(item.get("video_id", "") or "")
     detail = rp.row_detail(item, hint=tr("enter its Iwara ID with ✎", "可用 ✎ 填写 Iwara ID", "✎ で Iwara ID を入力できます"))
 
+    choices = rp.choices_of(item) if key == "ambiguous" else []
+
     async def enter_id() -> None:
         text = await prompt_text(page, tr("Look up by Iwara ID", "按 Iwara ID 查询", "Iwara ID で検索"), "Iwara ID / URL",
                                  confirm_label=tr("Look up", "查询", "検索"), value=vid)
         if text is None or text.strip() == vid:
             return
         if not await store.resolve(path, text):
+            notice(page, "warning", *rp.warning("invalid_id"))
+
+    async def choose() -> None:
+        picked = await pick_candidate(page, choices)
+        if picked is None:
+            return
+        if not picked:
+            await enter_id()
+        elif not await store.resolve(path, picked):
             notice(page, "warning", *rp.warning("invalid_id"))
 
     badge = ft.Container(width=72, padding=ft.Padding.symmetric(vertical=Space.XXS), border_radius=Radius.BADGE,
@@ -206,8 +253,15 @@ def _row(page: ft.Page, store: RepairStore, item: dict, styles: dict, compact: b
     if detail:
         lines.append(ft.Text(detail, style=text_style(TYPE.meta, color=color if role in ("danger", "warning") else palette.on_surface_variant),
                              max_lines=2 if compact else 1, overflow=ft.TextOverflow.ELLIPSIS, tooltip=detail))
-    edit = ft.IconButton(icon=AppIcon.EDIT, tooltip=rp.manual_id_hint(), disabled=bool(store.state.busy),
-                         on_click=lambda _e: page.run_task(enter_id)) if rp.id_editable(item) else ft.Container(width=Size.TOUCH_TARGET)
+    if choices:
+        # An undecided match: pick one of its candidates (or type the ID from the same dialog).
+        edit = ft.FilledTonalButton(content=f"{rp.pick_label()} ({len(choices)})", icon=AppIcon.LIST_VIEW,
+                                    disabled=bool(store.state.busy), on_click=lambda _e: page.run_task(choose))
+    elif rp.id_editable(item):
+        edit = ft.IconButton(icon=AppIcon.EDIT, tooltip=rp.manual_id_hint(), disabled=bool(store.state.busy),
+                             on_click=lambda _e: page.run_task(enter_id))
+    else:
+        edit = ft.Container(width=Size.TOUCH_TARGET)
     if compact:
         # Phones: the state badge and the edit button share the top line, the text gets the full width.
         content = ft.Column(spacing=Space.XXS, controls=[
@@ -229,15 +283,22 @@ def ItemList():
     palette = palette_for(page)
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     styles = rp.state_styles()
-    chips = [ft.Container(padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XXS), border_radius=Radius.FULL,
-                          bgcolor=palette.container, content=ft.Text(f"{label} {count}", style=text_style(TYPE.meta)))
-             for label, count in rp.summary_counts(store.items)]
-    rows = [_row(page, store, item, styles, compact) for item in store.items]
+    # Each count is a filter (#41): with hundreds of files, the few to check are one click away.
+    chips = [ft.Chip(label=ft.Text(f"{label} {count}", style=text_style(TYPE.meta)), selected=key == state.filter,
+                     show_checkmark=False, disabled=not count and key != state.filter,
+                     on_select=lambda _e, key=key: store.set_filter(key))
+             for key, label, count in rp.summary_filters(store.items)]
+    shown = rp.filter_items(store.items, state.filter)
+    rows = [_row(page, store, item, styles, compact) for item in shown]
+    if store.items and not rows:
+        message = rp.filter_empty_text()
+    else:
+        message = repair_text("no_folder_scanned") if not state.busy else state.status
     empty = ft.Container(padding=Space.XL, alignment=ft.Alignment.CENTER, content=ft.Text(
-        repair_text("no_folder_scanned") if not state.busy else state.status, style=text_style(TYPE.meta, color=palette.on_surface_variant)))
+        message, style=text_style(TYPE.meta, color=palette.on_surface_variant)))
     return ft.Column(expand=True, spacing=Space.SM, controls=[
         ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=chips),
-        ft.ListView(expand=True, spacing=Space.XS, controls=rows) if rows else empty,
+        ft.ListView(expand=True, spacing=Space.XS, build_controls_on_demand=True, controls=rows) if rows else empty,
     ])
 
 
