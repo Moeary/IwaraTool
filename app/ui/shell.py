@@ -491,12 +491,11 @@ class Shell:
 
     def _on_history_changed(self, *_args) -> None:
         self.page.run_task(self.search.refresh_statuses)
-        if self.library.state.loaded:
-            self.page.run_task(self.library.load)
+        self.library.request_reload()
 
     def _on_task_finished(self, _task_id: str = "", status: str = "", *_args) -> None:
-        if status == "completed" and self.library.state.loaded:
-            self.page.run_task(self.library.load)
+        if status == "completed":
+            self.library.request_reload()
 
     def _reload_subscriptions(self, *_args) -> None:
         if self.subscriptions.state.loaded:
