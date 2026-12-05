@@ -100,6 +100,8 @@ class Shell:
         self.manager = download_manager
         # Settings records a new shortcut: the next key press goes here instead of running an action.
         self.key_capture: Callable[[str, str], None] | None = None
+        # Where a video was when one player handed it to another (video page ⇄ mini player), in ms.
+        self.handoff_positions: dict[str, int] = {}
         self.downloads = DownloadService(self)
         self.tasks = TaskStore(download_manager)
         self.images = ImageService(download_manager)
@@ -163,6 +165,31 @@ class Shell:
         if current != updated:
             self.state.layout = updated
             self._sync_notice_frame()
+
+    # ── the mini player (components/mini_player.py) ─────────────────────────
+
+    def start_mini(self, video_id: str, title: str, site: str) -> None:
+        """Keep a video playing in the corner after its page was left."""
+        if video_id:
+            self.state.mini = {"video_id": video_id, "title": title, "site": site}
+
+    def stop_mini(self, *, forget: bool = True) -> None:
+        mini = self.state.mini
+        if not mini:
+            return
+        if forget:
+            self.handoff_positions.pop(mini.get("video_id", ""), None)
+        self.state.mini = {}
+
+    def expand_mini(self) -> None:
+        """Back to the mini player's video page, playing on from where it is."""
+        mini = self.state.mini
+        if not mini:
+            return
+        video_id = mini["video_id"]
+        self.stop_mini(forget=False)  # its last reported position waits in handoff_positions
+        self.details.model("video", video_id).state.playing = True
+        self.open(routes.route(routes.DETAIL, "video", video_id))
 
     def set_video_fullscreen(self, on: bool) -> None:
         """A video entered or left fullscreen.

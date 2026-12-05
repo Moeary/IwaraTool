@@ -84,7 +84,7 @@ def _stage(shell, model: DetailModel, width: float, playing: bool, set_playing) 
     width = video_stage_width(width, shell.state.layout.usable_height)
     if playing and video is not None:
         return InlinePlayer(video.video_id, video.title, model.site, width, on_close=lambda: set_playing(False),
-                            key=f"player:{video.video_id}")
+                            handoff=True, key=f"player:{video.video_id}")
     overlays: list[ft.Control] = [
         # No cover URL (opened from a library record whose post did not load): the cover cache finds it by id.
         Cover("video" if video and video.thumbnail_url else SUBSCRIPTION, model.item_id,
@@ -422,6 +422,11 @@ def DetailBody(model: DetailModel):
     main_width = available - side - side_gap if side else available
 
     async def start() -> None:
+        mini = shell.state.mini
+        if model.kind == "video" and mini.get("video_id") == model.item_id:
+            # Its own page again: the corner player hands the video back, playing on.
+            shell.stop_mini(forget=False)
+            state.playing = True
         await model.check_local()
         await model.start(shell.details.previews.get(model.item_id))
 
