@@ -168,6 +168,10 @@ def window_shown() -> None:
     _WINDOW["hidden"] = False
 
 
+def window_hidden() -> None:
+    _WINDOW["hidden"] = True
+
+
 async def pause_players() -> None:
     """Desktop: the window was minimized or hidden while background playback is off."""
     _WINDOW["hidden"] = True

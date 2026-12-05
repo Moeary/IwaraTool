@@ -646,8 +646,9 @@ class Shell:
             self.page.window.full_screen = not self.page.window.full_screen
             self.page.update()
         elif action == "minimize_window":
-            from .lifecycle import pause_unless_background
+            from .lifecycle import hiding_window, pause_unless_background
 
+            hiding_window()
             self.page.run_task(pause_unless_background)  # macOS reports no MINIMIZE for the app's own request
             self.page.window.minimized = True
             self.page.update()
