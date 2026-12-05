@@ -120,6 +120,11 @@ class LibraryStore:
         """The library page is (not) on screen; a change seen while away is read on the next visit
         (``ensure_loaded`` when the list or a record page mounts)."""
         self.active = bool(active)
+        if not self.active and self._reload_handle is not None:
+            # A refresh still waiting is left for the next visit instead of reading a page no one sees.
+            self._reload_handle.cancel()
+            self._reload_handle = None
+            self.stale = True
 
     def ensure_loaded(self) -> None:
         if not self.state.loaded or self.stale:
@@ -127,6 +132,9 @@ class LibraryStore:
 
     def request_reload(self) -> None:
         """The history changed: read it again soon if the page is showing, else on the next visit."""
+        if self._load_future is not None:
+            self._load_again = True  # a read in progress (the first one too) may hold the old rows
+            return
         if not self.state.loaded:
             return
         if not self.active:

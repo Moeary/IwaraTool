@@ -155,6 +155,10 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
             # network fault or a new login); the detail names what was tried.
             resolved["video_id"] = ""
             resolved["message"] = f"Iwara ID {video_id}: {resolved.get('message', '')}"
+            if previous.get("status") == "ambiguous" and previous.get("choices"):
+                # A candidate that could not be fetched leaves the others to try.
+                resolved["status"] = "ambiguous"
+                resolved["choices"] = previous["choices"]
         result[index] = resolved
         return self.preview_repair_files(result, options=options)
 

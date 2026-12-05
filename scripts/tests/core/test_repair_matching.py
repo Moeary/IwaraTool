@@ -119,6 +119,15 @@ class IdentificationTests(unittest.TestCase):
         self.assertEqual({c["video_id"] for c in item["choices"]}, {"a1", "a2", "s1", "s2"})
         self.assertTrue(all(c["title"] == "Stay Tonight" for c in item["choices"]))
 
+    def test_a_weaker_search_hit_does_not_beat_better_local_records(self):
+        path = os.path.join("x", "delta2018w", "Stay Tonight.mp4")
+        records = [_record("a1", "Stay Tonight", "2025-05-19"), _record("a2", "Stay Tonight", "2023-01-01")]
+        api = FakeApi(search=[{"id": "s2", "title": "Stay Tonight 2", "createdAt": "2025-06-01",
+                               "user": {"username": "delta2018w"}}])
+        item = _scan(path, records, api)
+        self.assertEqual(item["status"], "ambiguous")
+        self.assertEqual({c["video_id"] for c in item["choices"]} >= {"a1", "a2"}, True)
+
     def test_a_local_ambiguity_is_reported_when_the_search_finds_nothing(self):
         path = os.path.join("x", "delta2018w", "Stay Tonight.mp4")
         records = [_record("a1", "Stay Tonight", "2025-05-19"), _record("a2", "Stay Tonight", "2023-01-01")]

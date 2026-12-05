@@ -47,7 +47,7 @@ def CoverSizeSlider(*, wide_touch: bool = False):
 
 # ── videos per row (the search bar) ──────────────────────────────────────────
 
-PER_ROW_CHOICES = range(2, 11)
+PER_ROW_CHOICES = range(1, 11)
 
 
 def per_row_widths(shell, available_width: float) -> list[tuple[int, int]]:

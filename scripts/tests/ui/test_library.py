@@ -199,6 +199,45 @@ class LibraryBrowsingTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_a_change_during_the_first_read_is_read_too(self):
+        import threading
+        import time as _time
+
+        async def run():
+            store, manager, _ui = self.make()
+            original = manager.get_history_records
+            reads = []
+
+            def slow():
+                rows = original()
+                reads.append(len(rows))
+                _time.sleep(0.05)
+                return rows
+
+            manager.get_history_records = slow
+            task = asyncio.ensure_future(store.load())
+            await asyncio.sleep(0.01)
+            manager.rows.append(dict(manager.rows[0], video_id="new"))
+            store.request_reload()
+            await task
+            self.assertIn("new", store.by_id)
+            self.assertEqual(len(reads), 2)
+
+        asyncio.run(run())
+
+    def test_leaving_cancels_a_waiting_refresh(self):
+        async def run():
+            store, _manager, _ui = self.make()
+            await store.load()
+            store.set_active(True)
+            store.request_reload()
+            self.assertIsNotNone(store._reload_handle)
+            store.set_active(False)
+            self.assertIsNone(store._reload_handle)
+            self.assertTrue(store.stale)
+
+        asyncio.run(run())
+
     def test_a_reread_keeps_the_rows_already_scrolled_into_view(self):
         async def run():
             store, manager, _ui = self.make()

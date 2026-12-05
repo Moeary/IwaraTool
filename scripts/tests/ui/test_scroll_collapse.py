@@ -19,6 +19,15 @@ class CollapseStepTests(unittest.TestCase):
             seen.append(collapsed)
         return seen
 
+    def test_a_header_revealed_mid_list_stays_while_scrolling_up(self):
+        from app.ui.components.scroll_collapse import scroll_step
+
+        state = {"collapsed": False, "anchor": 0.0, "shown_at": None}
+        seen = [scroll_step(state, px, threshold=160, reveal=96, reveal_on_scroll_up=True)
+                for px in (300, 600, 495, 480, 300, 350, 420)]
+        # Hidden past 160, shown by going up 105 px, kept going further up, hidden again only 96 px below 300.
+        self.assertEqual(seen, [True, True, False, False, False, False, True])
+
     def test_collapses_past_the_threshold_and_returns_near_the_top(self):
         self.assertEqual(self.run_offsets([0, 80, 120, 400, 300, 120, 40, 0]),
                          [False, False, True, True, True, True, False, False])

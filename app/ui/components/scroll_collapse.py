@@ -34,6 +34,30 @@ def collapse_step(collapsed: bool, pixels: float, anchor: float, *, threshold: f
     return True, anchor
 
 
+def scroll_step(state: dict, pixels: float, *, threshold: float = COLLAPSE_AFTER, reveal: float = REVEAL_AFTER,
+                reveal_on_scroll_up: bool = False) -> bool:
+    """Updates ``state`` (``collapsed``, ``anchor``, ``shown_at``) for a scroll offset; returns ``collapsed``.
+
+    Once scrolling up brought the header back mid-list (``shown_at``), only going down
+    ``reveal`` pixels past that point hides it again; scrolling further up keeps it.
+    """
+    pixels = max(0.0, float(pixels or 0.0))
+    was, shown_at = state["collapsed"], state["shown_at"]
+    if not was and shown_at is not None:
+        if pixels > shown_at + reveal:
+            state.update(collapsed=True, anchor=pixels, shown_at=None)
+        elif pixels <= threshold / 2:
+            state.update(anchor=pixels, shown_at=None)
+        elif pixels < shown_at:
+            state.update(anchor=pixels, shown_at=pixels)
+        return state["collapsed"]
+    now, anchor = collapse_step(was, pixels, state["anchor"], threshold=threshold, reveal=reveal,
+                                reveal_on_scroll_up=reveal_on_scroll_up)
+    state.update(collapsed=now, anchor=anchor,
+                 shown_at=pixels if was and not now and pixels > threshold else None)
+    return now
+
+
 def use_scroll_collapse(*, threshold: float = COLLAPSE_AFTER, reveal: float = REVEAL_AFTER,
                         reveal_on_scroll_up: bool = False, enabled: bool = True,
                         ) -> tuple[bool, Callable[[ft.OnScrollEvent], None]]:
@@ -44,24 +68,11 @@ def use_scroll_collapse(*, threshold: float = COLLAPSE_AFTER, reveal: float = RE
 
     def on_scroll(e: ft.OnScrollEvent) -> None:
         state = track.current
-        pixels = float(e.pixels or 0.0)
         if not enabled:
             return
         was = state["collapsed"]
-        now, anchor = collapse_step(was, pixels, state["anchor"], threshold=threshold, reveal=reveal,
-                                    reveal_on_scroll_up=reveal_on_scroll_up)
-        if was and not now and pixels > threshold:
-            # Shown again mid-list by scrolling up: going down once more hides it from here on.
-            state["shown_at"] = pixels
-        shown_at = state["shown_at"]
-        if not was and not now and shown_at is not None:
-            if pixels > shown_at + reveal:
-                now, anchor = True, pixels
-            elif pixels < shown_at:
-                state["shown_at"] = pixels if pixels > threshold else None
-        if now:
-            state["shown_at"] = None
-        state["collapsed"], state["anchor"] = now, anchor
+        now = scroll_step(state, float(e.pixels or 0.0), threshold=threshold, reveal=reveal,
+                          reveal_on_scroll_up=reveal_on_scroll_up)
         if now != was:
             set_collapsed(now)
 

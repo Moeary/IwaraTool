@@ -25,6 +25,23 @@ from ..download.task_metadata import _dict_or_empty
 from .. import site as sites
 
 
+_LOCAL_CHOICE = "_local_choice"  # marks an undecided local record put up against the search results
+
+
+def _with_local_choices(ranked: list[tuple[float, dict[str, Any]]], choices) -> list[tuple[float, dict[str, Any]]]:
+    """Search results plus the undecided local records, one entry per video at its best score."""
+    best: dict[str, tuple[float, dict[str, Any]]] = {}
+    for choice in choices or ():
+        video_id = str(choice.get("video_id", "") or "").strip()
+        if video_id:
+            best[video_id.casefold()] = (float(choice.get("score", 0) or 0), {**choice, _LOCAL_CHOICE: True})
+    for score, candidate in ranked:
+        key = str(candidate.get("video_id", "") or candidate.get("id", "") or "").strip().casefold()
+        if key and (key not in best or score > best[key][0]):
+            best[key] = (score, candidate)
+    return list(best.values())
+
+
 class RepairFileIdentificationMixin:
     """Identify the Iwara video behind one scanned file and work out its target name."""
 
@@ -49,7 +66,7 @@ class RepairFileIdentificationMixin:
         # online search: the file may be a video the local records do not hold at all.
         video_id, source, local_candidate, video_info, error, ambiguous, search_choices = self._lookup_repair_video(
             path, video_id, source, local_candidate, api_call,
-            guesses=guesses, local_ambiguity=ambiguous,
+            guesses=guesses, local_ambiguity=ambiguous, local_choices=local_choices,
         )
         if ambiguous:
             # The user picks one of these in the repair center (or types the ID).
@@ -148,13 +165,15 @@ class RepairFileIdentificationMixin:
 
     def _lookup_repair_video(
         self, path: str, video_id: str, source: str, local_candidate, api_call,
-        *, guesses=(), local_ambiguity: str = "",
+        *, guesses=(), local_ambiguity: str = "", local_choices=(),
     ):
         """Fetch the video online: by id; else each filename guess, the local
         title match, and finally a title search.
 
         Returns ``(id, source, candidate, video info, error, ambiguity message, choices)``.
-        A local ambiguity is reported only when the search settles nothing either.
+        A local ambiguity is reported only when the search settles nothing either: the
+        search results compete with the undecided local records (``local_choices``), so a
+        weaker online hit never wins over better local ones.
         """
 
         video_info: dict[str, Any] | None = None
@@ -190,7 +209,11 @@ class RepairFileIdentificationMixin:
                 # search outcome (a network fault fails the search too).
                 error = search_error
                 ranked = self._rank_repair_candidates(path, search_items or [], titles=self._repair_title_readings(path))
+                if local_ambiguity:
+                    ranked = _with_local_choices(ranked, local_choices)
                 local_candidate, ambiguous = pick_repair_candidate(ranked)
+                if ambiguous and local_ambiguity:
+                    return "", "", None, None, error, local_ambiguity, repair_choices(ranked)
                 if ambiguous:
                     message = tr(
                         "Iwara search returned several equally likely videos",
@@ -200,7 +223,7 @@ class RepairFileIdentificationMixin:
                     return video_id, source, local_candidate, video_info, error, message, repair_choices(ranked)
                 if local_candidate:
                     video_id = str(local_candidate.get("video_id", "") or local_candidate.get("id", "")).strip()
-                    source = "iwara-search"
+                    source = "local-metadata" if local_candidate.get(_LOCAL_CHOICE) else "iwara-search"
                     if video_id:
                         video_info, detail_error = api_call("get_video_info", video_id)
                         error = detail_error or ""

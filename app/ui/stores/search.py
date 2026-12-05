@@ -243,7 +243,7 @@ class SearchStore:
             return
         last = self.state.last_page
         target = min(number - 1, last) if last is not None else number - 1
-        self._page_starts = list(range(target))  # "previous" steps back one page at a time from here
+        self._page_starts = []  # "previous" steps back one page at a time from here
         await self.go_page(target)
 
     async def next_page(self) -> None:
