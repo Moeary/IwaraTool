@@ -102,6 +102,8 @@ class Shell:
         self.key_capture: Callable[[str, str], None] | None = None
         # Where a video was when one player handed it to another (video page ⇄ mini player), in ms.
         self.handoff_positions: dict[str, int] = {}
+        # The stream quality the user picked for that video, so the other player keeps it.
+        self.handoff_quality: dict[str, str] = {}
         self.downloads = DownloadService(self)
         self.tasks = TaskStore(download_manager)
         self.images = ImageService(download_manager)
@@ -179,6 +181,7 @@ class Shell:
             return
         if forget:
             self.handoff_positions.pop(mini.get("video_id", ""), None)
+            self.handoff_quality.pop(mini.get("video_id", ""), None)
         self.state.mini = {}
 
     def expand_mini(self) -> None:

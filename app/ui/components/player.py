@@ -160,6 +160,20 @@ def _saved_rate() -> float:
     return value if value in PLAYBACK_RATES else 1
 
 
+_PLAYERS: set = set()  # refs to the mounted Video controls, for pause_players()
+
+
+async def pause_players() -> None:
+    """Desktop: the window was minimized or hidden while background playback is off."""
+    for ref in list(_PLAYERS):
+        video = ref.current
+        if video is not None:
+            try:
+                await video.pause()
+            except Exception:
+                logger.debug("Pausing a player failed", exc_info=True)
+
+
 @ft.component
 def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=None, on_complete=None, *,
                  handoff: bool = False, mini: bool = False, on_position=None):
@@ -183,6 +197,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     last = ft.use_ref(None)  # (position ms, duration ms) last read from the player
     playing_now = ft.use_ref(False)  # last read "is playing": a paused video is not handed on
     closing = ft.use_ref(False)  # stopped by its close button: nothing to hand on
+    chosen = ft.use_ref(None)  # the stream quality picked in the menu (None: the usual source)
     pip = shell.caps.picture_in_picture
 
     def set_rate(value: float) -> None:
@@ -194,18 +209,27 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         if on_close is not None:
             on_close()
 
+    def note_quality() -> None:
+        """The mini player keeps its quality where the enlarge button's video page finds it."""
+        if mini:
+            if chosen.current:
+                shell.handoff_quality[video_id] = chosen.current
+            else:
+                shell.handoff_quality.pop(video_id, None)
+
     def prepare():
         session = alive.current = object()
         held.current = []
         last.current = None
         playing_now.current = closing.current = False
+        chosen.current = shell.handoff_quality.pop(video_id, None)  # kept from the other player
         manager = shell.home.manager
         if not mini:
             shell.stop_mini()  # one video at a time: a page's player replaces the corner one
 
         async def resolve() -> None:
             try:
-                play = await asyncio.to_thread(resolve_source, manager, video_id, site)
+                play = await asyncio.to_thread(resolve_source, manager, video_id, site, chosen.current)
             except Exception as exc:
                 if alive.current is session:
                     logger.warning("Could not prepare %s for playback", video_id, exc_info=True)
@@ -217,6 +241,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 return
             if play.proxied:
                 held.current.append(play.url)
+            note_quality()
             handed = shell.handoff_positions.pop(video_id, None)
             if handed is not None:  # from the other player: on from the same second, no "continuing" notice
                 start_at.current, resumed.current = int(handed), False
@@ -257,6 +282,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                     and app_config.playback_mini_player_enabled):
                 # The page was left while it played: on in the corner, from this second.
                 shell.handoff_positions[video_id] = last.current[0]
+                if chosen.current:
+                    shell.handoff_quality[video_id] = chosen.current
                 shell.loop.call_soon(shell.start_mini, video_id, title, site)
             player.current = None
             shell.set_video_fullscreen(False)
@@ -264,6 +291,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         return cleanup
 
     ft.use_effect(prepare, [video_id, site])
+
+    def register():
+        _PLAYERS.add(player)
+        return lambda: _PLAYERS.discard(player)
+
+    ft.use_effect(register, [])
 
     async def completed(e) -> None:
         # The client reports changes of "completed" (also back to false when a new file starts): ask first.
@@ -375,6 +408,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             return
         held.current.append(play.url)
         start_at.current, resumed.current = position, False
+        chosen.current = quality
+        note_quality()
         set_source({"play": play, "error": ""})
         set_switching("")
         if current.proxied:
