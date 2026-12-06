@@ -18,6 +18,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from starlette.routing import Route
+
 from .. import bootstrap
 from ..logging_setup import get_logger
 from . import auth, media
@@ -27,6 +29,13 @@ logger = get_logger(__name__)
 
 WEB_ASSETS = Path(__file__).with_name("web")  # icon, favicon and manifest over Flet's own client files
 SESSION_TIMEOUT = 600  # seconds a closed tab's session is kept for it to reconnect
+HEALTH_PATH = "/healthz"  # Docker's health check (no password)
+
+
+async def _health(_request):
+    from starlette.responses import PlainTextResponse
+
+    return PlainTextResponse("ok")
 
 
 async def _start_services() -> None:
@@ -63,6 +72,7 @@ def build(main: Callable[[Any], Any], settings: ServerSettings) -> Any:
 
     api = flet_fastapi.FastAPI(on_startup=[_start_services], on_shutdown=[_stop_services],
                                docs_url=None, redoc_url=None, openapi_url=None)
+    api.router.routes.append(Route(HEALTH_PATH, _health, methods=["GET", "HEAD"]))
     relay = media.Relay(settings.relay_key, settings.relay_origins) if settings.relay_key else None
     for route in media.routes(web_media.prefix(), relay):
         api.router.routes.append(route)
@@ -72,7 +82,7 @@ def build(main: Callable[[Any], Any], settings: ServerSettings) -> Any:
         session_timeout_seconds=int(os.environ.get("FLET_SESSION_TIMEOUT", "") or SESSION_TIMEOUT),
     ))
     authenticator = auth.Authenticator(settings.password, secret) if settings.password else None
-    return auth.AuthMiddleware(api, authenticator, open_prefixes=("/relay/", "/favicon.png"))
+    return auth.AuthMiddleware(api, authenticator, open_prefixes=("/relay/", "/favicon.png", HEALTH_PATH))
 
 
 def serve(main: Callable[[Any], Any], settings: ServerSettings) -> None:
