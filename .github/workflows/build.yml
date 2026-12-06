@@ -157,6 +157,46 @@ jobs:
           path: dist/IwaraTool-Android*.apk
           if-no-files-found: error
 
+  # The WebAssembly page: a static site (flet build web), started in headless
+  # Chrome against a fake relay; the zip goes to the release.
+  build-web:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@v0.8.1
+        with:
+          cache: true
+          locked: true
+
+      - name: Build the site
+        shell: bash
+        run: |
+          label="${GITHUB_REF_NAME//\//-}"
+          [[ "$GITHUB_REF" == refs/tags/v* ]] || label="$label-${GITHUB_SHA::7}"
+          pixi run build --platform web --label "$label"
+
+      - name: Start it in Chrome
+        run: pixi run python scripts/tools/web_smoke.py build/flet-out/web --shot web-smoke.png
+
+      - name: Upload the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-smoke
+          path: web-smoke.png
+          if-no-files-found: ignore
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-Web
+          path: dist/IwaraTool-Web-*.zip
+          if-no-files-found: error
+
   # Start the APK on emulators shaped like a phone, a foldable and a tablet:
   # it must keep running for 90 s with no Python traceback; screenshots are kept.
   # Real devices stay a manual check.
@@ -264,7 +304,7 @@ jobs:
 
   # The APK ships only if it started on every emulator.
   release:
-    needs: [build, build-android, android-emulator]
+    needs: [build, build-android, android-emulator, build-web]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
