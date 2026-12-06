@@ -15,6 +15,8 @@
 | macOS · Intel | `IwaraTool-macOS-Intel-x86_64-v<版本>.zip` | 适用于 Intel 处理器 |
 | Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-AMD64-v<版本>.zip` | 安装依赖并解压后运行 `IwaraTool` |
 | Android | `IwaraTool-Android-arm64-v8a-v<版本>.apk`（推荐） | 按设备架构选择，见下文；安装时需允许“安装未知应用” |
+| NAS / 服务器（Docker） | `ghcr.io/moeary/iwaratool` | 在浏览器中使用，见 [网页版](./web.md) |
+| 任意浏览器（WebAssembly） | `IwaraTool-Web-v<版本>.zip` | 放到静态网站托管，需要一个中转，见 [网页版](./web.md) |
 
 ## macOS：安装
 

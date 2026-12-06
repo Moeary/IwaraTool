@@ -4,7 +4,7 @@
 #   docker run -d -p 8550:8550 -e IWARATOOL_WEB_PASSWORD=change-me \
 #     -v ./data:/data -v ./downloads:/downloads iwaratool
 #
-# See docker-compose.yml and docs/install/web.md (PUID / PGID, reverse proxies, aria2).
+# See docker-compose.yml and docs/guide/web.md (PUID / PGID, reverse proxies, aria2).
 
 FROM python:3.12-slim-bookworm
 

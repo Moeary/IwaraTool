@@ -3,7 +3,7 @@
 #   docker compose up -d          # http://<server>:8550
 #   docker compose pull && docker compose up -d   # update
 #
-# Details: docs/install/web.md
+# Details: docs/guide/web.md (English: web_en.md, 日本語: web_ja.md)
 services:
   iwaratool:
     image: ghcr.io/moeary/iwaratool:latest
@@ -23,6 +23,9 @@ services:
       # FORWARDED_ALLOW_IPS: "*"
       # Extra server folders the folder picker offers (colon separated).
       # IWARATOOL_WEB_ROOTS: "/media"
+      # Let the WebAssembly page use this server as its relay (/relay), with this key.
+      # IWARATOOL_WEB_RELAY_KEY: "a-long-random-key"
+      # IWARATOOL_WEB_RELAY_ORIGINS: "https://moeary.github.io"
     volumes:
       - ./data:/data              # settings, history, subscriptions, logs
       - ./downloads:/downloads    # the default download folder

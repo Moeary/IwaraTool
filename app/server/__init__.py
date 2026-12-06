@@ -2,7 +2,7 @@
 
     pixi run web                                  # http://127.0.0.1:8550
     IWARATOOL_WEB_PASSWORD=… pixi run web -- --host 0.0.0.0
-    docker compose up -d                          # see docs/install/web.md
+    docker compose up -d                          # see docs/guide/web.md
 
 Python (downloads, aria2, ffmpeg, the library) runs where the server runs;
 each browser tab is one Flet session showing the same app state.  Pieces:
