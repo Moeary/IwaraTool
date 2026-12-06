@@ -260,6 +260,7 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
         content=(tr(f"Download selected ({download_count})", f"下载选中（{download_count}）", f"選択を保存（{download_count}）")
                  if state.selected else tr(f"Download shown ({download_count})", f"下载当前（{download_count}）", f"表示中を保存（{download_count}）")),
         icon=AppIcon.DOWNLOAD, disabled=download_count == 0, on_click=lambda _e: queue(False),
+        visible=shell.caps.downloads,
     )
     clear = [ft.IconButton(icon=AppIcon.CLOSE, tooltip=tr("Clear selection", "取消选择", "選択を解除"),
                            on_click=lambda _e: model.clear_selection())] if state.selected else []

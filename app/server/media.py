@@ -8,7 +8,7 @@
                              host for the WebAssembly page, which the API's CORS rules would
                              otherwise refuse (it answers only ``https://www.iwara.tv``).  The key
                              comes as ``X-Relay-Key`` or ``?relay_key=`` (pictures cannot send
-                             headers).  Same protocol as ``web/relay/worker.js``.
+                             headers).  Same protocol as ``scripts/relay/cloudflare-worker.js``.
 """
 from __future__ import annotations
 
@@ -33,7 +33,8 @@ RELAY_KEY_HEADER = "x-relay-key"
 RELAY_KEY_PARAM = "relay_key"
 RELAY_SUFFIXES = (".iwara.tv", ".iwara.ai", "oreno3d.com")
 # Request headers the relay passes on; the browser may not set Origin / Referer / User-Agent itself.
-RELAY_REQUEST_HEADERS = ("authorization", "x-version", "x-site", "content-type", "accept", "range", "accept-language")
+# Not Accept: Cloudflare challenges the API's requests that accept only "*/*" (a browser's fetch default).
+RELAY_REQUEST_HEADERS = ("authorization", "x-version", "x-site", "content-type", "range", "accept-language")
 RELAY_RESPONSE_HEADERS = ("content-type", "content-range", "accept-ranges", "content-length", "cache-control",
                           "last-modified", "etag")
 RELAY_ALLOW_HEADERS = "authorization, x-version, x-site, content-type, accept, range, x-relay-key"
@@ -132,7 +133,7 @@ class Relay:
         given = request.headers.get(RELAY_KEY_HEADER) or request.query_params.get(RELAY_KEY_PARAM) or ""
         return bool(self.key) and hmac.compare_digest(given.encode(), self.key.encode())
 
-    async def __call__(self, request: Request) -> Response:
+    async def handle(self, request: Request) -> Response:
         cors = self._cors(request)
         if request.method == "OPTIONS":
             return Response(status_code=204, headers=cors)
@@ -168,5 +169,5 @@ def routes(prefix: str, relay: Relay | None) -> list[Route]:
         Route(f"{prefix}/s/{{token}}", serve_stream, methods=["GET", "HEAD"]),
     ]
     if relay is not None:
-        items.append(Route("/relay/{host}/{path:path}", relay, methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"]))
+        items.append(Route("/relay/{host}/{path:path}", relay.handle, methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"]))
     return items

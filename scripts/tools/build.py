@@ -5,6 +5,8 @@
     pixi run build --no-smoke               # skip launching the result
     pixi run build --platform apk           # Android (needs the Android SDK; CI builds it)
     pixi run build --install                # macOS: also replace the one test copy, /Applications/IwaraTool Dev.app
+    pixi run build --platform web           # the WebAssembly page (static site, any host)
+    pixi run build --platform web --base-url /IwaraTool/   # … served from a sub-path (GitHub Pages)
 
 Steps:
 
@@ -27,6 +29,9 @@ Steps:
    without them Flet signs with the machine's debug key).  The certificate's
    SHA-256 must match ``RELEASE_CERT_SHA256``; ``--require-signing``
    (tags in CI) also refuses a build without the release key.
+   Web: the static site of the WebAssembly page (``app/browser``), with
+   hash routes so any static host can serve it, zipped as
+   dist/IwaraTool-Web-<label>.zip.
 7. Zip it as dist/IwaraTool-<Platform>-<arch>-<label>.zip. macOS is built
    separately on Apple Silicon and Intel. Android is built
    twice: one APK per ABI (--split-per-abi) and a universal one, copied as
@@ -59,6 +64,7 @@ DIST = ROOT / "dist"
 ICON = ROOT / "app" / "icon.png"  # 1024 px; flet build derives every platform's icon from it
 
 APP_PACKAGES = ("core", "presentation", "ui", "data")
+WEB_PACKAGES = ("browser",)  # only the WebAssembly page needs them
 FORBIDDEN = re.compile(r"(^|[/\\])(PySide6|shiboken6|qfluentwidgets|qframelesswindow)([/\\.]|$)")
 # SHA-256 of the certificate every release APK is signed with (keytool -list -v,
 # apksigner verify --print-certs).  Android installs an update only over a copy
@@ -126,12 +132,13 @@ requestLegacyExternalStorage = true
 # An APK per ABI keeps the download small (Python and its libraries are native
 # code); the universal one holds them all, for when the device's ABI is unknown.
 ANDROID_ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
-PLATFORM_LABELS = {"macos": "macOS", "windows": "Windows", "linux": "Linux", "apk": "Android"}
+PLATFORM_LABELS = {"macos": "macOS", "windows": "Windows", "linux": "Linux", "apk": "Android", "web": "Web"}
 MACOS_ARCH_LABELS = {"arm64": "AppleSilicon-ARM64", "x86_64": "Intel-x86_64"}
 DESKTOP_TARGETS = frozenset({"macos", "windows", "linux"})
 TEST_INSTALL = Path("/Applications/IwaraTool Dev.app")  # the one test copy on this Mac
 OLD_TEST_INSTALLS = (Path("/Applications/IwaraTool Flet.app"),)  # earlier names of that copy, removed on install
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+WEB_BASE_URL = ["/"]  # --base-url
 BUILD_ATTEMPTS = 2
 BUILD_RETRY_WAIT = 90
 SMOKE_TIMEOUT = 240  # start-up plus the desktop check (each of its steps is capped)
@@ -164,7 +171,7 @@ def _ignore(_dir: str, names: list[str]) -> set[str]:
     return {name for name in names if name == "__pycache__" or name.endswith((".pyc", ".pyo"))}
 
 
-def stage(version: str) -> None:
+def stage(version: str, target: str = "") -> None:
     if STAGE.exists():
         shutil.rmtree(STAGE)
     (STAGE / "app").mkdir(parents=True)
@@ -172,7 +179,7 @@ def stage(version: str) -> None:
     for module in (ROOT / "app").glob("*.py"):
         shutil.copy2(module, STAGE / "app" / module.name)
     shutil.copy2(ROOT / "app" / "icon.ico", STAGE / "app" / "icon.ico")
-    for package in APP_PACKAGES:
+    for package in APP_PACKAGES + (WEB_PACKAGES if target == "web" else ()):
         shutil.copytree(ROOT / "app" / package, STAGE / "app" / package, ignore=_ignore)
     (STAGE / "assets").mkdir()
     shutil.copy2(ICON, STAGE / "assets" / "icon.png")
@@ -197,6 +204,9 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
         "--output", str(out),
     ]
     env = None
+    if target == "web":
+        # Hash routes (/#/settings): a static host serves index.html for every page without rewrites.
+        command.extend(("--route-url-strategy", "hash", "--base-url", WEB_BASE_URL[0]))
     if target == "macos":
         arch = platform.machine().lower()
         command.extend(("--arch", arch))  # select the Python wheels Flet packages
@@ -419,6 +429,12 @@ def package(target: str, out: Path, label: str) -> Path:
             shutil.copy2(apk, target_path)
             print(f"Artifact: {target_path.relative_to(ROOT)} ({target_path.stat().st_size / 1e6:.1f} MB)")
         return target_path
+    if target == "web":
+        archive = DIST / f"IwaraTool-Web-{label}.zip"
+        archive.unlink(missing_ok=True)
+        shutil.make_archive(str(archive.with_suffix("")), "zip", root_dir=out)
+        print(f"Artifact: {archive.relative_to(ROOT)} ({archive.stat().st_size / 1e6:.1f} MB)")
+        return archive
     archive = DIST / f"IwaraTool-{PLATFORM_LABELS[target]}-{arch_label(target)}-{label}.zip"
     archive.unlink(missing_ok=True)
     if target == "macos":
@@ -461,15 +477,17 @@ def main() -> None:
     parser.add_argument("--install", action="store_true", help=f"macOS: replace the test copy at {TEST_INSTALL}")
     parser.add_argument("--require-signing", action="store_true",
                         help="apk: fail unless the APK is signed with the release key (RELEASE_CERT_SHA256)")
+    parser.add_argument("--base-url", default="/", help="web: the path the site is served from (/IwaraTool/)")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
+    WEB_BASE_URL[0] = "/" + args.base_url.strip("/") + "/" if args.base_url.strip("/") else "/"
     if args.platform in DESKTOP_TARGETS and args.platform != host_platform():
         raise SystemExit(f"{args.platform} can only be built on {args.platform}; this host is {host_platform()}")
 
     if args.platform == "apk":
         check_signing(args.require_signing)
     version = app_version()
-    stage(version)
+    stage(version, args.platform)
     outs = [flet_build(args.platform, version, args.verbose)]
     if args.platform == "apk":
         outs.append(flet_build("apk", version, args.verbose, ("--split-per-abi",), name="apk-split"))

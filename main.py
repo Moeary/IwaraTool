@@ -28,6 +28,13 @@ import os
 import sys
 from pathlib import Path
 
+if sys.platform == "emscripten":
+    # The WebAssembly page (flet build web): Python inside the browser, see app/browser.
+    from app.browser.boot import start as start_in_browser
+
+    start_in_browser()
+    raise SystemExit(0)
+
 from app.ui.runner import prepare_environment, run
 
 WEB = "--web" in sys.argv or os.environ.get("IWARATOOL_WEB") == "1"

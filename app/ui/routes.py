@@ -35,6 +35,20 @@ DESTINATIONS = PRIMARY + SECONDARY
 TOOL_GROUP = (RULES, REPAIR, TOOLS)
 FOOT = (TOOLS, SETTINGS)  # the rail's foot on the desktop
 
+# Destinations this host cannot offer at all (the WebAssembly page has no files: no downloads,
+# library, rules, repair or tools), set once at start-up by ``hide``.
+_HIDDEN: set[str] = set()
+
+
+def hide(destinations) -> None:
+    """Leave ``destinations`` out of every list and refuse their routes (for this process)."""
+    _HIDDEN.update(destinations)
+
+
+def shown(destinations: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(d for d in destinations if d not in _HIDDEN)
+
+
 # Saved ``startup_page`` values (v1.2 names included) → destinations.
 _STARTUP = {
     "home": HOME,
@@ -69,7 +83,7 @@ def label(destination: str) -> str:
 
 def entries(*, desktop: bool) -> tuple[str, ...]:
     """Navigation entries in order: the primary five, then the foot (or rules and settings on phones)."""
-    return PRIMARY + (FOOT if desktop else (RULES, SETTINGS))
+    return shown(PRIMARY + (FOOT if desktop else (RULES, SETTINGS)))
 
 
 def entry_for(destination: str, *, desktop: bool) -> str:
@@ -86,17 +100,18 @@ def short_label(destination: str) -> str:
 
 
 def available(destinations: tuple[str, ...], *, desktop: bool) -> tuple[str, ...]:
-    return tuple(d for d in destinations if desktop or d not in DESKTOP_ONLY)
+    return tuple(d for d in shown(destinations) if desktop or d not in DESKTOP_ONLY)
 
 
 def allowed(path: str, *, desktop: bool) -> bool:
-    """False for a desktop-only destination (or a path inside one) on a phone."""
-    return desktop or parse(path, fallback=HOME).destination not in DESKTOP_ONLY
+    """False for a desktop-only destination (or a path inside one) on a phone, or a hidden one."""
+    destination = parse(path, fallback=HOME).destination
+    return destination not in _HIDDEN and (desktop or destination not in DESKTOP_ONLY)
 
 
 def startup_destination(value: object, *, desktop: bool = True) -> str:
     destination = _STARTUP.get(str(value or "").strip().lower(), HOME)
-    return destination if desktop or destination not in DESKTOP_ONLY else HOME
+    return destination if destination not in _HIDDEN and (desktop or destination not in DESKTOP_ONLY) else HOME
 
 
 @dataclass(frozen=True, slots=True)

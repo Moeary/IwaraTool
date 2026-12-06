@@ -188,6 +188,8 @@ def UpdatesCard():
 def DataPathsCard():
     shell = use_shell()
     page = shell.page
+    if shell.caps.wasm:
+        return RelayCard()
     lines = [(stext("data_dir"), app_config.app_data_dir), (stext("config_file"), app_config.config_path),
              (stext("history_db"), app_config.history_db_path)]
     return card(page, stext("local_data_paths"), [
@@ -200,6 +202,38 @@ def DataPathsCard():
                                   icon=AppIcon.SIGN_OUT, on_click=lambda _e: page.run_task(
                                       ft.UrlLauncher().launch_url, "/logout", web_only_window_name="_self")))
         if shell.caps.server else None,
+    ])
+
+
+def RelayCard():
+    """The WebAssembly page: which relay it uses; changing it asks again on the next load."""
+    from ....browser import relay
+
+    page = use_shell().page
+    config = relay.current()
+
+    async def change(_event=None) -> None:
+        if not await confirm(page, tr("Change the relay", "更换中转", "中継を変更"),
+                             tr("The page reloads and asks for the relay address again.",
+                                "页面将重新加载，并再次询问中转地址。", "ページを再読み込みし、中継のアドレスを改めて尋ねます。"),
+                             confirm_label=tr("Change", "更换", "変更")):
+            return
+        from ....browser import storage
+
+        relay.clear()
+        await storage.sync()
+        await ft.UrlLauncher().launch_url("./", web_only_window_name="_self")
+
+    return card(page, tr("Relay and browser storage", "中转与浏览器存储", "中継とブラウザーの保存領域"), [
+        ft.Text(tr(f"Iwara requests go through {relay.describe(config)}.", f"Iwara 请求经由 {relay.describe(config)} 中转。",
+                   f"Iwara への要求は {relay.describe(config)} を経由します。"), style=text_style(TYPE.body), selectable=True),
+        ft.Text(tr("Settings, subscriptions and search history are kept in this browser (IndexedDB); "
+                   "clearing the site's data removes them.",
+                   "设置、订阅与搜索历史保存在此浏览器中（IndexedDB）；清除网站数据会一并删除。",
+                   "設定・購読・検索履歴はこのブラウザー（IndexedDB）に保存されます。サイトデータを消去すると削除されます。"),
+                style=text_style(TYPE.meta)),
+        buttons(ft.OutlinedButton(content=tr("Change the relay", "更换中转", "中継を変更"), icon=AppIcon.REMOTE,
+                                  on_click=change)),
     ])
 
 

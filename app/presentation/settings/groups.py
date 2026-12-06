@@ -89,8 +89,21 @@ ALIASES = {
 }
 
 
+# Cards this host cannot use (the WebAssembly page: no downloads, proxy, ffmpeg…), set at start-up.
+_HIDDEN_CARDS: set[str] = set()
+
+
+def hide_cards(keys) -> None:
+    _HIDDEN_CARDS.update(keys)
+
+
+def card_shown(key: str) -> bool:
+    return key not in _HIDDEN_CARDS
+
+
 def visible(*, desktop: bool) -> tuple[Group, ...]:
-    return tuple(g for g in groups() if desktop or not g.desktop_only)
+    """Groups to list: desktop-only ones only on the desktop, and none whose cards are all hidden."""
+    return tuple(g for g in groups() if (desktop or not g.desktop_only) and any(map(card_shown, g.cards)))
 
 
 def find(key: str, *, desktop: bool = True) -> Group | None:

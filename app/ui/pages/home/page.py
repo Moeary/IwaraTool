@@ -97,7 +97,7 @@ def _header(shell, row: HomeRow, compact: bool) -> ft.Control:
         ft.PopupMenuItem(content=rules.refresh_tooltip(False), icon=AppIcon.REFRESH,
                          on_click=lambda _e: shell.page.run_task(row.reload, True)),
     ]
-    if row.feed.tab.kind == "video":
+    if row.feed.tab.kind == "video" and shell.caps.downloads:
         count = len(row.queueable())
         menu_items.insert(0, ft.PopupMenuItem(content=rules.queue_text(len(state.selected), count), icon=AppIcon.DOWNLOAD,
                                               disabled=count == 0, on_click=lambda _e: queue_row(shell, row)))

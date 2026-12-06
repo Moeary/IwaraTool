@@ -21,6 +21,7 @@ import flet as ft
 from ...config import app_config
 from ...core.search.limits import configured_cover_concurrency
 from ...logging_setup import get_logger
+from ..platform.capabilities import HOST_BROWSER, current_host
 
 logger = get_logger(__name__)
 
@@ -92,8 +93,16 @@ class ImageService:
 
 
 def use_cached_image(service: ImageService, kind: str, key: str, url: str, local: str = "") -> str:
-    """Hook: the image's local path once cached (``local`` first when that file exists)."""
+    """Hook: the image's local path once cached (``local`` first when that file exists).
 
+    The WebAssembly page has no cache folder the client could read: the
+    picture comes straight through the relay (``app/browser/relay.py``).
+    """
+
+    if current_host() == HOST_BROWSER:
+        from ...browser import relay
+
+        return relay.image_url(url)
     initial = local if local and os.path.isfile(local) else service.known(kind, key)
     path, set_path = ft.use_state(initial)
 

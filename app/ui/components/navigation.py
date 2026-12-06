@@ -47,7 +47,7 @@ SETTINGS_GROUP_ICONS: dict[str, IconPair] = {
 def nav_items(shell) -> tuple[str, ...]:
     """Destinations the bar or the rail's upper group shows."""
 
-    return routes.PRIMARY
+    return routes.shown(routes.PRIMARY)
 
 
 def foot_items(shell) -> tuple[str, ...]:
@@ -58,7 +58,7 @@ def foot_items(shell) -> tuple[str, ...]:
         return ()
     entries = routes.entries(desktop=True)
     # Too short for them (841×673 with labels): they move to the account panel.
-    return routes.FOOT if state.rail_fits(len(entries)) else ()
+    return routes.shown(routes.FOOT) if state.rail_fits(len(entries)) else ()
 
 
 def overflow_items(shell) -> tuple[str, ...]:

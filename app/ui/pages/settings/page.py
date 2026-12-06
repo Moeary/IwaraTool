@@ -30,7 +30,7 @@ DESKTOP_CARDS = {"ffmpeg", "window"}  # cards that only mean something on the de
 
 
 def cards_of(group: groups.Group, *, desktop: bool) -> tuple[str, ...]:
-    return tuple(c for c in group.cards if desktop or c not in DESKTOP_CARDS)
+    return tuple(c for c in group.cards if (desktop or c not in DESKTOP_CARDS) and groups.card_shown(c))
 
 
 @ft.component

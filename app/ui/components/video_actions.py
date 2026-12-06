@@ -92,7 +92,7 @@ class VideoMenu:
             url=url,
             detail=bool(history_id),
             can_stream=bool(history_id) and not image and video.downloadable,
-            download=self.download and card.selectable and not image,
+            download=self.download and self.shell.caps.downloads and card.selectable and not image,
             author=video.author_username,
             select=touch and self.on_select is not None and card.selectable,
             open_folder=self.shell.caps.open_folder,

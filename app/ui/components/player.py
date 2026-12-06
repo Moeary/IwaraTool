@@ -30,6 +30,7 @@ from ...i18n import tr
 from ...logging_setup import get_logger
 from ...presentation.formatting import _format_duration
 from ..icons import AppIcon
+from ..platform.capabilities import HOST_BROWSER, current_host
 from ..services.media_urls import browser_src
 from ..services.notify import notice
 from ..stores.app_state import use_shell
@@ -72,8 +73,14 @@ class PlaySource:
 def resolve_source(manager, video_id: str, site: str, quality: str | None = None) -> PlaySource:
     """The downloaded copy, else a stream; ``quality`` streams that quality even when a copy exists.
 
-    Blocking (history lookup, signing the file URL).
+    Blocking (history lookup, signing the file URL).  The WebAssembly page plays
+    Iwara's signed link directly: it needs no headers, and there is no proxy.
     """
+    if current_host() == HOST_BROWSER:
+        with sites.site_scope(site):
+            url, name, _title, offered = preview_stream.resolve_file_url(
+                manager.api, video_id, quality or preview_stream.preview_quality())
+        return PlaySource(url, quality=str(name), qualities=offered)
     if quality is None:
         local = video_player.downloaded_copy(video_id, manager)
         if local:
