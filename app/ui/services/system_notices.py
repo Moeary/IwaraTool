@@ -59,7 +59,7 @@ class SystemNotices:
         if self.closed:
             return
         shell = self.shell
-        in_front = not shell.caps.desktop or window_focused(shell.page)
+        in_front = not shell.caps.window or window_focused(shell.page)  # no system notices from a server
         if not in_front and app_config.desktop_notifications_enabled:
             if await asyncio.to_thread(system_notify.notify, title, message):
                 return

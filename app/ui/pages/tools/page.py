@@ -23,6 +23,7 @@ from ....presentation.tools import covers as cv
 from ....presentation.tools.texts import tool_text
 from ... import layout, routes
 from ...components.page_frame import PageFrame
+from ...services import pickers
 from ...components.card_columns import column_count
 from ...components.tools_hub import ToolHubList, hub_frame
 from ...icons import AppIcon, NavIcon
@@ -40,10 +41,8 @@ def _role_color(palette, role: str):
 
 
 async def _pick_video(initial: str) -> str:
-    files = await ft.FilePicker().pick_files(
-        dialog_title=tc.choose_video_title(), initial_directory=tc.browse_start(initial, str(app_config.download_dir or "")) or None,
-        file_type=ft.FilePickerFileType.CUSTOM, allowed_extensions=[ext.lstrip(".") for ext in tc.VIDEO_EXTENSIONS])
-    return str(files[0].path or "") if files else ""
+    return await pickers.pick_file(tc.choose_video_title(), [ext.lstrip(".") for ext in tc.VIDEO_EXTENSIONS],
+                                   tc.browse_start(initial, str(app_config.download_dir or "")) or "")
 
 
 async def _open_folder(path: str) -> None:
@@ -120,9 +119,8 @@ def CompressTool(width: float):
         return commit
 
     async def save_as() -> None:
-        path = await ft.FilePicker().save_file(dialog_title=tool_text("save_as_2"), file_name=Path(state.output).name or None,
-                                               initial_directory=str(Path(state.output).parent) if state.output else None,
-                                               file_type=ft.FilePickerFileType.CUSTOM, allowed_extensions=["mp4"])
+        path = await pickers.pick_save_path(tool_text("save_as_2"), Path(state.output).name if state.output else "",
+                                            str(Path(state.output).parent) if state.output else "", ["mp4"])
         if path:
             store.set_output(path if path.lower().endswith(".mp4") else path + ".mp4")
 
@@ -252,9 +250,7 @@ def CoverTool(width: float):
         if candidate is None or media is None:
             return
         default = cv.default_frame_path(media.path, candidate)
-        path = await ft.FilePicker().save_file(dialog_title=tool_text("save_frame_2"), file_name=default.name,
-                                               initial_directory=str(default.parent), file_type=ft.FilePickerFileType.CUSTOM,
-                                               allowed_extensions=["png", "jpg"])
+        path = await pickers.pick_save_path(tool_text("save_frame_2"), default.name, str(default.parent), ["png", "jpg"])
         if path:
             await store.save_frame(path)
 

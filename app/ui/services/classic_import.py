@@ -18,6 +18,7 @@ from ...core import backup, classic_import
 from ...logging_setup import get_logger
 from ...presentation.settings import values as sv
 from ...presentation.settings.texts import stext
+from . import pickers
 from .dialogs import confirm
 from .notify import notice
 
@@ -30,7 +31,7 @@ async def import_classic(page: ft.Page, source: str = "") -> bool:
     """Stage the Classic data as a restore; True when staged (a restart applies it)."""
     source = source or await asyncio.to_thread(classic_import.classic_data_dir, own=app_config.app_data_dir)
     if not source:
-        chosen = await ft.FilePicker().get_directory_path(dialog_title=stext("choose_classic_folder"))
+        chosen = await pickers.pick_directory(stext("choose_classic_folder"), page=page)
         if not chosen:
             return False
         source = await asyncio.to_thread(classic_import.find_data_dir, chosen)

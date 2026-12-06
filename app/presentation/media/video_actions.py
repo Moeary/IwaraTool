@@ -23,6 +23,7 @@ PLAY_BUILTIN = "play_builtin"  # a downloaded file in the app's own player, what
 PLAY_EXTERNAL = "play_external"  # a downloaded file in the system (or custom) player
 OPEN_FOLDER = "open_folder"
 COPY_PATH = "copy_path"
+SAVE_TO_DEVICE = "save_to_device"  # server mode: the browser downloads the server's file
 NAS_FOLDER = "nas_folder"
 COPY_NAS_PATH = "copy_nas_path"
 DOWNLOAD = "download"
@@ -106,6 +107,10 @@ def copy_path_label(*, remote: bool = False) -> str:
     return tr("Copy file path", "复制文件路径", "ファイルパスをコピー")
 
 
+def save_to_device_label() -> str:
+    return tr("Save to this device", "保存到本机", "この端末に保存")
+
+
 def open_browser_label() -> str:
     return tr("Open in browser", "在浏览器打开", "ブラウザーで開く")
 
@@ -172,10 +177,12 @@ def video_actions(
     select: bool = False,
     open_folder: bool = True,
     external_default: bool | None = None,
+    save_to_device: bool = False,
 ) -> list[VideoAction]:
     """The entries for one video, in menu order (``group`` marks the separators).
 
     ``open_folder`` is False where no file manager can be opened (phones).
+    ``save_to_device``: server mode, where the viewer can download the server's file.
     ``external_default``: where Settings plays a downloaded file (None: no
     choice offered); the other way is added after Play.
     """
@@ -191,6 +198,8 @@ def video_actions(
     if location.local_path:
         if open_folder:
             actions.append(VideoAction(OPEN_FOLDER, open_folder_label(), GROUP_PLAY))
+        if save_to_device:
+            actions.append(VideoAction(SAVE_TO_DEVICE, save_to_device_label(), GROUP_PLAY, location.local_path))
         actions.append(VideoAction(COPY_PATH, copy_path_label(), GROUP_PLAY, location.local_path))
     elif location.is_remote and location.remote_path:
         if open_folder:

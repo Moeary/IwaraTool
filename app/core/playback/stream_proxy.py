@@ -4,6 +4,11 @@ QMediaPlayer cannot attach an ``Authorization`` header, send the user's proxy
 settings or re-sign an expired URL. The player therefore talks to
 ``http://127.0.0.1:<port>/s/<token>`` and this server forwards each Range
 request upstream with the right headers.
+
+In server mode (``app/server``) the browser cannot reach the server's
+loopback, so ``publish_at("/media")`` makes ``register`` hand out
+``/media/s/<token>`` instead and the web server answers those paths with
+``open_upstream`` (same signing, renewal and relayed headers).
 """
 from __future__ import annotations
 
@@ -54,6 +59,15 @@ class StreamProxy:
         self._lock = threading.Lock()
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+        self._public_base = ""
+
+    def publish_at(self, base: str) -> None:
+        """Hand out ``<base>/s/<token>`` (served by the web server) instead of loopback URLs."""
+        self._public_base = base.rstrip("/")
+
+    @property
+    def session_factory(self) -> Callable[[], Any]:
+        return self._session_factory
 
     # ── lifecycle ────────────────────────────────────────────────────────────
 
@@ -85,11 +99,13 @@ class StreamProxy:
     # ── sources ──────────────────────────────────────────────────────────────
 
     def register(self, source: StreamSource) -> str:
-        """Add ``source`` and return the loopback URL to hand to the player."""
-        port = self.start()
+        """Add ``source`` and return the loopback URL (or the web server's path) to hand to the player."""
         token = secrets.token_urlsafe(16)
         with self._lock:
             self._sources[token] = source
+        if self._public_base:
+            return f"{self._public_base}/s/{token}"
+        port = self.start()
         return f"http://127.0.0.1:{port}/s/{token}"
 
     def unregister(self, url: str) -> None:
@@ -132,22 +148,10 @@ class _Handler(BaseHTTPRequestHandler):
         session = self.owner._session_factory()
         response = None
         try:
-            url = source.url
-            for attempt in (0, 1):
-                response = self._fetch(session, source, url, range_header, head_only)
-                if response.status_code in (401, 403, 410) and attempt == 0:
-                    response.close()
-                    renewed = source.renew(url)
-                    if renewed == url:
-                        break
-                    url = renewed
-                    continue
-                break
+            response = open_upstream(session, source, range_header, head_only)
             self.send_response(response.status_code)
-            for name in _RELAYED_HEADERS:
-                value = response.headers.get(name)
-                if value is not None:
-                    self.send_header(name, value)
+            for name, value in relayed_headers(response):
+                self.send_header(name, value)
             self.send_header("Connection", "close")
             self.end_headers()
             if head_only or response.status_code in (204, 304):
@@ -171,20 +175,40 @@ class _Handler(BaseHTTPRequestHandler):
                     pass
             self.close_connection = True
 
-    @staticmethod
-    def _fetch(session, source: StreamSource, url: str, range_header: str | None, head_only: bool):
-        headers = dict(source.headers())
-        if range_header:
-            headers["Range"] = range_header
-        # Upstream HEAD is often rejected by signed URLs; ask for one byte.
-        if head_only and not range_header:
-            headers["Range"] = "bytes=0-0"
-        response = session.get(url, headers=headers, stream=True, timeout=30, proxies=source.proxies())
-        if head_only and not range_header and response.status_code == 206:
-            # Report the full resource like a real HEAD would.
-            total = str(response.headers.get("Content-Range", "")).rsplit("/", 1)[-1]
-            if total.isdigit():
-                response.headers["Content-Length"] = total
-                response.headers.pop("Content-Range", None)
-                response.status_code = 200
-        return response
+
+def relayed_headers(response) -> list[tuple[str, str]]:
+    """The upstream headers that describe the body and must reach the player."""
+    return [(name, value) for name in _RELAYED_HEADERS if (value := response.headers.get(name)) is not None]
+
+
+def open_upstream(session, source: StreamSource, range_header: str | None, head_only: bool):
+    """Fetch ``source`` (one Range) upstream, renewing its URL once after a 401/403/410.
+
+    Returns a streaming ``requests`` response the caller must close.
+    """
+    url = source.url
+    response = _fetch(session, source, url, range_header, head_only)
+    if response.status_code in (401, 403, 410):
+        renewed = source.renew(url)
+        if renewed != url:
+            response.close()
+            response = _fetch(session, source, renewed, range_header, head_only)
+    return response
+
+
+def _fetch(session, source: StreamSource, url: str, range_header: str | None, head_only: bool):
+    headers = dict(source.headers())
+    if range_header:
+        headers["Range"] = range_header
+    # Upstream HEAD is often rejected by signed URLs; ask for one byte.
+    if head_only and not range_header:
+        headers["Range"] = "bytes=0-0"
+    response = session.get(url, headers=headers, stream=True, timeout=30, proxies=source.proxies())
+    if head_only and not range_header and response.status_code == 206:
+        # Report the full resource like a real HEAD would.
+        total = str(response.headers.get("Content-Range", "")).rsplit("/", 1)[-1]
+        if total.isdigit():
+            response.headers["Content-Length"] = total
+            response.headers.pop("Content-Range", None)
+            response.status_code = 200
+    return response

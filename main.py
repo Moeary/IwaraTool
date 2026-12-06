@@ -1,6 +1,13 @@
 """IwaraTool — entry point.
 
     pixi run start
+    pixi run web            # web server mode (app/server): http://127.0.0.1:8550
+
+Web server mode:
+
+    --web              serve the interface to browsers instead of opening a window
+    --host ADDRESS     listen address (IWARATOOL_WEB_HOST, default 127.0.0.1)
+    --port PORT        port (IWARATOOL_WEB_PORT, default 8550)
 
 Development options:
 
@@ -22,6 +29,11 @@ import sys
 from pathlib import Path
 
 from app.ui.runner import prepare_environment, run
+
+WEB = "--web" in sys.argv or os.environ.get("IWARATOOL_WEB") == "1"
+if WEB:
+    # Before app.ui is imported: capabilities read it (app/server sets it again when it builds the app).
+    os.environ["IWARATOOL_HOST"] = "server"
 
 # Before the rest of ``app`` is imported (the core reads these at import time).
 prepare_environment(Path(__file__).resolve().parent)
@@ -86,6 +98,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--platform", choices=("android", "ios", "macos", "windows", "linux"), default="")
     parser.add_argument("--wait", type=float, default=1.5, help="seconds before --shot")
+    parser.add_argument("--web", action="store_true")
     args, _unknown = parser.parse_known_args(argv)  # packaged runs may add their own
     if args.shot:
         args.shot = args.shot.resolve()  # the runner changes the working directory
@@ -110,6 +123,29 @@ async def take_shot(page: ft.Page, target: Path) -> None:
     target.write_bytes(data)
     print(f"saved {target}", flush=True)
     await shutdown(page)
+
+
+async def web_main(page: ft.Page) -> None:
+    """One browser tab in server mode: the services already run (app/server/app.py)."""
+    from app.ui.stores.app_state import unregister_shell
+
+    page.title = "IwaraTool"
+    page.padding = 0
+    shell = mount(page, theme_override=ARGS.theme)
+    if ARGS.route:
+        shell.open(ARGS.route)
+    await start_app(page)
+
+    def closed(_event=None) -> None:
+        unregister_shell(shell)
+        try:
+            shell.close()
+        except Exception:
+            pass
+
+    page.on_close = closed
+    await shell.refresh_badges()
+    await shell.tasks.reload()
 
 
 async def main(page: ft.Page) -> None:
@@ -165,4 +201,10 @@ async def main(page: ft.Page) -> None:
 
 
 if __name__ == "__main__":
-    run(main)
+    if WEB:
+        from app.server import settings as server_settings
+        from app.server.app import serve
+
+        serve(web_main, server_settings.parse(sys.argv[1:]))
+    else:
+        run(main)

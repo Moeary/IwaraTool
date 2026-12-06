@@ -17,6 +17,8 @@ from ...i18n import tr
 from ...presentation.downloads.task_statuses import _ACTIVE_STATUSES
 from ...presentation.downloads.task_text import priority_text, progress_ratio, task_cover_url, task_meta_text, task_url
 from .. import layout, routes
+from ...presentation.media.video_actions import save_to_device_label
+from ..services.media_urls import save_to_device
 from ..icons import AppIcon, NavIcon
 from ..stores.app_state import use_shell
 from ..services.notify import notice
@@ -86,6 +88,10 @@ def _menu(shell, task: DownloadTask) -> ft.Control:
         if shell.caps.open_folder:
             items.append(ft.PopupMenuItem(content=tr("Open folder", "打开所在文件夹", "フォルダーを開く"), icon=AppIcon.FOLDER_OPEN,
                                           on_click=lambda _e: shell.page.run_task(_open_output, shell, task, False)))
+        output = str(task.file_path or "")
+        if shell.caps.save_to_device and output:
+            items.append(ft.PopupMenuItem(content=save_to_device_label(), icon=AppIcon.SAVE_TO_DEVICE,
+                                          on_click=lambda _e: shell.page.run_task(save_to_device, shell.page, output)))
         items.append(ft.PopupMenuItem(content=tr("Show in library", "在资料库中查看", "ライブラリで表示"), icon=NavIcon.LIBRARY.rest,
                                       on_click=lambda _e: shell.open(routes.route(routes.LIBRARY, task.video_id))))
     if task.status in _ACTIVE_STATUSES or task.status in _QUEUED:

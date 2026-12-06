@@ -24,6 +24,7 @@ from ....i18n import tr
 from ....version import __version__
 from ....logging_setup import get_logger, log_dir
 from ....presentation import preferences
+from ...services import pickers
 from ....presentation import shortcuts as keys
 from ....presentation.click_actions import ACTIONS as CLICK_ACTIONS, action_label
 from ....presentation.fonts import build_font_stack, current_platform
@@ -61,14 +62,8 @@ async def _open_folder(path: str) -> None:
         await ft.UrlLauncher().launch_url(Path(path).resolve().as_uri())
 
 
-async def _pick_folder(title: str, initial: str = "") -> str:
-    return str(await ft.FilePicker().get_directory_path(dialog_title=title, initial_directory=initial or None) or "")
-
-
-async def _pick_file(title: str, extensions: list[str] | None = None) -> str:
-    kind = ft.FilePickerFileType.CUSTOM if extensions else ft.FilePickerFileType.ANY
-    files = await ft.FilePicker().pick_files(dialog_title=title, file_type=kind, allowed_extensions=extensions)
-    return str(files[0].path or "") if files else ""
+_pick_folder = pickers.pick_directory  # the server's folders in server mode
+_pick_file = pickers.pick_file
 
 
 # ── general ──────────────────────────────────────────────────────────────────
@@ -200,6 +195,11 @@ def DataPathsCard():
         buttons(ft.OutlinedButton(content=stext("open_data_folder"), icon=AppIcon.FOLDER_OPEN,
                                   on_click=lambda _e: page.run_task(_open_folder, app_config.app_data_dir)))
         if shell.caps.open_folder else None,
+        # Server mode: these folders are on the server; the browser holds only the sign-in cookie.
+        buttons(ft.OutlinedButton(content=tr("Sign this browser out", "退出此浏览器的登录", "このブラウザーをサインアウト"),
+                                  icon=AppIcon.SIGN_OUT, on_click=lambda _e: page.run_task(
+                                      ft.UrlLauncher().launch_url, "/logout", web_only_window_name="_self")))
+        if shell.caps.server else None,
     ])
 
 

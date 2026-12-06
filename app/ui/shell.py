@@ -27,7 +27,7 @@ from ..presentation.downloads.task_statuses import badge_counts
 from . import layout, routes
 from .navigation import ShellNavigator
 from .services.system_notices import SystemNotices
-from .platform.capabilities import MOBILE_PLATFORMS, Capabilities, capabilities, platform_override
+from .platform.capabilities import MOBILE_PLATFORMS, Capabilities, capabilities, current_host, platform_override
 from .services.dialogs import confirm
 from .services.downloads import DownloadService
 from .services.events import EventBridge
@@ -78,7 +78,7 @@ class Shell:
         self.loop = asyncio.get_running_loop()
         self.theme_override = theme_override  # dev/screenshot runs: not saved
         desktop = platform_name(page) not in MOBILE_PLATFORMS
-        video_player.set_external_available(Capabilities(platform_name(page)).external_player)
+        video_player.set_external_available(Capabilities(platform_name(page), current_host()).external_player)
         first = start or routes.startup_destination(app_config.startup_page, desktop=desktop)
         if not routes.allowed(first, desktop=desktop):
             first = routes.HOME  # --route /repair on a phone
@@ -466,7 +466,15 @@ class Shell:
         async def ask() -> None:
             title, message, informative, open_label, _later = offer.question
             url = offer.url
-            if self.page.platform == ft.PagePlatform.ANDROID:
+            if self.caps.server:
+                # The server updates by pulling a new image, not from the viewer's browser.
+                informative = tr("Update the server: docker compose pull && docker compose up -d "
+                                 "(or pull the source and restart). Open the release notes?",
+                                 "请在服务器上更新：docker compose pull && docker compose up -d"
+                                 "（源码运行则拉取新代码后重启）。是否打开发布说明？",
+                                 "サーバーを更新してください: docker compose pull && docker compose up -d"
+                                 "（ソース実行ならコードを更新して再起動）。リリースノートを開きますか？")
+            elif self.page.platform == ft.PagePlatform.ANDROID and not self.page.web:
                 # Straight to the APK built for this phone's processor (the universal one otherwise).
                 apk = apk_for(release.get("apks") or {}, await self._device_abis())
                 if apk:

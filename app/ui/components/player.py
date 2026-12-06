@@ -30,6 +30,7 @@ from ...i18n import tr
 from ...logging_setup import get_logger
 from ...presentation.formatting import _format_duration
 from ..icons import AppIcon
+from ..services.media_urls import browser_src
 from ..services.notify import notice
 from ..stores.app_state import use_shell
 from ..theme import palette_for, text_style
@@ -554,7 +555,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 tooltip=tr("Picture-in-picture", "画中画", "ピクチャー・イン・ピクチャー"),
                 on_click=lambda _e: page.run_task(picture_in_picture)))
         content = PlayerVideo(
-            playlist=[ftv.VideoMedia(play.url)],
+            playlist=[ftv.VideoMedia(browser_src(page, play.url))],
             title=title,
             autoplay=source.get("autoplay", True),
             fill_color=palette.scrim,

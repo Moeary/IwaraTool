@@ -5,6 +5,7 @@ import flet as ft
 
 from ..icons import AppIcon
 from ..services.images import use_cached_image
+from ..services.media_urls import browser_src
 from ..stores.app_state import use_shell
 from ..theme import palette_for
 from ..tokens import Motion, Radius
@@ -26,7 +27,7 @@ def Cover(
     placeholder=None,  # background behind the picture; the cover placeholder color by default
 ):
     shell = use_shell()
-    path = use_cached_image(shell.images, kind, key, url, local)
+    path = browser_src(shell.page, use_cached_image(shell.images, kind, key, url, local))
     palette = palette_for(shell.page)
     height = width / aspect
     if round:
