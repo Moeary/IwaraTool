@@ -142,9 +142,22 @@ Once connected:
 - The Downloads page shows the NAS's tasks and waiting list. Downloads added from Home, Search, video pages and subscriptions all go to the NAS. They are saved with the **NAS's** rules, quality and file names, which you change in the NAS's web interface. This device's Rules page and its download settings are hidden meanwhile.
 - The library shows the NAS's records. Playing, watched marks, renaming, removing and re-downloading in a better quality all happen on the NAS. "Save to this device" downloads the file from the NAS through the system browser.
 - Subscriptions, search history, Home rows and other settings stay on each device.
-- The device pairs once and keeps a token (`nas_backend.json` in the data folder). If the NAS's password changes, connect again.
+- The device pairs once and keeps a token of its own (`nas_backend.json` in the data folder).
 
-The same card can Disconnect. Downloads and the library then go back to this device; the NAS keeps its files and tasks.
+The same card can Disconnect. Downloads and the library then go back to this device; the NAS keeps its files and tasks and drops this device from its paired list.
+
+### Paired devices
+
+In the NAS's web interface, Settings → Downloads → Paired devices lists every device that connected, with when it paired, when it was last seen and its address. You can remove one device there (a lost phone, say) without touching the others; a removed device is told to connect again. Changing the NAS's access password signs every device out. The list is kept in `paired_devices.json` in the NAS's data folder.
+
+### Bringing this device's library to the NAS
+
+After connecting, the videos this device downloaded before stay in its own library (shown again after disconnecting); nothing is uploaded on its own. To let the NAS know them too:
+
+1. Copy the video files into the NAS's download folder (any subfolder, same file names; a cover with the same name beside its video).
+2. In Settings → Downloads → IwaraTool on a NAS, click Import this device's library.
+
+The NAS finds each video in its download folder by the video ID in the file name, or else by the same file name, and adds this device's title, author, tags, download and watch dates; it will not download those videos again. Records whose files are not on the NAS are left out. A video the NAS already has keeps the NAS's record and only takes the "watched" mark. Import again after copying more files.
 
 ## The WebAssembly demo page
 
