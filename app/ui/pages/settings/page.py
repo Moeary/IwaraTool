@@ -28,13 +28,15 @@ LIST_WIDTH_KEY = "flet_settings_list_width"
 
 DESKTOP_CARDS = {"ffmpeg", "window"}  # cards that only mean something on the desktop
 # This device's download settings: the NAS's own apply while downloads go there (core/remote).
+SERVER_CARDS = {"paired_devices"}  # only the server has devices paired with it
 LOCAL_DOWNLOAD_CARDS = {"quality", "behavior", "concurrency", "download_policy", "aria2", "download_dir"}
 
 
 def cards_of(group: groups.Group, *, desktop: bool, remote: bool = False, server: bool = False) -> tuple[str, ...]:
     return tuple(c for c in group.cards
                  if (desktop or c not in DESKTOP_CARDS) and groups.card_shown(c)
-                 and not (remote and c in LOCAL_DOWNLOAD_CARDS) and not (server and c == "nas"))
+                 and not (remote and c in LOCAL_DOWNLOAD_CARDS) and not (server and c == "nas")
+                 and not (not server and c in SERVER_CARDS))
 
 
 @ft.component

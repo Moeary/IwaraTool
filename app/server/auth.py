@@ -14,8 +14,13 @@ out for a while after many attempts.  The WebSocket is also refused when its
 viewer's cookie).
 
 Apps paired with the server (``/api/v1/pair``, ``core/remote``) carry a token
-of the same kind instead of the cookie: the ``X-IwaraTool-Token`` header, or
-``?iwaratool_token=`` where a picture or a video player cannot send headers.
+naming their device instead of the cookie:
+
+    d.<device id>.<expiry>.<HMAC(secret, "d." + device id + expiry + password fingerprint)>
+
+in the ``X-IwaraTool-Token`` header, or ``?iwaratool_token=`` where a picture
+or a video player cannot send headers.  It works only while the device is
+still in the paired list (``devices.py``), so a device can be removed alone.
 ``/api``, ``/media`` and ``/relay`` answer the sites in ``allowed_origins``
 across origins (CORS), for the WebAssembly page.
 """
@@ -63,9 +68,14 @@ def load_secret(data_dir: Path) -> bytes:
 
 
 class Authenticator:
-    def __init__(self, password: str, secret: bytes):
+    def __init__(self, password: str, secret: bytes, devices=None):
         self._password = hashlib.sha256(password.encode("utf-8")).digest()
         self._secret = secret
+        self.devices = devices  # devices.Devices: the apps that may use a device token
+
+    def devices_key(self) -> str:
+        """Names the password without revealing it (the paired list starts over when it changes)."""
+        return hmac.new(self._secret, b"devices." + self._password, hashlib.sha256).hexdigest()[:32]
 
     def _sign(self, expiry: int) -> str:
         return hmac.new(self._secret, f"{expiry}.".encode() + self._password, hashlib.sha256).hexdigest()
@@ -81,6 +91,28 @@ class Authenticator:
         if int(expiry_text) < (now or time.time()):
             return False
         return hmac.compare_digest(signature, self._sign(int(expiry_text)))
+
+    def _sign_device(self, device_id: str, expiry: int) -> str:
+        return hmac.new(self._secret, f"d.{device_id}.{expiry}.".encode() + self._password, hashlib.sha256).hexdigest()
+
+    def issue_device(self, device_id: str, now: float | None = None, *, max_age: int) -> str:
+        expiry = int((now or time.time()) + max_age)
+        return f"d.{device_id}.{expiry}.{self._sign_device(device_id, expiry)}"
+
+    def device_of(self, token: str, now: float | None = None) -> str:
+        """The device a well-signed, unexpired device token names ('' otherwise; not whether it is still paired)."""
+        parts = (token or "").split(".")
+        if len(parts) != 4 or parts[0] != "d" or not parts[1].isalnum() or not parts[2].isdigit():
+            return ""
+        device_id, expiry = parts[1], int(parts[2])
+        if expiry < (now or time.time()) or not hmac.compare_digest(parts[3], self._sign_device(device_id, expiry)):
+            return ""
+        return device_id
+
+    def device_token_valid(self, token: str, address: str = "", now: float | None = None) -> bool:
+        """A paired device's token, its device still listed (and noted as seen)."""
+        device_id = self.device_of(token, now)
+        return bool(device_id) and self.devices is not None and self.devices.seen(device_id, address, now)
 
     def check_password(self, candidate: str) -> bool:
         return hmac.compare_digest(hashlib.sha256(candidate.encode("utf-8")).digest(), self._password)
@@ -288,10 +320,11 @@ class AuthMiddleware:
                 if message["type"] == "http.response.start":
                     message = {**message, "headers": [*message.get("headers", []), *cors]}
                 await inner(message)
-        if (path in self.open_paths or self.auth is None or self.auth.valid(_token(scope, headers))
+        if (path in self.open_paths or self.auth is None
+                or self.auth.device_token_valid(_token(scope, headers), _client(scope))
                 or (_same_origin(headers) and self.auth.valid(_cookie(headers)))):
             return await self.app(scope, receive, send)
-        await _respond(send, 401, b'{"error": "Sign in first."}', "application/json")
+        await _respond(send, 401, b'{"error": "Sign in first.", "reason": "unpaired"}', "application/json")
 
     async def _login(self, scope, receive, send, headers) -> None:
         import asyncio

@@ -190,6 +190,54 @@ class DownloadHistory:
 
         signal_bus.history_changed.emit()
 
+    def import_records(self, rows: list[dict[str, Any]]) -> int:
+        """Add records brought from another library (``core/remote/library_import.py``).
+
+        A new row keeps its dates (``downloaded_at``, ``watched_at``); a video
+        already recorded here keeps its row and only takes the "watched" date
+        when it has none.  Returns how many rows were added.
+        """
+        columns = [c for c in self._COLUMNS if c not in ("downloaded_at", "watched_at")]
+        sql = (
+            f"INSERT INTO downloaded ({', '.join(columns)}, downloaded_at, watched_at) "
+            f"VALUES ({', '.join('?' for _ in columns)}, COALESCE(NULLIF(?, ''), CURRENT_TIMESTAMP), ?) "
+            "ON CONFLICT(video_id) DO UPDATE SET watched_at=excluded.watched_at "
+            "WHERE COALESCE(downloaded.watched_at, '')='' AND excluded.watched_at<>''"
+        )
+        numeric = {"likes", "views", "duration", "comments"}
+        params = []
+        for meta in rows:
+            video_id = str(meta.get("video_id", "") or "").strip()
+            if not video_id:
+                continue
+            values = []
+            for column in columns:
+                value = meta.get(column)
+                if column == "video_id":
+                    value = video_id
+                elif column in numeric:
+                    try:
+                        value = int(value or 0)
+                    except (TypeError, ValueError):
+                        value = 0
+                elif column == "storage":
+                    value = normalize_storage(value)
+                else:
+                    value = str(value or "")
+                values.append(value)
+            params.append((*values, str(meta.get("downloaded_at", "") or ""), str(meta.get("watched_at", "") or "")))
+        if not params:
+            return 0
+        with self._lock:
+            self._ensure_db_ready()
+            with closing(_sqlite_connect(self._db_path)) as conn:
+                before = conn.execute("SELECT COUNT(*) FROM downloaded").fetchone()[0]
+                conn.executemany(sql, params)
+                conn.commit()
+                added = conn.execute("SELECT COUNT(*) FROM downloaded").fetchone()[0] - before
+        signal_bus.history_changed.emit()
+        return int(added)
+
     def set_watched(self, video_ids: list[str], watched: bool = True) -> int:
         """Stamp (or clear) when the videos were last played; returns how many rows changed."""
 

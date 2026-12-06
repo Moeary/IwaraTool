@@ -34,6 +34,16 @@ class HostCapabilitiesTests(unittest.TestCase):
         for name in ("downloads", "repair", "tools", "local_aria2", "open_folder", "server_files", "save_to_device"):
             self.assertFalse(getattr(caps, name), name)
 
+    def test_settings_cards_of_each_host(self):
+        from app.presentation.settings import groups
+        from app.ui.pages.settings.page import cards_of
+
+        downloads = groups.find("downloads")
+        self.assertIn("paired_devices", cards_of(downloads, desktop=True, server=True))
+        self.assertNotIn("nas", cards_of(downloads, desktop=True, server=True))
+        self.assertNotIn("paired_devices", cards_of(downloads, desktop=True))
+        self.assertIn("nas", cards_of(downloads, desktop=True))
+
     def test_host_variable(self):
         from app.ui.platform import capabilities as module
 
@@ -113,6 +123,33 @@ class AuthenticatorTests(unittest.TestCase):
         self.assertFalse(auth.valid("garbage", now=1001))
         self.assertTrue(auth.check_password("pw") and not auth.check_password("PW"))
 
+    def test_device_tokens_expire_and_follow_the_password(self):
+        from app.server.auth import Authenticator
+
+        auth = Authenticator("pw", b"s" * 32)
+        token = auth.issue_device("abc123", now=1000, max_age=100)
+        self.assertEqual(auth.device_of(token, now=1050), "abc123")
+        self.assertEqual(auth.device_of(token, now=1101), "")
+        self.assertEqual(Authenticator("other", b"s" * 32).device_of(token, now=1050), "")
+        self.assertEqual(auth.device_of(token.replace("abc123", "abc124"), now=1050), "")
+        self.assertFalse(auth.device_token_valid(token, now=1050))  # no paired list: nobody is paired
+
+    def test_paired_devices_are_kept_until_the_password_changes(self):
+        from app.server.auth import Authenticator
+        from app.server.devices import Devices
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "paired_devices.json"
+            key = Authenticator("pw", b"s" * 32).devices_key()
+            first = Devices(path, key)
+            phone = first.add("phone", "10.0.0.2", now=100)
+            self.assertTrue(first.seen(phone.id, "10.0.0.3", now=200))
+            first.flush()
+            again = Devices(path, key)
+            self.assertEqual([(d.name, d.last_seen, d.address) for d in again.list()], [("phone", 200, "10.0.0.3")])
+            self.assertEqual(Devices(path, Authenticator("new", b"s" * 32).devices_key()).list(), [])
+            self.assertFalse(again.seen("unknown"))
+
     def test_throttle_locks_out_after_many_failures(self):
         from app.server.auth import FAILURES_BEFORE_LOCK, LOCK_SECONDS, Throttle
 
@@ -157,7 +194,10 @@ class MiddlewareTests(unittest.TestCase):
             await websocket.send_text("hi")
             await websocket.close()
 
+        from app.server import devices
+
         authenticator = auth.Authenticator("pw", b"s" * 32)
+        authenticator.devices = devices.Devices(Path(self.folder.name) / devices.FILE_NAME, authenticator.devices_key())
         throttle = auth.Throttle()
         throttle.failed = lambda client, now=None: 0  # no delays in tests
         self.authenticator = authenticator
@@ -244,6 +284,32 @@ class MiddlewareTests(unittest.TestCase):
             self.assertEqual(refused.status_code, 400)
         self.assertEqual(self.client.get(self.media.file_url(self.file), params={protocol.TOKEN_PARAM: token}).status_code, 200)
 
+    def test_each_device_can_be_removed_alone(self):
+        from app.core.remote import protocol
+
+        phone = self.client.post("/api/v1/pair", json={"password": "pw", "device": "phone"}).json()["token"]
+        laptop = self.client.post("/api/v1/pair", json={"password": "pw", "device": "laptop"}).json()["token"]
+        registry = self.authenticator.devices
+        self.assertEqual(sorted(d.name for d in registry.list()), ["laptop", "phone"])
+        phone_id = self.authenticator.device_of(phone)
+        registry.remove(phone_id)
+        refused = self.client.get("/api/v1/info", headers={protocol.TOKEN_HEADER: phone})
+        self.assertEqual((refused.status_code, refused.json()["reason"]), (401, "unpaired"))
+        self.assertEqual(self.client.get("/api/v1/info", headers={protocol.TOKEN_HEADER: laptop}).status_code, 200)
+        # A device leaving on its own (disconnecting) is forgotten as well.
+        answer = self.client.post("/api/v1/unpair", headers={protocol.TOKEN_HEADER: laptop}).json()
+        self.assertTrue(answer["removed"])
+        self.assertEqual(registry.list(), [])
+        self.assertEqual(self.client.get("/api/v1/info", headers={protocol.TOKEN_HEADER: laptop}).status_code, 401)
+
+    def test_a_browser_session_is_not_a_device_token(self):
+        from app.core.remote import protocol
+
+        cookie_token = self.authenticator.issue()
+        self.assertEqual(self.client.get("/api/v1/info", headers={protocol.TOKEN_HEADER: cookie_token}).status_code, 401)
+        forged = "d.0123456789abcdef.9999999999." + "0" * 64
+        self.assertEqual(self.client.get("/api/v1/info", headers={protocol.TOKEN_HEADER: forged}).status_code, 401)
+
     def test_other_sites_need_the_token_and_the_allow_list(self):
         from app.core.remote import protocol
 
@@ -259,7 +325,7 @@ class MiddlewareTests(unittest.TestCase):
         self.sign_in()  # a browser cookie does not work for another site's page
         self.assertEqual(self.client.get("/api/v1/info", headers={"origin": "https://evil.example"}).status_code, 401)
         self.assertEqual(self.client.get("/api/v1/info").status_code, 200)
-        token = self.authenticator.issue()
+        token = self.client.post("/api/v1/pair", json={"password": "pw", "device": "browser"}).json()["token"]
         answer = self.client.get("/api/v1/info", headers={"origin": "https://demo.example", protocol.TOKEN_HEADER: token})
         self.assertEqual(answer.headers["access-control-allow-origin"], "https://demo.example")
 

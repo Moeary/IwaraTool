@@ -10,6 +10,7 @@ from . import protocol
 TIMEOUT = 30
 CALL_TIMEOUT = 600
 PAIR_TIMEOUT = 15
+UNPAIR_TIMEOUT = 5  # disconnecting does not wait long for a NAS that is away
 
 
 class RemoteError(RuntimeError):
@@ -17,7 +18,7 @@ class RemoteError(RuntimeError):
 
 
 class Unauthorized(RemoteError):
-    """The token is no longer valid (the server's password changed): connect again."""
+    """The token is no longer valid (this device was removed on the server, or its password changed)."""
 
 
 def normalize_url(url: str) -> str:
@@ -44,6 +45,14 @@ def _error(response) -> RemoteError:
     except ValueError:
         message = ""
     message = message or f"HTTP {response.status_code}"
+    if response.status_code == 401 and "/pair" not in str(getattr(response, "url", "") or ""):
+        from ...i18n import tr
+
+        return Unauthorized(tr("The NAS no longer accepts this device (it was removed there, or its password changed). "
+                               "Connect again in Settings → Downloads.",
+                               "NAS 不再接受本设备（已在 NAS 上移除，或访问口令已更改）。请在「设置 → 下载」中重新连接。",
+                               "NAS はこの端末を受け付けなくなりました（NAS 側で削除されたか、パスワードが変更されました）。"
+                               "設定 → ダウンロード で接続し直してください。"))
     return Unauthorized(message) if response.status_code == 401 else RemoteError(message)
 
 
@@ -93,6 +102,13 @@ class RemoteClient:
         if isinstance(data, dict) and data.get("error"):
             raise RemoteError(str(data["error"]))
         return protocol.decode(data.get("result") if isinstance(data, dict) else None)
+
+    def unpair(self) -> bool:
+        """Leave the server's paired devices (best effort: False when it cannot be reached)."""
+        try:
+            return bool(self._post("/unpair", {}, timeout=UNPAIR_TIMEOUT).get("removed"))
+        except (RemoteError, ValueError, AttributeError):
+            return False
 
     def info(self) -> dict[str, Any]:
         import requests

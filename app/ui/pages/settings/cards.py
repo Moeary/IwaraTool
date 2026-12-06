@@ -488,6 +488,44 @@ def NasCard():
             return
         await shell.use_downloads_backend()
 
+    async def import_library(_e=None) -> None:
+        from ....core.download.manager import download_manager
+        from ....core.remote import library_import
+
+        records = await asyncio.to_thread(library_import.local_records, download_manager.history)
+        if not records:
+            notice(page, "info", tr("Nothing to import", "没有可导入的记录", "取り込む記録がありません"),
+                   tr("This device's library is empty.", "本机资料库是空的。", "この端末のライブラリは空です。"))
+            return
+        count = len(records)
+        if not await confirm(page, tr("Import this device's library", "导入本机资料库", "この端末のライブラリを取り込む"),
+                             tr(f"First copy the video files into the NAS's download folder (keep their names). The NAS then "
+                                f"adds the records of the {count} videos it finds there — titles, authors, tags, dates and "
+                                "\"watched\" — and will not download them again. Records whose files are not on the NAS are "
+                                "left out; you can import again after copying more.",
+                                f"请先把视频文件拷到 NAS 的下载目录（保持文件名）。NAS 会在其中查找本机 {count} 条记录对应的文件，"
+                                "找到的就补上标题、作者、标签、日期与“已看”，以后也不会重复下载。找不到文件的记录会跳过，"
+                                "拷入更多文件后可以再导入一次。",
+                                f"先に動画ファイルを NAS の保存先へコピーしてください（ファイル名はそのまま）。NAS はこの端末の "
+                                f"{count} 件の記録に対応するファイルを探し、見つかったものにタイトル・作者・タグ・日付・視聴済みを加え、"
+                                "再ダウンロードもしなくなります。ファイルのない記録は飛ばします。コピーを追加したら再度取り込めます。"),
+                             confirm_label=tr("Import", "导入", "取り込む")):
+            return
+        set_busy(True)
+        try:
+            found = await asyncio.to_thread(library_import.send, nas.active(), records)
+        except RemoteError as exc:
+            notice(page, "error", tr("Import failed", "导入失败", "取り込みに失敗しました"), str(exc))
+            return
+        finally:
+            set_busy(False)
+        shell.library.request_reload()
+        added, already, missing = found["added"], found["already"], found["missing"]
+        notice(page, "success" if added else "info", tr("Library imported", "资料库已导入", "ライブラリを取り込みました"),
+               tr(f"{added} added, {already} already on the NAS, {missing} without a file on the NAS.",
+                  f"新增 {added} 条，NAS 上已有 {already} 条，{missing} 条在 NAS 上找不到文件。",
+                  f"追加 {added} 件、NAS に既存 {already} 件、NAS にファイルがない {missing} 件。"))
+
     title = tr("IwaraTool on a NAS", "NAS 上的 IwaraTool", "NAS の IwaraTool")
     if backend is not None:
         shown = backend.name or backend.url
@@ -500,9 +538,18 @@ def NasCard():
                           "interface. Subscriptions, search and settings stay on this device.",
                           "NAS 按它自己的规则、画质与命名下载，可在 NAS 的网页界面中修改；订阅、搜索与设置仍保存在本机。",
                           "NAS は自身のルール・画質・ファイル名で保存します（NAS の Web 画面で変更）。購読・検索・設定はこの端末に残ります。")),
+            None if shell.caps.wasm else hint(page, tr(
+                "Videos this device downloaded before stay in its own library. Copy their files to the NAS and "
+                "import the library to see them there too.",
+                "本机以前下载的视频仍留在本机资料库中。把文件拷到 NAS 后导入资料库，NAS 上也能看到它们。",
+                "この端末で以前に保存した動画は端末のライブラリに残ります。ファイルを NAS にコピーしてライブラリを取り込むと、"
+                "NAS でも見られます。")),
             buttons(
                 ft.OutlinedButton(content=tr("Open its web interface", "打开网页界面", "Web 画面を開く"), icon=AppIcon.SERVER,
                                   on_click=lambda _e: page.run_task(ft.UrlLauncher().launch_url, backend.url)),
+                None if shell.caps.wasm else ft.OutlinedButton(
+                    content=tr("Import this device's library", "导入本机资料库", "端末のライブラリを取り込む"),
+                    icon=AppIcon.UPLOAD, disabled=busy, on_click=import_library),
                 ft.OutlinedButton(content=tr("Disconnect", "断开", "切断"), icon=AppIcon.SIGN_OUT, on_click=disconnect),
             ),
         ])
@@ -534,6 +581,64 @@ def NasCard():
         buttons(ft.FilledButton(content=tr("Connect", "连接", "接続"), icon=AppIcon.SERVER,
                                 disabled=busy or not url.strip(), on_click=connect)),
     ])
+
+
+def _when(stamp: float) -> str:
+    import time
+
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(stamp)) if stamp else "—"
+
+
+@ft.component
+def PairedDevicesCard():
+    """Server mode: the apps that hand their downloads to this server, each removable on its own."""
+    from ....server import devices as paired
+
+    shell = use_shell()
+    page = shell.page
+    _tick, refresh = use_refresh()
+    registry = paired.current()
+    title = tr("Paired devices", "已配对的设备", "ペアリング済みの端末")
+    if registry is None:
+        return card(page, title, [hint(page, tr(
+            "Without an access password (IWARATOOL_WEB_PASSWORD) any app on this machine may connect; "
+            "set one to pair devices from the network and manage them here.",
+            "未设置访问口令（IWARATOOL_WEB_PASSWORD）时，本机上的任何应用都能连接；设置口令后才能从局域网配对设备，并在这里管理。",
+            "アクセスパスワード（IWARATOOL_WEB_PASSWORD）がない間は、このマシン上のどのアプリも接続できます。"
+            "設定するとネットワークから端末をペアリングし、ここで管理できます。"))])
+
+    async def remove(device) -> None:
+        if not await confirm(page, tr("Remove the device", "移除设备", "端末を削除"),
+                             tr(f"{device.name or '?'} can no longer use this server until it connects again with the password.",
+                                f"「{device.name or '?'}」将无法再使用此服务器，除非用访问口令重新连接。",
+                                f"「{device.name or '?'}」は、パスワードで接続し直すまでこのサーバーを使えなくなります。"),
+                             confirm_label=tr("Remove", "移除", "削除")):
+            return
+        registry.remove(device.id)
+        refresh()
+
+    found = registry.list()
+    rows: list[ft.Control | None] = [hint(page, tr(
+        "Desktop and Android apps (and the WebAssembly page) connected under Settings → Downloads. Removing one "
+        "signs only that device out; changing the access password signs out all of them.",
+        "在「设置 → 下载」中连接到此服务器的桌面版、安卓版（以及 WebAssembly 页面）。移除只会让该设备退出；更改访问口令会让所有设备退出。",
+        "設定 → ダウンロード でこのサーバーに接続したデスクトップ版・Android 版（と WebAssembly ページ）。削除するとその端末だけが"
+        "サインアウトし、パスワードを変えるとすべての端末がサインアウトします。"))]
+    if not found:
+        rows.append(hint(page, tr("No device is paired yet.", "还没有配对的设备。", "ペアリング済みの端末はまだありません。")))
+    for device in found:
+        detail = tr(f"Paired {_when(device.paired_at)} · last seen {_when(device.last_seen)}",
+                    f"配对于 {_when(device.paired_at)} · 最近使用 {_when(device.last_seen)}",
+                    f"ペアリング {_when(device.paired_at)} · 最終利用 {_when(device.last_seen)}")
+        if device.address:
+            detail += f" · {device.address}"
+        rows.append(ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+            ft.Column(spacing=Space.XXS, expand=True, controls=[
+                ft.Text(device.name or "?", style=text_style(TYPE.body)), hint(page, detail)]),
+            ft.IconButton(icon=AppIcon.DELETE, tooltip=tr("Remove", "移除", "削除"),
+                          on_click=lambda _e, d=device: page.run_task(remove, d)),
+        ]))
+    return card(page, title, rows)
 
 
 @ft.component
@@ -1303,6 +1408,7 @@ CARDS = {
     "proxy": ProxyCard,
     "download_dir": DownloadDirCard,
     "nas": NasCard,
+    "paired_devices": PairedDevicesCard,
     "quality": QualityCard,
     "behavior": BehaviorCard,
     "concurrency": ConcurrencyCard,

@@ -24,7 +24,7 @@ from starlette.routing import Route
 from .. import bootstrap
 from ..logging_setup import get_logger
 from . import api as api_routes
-from . import auth, media
+from . import auth, devices, media
 from .settings import ServerSettings
 
 logger = get_logger(__name__)
@@ -53,6 +53,8 @@ async def _start_services() -> None:
 
 
 async def _stop_services() -> None:
+    if devices.current() is not None:
+        devices.current().flush()  # when each device was last seen
     try:
         await asyncio.to_thread(bootstrap.stop, wait=True)
     except Exception:
@@ -76,6 +78,9 @@ def build(main: Callable[[Any], Any], settings: ServerSettings) -> Any:
                                docs_url=None, redoc_url=None, openapi_url=None)
     api.router.routes.append(Route(HEALTH_PATH, _health, methods=["GET", "HEAD"]))
     authenticator = auth.Authenticator(settings.password, secret) if settings.password else None
+    if authenticator is not None:
+        authenticator.devices = devices.Devices(app_data_dir() / devices.FILE_NAME, authenticator.devices_key())
+        devices.use(authenticator.devices)
     throttle = auth.Throttle()
     for route in [*api_routes.routes(authenticator, throttle), *media.routes(web_media.prefix())]:
         api.router.routes.append(route)

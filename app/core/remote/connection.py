@@ -107,9 +107,13 @@ def connect(url: str, password: str, device: str = "") -> Backend:
 
 
 def disconnect() -> None:
+    """Back to downloading on this device; the server forgets this device too when it can be reached."""
+    manager = active()
     with _lock:
         _write(None)
         _set(None)
+    if manager is not None:
+        manager.client.unpair()
     logger.info("Downloads stay on this device again")
 
 

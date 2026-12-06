@@ -2,7 +2,9 @@
 
 ``POST /api/v1/pair``   ``{"password", "device"}`` → ``{"token", "version", "name"}``; the
                         token signs the device in (header ``X-IwaraTool-Token`` or
-                        ``?iwaratool_token=``) until the password changes.
+                        ``?iwaratool_token=``) until it is removed from the paired
+                        devices (``devices.py``) or the password changes.
+``POST /api/v1/unpair`` the device leaves the paired list (disconnecting from the NAS).
 ``GET  /api/v1/info``   the server's version and name.
 ``POST /api/v1/call``   ``{"method", "args", "kwargs", "language"}`` → ``{"result"}``: one of
                         ``protocol.MANAGER_METHODS`` on the download manager, a history
@@ -27,7 +29,7 @@ from ..logging_setup import get_logger
 
 logger = get_logger(__name__)
 
-API_TOKEN_AGE = 5 * 365 * 24 * 3600  # a paired device stays paired until the password changes
+API_TOKEN_AGE = 5 * 365 * 24 * 3600  # a paired device stays paired until removed or the password changes
 
 
 def _manager():
@@ -93,8 +95,15 @@ def media_link(path: str, download: bool = False) -> str:
     return _signed(path, download) if known else ""
 
 
+def import_library(records: list) -> dict[str, int]:
+    """Records from a device's own library whose files were copied here (``core/remote/library_import``)."""
+    from ..core.remote import library_import
+
+    return library_import.merge(_manager(), records if isinstance(records, list) else [])
+
+
 EXTRA = {"library_snapshot": library_snapshot, "rules": rules, "rule_payload": rule_payload,
-         "downloaded_media": downloaded_media, "media_link": media_link}
+         "downloaded_media": downloaded_media, "media_link": media_link, "import_library": import_library}
 
 
 def dispatch(method: str, args: list, kwargs: dict, language: str = "") -> Any:
@@ -140,11 +149,21 @@ def routes(authenticator, throttle) -> list[Route]:
                 await asyncio.sleep(delay)
                 return JSONResponse({"error": "Wrong password."}, status_code=401)
             throttle.succeeded(client)
-            token = authenticator.issue(max_age=API_TOKEN_AGE)
+            if authenticator.devices is None:
+                return JSONResponse({"error": "Pairing is not available."}, status_code=503)
+            paired = authenticator.devices.add(device or "?", client)
+            token = authenticator.issue_device(paired.id, max_age=API_TOKEN_AGE)
         else:
             token = "open"  # no password on this server: anything goes
         logger.info("Paired %r from %s", device or "a device", client)
         return JSONResponse({"token": token, "version": __version__, "name": _server_name()})
+
+    async def unpair(request: Request) -> JSONResponse:
+        device_id = authenticator.device_of(request.headers.get(protocol.TOKEN_HEADER, "")) if authenticator else ""
+        removed = bool(device_id) and authenticator.devices is not None and authenticator.devices.remove(device_id)
+        if removed:
+            logger.info("Device %s left the paired list", device_id)
+        return JSONResponse({"removed": removed})
 
     async def info(_request: Request) -> JSONResponse:
         return JSONResponse({"version": __version__, "name": _server_name(), "downloads": True})
@@ -173,6 +192,7 @@ def routes(authenticator, throttle) -> list[Route]:
     prefix = protocol.API_PREFIX
     return [
         Route(f"{prefix}/pair", pair, methods=["POST"]),
+        Route(f"{prefix}/unpair", unpair, methods=["POST"]),
         Route(f"{prefix}/info", info, methods=["GET"]),
         Route(f"{prefix}/call", call, methods=["POST"]),
     ]

@@ -33,7 +33,8 @@ MANAGER_METHODS = frozenset({
 })
 HISTORY_METHODS = frozenset({"get_record", "get_records"})
 # Calls that are not manager methods (app/server/api.py answers them).
-EXTRA_CALLS = frozenset({"library_snapshot", "rules", "rule_payload", "downloaded_media", "media_link"})
+EXTRA_CALLS = frozenset({"library_snapshot", "rules", "rule_payload", "downloaded_media", "media_link",
+                         "import_library"})
 # Task fields a task list does not need over the network (large API copies).
 HEAVY_TASK_FIELDS = ("raw_json", "stage_raw_json")
 

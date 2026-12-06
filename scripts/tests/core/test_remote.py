@@ -70,7 +70,8 @@ class ConnectionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"IWARATOOL_DATA_DIR": folder}), \
                 mock.patch.object(connection, "pair", return_value={"token": "tok", "version": "1.4.0", "name": "nas"}), \
-                mock.patch("app.core.remote.connection.RemoteClient.info", return_value={}):
+                mock.patch("app.core.remote.connection.RemoteClient.info", return_value={}), \
+                mock.patch("app.core.remote.connection.RemoteClient.unpair", return_value=True) as unpair:
             connection._state["loaded"] = False
             try:
                 self.assertIsNone(connection.active())
@@ -81,10 +82,80 @@ class ConnectionTests(unittest.TestCase):
                 self.assertEqual(connection.backend(), found)
                 self.assertIsNotNone(connection.active())
                 connection.disconnect()
+                unpair.assert_called_once()  # the NAS forgets this device too
                 self.assertIsNone(connection.active())
                 self.assertFalse(os.path.exists(os.path.join(folder, connection.FILE_NAME)))
             finally:
                 connection._state["loaded"] = False
+
+
+class LibraryImportTests(unittest.TestCase):
+    def setUp(self):
+        import threading
+        from types import SimpleNamespace
+
+        from app.core.history import DownloadHistory
+
+        self.folder = tempfile.TemporaryDirectory()
+        self.root = os.path.join(self.folder.name, "downloads")
+        os.makedirs(os.path.join(self.root, "author"))
+        self.history = DownloadHistory(os.path.join(self.folder.name, "history.db"))
+        self.index: dict[str, str] = {}
+        self.manager = SimpleNamespace(
+            history=self.history, _existing_file_index_lock=threading.Lock(), _existing_file_index_built_at=5,
+            _get_existing_file_index=lambda: dict(self.index), _temporary_output_dirs=lambda root: set())
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def file(self, *parts: str) -> str:
+        path = os.path.join(self.root, *parts)
+        with open(path, "wb") as handle:
+            handle.write(b"x")
+        return path
+
+    def test_records_follow_their_files_on_the_nas(self):
+        from app.config import AppConfig
+        from app.core.remote import library_import
+
+        by_id = self.file("author", "Title [abcdefgh12].mp4")
+        self.index["abcdefgh12"] = by_id
+        by_name = self.file("author", "renamed by hand.mp4")
+        cover = self.file("author", "renamed by hand.jpg")
+        self.history.upsert_downloaded({"video_id": "known1234", "title": "NAS copy", "file_path": "/nas/k.mp4"})
+        records = [
+            {"video_id": "abcdefgh12", "title": "By id", "author": "a", "tags_json": '["x"]',
+             "file_path": r"C:\\Users\\me\\Title [abcdefgh12].mp4", "downloaded_at": "2025-01-02 03:04:05",
+             "watched_at": "2025-02-03 04:05:06", "likes": "7"},
+            {"video_id": "byname5678", "title": "By name", "file_path": "/Users/me/IwaraTool/renamed by hand.mp4"},
+            {"video_id": "nowhere999", "title": "Not copied", "file_path": "/Users/me/gone.mp4"},
+            {"video_id": "known1234", "title": "Local copy", "watched_at": "2025-03-04 05:06:07"},
+            {"title": "no id"},
+        ]
+        with mock.patch.object(AppConfig, "download_dir", self.root):
+            counts = library_import.merge(self.manager, records)
+        self.assertEqual(counts, {"added": 2, "already": 1, "missing": 1})
+        self.assertEqual(self.manager._existing_file_index_built_at, 0)  # files copied just now count
+        first = self.history.get_record("abcdefgh12", include_raw=True)
+        self.assertEqual((first["file_path"], first["downloaded_at"], first["watched_at"], first["likes"], first["tags_json"]),
+                         (by_id, "2025-01-02 03:04:05", "2025-02-03 04:05:06", 7, '["x"]'))
+        second = self.history.get_record("byname5678")
+        self.assertEqual((second["file_path"], second["thumbnail_path"], second["storage"]), (by_name, cover, "local"))
+        self.assertIsNone(self.history.get_record("nowhere999"))
+        known = self.history.get_record("known1234")
+        self.assertEqual((known["title"], known["file_path"], known["watched_at"]), ("NAS copy", "/nas/k.mp4", "2025-03-04 05:06:07"))
+
+    def test_send_goes_in_batches(self):
+        from app.core.remote import library_import
+
+        client = mock.Mock()
+        client.call.side_effect = lambda method, batch: {"added": len(batch), "already": 0, "missing": 0}
+        seen = []
+        counts = library_import.send(mock.Mock(client=client), [{"video_id": str(i)} for i in range(120)],
+                                     progress=lambda done, total: seen.append((done, total)))
+        self.assertEqual(counts["added"], 120)
+        self.assertEqual(seen, [(50, 120), (100, 120), (120, 120)])
+        self.assertEqual(client.call.call_args_list[0].args[0], "import_library")
 
 
 if __name__ == "__main__":
