@@ -1,12 +1,22 @@
 name: Tests
 
+# A push or pull request that changes only documentation (Markdown, docs/,
+# the license) runs nothing; one code file among them runs everything.
 on:
   push:
     branches:
       - dev
       - main
       - "feat/**"
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "License"
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "License"
 
 permissions:
   contents: read
@@ -74,7 +84,7 @@ jobs:
         if: always()
         run: docker logs iwaratool || true
 
-  # The WebAssembly page must still build and start (headless Chrome, fake relay).
+  # The WebAssembly page must still build and start in its demo mode (headless Chrome).
   web:
     runs-on: ubuntu-latest
     steps:

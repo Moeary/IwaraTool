@@ -158,7 +158,7 @@ jobs:
           if-no-files-found: error
 
   # The WebAssembly page: a static site (flet build web), started in headless
-  # Chrome against a fake relay; the zip goes to the release.
+  # Chrome in its demo mode; the zip goes to the release.
   build-web:
     runs-on: ubuntu-latest
 
