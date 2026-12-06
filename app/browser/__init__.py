@@ -1,22 +1,20 @@
 """The WebAssembly page: IwaraTool's Python running inside the browser (Pyodide).
 
 ``pixi run build --platform web`` makes a static site (``flet build web``);
-any static host can serve it and nothing of IwaraTool runs on a server.  The
-browser imposes limits the desktop app does not have, and this package
-bridges them:
+any static host can serve it.  A page on another site cannot call Iwara
+(its API answers cross-origin requests only from ``https://www.iwara.tv``)
+nor a server on the visitor's network (mixed content, private network
+access), so the page has two modes:
 
-- ``relay``: the Iwara API and image host answer cross-origin requests only
-  from ``https://www.iwara.tv``, so every request goes through a relay the
-  user names — the Docker server (``IWARATOOL_WEB_RELAY_KEY``) or the
-  Cloudflare Worker in ``scripts/relay/cloudflare-worker.js``;
-- ``runtime``: Pyodide cannot start threads; thread pools run their work in
-  place, timers use the event loop, background loops are not started, and
-  ``requests`` is pointed at the relay;
-- ``storage``: settings, history of searches and subscriptions live in the
-  browser's IndexedDB (an IDBFS folder synced every few seconds);
-- ``boot``: start-up — load SQLite, mount the storage, ask for the relay
-  once, then mount the usual interface with the pages that need files
-  (downloads, library, rules, repair, tools) left out.
+- the demo (``demo``): a made-up, offline Iwara to look around in;
+- with the user's own IwaraTool server at an HTTPS address that lets the
+  page's site in (``core/remote``, Settings → Downloads): Iwara requests go
+  through the server's ``/relay`` (``relay``), so the page signs in, browses
+  and plays real videos, and downloads and the library are the server's.
 
-Videos play straight from Iwara's CDN (signed links need no headers).
+The rest bridges the browser's limits: ``runtime`` (no threads; ``requests``
+pointed at the relay), ``storage`` (the NAS connection and settings kept in
+IndexedDB; the demo's data stays in memory) and ``boot`` (start-up, the
+pages left out).  Iwara videos play straight from its CDN (signed links
+need no headers); the NAS's files through its signed ``/media`` links.
 """

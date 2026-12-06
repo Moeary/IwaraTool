@@ -1,16 +1,18 @@
-# 网页版：服务器（Docker / NAS）与 WebAssembly 页面
+# NAS 与网页版：Docker 服务器、客户端连接 NAS、WebAssembly 演示页
 
 [English](./web_en.md) | [日本語](./web_ja.md) | [返回 README](../readme/readme_zh.md)
 
-IwaraTool 有两种在浏览器里使用的方式：
+在 NAS 或服务器上运行 IwaraTool 的 Docker 镜像后，它同时是：
 
-| | 服务器版 | WebAssembly 页面 |
-| --- | --- | --- |
-| 运行在哪里 | 你的 NAS / 服务器（Docker 或源码） | 访问者自己的浏览器（Pyodide） |
-| 下载、资料库、规则、修复、工具 | ✅ 文件保存在服务器上，可再“保存到本机” | ❌ |
-| 浏览、搜索、订阅、播放、登录 | ✅ | ✅ |
-| 设置与订阅保存在 | 服务器的数据目录 | 浏览器（IndexedDB） |
-| 需要 | 一台常开的机器 | 任意静态网站托管 + 一个中转 |
+- **网页前端**：在任何浏览器里打开 `http://<NAS>:8550`，凭密码使用完整界面；
+- **下载后端**：桌面版、安卓版（以及 WebAssembly 页面）可以在「设置 → 下载 → NAS 上的 IwaraTool」中连接它，把下载与资料库交给 NAS。本机休眠或关机时 NAS 继续下载，资料库直接播放 NAS 上的文件。
+
+| | 下载与资料库 | 订阅、搜索、设置 | 需要 |
+| --- | --- | --- | --- |
+| 桌面版 / 安卓版（未连接 NAS） | 本机 | 本机 | — |
+| 桌面版 / 安卓版（已连接 NAS） | NAS | 本机 | 能访问到 NAS 的地址（局域网 IP 即可） |
+| NAS 的网页界面 | NAS | NAS | 浏览器 |
+| WebAssembly 演示页 | 未连接时没有；连接后在 NAS 上 | 浏览器 | 连接时，NAS 需有 HTTPS 域名 |
 
 ## 服务器版（Docker）
 
@@ -55,8 +57,7 @@ docker run -d --name iwaratool --restart unless-stopped -p 8550:8550 \
 | `PUID` / `PGID` / `UMASK` | `1000` / `1000` / `022` | 运行身份与新文件权限 |
 | `TZ` | — | 时区，影响日志与文件名中的日期 |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | 信任哪些反向代理的 `X-Forwarded-*` 头 |
-| `IWARATOOL_WEB_RELAY_KEY` | — | 开启 `/relay`，供 WebAssembly 页面使用（见下文） |
-| `IWARATOOL_WEB_RELAY_ORIGINS` | — | 允许使用中转的网站，`,` 分隔；不填则不限 |
+| `IWARATOOL_WEB_ALLOWED_ORIGINS` | `https://moeary.github.io` | 允许哪些其他网站的页面（WebAssembly 页）连接此服务器，`,` 分隔；`*` 为不限，留空为都不允许 |
 | `FLET_SESSION_TIMEOUT` | `600` | 断线后保留会话的秒数 |
 | `IWARATOOL_WEB_LOG_LEVEL` | `warning` | 服务器日志级别 |
 
@@ -131,11 +132,33 @@ WantedBy=multi-user.target
 sudo systemctl daemon-reload && sudo systemctl enable --now iwaratool
 ```
 
-## WebAssembly 页面
+## 桌面版 / 安卓版连接 NAS
 
-Release 中的 `IwaraTool-Web-v<版本>.zip` 是一个纯静态网站：解压后放到任何静态托管（GitHub Pages、Cloudflare Pages、nginx 目录……）即可，IwaraTool 的 Python 代码在访问者的浏览器里运行，不需要服务器进程。首次加载约下载 20–30 MB（Pyodide 从 jsDelivr CDN 获取），之后由浏览器缓存。
+1. 在 NAS 上按上文部署并设置访问密码；
+2. 在桌面版或安卓版中打开「设置 → 下载 → NAS 上的 IwaraTool」，填写地址（如 `http://192.168.1.10:8550`，或反代后的 `https://` 域名）与访问密码，点「连接」。
 
-页面能浏览、搜索、订阅、登录与播放；下载、资料库、规则、修复中心与工具需要桌面版或服务器版。设置、订阅与搜索历史保存在当前浏览器的 IndexedDB 中，清除网站数据会一并删除。
+连接后：
+
+- 下载页显示的是 NAS 的任务与待确认列表；从首页、搜索、详情页、订阅加入的下载都交给 NAS，按 **NAS 的** 规则、画质与命名保存（在 NAS 的网页界面里修改）。本机的「规则」页与本机下载相关设置会暂时隐藏；
+- 资料库显示 NAS 的记录，播放、标记已看、重命名、删除、更高画质重下都在 NAS 上进行；「保存到本机」会用系统浏览器从 NAS 下载文件；
+- 订阅、搜索历史、首页栏目与其他设置仍保存在各自的设备上；
+- 设备通过一次性配对拿到令牌（保存在数据目录的 `nas_backend.json`），NAS 修改密码后需要重新连接。
+
+在同一张卡片里可以「断开」，下载与资料库回到本机，NAS 上的文件与任务保持不变。
+
+## WebAssembly 演示页
+
+Release 中的 `IwaraTool-Web-v<版本>.zip` 是纯静态网站：解压后放到任何静态托管（GitHub Pages、Cloudflare Pages、nginx 目录……）即可，IwaraTool 的 Python 代码在访问者的浏览器里运行。首次加载约下载 20–30 MB（Pyodide 从 jsDelivr CDN 获取），之后由浏览器缓存。
+
+**默认是演示模式**：帖子、作者与封面都是虚构的离线数据，可以随意浏览界面，演示数据不会保存；演示视频无法播放。
+
+**连接你自己的 NAS 后**可登录 Iwara、观看视频，并把下载交给 NAS（「设置 → 下载」，连接后页面会重新加载）。由于浏览器的安全限制，这有几个前提：
+
+- Iwara 的接口只接受来自其官网的跨站请求，所以页面通过 NAS 的 `/relay` 访问 Iwara（只转发到 Iwara 的域名，需要配对令牌）；
+- HTTPS 页面不能访问 `http://` 地址或局域网 IP：NAS 需要一个 **HTTPS 域名**（反向代理 + 证书、Cloudflare Tunnel、Tailscale Funnel 等）；
+- NAS 需允许页面所在的网站：`IWARATOOL_WEB_ALLOWED_ORIGINS` 默认已包含官方演示页 `https://moeary.github.io`，自行部署的页面请把它的地址加进去。
+
+连接信息与设置保存在当前浏览器的 IndexedDB 中，清除网站数据会一并删除。
 
 部署在子路径时（如 `https://<用户>.github.io/IwaraTool/`），从源码重新构建并指定路径：
 
@@ -144,19 +167,3 @@ pixi run build --platform web --base-url /IwaraTool/
 ```
 
 页面使用 `#/settings` 这样的地址，静态托管无需配置重写规则。
-
-### 中转（必需）
-
-Iwara 的接口与图片服务器只接受来自 `https://www.iwara.tv` 的跨站请求，所以页面必须通过一个中转访问它们。首次打开时页面会询问中转地址与密钥并检查是否可用；之后可在“设置 → 存储 → 更换中转”中修改。视频直接从 Iwara 的 CDN 播放，不经过中转。
-
-**方式一：用你的 IwaraTool 服务器。** 在服务器上设置 `IWARATOOL_WEB_RELAY_KEY`（一段足够长的随机字符串），建议同时用 `IWARATOOL_WEB_RELAY_ORIGINS` 限定页面所在的网站。页面中填写 `https://<服务器地址>/relay` 与这个密钥。中转只转发到 Iwara 的域名，且不需要访问密码。
-
-**方式二：Cloudflare Worker（免费）。**
-
-1. 在 Cloudflare 控制台选择 Workers & Pages → 创建 → Worker，把 [`scripts/relay/cloudflare-worker.js`](../../scripts/relay/cloudflare-worker.js) 的内容粘贴进去并部署；
-2. 在 Worker 的“设置 → 变量和机密”中添加机密 `RELAY_KEY`；可选添加变量 `ALLOWED_ORIGINS`（页面所在网站，`,` 分隔）；
-3. 在页面中填写 `https://<名称>.<账户>.workers.dev` 与密钥。
-
-Iwara 本身也在 Cloudflare 之后，可能会拦截来自 Worker 的请求（检查时显示 HTTP 403）。遇到这种情况，请改用服务器中转。
-
-中转能看到经过它的请求，包括登录后的令牌：请只使用你自己部署的中转，并保管好密钥。

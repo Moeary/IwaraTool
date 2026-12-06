@@ -23,9 +23,8 @@ services:
       # FORWARDED_ALLOW_IPS: "*"
       # Extra server folders the folder picker offers (colon separated).
       # IWARATOOL_WEB_ROOTS: "/media"
-      # Let the WebAssembly page use this server as its relay (/relay), with this key.
-      # IWARATOOL_WEB_RELAY_KEY: "a-long-random-key"
-      # IWARATOOL_WEB_RELAY_ORIGINS: "https://moeary.github.io"
+      # Other sites whose WebAssembly page may connect (default: the official demo page).
+      # IWARATOOL_WEB_ALLOWED_ORIGINS: "https://moeary.github.io,https://iwara.example.com"
     volumes:
       - ./data:/data              # settings, history, subscriptions, logs
       - ./downloads:/downloads    # the default download folder

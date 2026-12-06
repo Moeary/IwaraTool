@@ -15,8 +15,8 @@
 | macOS · Intel | `IwaraTool-macOS-Intel-x86_64-v<バージョン>.zip` | Intel プロセッサー向け |
 | Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-AMD64-v<バージョン>.zip` | 依存パッケージをインストールし、展開して `IwaraTool` を実行 |
 | Android | `IwaraTool-Android-arm64-v8a-v<バージョン>.apk`（推奨） | 端末のアーキテクチャで選ぶ（下記参照）。インストール時に「不明なアプリのインストール」を許可 |
-| NAS / サーバー（Docker） | `ghcr.io/moeary/iwaratool` | ブラウザーで使用。[Web 版](./web_ja.md) を参照 |
-| 任意のブラウザー（WebAssembly） | `IwaraTool-Web-v<バージョン>.zip` | 静的ホスティングに配置。中継が必要。[Web 版](./web_ja.md) を参照 |
+| NAS / サーバー（Docker） | `ghcr.io/moeary/iwaratool` | ブラウザーで使用、またはデスクトップ版 / Android 版のダウンロード先。[NAS と Web 版](./web_ja.md) を参照 |
+| 任意のブラウザー（WebAssembly） | `IwaraTool-Web-v<バージョン>.zip` | デモページ。HTTPS ドメインのある NAS に接続可能。[NAS と Web 版](./web_ja.md) を参照 |
 
 ## macOS：インストール
 

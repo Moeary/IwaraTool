@@ -15,8 +15,8 @@ Download the file for your system from [Releases](https://github.com/Moeary/Iwar
 | macOS · Intel | `IwaraTool-macOS-Intel-x86_64-v<version>.zip` | Intel processors |
 | Linux · x86-64 (Ubuntu 24.04) | `IwaraTool-Linux-AMD64-v<version>.zip` | Install dependencies, extract and run `IwaraTool` |
 | Android | `IwaraTool-Android-arm64-v8a-v<version>.apk` (recommended) | Pick by processor, see below; allow "install unknown apps" when asked |
-| NAS / server (Docker) | `ghcr.io/moeary/iwaratool` | Use it in a browser, see [Web](./web_en.md) |
-| Any browser (WebAssembly) | `IwaraTool-Web-v<version>.zip` | Put on a static host; needs a relay, see [Web](./web_en.md) |
+| NAS / server (Docker) | `ghcr.io/moeary/iwaratool` | Use it in a browser, or as the download back end of the desktop and Android apps, see [NAS and Web](./web_en.md) |
+| Any browser (WebAssembly) | `IwaraTool-Web-v<version>.zip` | A demo page that can connect to a NAS with an HTTPS domain, see [NAS and Web](./web_en.md) |
 
 ## macOS: install
 

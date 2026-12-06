@@ -49,7 +49,7 @@
 - **上传前的准备**：上传压缩可把视频压到 Iwara 的 300 / 600MB 上限以内（H.264 + AAC、MP4、不低于 720p），封面预览提前展示上传后可选的 16 张封面。需要本机装有 ffmpeg。
 - **适配各种窗口**：宽窗口为侧栏，窄窗口与手机为抽屉和底栏；中 / 英 / 日界面，深浅色主题，系统通知，Windows 托盘 / macOS 程序坞常驻，开机自启与备份。
 - **Android**：在手机和平板上浏览、搜索、订阅、下载与播放，支持画中画和可在通知栏控制的后台播放；新版 APK 可直接覆盖安装升级。
-- **在浏览器中使用**：用 Docker 部署到 NAS 或服务器，凭密码在任何浏览器中使用，下载保存在服务器上，也可“保存到本机”；或把 WebAssembly 页面放到任意静态网站托管，无需服务器即可浏览、搜索、订阅与播放。见 [网页版](../guide/web.md)。
+- **NAS 版**：用 Docker 部署到 NAS 或服务器，凭密码在任何浏览器中使用；桌面版与安卓版也可以连接它，把下载交给 NAS，资料库直接播放 NAS 上的文件。WebAssembly 演示页在 NAS 有 HTTPS 域名时同样可以连接。见 [NAS 与网页版](../guide/web.md)。
 
 ## 快速开始
 
@@ -58,7 +58,7 @@
 3. 在 `下载` 页粘贴链接并点“下载”，弹出的面板会列出将要加入的内容和使用的规则。
 4. 在 `订阅` 页关注作者或播放列表并下载新增内容；下载好的视频在 `资料库` 中查看。
 
-更多：[安装与上手](../guide/install.md) · [使用指南](../guide/usage.md) · [参考文档（支持的链接、命名占位符、从源码构建）](../guide/reference.md) · [本地数据与缓存](../guide/data.md) · [网页版：Docker 服务器与 WebAssembly 页面](../guide/web.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
+更多：[安装与上手](../guide/install.md) · [使用指南](../guide/usage.md) · [参考文档（支持的链接、命名占位符、从源码构建）](../guide/reference.md) · [本地数据与缓存](../guide/data.md) · [NAS 与网页版：Docker 服务器、客户端连接、WebAssembly 演示](../guide/web.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
 
 ## 参与贡献
 

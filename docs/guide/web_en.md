@@ -1,16 +1,18 @@
-# Web: the Server (Docker / NAS) and the WebAssembly Page
+# NAS and Web: the Docker Server, Apps Connected to a NAS, the WebAssembly Demo
 
 [中文](./web.md) | [日本語](./web_ja.md) | [Back to README](../../README.md)
 
-IwaraTool runs in a browser in two ways:
+IwaraTool's Docker image on a NAS or server is both:
 
-| | Server | WebAssembly page |
-| --- | --- | --- |
-| Runs on | your NAS or server (Docker or source) | the visitor's own browser (Pyodide) |
-| Downloads, library, rules, repair, tools | ✅ files stay on the server and can be saved to your device | ❌ |
-| Browse, search, subscribe, play, sign in | ✅ | ✅ |
-| Settings and subscriptions live in | the server's data folder | the browser (IndexedDB) |
-| Needs | an always-on machine | any static host + a relay |
+- **a web interface**: open `http://<NAS>:8550` in any browser and use the whole app behind a password;
+- **a download back end**: the desktop and Android apps (and the WebAssembly page) connect to it under Settings → Downloads → IwaraTool on a NAS and hand it the downloads and the library. The NAS keeps downloading while your device sleeps or is off, and the library plays the NAS's files.
+
+| | Downloads and library | Subscriptions, search, settings | Needs |
+| --- | --- | --- | --- |
+| Desktop / Android app (no NAS) | this device | this device | — |
+| Desktop / Android app (NAS connected) | the NAS | this device | an address of the NAS (a LAN IP is fine) |
+| The NAS's web interface | the NAS | the NAS | a browser |
+| WebAssembly demo page | none until connected, then the NAS | the browser | for connecting: an HTTPS domain for the NAS |
 
 ## The server (Docker)
 
@@ -55,8 +57,7 @@ The server has no "Open folder", external player or window features. To get a fi
 | `PUID` / `PGID` / `UMASK` | `1000` / `1000` / `022` | user, group and new-file mode |
 | `TZ` | — | time zone for logs and dates in file names |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | reverse proxies whose `X-Forwarded-*` headers are trusted |
-| `IWARATOOL_WEB_RELAY_KEY` | — | turns on `/relay` for the WebAssembly page (see below) |
-| `IWARATOOL_WEB_RELAY_ORIGINS` | — | sites allowed to use the relay, `,` separated; any when unset |
+| `IWARATOOL_WEB_ALLOWED_ORIGINS` | `https://moeary.github.io` | other sites whose pages (the WebAssembly page) may connect to this server, `,` separated; `*` for any, empty for none |
 | `FLET_SESSION_TIMEOUT` | `600` | seconds a disconnected session is kept |
 | `IWARATOOL_WEB_LOG_LEVEL` | `warning` | server log level |
 
@@ -131,11 +132,33 @@ WantedBy=multi-user.target
 sudo systemctl daemon-reload && sudo systemctl enable --now iwaratool
 ```
 
-## The WebAssembly page
+## Connecting the desktop or Android app to the NAS
 
-`IwaraTool-Web-v<version>.zip` in the release is a static site. Unzip it onto any static host: GitHub Pages, Cloudflare Pages, an nginx folder and so on. IwaraTool's Python runs in the visitor's browser, so no server process is needed. The first visit downloads about 20–30 MB (Pyodide comes from the jsDelivr CDN), which the browser then caches.
+1. Deploy the server as above, with an access password.
+2. In the desktop or Android app, open Settings → Downloads → IwaraTool on a NAS. Enter the address (such as `http://192.168.1.10:8550`, or your reverse proxy's `https://` domain) and the password, then click Connect.
 
-The page browses, searches, subscribes, signs in and plays. Downloads, the library, rules, the Repair Center and the tools need the desktop app or the server. Settings, subscriptions and search history are kept in the browser's IndexedDB, so clearing the site's data removes them.
+Once connected:
+
+- The Downloads page shows the NAS's tasks and waiting list. Downloads added from Home, Search, video pages and subscriptions all go to the NAS. They are saved with the **NAS's** rules, quality and file names, which you change in the NAS's web interface. This device's Rules page and its download settings are hidden meanwhile.
+- The library shows the NAS's records. Playing, watched marks, renaming, removing and re-downloading in a better quality all happen on the NAS. "Save to this device" downloads the file from the NAS through the system browser.
+- Subscriptions, search history, Home rows and other settings stay on each device.
+- The device pairs once and keeps a token (`nas_backend.json` in the data folder). If the NAS's password changes, connect again.
+
+The same card can Disconnect. Downloads and the library then go back to this device; the NAS keeps its files and tasks.
+
+## The WebAssembly demo page
+
+`IwaraTool-Web-v<version>.zip` in the release is a static site. Unzip it onto any static host: GitHub Pages, Cloudflare Pages, an nginx folder and so on. IwaraTool's Python runs in the visitor's browser. The first visit downloads about 20–30 MB (Pyodide comes from the jsDelivr CDN), which the browser then caches.
+
+**It starts as a demo**: posts, authors and covers are made up and offline. You can look around freely, and nothing of the demo is kept. The demo videos do not play.
+
+**With your own NAS connected** (Settings → Downloads; the page reloads after connecting), you can sign in to Iwara, watch videos, and hand downloads to the NAS. The browser's security rules set some conditions:
+
+- Iwara's API accepts cross-site requests only from its own site, so the page reaches Iwara through the NAS's `/relay`. The relay forwards only to Iwara's domains and needs the pairing token.
+- An HTTPS page cannot reach `http://` addresses or LAN IPs, so the NAS needs an **HTTPS domain**: a reverse proxy with a certificate, Cloudflare Tunnel, Tailscale Funnel and so on.
+- The NAS must let the page's site in. `IWARATOOL_WEB_ALLOWED_ORIGINS` already includes the official demo page, `https://moeary.github.io`. If you host the page yourself, add its address.
+
+The connection and settings are kept in the browser's IndexedDB, so clearing the site's data removes them.
 
 For a sub-path (such as `https://<user>.github.io/IwaraTool/`), build from source with that path:
 
@@ -144,19 +167,3 @@ pixi run build --platform web --base-url /IwaraTool/
 ```
 
 The page uses addresses like `#/settings`, so the host needs no rewrite rules.
-
-### The relay (required)
-
-Iwara's API and image host accept cross-site requests only from `https://www.iwara.tv`, so the page reaches them through a relay. On the first visit the page asks for the relay's address and key and checks that the relay works. You can change it later under Settings → Storage → Change the relay. Videos play straight from Iwara's CDN, not through the relay.
-
-**Option 1: your IwaraTool server.** Set `IWARATOOL_WEB_RELAY_KEY` on the server to a long random string. You should also set `IWARATOOL_WEB_RELAY_ORIGINS` to the site that serves the page. In the page, enter `https://<server>/relay` and the key. The relay forwards only to Iwara's domains and does not need the access password.
-
-**Option 2: a Cloudflare Worker (free).**
-
-1. In the Cloudflare dashboard, open Workers & Pages → Create → Worker. Paste [`scripts/relay/cloudflare-worker.js`](../../scripts/relay/cloudflare-worker.js) and deploy.
-2. Under the Worker's Settings → Variables and Secrets, add a secret named `RELAY_KEY`. Optionally add a variable `ALLOWED_ORIGINS` with the page's site (`,` separated).
-3. In the page, enter `https://<name>.<account>.workers.dev` and the key.
-
-Iwara itself sits behind Cloudflare and may block requests from Workers; the check then shows HTTP 403. If that happens, use the server's relay instead.
-
-A relay sees the requests that pass through it, including your sign-in token. Use only a relay you deployed yourself, and keep its key private.
