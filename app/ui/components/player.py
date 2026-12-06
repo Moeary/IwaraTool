@@ -70,6 +70,20 @@ class PlaySource:
     local: bool = False
 
 
+def _nas_copy(video_id: str) -> str:
+    """The NAS's downloaded copy (``core/remote``) as an address, '' when not connected or not there."""
+    from ...core.remote import connection
+    from ...core.remote.client import RemoteError
+
+    remote = connection.active()
+    if remote is None:
+        return ""
+    try:
+        return remote.downloaded_media(video_id)
+    except RemoteError:
+        return ""
+
+
 def resolve_source(manager, video_id: str, site: str, quality: str | None = None) -> PlaySource:
     """The downloaded copy, else a stream; ``quality`` streams that quality even when a copy exists.
 
@@ -77,12 +91,15 @@ def resolve_source(manager, video_id: str, site: str, quality: str | None = None
     Iwara's signed link directly: it needs no headers, and there is no proxy.
     """
     if current_host() == HOST_BROWSER:
+        nas = _nas_copy(video_id) if quality is None else ""
+        if nas:
+            return PlaySource(nas, local=True)
         with sites.site_scope(site):
             url, name, _title, offered = preview_stream.resolve_file_url(
                 manager.api, video_id, quality or preview_stream.preview_quality())
         return PlaySource(url, quality=str(name), qualities=offered)
     if quality is None:
-        local = video_player.downloaded_copy(video_id, manager)
+        local = _nas_copy(video_id) or video_player.downloaded_copy(video_id, manager)
         if local:
             signed_in = preview_stream.logged_in(manager.api)
             return PlaySource(local, local=True, qualities=preview_stream.allowed_qualities(signed_in))

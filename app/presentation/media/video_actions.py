@@ -12,7 +12,7 @@ menu on desktop, an action sheet on phones) and runs them by ``id``.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ...core.download.locations import FileLocation, resolve_record_location
 from ...i18n import tr
@@ -49,7 +49,12 @@ def record_location(manager, video_id: str) -> FileLocation:
     if not video_id:
         return FileLocation()
     try:
-        return resolve_record_location(manager.history.get_record(video_id))
+        record = manager.history.get_record(video_id)
+        location = resolve_record_location(record)
+        if record and getattr(manager, "remote", False) and not location.playable_target:
+            # On an IwaraTool server (core/remote): played through its /media address.
+            location = replace(location, stream_url=manager.downloaded_media(video_id))
+        return location
     except Exception:
         return FileLocation()
 

@@ -67,7 +67,9 @@ class SubscriptionStoreTests(unittest.TestCase):
             staged.append(job())
             return staged[-1]
 
-        downloads = SimpleNamespace(stage_job=stage_job, page_rule=lambda scope: f"rule-{scope}")
+        downloads = SimpleNamespace(
+            stage_job=stage_job, page_rule=lambda scope: f"rule-{scope}",
+            preview_subscription_items=lambda manager, ids, **kw: manager.preview_subscription_items(ids, **kw))
         shell = SimpleNamespace(page=_Page(), downloads=downloads)
         manager = FakeManager()
         return SubscriptionStore(shell, manager), manager, staged

@@ -62,7 +62,7 @@ def _open(shell, copy: dict) -> None:
     video_id = str(copy.get("video_id", "") or "")
     if video_id:
         shell.open(routes.route(routes.DETAIL, "video", video_id))  # plays the copy (video_player.downloaded_copy)
-    elif shell.caps.open_folder:
+    elif shell.caps.open_downloads:
         shell.page.run_task(_reveal, shell, copy)
 
 
@@ -83,7 +83,7 @@ def _row(shell, copy: dict, selecting: bool, selected: bool, compact: bool) -> f
         *([ft.PopupMenuItem(content=tr("Play", "播放", "再生"), icon=AppIcon.PLAY, on_click=lambda _e: _open(shell, copy))]
           if video_id else []),
         *([ft.PopupMenuItem(content=tr("Show in folder", "打开所在文件夹", "フォルダーを開く"), icon=AppIcon.FOLDER_OPEN,
-                            on_click=lambda _e: shell.page.run_task(_reveal, shell, copy))] if shell.caps.open_folder else []),
+                            on_click=lambda _e: shell.page.run_task(_reveal, shell, copy))] if shell.caps.open_downloads else []),
         *([ft.PopupMenuItem(content=save_to_device_label(), icon=AppIcon.SAVE_TO_DEVICE,
                             on_click=lambda _e: shell.page.run_task(save_to_device, shell.page, path))]
           if shell.caps.save_to_device else []),

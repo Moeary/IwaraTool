@@ -4,6 +4,7 @@ Layout of the app ``build`` returns::
 
     AuthMiddleware                 sign-in page, cookie check (http and WebSocket)
       FastAPI (Flet's lifespan)    starts / stops the app's services once
+        /api/v1/…                  server.api: paired apps (downloads and the library on this server)
         /media/…, /relay/…         server.media
         /                          Flet: the web client, /ws, uploads
 
@@ -22,6 +23,7 @@ from starlette.routing import Route
 
 from .. import bootstrap
 from ..logging_setup import get_logger
+from . import api as api_routes
 from . import auth, media
 from .settings import ServerSettings
 
@@ -73,16 +75,21 @@ def build(main: Callable[[Any], Any], settings: ServerSettings) -> Any:
     api = flet_fastapi.FastAPI(on_startup=[_start_services], on_shutdown=[_stop_services],
                                docs_url=None, redoc_url=None, openapi_url=None)
     api.router.routes.append(Route(HEALTH_PATH, _health, methods=["GET", "HEAD"]))
-    relay = media.Relay(settings.relay_key, settings.relay_origins) if settings.relay_key else None
-    for route in media.routes(web_media.prefix(), relay):
+    authenticator = auth.Authenticator(settings.password, secret) if settings.password else None
+    throttle = auth.Throttle()
+    for route in [*api_routes.routes(authenticator, throttle), *media.routes(web_media.prefix())]:
         api.router.routes.append(route)
     api.mount("/", flet_fastapi.app(
         main,
         assets_dir=str(WEB_ASSETS),
         session_timeout_seconds=int(os.environ.get("FLET_SESSION_TIMEOUT", "") or SESSION_TIMEOUT),
     ))
-    authenticator = auth.Authenticator(settings.password, secret) if settings.password else None
-    return auth.AuthMiddleware(api, authenticator, open_prefixes=("/relay/", "/favicon.png", HEALTH_PATH))
+    from ..core.remote.protocol import API_PREFIX
+
+    return auth.AuthMiddleware(
+        api, authenticator, open_prefixes=("/favicon.png", HEALTH_PATH), open_paths=(f"{API_PREFIX}/pair",),
+        token_prefixes=(API_PREFIX + "/", web_media.prefix() + "/", media.RELAY_PREFIX + "/"),
+        allowed_origins=settings.allowed_origins, throttle=throttle)
 
 
 def serve(main: Callable[[Any], Any], settings: ServerSettings) -> None:

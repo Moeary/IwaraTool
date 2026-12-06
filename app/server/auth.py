@@ -12,6 +12,12 @@ browser out.  Wrong passwords are slowed down per client address and locked
 out for a while after many attempts.  The WebSocket is also refused when its
 ``Origin`` is another site (a page elsewhere cannot drive the app with the
 viewer's cookie).
+
+Apps paired with the server (``/api/v1/pair``, ``core/remote``) carry a token
+of the same kind instead of the cookie: the ``X-IwaraTool-Token`` header, or
+``?iwaratool_token=`` where a picture or a video player cannot send headers.
+``/api``, ``/media`` and ``/relay`` answer the sites in ``allowed_origins``
+across origins (CORS), for the WebAssembly page.
 """
 from __future__ import annotations
 
@@ -64,8 +70,8 @@ class Authenticator:
     def _sign(self, expiry: int) -> str:
         return hmac.new(self._secret, f"{expiry}.".encode() + self._password, hashlib.sha256).hexdigest()
 
-    def issue(self, now: float | None = None) -> str:
-        expiry = int((now or time.time()) + MAX_AGE)
+    def issue(self, now: float | None = None, *, max_age: int = MAX_AGE) -> str:
+        expiry = int((now or time.time()) + max_age)
         return f"{expiry}.{self._sign(expiry)}"
 
     def valid(self, token: str, now: float | None = None) -> bool:
@@ -132,6 +138,23 @@ def _same_origin(headers: dict[str, str]) -> bool:
     return urlsplit(origin).netloc.lower() == host.split(",")[0].strip().lower()
 
 
+def _query_token(scope) -> str:
+    from ..core.remote.protocol import TOKEN_PARAM
+
+    values = parse_qs(scope.get("query_string", b"").decode("latin-1")).get(TOKEN_PARAM)
+    return values[0] if values else ""
+
+
+def _token(scope, headers: dict[str, str]) -> str:
+    from ..core.remote.protocol import TOKEN_HEADER
+
+    return headers.get(TOKEN_HEADER.lower(), "") or _query_token(scope)
+
+
+CORS_ALLOW_HEADERS = "content-type, x-iwaratool-token, authorization, x-version, x-site, range, accept, accept-language"
+CORS_EXPOSE_HEADERS = "content-type, content-range, accept-ranges, content-length, etag, last-modified"
+
+
 def _safe_next(value: str) -> str:
     """Only a path on this server (never ``//elsewhere``)."""
     if not value.startswith("/") or value.startswith("//") or "\\" in value:
@@ -187,25 +210,50 @@ def login_page(next_path: str = "/", error: str = "") -> bytes:
 
 
 class AuthMiddleware:
-    """ASGI middleware: the sign-in page, and a valid cookie for everything else.
+    """ASGI middleware: the sign-in page, and a valid cookie (or a paired app's token) for everything else.
 
-    ``open_prefixes`` pass without the cookie (the relay checks its own key).
+    ``open_prefixes`` / ``open_paths`` pass without either (icons, the health check, pairing).
+    ``token_prefixes`` also accept the token and answer ``allowed_origins`` across origins.
     """
 
-    def __init__(self, app, authenticator: Authenticator | None, *, open_prefixes: tuple[str, ...] = ()):
+    def __init__(self, app, authenticator: Authenticator | None, *, open_prefixes: tuple[str, ...] = (),
+                 open_paths: tuple[str, ...] = (), token_prefixes: tuple[str, ...] = (),
+                 allowed_origins: tuple[str, ...] = (), throttle: Throttle | None = None):
         self.app = app
         self.auth = authenticator
         self.open_prefixes = open_prefixes
-        self.throttle = Throttle()
+        self.open_paths = open_paths
+        self.token_prefixes = token_prefixes
+        self.allowed_origins = tuple(o.rstrip("/") for o in allowed_origins)
+        self.throttle = throttle or Throttle()
+
+    def _cors(self, headers: dict[str, str]) -> list[tuple[bytes, bytes]]:
+        origin = headers.get("origin", "").rstrip("/")
+        if not origin or (origin not in self.allowed_origins and "*" not in self.allowed_origins):
+            return []
+        found = [
+            (b"access-control-allow-origin", origin.encode("latin-1")),
+            (b"access-control-allow-methods", b"GET, HEAD, POST, PUT, DELETE, OPTIONS"),
+            (b"access-control-allow-headers", CORS_ALLOW_HEADERS.encode()),
+            (b"access-control-expose-headers", CORS_EXPOSE_HEADERS.encode()),
+            (b"access-control-max-age", b"86400"),
+            (b"vary", b"Origin"),
+        ]
+        if headers.get("access-control-request-private-network") == "true":
+            # Chrome asks before a public page reaches a server on the local network.
+            found.append((b"access-control-allow-private-network", b"true"))
+        return found
 
     async def __call__(self, scope, receive, send):
         kind = scope["type"]
         if kind not in ("http", "websocket"):
             return await self.app(scope, receive, send)
         path = scope.get("path", "")
-        if path.startswith(self.open_prefixes):
+        if path.startswith(self.open_prefixes) and self.open_prefixes:
             return await self.app(scope, receive, send)
         headers = _headers(scope)
+        if kind == "http" and self.token_prefixes and path.startswith(self.token_prefixes):
+            return await self._token_route(scope, receive, send, headers, path)
         if kind == "websocket":
             if not _same_origin(headers) or (self.auth is not None and not self.auth.valid(_cookie(headers))):
                 logger.warning("Refused a WebSocket from %s (origin %r)", _client(scope), headers.get("origin", ""))
@@ -227,6 +275,23 @@ class AuthMiddleware:
             target = path + ("?" + scope["query_string"].decode("latin-1") if scope.get("query_string") else "")
             return await _redirect(send, f"{LOGIN_PATH}?next={quote(target, safe='/')}")
         await _respond(send, 401, b"Sign in first.", "text/plain; charset=utf-8")
+
+    async def _token_route(self, scope, receive, send, headers, path) -> None:
+        """``/api``, ``/media``, ``/relay``: CORS for the allowed sites, then the token or the cookie."""
+        cors = self._cors(headers)
+        if scope.get("method") == "OPTIONS" and headers.get("access-control-request-method"):
+            return await _respond(send, 204, b"", "text/plain", cors)
+        if cors:
+            inner = send
+
+            async def send(message):  # noqa: F811 - the same send, with the CORS headers added
+                if message["type"] == "http.response.start":
+                    message = {**message, "headers": [*message.get("headers", []), *cors]}
+                await inner(message)
+        if (path in self.open_paths or self.auth is None or self.auth.valid(_token(scope, headers))
+                or (_same_origin(headers) and self.auth.valid(_cookie(headers)))):
+            return await self.app(scope, receive, send)
+        await _respond(send, 401, b'{"error": "Sign in first."}', "application/json")
 
     async def _login(self, scope, receive, send, headers) -> None:
         import asyncio

@@ -1,25 +1,26 @@
-"""Where the WebAssembly page sends its Iwara requests.
+"""Iwara requests of the WebAssembly page go through the connected NAS's ``/relay``.
 
-A relay forwards ``<relay>/<host>/<path>?<query>`` to ``https://<host>/<path>?<query>``
-and answers with CORS headers for this page.  Its key travels as
-``X-Relay-Key`` (API calls) or ``?relay_key=`` (pictures, which cannot carry
-headers).  The Docker server (``/relay``, ``IWARATOOL_WEB_RELAY_KEY``) and
-``scripts/relay/cloudflare-worker.js`` (a Cloudflare Worker) speak this protocol.
-
-The choice is kept in ``relay.json`` in the data folder (IndexedDB).
+The Iwara API and image host answer cross-origin requests only from
+``https://www.iwara.tv``, and a page on another site cannot reach a server
+on the visitor's own network either (mixed content, private network access)
+— unless that server has an HTTPS address and lets this site in.  So the
+page works with real data only through the user's own IwaraTool server
+(``core/remote``): ``<server>/relay/<host>/<path>?<query>`` forwards to
+``https://<host>/<path>?<query>``, signed in with the device's token
+(``X-IwaraTool-Token``, or ``?iwaratool_token=`` for pictures).  Without a
+server the page shows the demo (``demo.py``).
 """
 from __future__ import annotations
 
-import json
-import os
 from dataclasses import dataclass
-from pathlib import Path
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 
-KEY_HEADER = "X-Relay-Key"
-KEY_PARAM = "relay_key"
+from ..core.remote.protocol import TOKEN_HEADER, TOKEN_PARAM
+
+KEY_HEADER = TOKEN_HEADER
+KEY_PARAM = TOKEN_PARAM
 RELAYED_SUFFIXES = (".iwara.tv", ".iwara.ai", "oreno3d.com")
-FILE_NAME = "relay.json"
+RELAY_PATH = "/relay"
 
 
 @dataclass(frozen=True)
@@ -32,49 +33,12 @@ class RelayConfig:
         return bool(self.url)
 
 
-_current: dict[str, RelayConfig] = {"config": RelayConfig()}
-
-
-def _file() -> Path:
-    from ..paths import app_data_dir
-
-    return app_data_dir() / FILE_NAME
-
-
-def normalize_url(url: str) -> str:
-    url = (url or "").strip().rstrip("/")
-    if url and "://" not in url:
-        url = "https://" + url
-    return url
-
-
-def load() -> RelayConfig:
-    try:
-        data = json.loads(_file().read_text(encoding="utf-8"))
-        config = RelayConfig(normalize_url(str(data.get("url", ""))), str(data.get("key", "")))
-    except (OSError, ValueError, AttributeError):
-        config = RelayConfig()
-    _current["config"] = config
-    return config
-
-
-def save(config: RelayConfig) -> None:
-    path = _file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"url": config.url, "key": config.key}), encoding="utf-8")
-    _current["config"] = config
-
-
-def clear() -> None:
-    try:
-        os.remove(_file())
-    except OSError:
-        pass
-    _current["config"] = RelayConfig()
-
-
 def current() -> RelayConfig:
-    return _current["config"]
+    """The connected server's relay, or none (the demo)."""
+    from ..core.remote import connection
+
+    backend = connection.backend()
+    return RelayConfig(backend.url + RELAY_PATH, backend.token) if backend else RelayConfig()
 
 
 def relayed_host(host: str | None) -> bool:
@@ -93,7 +57,7 @@ def rewrite(url: str, config: RelayConfig | None = None) -> str:
 
 
 def image_url(url: str, config: RelayConfig | None = None) -> str:
-    """A picture address the page can load itself (the key in the query)."""
+    """A picture address the page can load itself (the token in the query)."""
     config = config or current()
     if not url or not url.startswith(("http://", "https://")):
         return url
@@ -101,13 +65,3 @@ def image_url(url: str, config: RelayConfig | None = None) -> str:
     if relayed == url or not config.key:
         return relayed
     return relayed + ("&" if "?" in relayed else "?") + urlencode({KEY_PARAM: config.key})
-
-
-def probe_url(config: RelayConfig) -> str:
-    """A small API call that proves the relay works (and reaches Iwara)."""
-    return rewrite("https://api.iwara.tv/videos?" + urlencode({"rating": "general", "limit": "1"}), config)
-
-
-def describe(config: RelayConfig) -> str:
-    parts = urlsplit(config.url)
-    return parts.netloc + quote(parts.path) if parts.netloc else config.url

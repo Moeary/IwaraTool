@@ -31,10 +31,28 @@ logger = get_logger(__name__)
 class DownloadService:
     """One per window; pages reach it as ``shell.downloads``."""
 
-    def __init__(self, shell, manager: Any = download_manager):
+    def __init__(self, shell, manager: Any = None):
         self.shell = shell
-        self.manager = manager
+        self.manager = manager if manager is not None else download_manager
         self.staging_busy = False
+        self.remote_rules: dict[str, Any] = {}  # a NAS's rules (core/remote): {"rules": [...], "active": id}
+
+    @property
+    def remote(self) -> bool:
+        return bool(getattr(self.manager, "remote", False))
+
+    async def load_remote_rules(self) -> None:
+        """Read the NAS's rules for the rule pickers (the NAS downloads with its own rules)."""
+        if not self.remote:
+            self.remote_rules = {}
+            return
+        try:
+            self.remote_rules = await asyncio.to_thread(self.manager.rules)
+        except Exception:
+            logger.warning("Could not read the NAS's rules", exc_info=True)
+
+    def _remote_rule(self, rule_id: str) -> dict[str, Any] | None:
+        return next((r for r in self.remote_rules.get("rules") or [] if r.get("id") == rule_id), None)
 
     def _notice(self, kind: str, title: str, content: str = "", **kwargs) -> None:
         notice(self.shell.page, kind, title, content, **kwargs)
@@ -42,14 +60,19 @@ class DownloadService:
     # ── rules ────────────────────────────────────────────────────────────────
 
     def rule_choices(self) -> list[tuple[str, str]]:
+        if self.remote:
+            return rule_text.rule_choices(list(self.remote_rules.get("rules") or []), str(self.remote_rules.get("active", "") or ""))
         return rule_text.rule_choices(rule_store.list_available(), active_rule_id())
 
     @staticmethod
     def page_choice(scope: str) -> str:
         return page_rule_choice(scope)
 
-    @staticmethod
-    def resolve_rule(choice: str) -> str:
+    def resolve_rule(self, choice: str) -> str:
+        if self.remote:
+            if choice and choice != PAGE_RULE_FOLLOW_DEFAULT and self._remote_rule(choice):
+                return choice
+            return str(self.remote_rules.get("active", "") or "")
         if choice and choice != PAGE_RULE_FOLLOW_DEFAULT and rule_store.find(choice):
             return choice
         return active_rule_id()
@@ -58,14 +81,20 @@ class DownloadService:
     def remember_page_rule(scope: str, choice: str) -> None:
         rule_editing.choose_page_rule(scope, choice)
 
-    @staticmethod
-    def page_rule(scope: str) -> str:
+    def page_rule(self, scope: str) -> str:
+        if self.remote:
+            return self.resolve_rule(page_rule_choice(scope))
         return page_rule_id(scope)
 
-    @staticmethod
-    def rule_payload(rule_id: str) -> dict[str, Any]:
-        rule = rule_store.find(rule_id)
-        return normalize_rule_payload(rule["payload"] if rule else None)
+    def rule_payload(self, rule_id: str) -> dict[str, Any]:
+        rule = self._remote_rule(rule_id) if self.remote else rule_store.find(rule_id)
+        return normalize_rule_payload(rule.get("payload") if rule else None)
+
+    def preview_subscription_items(self, local_manager: Any, video_ids: list[str], *, rule_id: str, label: str):
+        """Subscription videos (listed on this device) as a waiting-list preview: on the NAS when connected."""
+        if self.remote:
+            return self.manager.preview_videos(local_manager.subscription_videos(video_ids), rule_id=rule_id, label=label)
+        return local_manager.preview_subscription_items(video_ids, rule_id=rule_id, label=label)
 
     # ── staging (the waiting list on the Downloads page) ─────────────────────
 
@@ -100,11 +129,13 @@ class DownloadService:
         payloads = [video_payload(video) for video in videos]
         if not payloads:
             return {"staged": 0}
+        rule_id = self.resolve_rule(rule_id) if self.remote else rule_id
         return await self.stage_job(lambda: self.manager.preview_videos(payloads, rule_id=rule_id, label=label))
 
     async def stage_search_selection(self, values: list[dict[str, Any]], *, rule_id: str) -> dict[str, Any]:
         """Selected search results: resolve Oreno3D links when needed, then stage videos and playlists."""
 
+        rule_id = self.resolve_rule(rule_id) if self.remote else rule_id
         selection = queue_selection(values)
         if selection.warning:
             self._notice("warning", selection.warning)
@@ -145,6 +176,7 @@ class DownloadService:
     async def submit_links(self, text: str, *, rule_id: str) -> bool:
         """Typed or pasted links; True when they were taken (the field can be cleared)."""
 
+        rule_id = self.resolve_rule(rule_id) if self.remote else rule_id
         urls = submission.split_submitted_urls(text)
         if not urls:
             self._notice("warning", submission.no_links_message())

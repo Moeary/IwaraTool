@@ -337,8 +337,9 @@ class SubscriptionStore:
             return
         label = sub_text.source_title(model.source) if model.source else sub_text.default_batch_label()
         rule_id = rule_id or self.shell.downloads.page_rule("subscription")
-        await self.shell.downloads.stage_job(
-            lambda: self.manager.preview_subscription_items(ids, rule_id=rule_id, label=label)
+        downloads = self.shell.downloads
+        await downloads.stage_job(
+            lambda: downloads.preview_subscription_items(self.manager, ids, rule_id=rule_id, label=label)
         )
         model.clear_selection()
         await self.load()

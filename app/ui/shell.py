@@ -17,6 +17,7 @@ import flet as ft
 from ..config import app_config
 from ..core import account
 from ..core.download.manager import download_manager
+from ..core.remote import connection as nas
 from ..core.playback import video_player
 from ..i18n import current_language, tr
 from ..logging_setup import get_logger
@@ -92,6 +93,7 @@ class Shell:
             site=preferences.current_site(),
             logged_in=account.is_logged_in(download_manager),
             cover_size=card_size.saved_card_width(),
+            nas=nas.backend().url if nas.backend() else "",
         )
         self.navigator = ShellNavigator(self._on_navigated, start=first)
         self.bridge = EventBridge(self.loop)
@@ -104,14 +106,17 @@ class Shell:
         self.handoff_positions: dict[str, int] = {}
         # The stream quality the user picked for that video, so the other player keeps it.
         self.handoff_quality: dict[str, str] = {}
-        self.downloads = DownloadService(self)
-        self.tasks = TaskStore(download_manager)
+        # Downloads and the library: this device's manager, or the NAS's (core/remote) when connected.
+        downloads_manager = nas.active() or download_manager
+        self.downloads = DownloadService(self, downloads_manager)
+        self.tasks = TaskStore(downloads_manager)
         self.images = ImageService(download_manager)
         self.search = SearchStore(self, download_manager)
         self.home = HomeStore(self, download_manager)
         self.details = DetailStore(self, download_manager)
         self.subscriptions = SubscriptionStore(self, download_manager)
-        self.library = LibraryStore(self, download_manager)
+        self.library = LibraryStore(self, downloads_manager)
+        self.apply_downloads_routes()
         self.rules = RulesStore(self, download_manager)
         self.repair = RepairStore(self, download_manager)
         self.tools = ToolsStore(self)
@@ -123,6 +128,8 @@ class Shell:
         self._profile_asked = False
         self._rail_reach: float | None = None  # where a rail drag has got to (moves arrive faster than renders)
         self._last_tool = "rules"  # the Tools entry reopens the tool used last (presentation/tools/hub.py keys)
+        self._closed = False
+        self._remote_done = 0  # finished NAS downloads seen by the last poll (a new one re-reads the library)
         self._return_to = routes.HOME  # where Back leaves a phone's secondary page (settings, rules…)
         self._pending_size: tuple[float, float] | None = None
         self._video_fullscreen = False  # the layout holds still meanwhile (see set_video_fullscreen)
@@ -446,8 +453,58 @@ class Shell:
         for name in ("task_added", "tasks_added", "task_status_changed", "task_removed", "tasks_removed", "staging_changed"):
             self.events.on(name, self._schedule_badges, coalesce=lambda *_args: "badges")
         self.tasks.attach(self)
+        self.page.run_task(self._watch_remote)
+
+    @property
+    def remote(self) -> bool:
+        """Downloads and the library are on a NAS (``core/remote``)."""
+        return bool(getattr(self.downloads.manager, "remote", False))
+
+    async def use_downloads_backend(self) -> None:
+        """After connecting to or leaving a NAS: point the downloads and the library at it, read both again."""
+        manager = nas.active() or download_manager
+        self.downloads.manager = manager
+        self.tasks.manager = manager
+        self.library.manager = manager
+        self.library.temporary.manager = manager
+        self.library.stale = True
+        self._remote_done = 0
+        self.tasks.apply_snapshot([])
+        self.apply_downloads_routes()
+        self.state.nas = nas.backend().url if nas.backend() else ""  # re-renders the navigation and pages
+        await self.downloads.load_remote_rules()
+        await self.tasks.reload()
+        await self.refresh_badges()
+
+    def apply_downloads_routes(self) -> None:
+        """Rules are the NAS's when downloads go there: the Rules page (this device's rules) is left out."""
+        if self.remote:
+            routes.hide({routes.RULES}, reason="nas")
+        else:
+            routes.unhide("nas")
+
+    async def _watch_remote(self) -> None:
+        """A NAS sends no events: read its tasks every few seconds (often while downloads run or show)."""
+        from ..core.models import TaskStatus
+
+        if self.remote:
+            await self.downloads.load_remote_rules()
+        while not self._closed:
+            if not self.remote:
+                await asyncio.sleep(5)
+                continue
+            await self.tasks.reload()
+            active, staged = self.tasks.badges
+            self.state.active_downloads, self.state.staged_downloads = active, staged
+            done = sum(1 for item in self.tasks.items.values() if item.task.status == TaskStatus.COMPLETED)
+            if done > self._remote_done and self._remote_done:
+                self.library.request_reload()
+            self._remote_done = done
+            busy = active or self.state.destination == routes.DOWNLOADS
+            await asyncio.sleep(2 if busy else 10)
 
     def close(self) -> None:
+        self._closed = True
         self.events.close()
         self.bridge.close()
         self.images.close()
@@ -551,6 +608,10 @@ class Shell:
         self.page.run_task(self.refresh_badges)
 
     async def refresh_badges(self) -> None:
+        if self.remote:
+            await self.tasks.reload()
+            self.state.active_downloads, self.state.staged_downloads = self.tasks.badges
+            return
         try:
             active, staged = await asyncio.to_thread(badge_counts, download_manager)
         except Exception:

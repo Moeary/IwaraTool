@@ -72,7 +72,8 @@ class VideoMenu:
 
     @property
     def manager(self):
-        return self.shell.home.manager
+        """The downloads' manager: records, watched marks and upgrades are the NAS's when connected."""
+        return self.shell.downloads.manager
 
     def _kind(self, card: CardView) -> str:
         return "image" if card.kind == KIND_IMAGE else "video"
@@ -95,11 +96,12 @@ class VideoMenu:
             download=self.download and self.shell.caps.downloads and card.selectable and not image,
             author=video.author_username,
             select=touch and self.on_select is not None and card.selectable,
-            open_folder=self.shell.caps.open_folder,
+            open_folder=self.shell.caps.open_downloads,
             external_default=self._external_default(location),
             save_to_device=self.shell.caps.save_to_device,
         )
-        if self.upgrade and history_id and not image and location.local_path and not location.is_remote:
+        if (self.upgrade and history_id and not image and (location.local_path or self.shell.remote)
+                and not location.is_remote):
             record = await asyncio.to_thread(self.manager.history.get_record, history_id) or {}
             quality = str(record.get("quality", "") or "")
             if quality_rank(quality) < quality_rank(BEST_QUALITY):

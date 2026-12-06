@@ -74,6 +74,7 @@ class TaskIndex:
     query: str = ""
     loaded: bool = False
     revision: int = 0
+    offline: str = ""  # the NAS cannot be reached (core/remote): why
 
 
 @ft.observable
@@ -91,6 +92,7 @@ class TaskStore:
         self.items: dict[str, TaskItem] = {}
         self._search_text: dict[str, str] = {}
         self._reload_pending = False
+        self.badges: tuple[int, int] = (0, 0)  # (in progress, waiting to confirm) of the last read
 
     # ── queries ──────────────────────────────────────────────────────────────
 
@@ -126,11 +128,22 @@ class TaskStore:
     async def reload(self) -> None:
         """Re-read every task (off the loop) and rebuild the index."""
 
+        from ...core.remote.client import RemoteError
+
         try:
             tasks = await asyncio.to_thread(self._snapshot)
+        except RemoteError as exc:
+            if self.index.offline != str(exc):
+                logger.warning("The NAS does not answer: %s", exc)
+                self.index.offline = str(exc)
+            return
         except Exception:
             logger.exception("Could not read the download tasks")
             return
+        if self.index.offline:
+            self.index.offline = ""
+        self.badges = (sum(1 for task in tasks if task.status in _ACTIVE_STATUSES),
+                       sum(1 for task in tasks if task.status == TaskStatus.STAGED))
         self.apply_snapshot(tasks)
 
     def apply_snapshot(self, tasks: list[DownloadTask]) -> None:

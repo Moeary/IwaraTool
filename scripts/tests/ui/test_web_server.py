@@ -59,10 +59,11 @@ class SettingsTests(unittest.TestCase):
             secret = Path(folder) / "pw"
             secret.write_text("hunter2\n", encoding="utf-8")
             parsed = settings.parse(["--port", "9000"], {"IWARATOOL_WEB_PASSWORD_FILE": str(secret),
-                                                         "IWARATOOL_WEB_RELAY_KEY": " k ",
-                                                         "IWARATOOL_WEB_RELAY_ORIGINS": "https://a.example/, https://b"})
-        self.assertEqual((parsed.port, parsed.password, parsed.relay_key), (9000, "hunter2", "k"))
-        self.assertEqual(parsed.relay_origins, ("https://a.example", "https://b"))
+                                                         "IWARATOOL_WEB_ALLOWED_ORIGINS": "https://a.example/, https://b"})
+        self.assertEqual((parsed.port, parsed.password), (9000, "hunter2"))
+        self.assertEqual(parsed.allowed_origins, ("https://a.example", "https://b"))
+        self.assertEqual(settings.parse([], {}).allowed_origins, settings.DEFAULT_ORIGINS)
+        self.assertEqual(settings.parse([], {"IWARATOOL_WEB_ALLOWED_ORIGINS": ""}).allowed_origins, ())
         self.assertNotIn("hunter2", repr(parsed))
 
 
@@ -140,7 +141,7 @@ class MiddlewareTests(unittest.TestCase):
         from starlette.testclient import TestClient
 
         from app.core.playback import web_media
-        from app.server import auth, media
+        from app.server import api, auth, media
 
         self.saved = dict(web_media._state)
         web_media.enable(b"k" * 32)
@@ -156,9 +157,15 @@ class MiddlewareTests(unittest.TestCase):
             await websocket.send_text("hi")
             await websocket.close()
 
-        inner = Starlette(routes=[Route("/", home), WebSocketRoute("/ws", socket), *media.routes("/media", None)])
-        app = auth.AuthMiddleware(inner, auth.Authenticator("pw", b"s" * 32), open_prefixes=("/relay/",))
-        app.throttle.failed = lambda client, now=None: 0  # no delays in tests
+        authenticator = auth.Authenticator("pw", b"s" * 32)
+        throttle = auth.Throttle()
+        throttle.failed = lambda client, now=None: 0  # no delays in tests
+        self.authenticator = authenticator
+        inner = Starlette(routes=[Route("/", home), WebSocketRoute("/ws", socket), *media.routes("/media"),
+                                  *api.routes(authenticator, throttle)])
+        app = auth.AuthMiddleware(inner, authenticator, open_paths=("/api/v1/pair",),
+                                  token_prefixes=("/api/v1/", "/media/", "/relay/"),
+                                  allowed_origins=("https://demo.example",), throttle=throttle)
         self.client = TestClient(app, follow_redirects=False)
         self.media = web_media
 
@@ -209,6 +216,52 @@ class MiddlewareTests(unittest.TestCase):
         saved = self.client.get(self.media.file_url(self.file, download=True))
         self.assertIn("attachment", saved.headers["content-disposition"])
         self.assertEqual(self.client.get("/media/f/bogus.token/clip.mp4").status_code, 404)
+
+
+    def test_apps_pair_and_call_with_a_token(self):
+        from app.core.models import DownloadTask, TaskStatus
+        from app.core.remote import protocol
+
+        self.assertEqual(self.client.post("/api/v1/pair", json={"password": "nope"}).status_code, 401)
+        self.assertEqual(self.client.get("/api/v1/info").status_code, 401)
+        token = self.client.post("/api/v1/pair", json={"password": "pw", "device": "phone"}).json()["token"]
+        headers = {protocol.TOKEN_HEADER: token}
+        self.assertTrue(self.client.get("/api/v1/info", headers=headers).json()["downloads"])
+        task = DownloadTask(task_id="t1", url="u", video_id="v1", status=TaskStatus.DOWNLOADING, raw_json="{big}")
+        fake = SimpleNamespace(get_tasks=lambda: [task], cancel_task=lambda task_id: task_id == "t1",
+                               history=SimpleNamespace(get_record=lambda video_id: {"video_id": video_id}))
+        with mock.patch("app.server.api._manager", return_value=fake):
+            answer = self.client.post("/api/v1/call", headers=headers, json={"method": "get_tasks"}).json()
+            tasks = protocol.decode(answer["result"])
+            self.assertEqual((tasks[0].task_id, tasks[0].status, tasks[0].raw_json), ("t1", TaskStatus.DOWNLOADING, ""))
+            answer = self.client.post("/api/v1/call", headers=headers,
+                                      json={"method": "cancel_task", "args": ["t1"]}).json()
+            self.assertIs(answer["result"], True)
+            answer = self.client.post("/api/v1/call", headers=headers,
+                                      json={"method": "history.get_record", "args": ["v1"]}).json()
+            self.assertEqual(answer["result"], {"video_id": "v1"})
+            refused = self.client.post("/api/v1/call", headers=headers, json={"method": "apply_config"})
+            self.assertEqual(refused.status_code, 400)
+        self.assertEqual(self.client.get(self.media.file_url(self.file), params={protocol.TOKEN_PARAM: token}).status_code, 200)
+
+    def test_other_sites_need_the_token_and_the_allow_list(self):
+        from app.core.remote import protocol
+
+        preflight = self.client.options("/api/v1/call", headers={
+            "origin": "https://demo.example", "access-control-request-method": "POST",
+            "access-control-request-private-network": "true"})
+        self.assertEqual(preflight.status_code, 204)
+        self.assertEqual(preflight.headers["access-control-allow-origin"], "https://demo.example")
+        self.assertEqual(preflight.headers["access-control-allow-private-network"], "true")
+        other = self.client.options("/api/v1/call", headers={"origin": "https://evil.example",
+                                                              "access-control-request-method": "POST"})
+        self.assertNotIn("access-control-allow-origin", other.headers)
+        self.sign_in()  # a browser cookie does not work for another site's page
+        self.assertEqual(self.client.get("/api/v1/info", headers={"origin": "https://evil.example"}).status_code, 401)
+        self.assertEqual(self.client.get("/api/v1/info").status_code, 200)
+        token = self.authenticator.issue()
+        answer = self.client.get("/api/v1/info", headers={"origin": "https://demo.example", protocol.TOKEN_HEADER: token})
+        self.assertEqual(answer.headers["access-control-allow-origin"], "https://demo.example")
 
 
 class ServerFilesTests(unittest.TestCase):

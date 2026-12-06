@@ -113,7 +113,7 @@ async def rename_record(shell, video_id: str) -> None:
     store = shell.library
     record = store.record(video_id) or {}
     path = str(record.get("file_path", "") or "")
-    if not path or not os.path.isfile(path):
+    if not path or (not shell.remote and not os.path.isfile(path)):  # a NAS checks its own files
         notice(shell.page, "error", lib.operation_failed_title(), lib.missing_file_text())
         return
     title, label, button = lib.rename_texts()
@@ -346,7 +346,7 @@ def RecordPanel(video_id: str, *, wide: bool = True):
         ft.PopupMenuItem(content=lib.rename_texts()[2], icon=AppIcon.FILE,
                          on_click=lambda _e: page.run_task(rename_record, shell, video_id)),
     ]
-    if shell.caps.desktop:
+    if shell.caps.desktop and not shell.caps.remote:  # a NAS file is moved on the NAS
         manage.append(ft.PopupMenuItem(content=lib.relocate_text(), icon=AppIcon.LOCATE,
                                        on_click=lambda _e: page.run_task(relocate_record, shell, video_id)))
     manage.append(ft.PopupMenuItem(content=lib.remove_button(), icon=AppIcon.DELETE,

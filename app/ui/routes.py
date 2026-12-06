@@ -35,14 +35,23 @@ DESTINATIONS = PRIMARY + SECONDARY
 TOOL_GROUP = (RULES, REPAIR, TOOLS)
 FOOT = (TOOLS, SETTINGS)  # the rail's foot on the desktop
 
-# Destinations this host cannot offer at all (the WebAssembly page has no files: no downloads,
-# library, rules, repair or tools), set once at start-up by ``hide``.
-_HIDDEN: set[str] = set()
+# Destinations left out, per reason: "host" (the WebAssembly page has no files of its own: no
+# repair or tools…), "nas" (downloads on a NAS use its rules, so this device's Rules page goes).
+_HIDDEN_BY: dict[str, set[str]] = {}
+_HIDDEN: set[str] = set()  # every reason together
 
 
-def hide(destinations) -> None:
+def hide(destinations, reason: str = "host") -> None:
     """Leave ``destinations`` out of every list and refuse their routes (for this process)."""
+    _HIDDEN_BY.setdefault(reason, set()).update(destinations)
     _HIDDEN.update(destinations)
+
+
+def unhide(reason: str) -> None:
+    """Show again what ``reason`` left out (unless another reason hides it too)."""
+    _HIDDEN_BY.pop(reason, None)
+    _HIDDEN.clear()
+    _HIDDEN.update(*_HIDDEN_BY.values())
 
 
 def shown(destinations: tuple[str, ...]) -> tuple[str, ...]:

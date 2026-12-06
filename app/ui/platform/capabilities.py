@@ -74,8 +74,21 @@ class Capabilities:
 
     @property
     def downloads(self) -> bool:
-        """Files can be downloaded and kept: the queue, the library, rules and subscriptions' downloads."""
-        return not self.wasm
+        """Files can be downloaded and kept: the queue, the library, rules and subscriptions' downloads
+        (the WebAssembly page only through a NAS)."""
+        return not self.wasm or self.remote
+
+    @property
+    def remote(self) -> bool:
+        """Downloads and the library are on an IwaraTool server (``core/remote``), not on this device."""
+        from ...core.remote import connection
+
+        return connection.active() is not None
+
+    @property
+    def open_downloads(self) -> bool:
+        """A downloaded file's folder can be opened here (not when the files are on a NAS)."""
+        return self.open_folder and not self.remote
 
     # Repair walks arbitrary folders; the tools run an ffmpeg program: neither exists on phones
     # (nor in the browser).  In server mode both work on the server's folders.
@@ -134,7 +147,7 @@ class Capabilities:
     @property
     def save_to_device(self) -> bool:
         """A downloaded file can be saved again on the viewer's device (through the browser)."""
-        return self.server
+        return self.server or self.remote
 
 
 def capabilities(layout_state) -> Capabilities:

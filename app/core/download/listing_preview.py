@@ -106,12 +106,15 @@ class ListingPreviewMixin:
     def preview_subscription_items(self, video_ids: list[str], *, rule_id: str = "", label: str = "") -> dict[str, Any]:
         """Preview subscription videos from the local list (no network)."""
 
+        return self.preview_videos(self.subscription_videos(video_ids), rule_id=rule_id, label=label)
+
+    def subscription_videos(self, video_ids: list[str]) -> list[dict[str, Any]]:
+        """Subscription videos from the local list as API-shaped dicts (what ``preview_videos`` takes)."""
         rows = {str(row.get("video_id", "") or ""): row for row in self.subscriptions.get_items_by_video_ids(video_ids)}
-        videos = [
+        return [
             self._subscription_row_video(video_id, rows.get(video_id, {}))
             for video_id in dict.fromkeys(str(v or "").strip() for v in video_ids if str(v or "").strip())
         ]
-        return self.preview_videos(videos, rule_id=rule_id, label=label)
 
     @staticmethod
     def _subscription_row_video(video_id: str, row: dict[str, Any]) -> dict[str, Any]:

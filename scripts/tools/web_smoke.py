@@ -1,11 +1,11 @@
-"""Smoke-test the WebAssembly page: serve a built site, open it in headless Chrome and connect a fake relay.
+"""Smoke-test the WebAssembly page: serve a built site and open it in headless Chrome.
 
     pixi run python scripts/tools/web_smoke.py build/flet-out/web [--shot web.png] [--timeout 180]
 
-The fake relay answers every Iwara API call with an empty list, so the page
-gets past the relay screen and mounts the whole interface without network.
-Fails when Python logs a traceback, the page throws, or the interface does
-not start in time.
+Without a NAS the page starts in its offline demo (app/browser/demo.py), so
+the whole interface mounts and Home fills with made-up posts, no network
+needed beyond Pyodide's CDN.  Fails when Python logs a traceback, the page
+throws, or the interface does not start in time.
 """
 from __future__ import annotations
 
@@ -28,11 +28,8 @@ from pathlib import Path
 
 import websockets
 
-KEY = "smoke-key"
 STARTED = "starting (browser interface)"
 SIZE = (1280, 800)
-# Where the relay screen puts its fields at 1280×800 (a centred 460-wide column).
-URL_FIELD, KEY_FIELD, CONNECT = (560, 377), (540, 439), (447, 493)
 
 
 def free_port() -> int:
@@ -44,42 +41,6 @@ def free_port() -> int:
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *_args) -> None:
         pass
-
-
-class FakeRelay(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *_args) -> None:
-        pass
-
-    def _cors(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin") or "*")
-        self.send_header("Access-Control-Allow-Headers", "authorization, x-version, x-site, content-type, x-relay-key")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-
-    def do_OPTIONS(self) -> None:  # noqa: N802
-        self.send_response(204)
-        self._cors()
-        self.end_headers()
-
-    def _answer(self) -> None:
-        if self.headers.get("X-Relay-Key") != KEY and f"relay_key={KEY}" not in self.path:
-            self.send_response(401)
-            self._cors()
-            self.end_headers()
-            return
-        if not self.path.startswith("/api."):
-            self.send_response(404)
-            self._cors()
-            self.end_headers()
-            return
-        body = json.dumps({"count": 0, "limit": 32, "page": 0, "results": []}).encode()
-        self.send_response(200)
-        self._cors()
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    do_GET = do_POST = do_PUT = do_DELETE = _answer  # noqa: N815
 
 
 def serve(handler, port: int) -> http.server.ThreadingHTTPServer:
@@ -96,7 +57,7 @@ def chrome_binary() -> str:
     raise SystemExit("Chrome not found (set CHROME)")
 
 
-async def drive(debug_port: int, site: str, relay: str, shot: str, timeout: float) -> list[str]:
+async def drive(debug_port: int, site: str, shot: str, timeout: float) -> list[str]:
     for _ in range(100):
         try:
             tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json"))
@@ -145,24 +106,11 @@ async def drive(debug_port: int, site: str, relay: str, shot: str, timeout: floa
                 await pump(1)
             return False
 
-        async def click(x: int, y: int) -> None:
-            for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
-                await call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1)
-            await pump(0.8)
-
         await call("Runtime.enable")
         await call("Emulation.setDeviceMetricsOverride", width=SIZE[0], height=SIZE[1], deviceScaleFactor=1, mobile=False)
         await call("Page.navigate", url=site)
-        if not await wait_for("Loaded openssl, sqlite3, ssl", timeout):
-            raise SystemExit("Pyodide did not load SQLite\n" + "\n".join(logs))
-        await pump(8)  # the relay screen draws
-        await click(*URL_FIELD)
-        await call("Input.insertText", text=relay)
-        await click(*KEY_FIELD)
-        await call("Input.insertText", text=KEY)
-        await click(*CONNECT)
         started = await wait_for(STARTED, timeout)
-        await pump(15)  # Home mounts and asks the fake relay for its rows
+        await pump(15)  # Home mounts and fills its rows from the demo
         data = await call("Page.captureScreenshot", format="png")
         Path(shot).write_bytes(base64.b64decode(data["data"]))
         if not started:
@@ -178,16 +126,15 @@ def main() -> int:
     args = parser.parse_args()
     if not (args.site / "index.html").is_file():
         raise SystemExit(f"No index.html in {args.site}")
-    site_port, relay_port, debug_port = free_port(), free_port(), free_port()
-    servers = [serve(functools.partial(Quiet, directory=str(args.site)), site_port), serve(FakeRelay, relay_port)]
+    site_port, debug_port = free_port(), free_port()
+    servers = [serve(functools.partial(Quiet, directory=str(args.site)), site_port)]
     profile = tempfile.mkdtemp(prefix="iwaratool-web-smoke-")
     chrome = subprocess.Popen(
         [chrome_binary(), "--headless=new", f"--remote-debugging-port={debug_port}", f"--user-data-dir={profile}",
          "--no-first-run", "--no-sandbox", f"--window-size={SIZE[0]},{SIZE[1]}", "about:blank"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        logs = asyncio.run(drive(debug_port, f"http://127.0.0.1:{site_port}/", f"http://127.0.0.1:{relay_port}",
-                                 args.shot, args.timeout))
+        logs = asyncio.run(drive(debug_port, f"http://127.0.0.1:{site_port}/", args.shot, args.timeout))
     finally:
         chrome.terminate()
         chrome.wait(timeout=10)

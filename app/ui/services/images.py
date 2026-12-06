@@ -96,13 +96,14 @@ def use_cached_image(service: ImageService, kind: str, key: str, url: str, local
     """Hook: the image's local path once cached (``local`` first when that file exists).
 
     The WebAssembly page has no cache folder the client could read: the
-    picture comes straight through the relay (``app/browser/relay.py``).
+    picture comes through the NAS's relay (``app/browser/relay.py``), or from
+    the demo's artwork (``app/browser/demo.py``).
     """
 
     if current_host() == HOST_BROWSER:
-        from ...browser import relay
+        from ...browser import demo, relay
 
-        return relay.image_url(url)
+        return demo.image_url(url) if demo.active() else relay.image_url(url)
     initial = local if local and os.path.isfile(local) else service.known(kind, key)
     path, set_path = ft.use_state(initial)
 

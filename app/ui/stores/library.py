@@ -15,9 +15,10 @@ from typing import Any
 import flet as ft
 
 from ...config import app_config
-from ...core.nfo import NfoInfo, nfo_for_video
+from ...core.nfo import NfoInfo
 from ...logging_setup import get_logger
 from ...presentation.history import library as lib
+from ...presentation.history import snapshot
 from ...presentation.media.cards import CardView
 from ..services.images import SUBSCRIPTION
 from .temporary import TemporaryCopies
@@ -204,28 +205,8 @@ class LibraryStore:
         self._generation += 1
         generation = self._generation
 
-        def read():
-            records = self.manager.get_history_records()
-            states = {str(r.get("video_id", "") or ""): lib.compute_record_state(r) for r in records}
-            try:
-                saved = self.manager.get_history_tags()
-            except Exception:
-                logger.exception("Reading the saved tags failed")
-                saved = {}
-            infos: dict[str, NfoInfo] = {}
-            for record in records:
-                video_id = str(record.get("video_id", "") or "")
-                path = str(record.get("file_path", "") or "")
-                if path and states.get(video_id, ("", ""))[1] == "ok":
-                    info = nfo_for_video(path)
-                    if info is not None:
-                        infos[video_id] = info
-            tags = {video_id: merged for video_id in set(saved) | set(infos)
-                    if (merged := lib.merge_tags(infos[video_id].tags if video_id in infos else (), saved.get(video_id, ())))}
-            return records, states, tags, infos
-
         try:
-            records, states, tags, infos = await asyncio.to_thread(read)
+            records, states, tags, infos = await asyncio.to_thread(snapshot.read_from, self.manager)
         except Exception:
             logger.exception("Reading the download history failed")
             records, states, tags, infos = [], {}, {}, {}

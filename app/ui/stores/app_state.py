@@ -33,6 +33,7 @@ class AppState:
     profile: dict = field(default_factory=dict)  # the signed-in account (core/account.current_profile)
     cover_size: int = 224  # the shared cover width (presentation/media/card_size.py)
     mini: dict = field(default_factory=dict)  # the video playing on in the corner: {video_id, title, site}
+    nas: str = ""  # the IwaraTool server downloads go to (core/remote), "" when they stay here
 
 
 # Provides the ``Shell`` controller (state + actions) to every component below the root.

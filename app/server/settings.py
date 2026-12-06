@@ -7,8 +7,9 @@
 ``IWARATOOL_WEB_PASSWORD_FILE``              … or a file holding it (Docker secrets)
 ``IWARATOOL_WEB_NO_AUTH=1``                  no password even off loopback (behind your own sign-in proxy)
 ``IWARATOOL_WEB_ROOTS``                      extra server folders the folder picker may open (``:``/``;`` separated)
-``IWARATOOL_WEB_RELAY_KEY``                  turn on ``/relay`` (the WebAssembly page's API relay) with this key
-``IWARATOOL_WEB_RELAY_ORIGINS``              sites allowed to use the relay (comma separated; any when unset)
+``IWARATOOL_WEB_ALLOWED_ORIGINS``            other sites whose pages may use ``/api``, ``/media`` and ``/relay``
+                                             with a paired token (comma separated; ``*`` for any; default the
+                                             WebAssembly demo page, ``https://moeary.github.io``)
 =============================  =========================================
 """
 from __future__ import annotations
@@ -21,6 +22,7 @@ from pathlib import Path
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8550
+DEFAULT_ORIGINS = ("https://moeary.github.io",)  # where the WebAssembly demo page is published
 
 
 def _flag(name: str, default: bool = False, environ=os.environ) -> bool:
@@ -46,8 +48,7 @@ class ServerSettings:
     password: str = field(default="", repr=False)
     no_auth: bool = False
     roots: tuple[Path, ...] = ()
-    relay_key: str = field(default="", repr=False)
-    relay_origins: tuple[str, ...] = ()
+    allowed_origins: tuple[str, ...] = DEFAULT_ORIGINS
 
     @property
     def auth_required(self) -> bool:
@@ -82,13 +83,14 @@ def parse(argv: list[str], environ=os.environ) -> ServerSettings:
     parser.add_argument("--host", default=environ.get("IWARATOOL_WEB_HOST", "") or DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=int(environ.get("IWARATOOL_WEB_PORT", "") or DEFAULT_PORT))
     args, _unknown = parser.parse_known_args(argv)
-    origins = tuple(o.strip().rstrip("/") for o in environ.get("IWARATOOL_WEB_RELAY_ORIGINS", "").split(",") if o.strip())
+    raw_origins = environ.get("IWARATOOL_WEB_ALLOWED_ORIGINS")
+    origins = (DEFAULT_ORIGINS if raw_origins is None
+               else tuple(o.strip().rstrip("/") for o in raw_origins.split(",") if o.strip()))
     return ServerSettings(
         host=args.host,
         port=args.port,
         password=_password(environ),
         no_auth=_flag("IWARATOOL_WEB_NO_AUTH", environ=environ),
         roots=_paths(environ.get("IWARATOOL_WEB_ROOTS", "")),
-        relay_key=environ.get("IWARATOOL_WEB_RELAY_KEY", "").strip(),
-        relay_origins=origins,
+        allowed_origins=origins,
     )

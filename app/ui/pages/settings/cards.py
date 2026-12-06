@@ -189,7 +189,7 @@ def DataPathsCard():
     shell = use_shell()
     page = shell.page
     if shell.caps.wasm:
-        return RelayCard()
+        return BrowserStorageCard()
     lines = [(stext("data_dir"), app_config.app_data_dir), (stext("config_file"), app_config.config_path),
              (stext("history_db"), app_config.history_db_path)]
     return card(page, stext("local_data_paths"), [
@@ -205,35 +205,18 @@ def DataPathsCard():
     ])
 
 
-def RelayCard():
-    """The WebAssembly page: which relay it uses; changing it asks again on the next load."""
-    from ....browser import relay
-
+def BrowserStorageCard():
+    """The WebAssembly page: where its settings live."""
     page = use_shell().page
-    config = relay.current()
-
-    async def change(_event=None) -> None:
-        if not await confirm(page, tr("Change the relay", "更换中转", "中継を変更"),
-                             tr("The page reloads and asks for the relay address again.",
-                                "页面将重新加载，并再次询问中转地址。", "ページを再読み込みし、中継のアドレスを改めて尋ねます。"),
-                             confirm_label=tr("Change", "更换", "変更")):
-            return
-        from ....browser import storage
-
-        relay.clear()
-        await storage.sync()
-        await ft.UrlLauncher().launch_url("./", web_only_window_name="_self")
-
-    return card(page, tr("Relay and browser storage", "中转与浏览器存储", "中継とブラウザーの保存領域"), [
-        ft.Text(tr(f"Iwara requests go through {relay.describe(config)}.", f"Iwara 请求经由 {relay.describe(config)} 中转。",
-                   f"Iwara への要求は {relay.describe(config)} を経由します。"), style=text_style(TYPE.body), selectable=True),
+    return card(page, tr("Browser storage", "浏览器存储", "ブラウザーの保存領域"), [
         ft.Text(tr("Settings, subscriptions and search history are kept in this browser (IndexedDB); "
-                   "clearing the site's data removes them.",
-                   "设置、订阅与搜索历史保存在此浏览器中（IndexedDB）；清除网站数据会一并删除。",
-                   "設定・購読・検索履歴はこのブラウザー（IndexedDB）に保存されます。サイトデータを消去すると削除されます。"),
-                style=text_style(TYPE.meta)),
-        buttons(ft.OutlinedButton(content=tr("Change the relay", "更换中转", "中継を変更"), icon=AppIcon.REMOTE,
-                                  on_click=change)),
+                   "clearing the site's data removes them. Downloads and the library live on the NAS you connect "
+                   "under Settings → Downloads.",
+                   "设置、订阅与搜索历史保存在此浏览器中（IndexedDB），清除网站数据会一并删除。"
+                   "下载与资料库在「设置 → 下载」中连接的 NAS 上。",
+                   "設定・購読・検索履歴はこのブラウザー（IndexedDB）に保存され、サイトデータを消去すると削除されます。"
+                   "ダウンロードとライブラリは「設定 → ダウンロード」で接続した NAS にあります。"),
+                style=text_style(TYPE.body)),
     ])
 
 
@@ -451,6 +434,106 @@ def ProxyCard():
 
 
 # ── downloads ────────────────────────────────────────────────────────────────
+
+
+@ft.component
+def NasCard():
+    """Hand downloads and the library to an IwaraTool server (core/remote), or take them back."""
+    from ....core.remote import connection as nas
+    from ....core.remote.client import RemoteError
+
+    shell = use_shell()
+    page = shell.page
+    url, set_url = ft.use_state("")
+    password, set_password = ft.use_state("")
+    busy, set_busy = ft.use_state(False)
+    error, set_error = ft.use_state("")
+    backend = nas.backend()
+
+    async def connect(_e=None) -> None:
+        if not url.strip() or busy:
+            return
+        set_busy(True)
+        set_error("")
+        try:
+            found = await asyncio.to_thread(nas.connect, url, password)
+        except RemoteError as exc:
+            set_error(str(exc))
+            return
+        finally:
+            set_busy(False)
+        set_password("")
+        if shell.caps.wasm:
+            from ....browser.boot import reload
+
+            await reload(page)  # the demo gives way to the NAS's real data
+            return
+        await shell.use_downloads_backend()
+        notice(page, "success", tr("Connected to the NAS", "已连接 NAS", "NAS に接続しました"),
+               tr(f"Downloads now go to {found.name or found.url}.", f"下载将交给 {found.name or found.url}。",
+                  f"ダウンロードは {found.name or found.url} が行います。"))
+
+    async def disconnect(_e=None) -> None:
+        if not await confirm(page, tr("Leave the NAS", "断开 NAS", "NAS から切断"),
+                             tr("Downloads and the library go back to this device. The NAS keeps its files and tasks.",
+                                "下载与资料库将回到本机。NAS 上的文件与任务保持不变。",
+                                "ダウンロードとライブラリはこの端末に戻ります。NAS のファイルとタスクはそのまま残ります。"),
+                             confirm_label=tr("Disconnect", "断开", "切断")):
+            return
+        await asyncio.to_thread(nas.disconnect)
+        if shell.caps.wasm:
+            from ....browser.boot import reload
+
+            await reload(page)  # back to the demo
+            return
+        await shell.use_downloads_backend()
+
+    title = tr("IwaraTool on a NAS", "NAS 上的 IwaraTool", "NAS の IwaraTool")
+    if backend is not None:
+        shown = backend.name or backend.url
+        return card(page, title, [
+            ft.Text(tr(f"Downloads and the library are on {shown} ({backend.url}).",
+                       f"下载与资料库在 {shown}（{backend.url}）上。",
+                       f"ダウンロードとライブラリは {shown}（{backend.url}）にあります。"),
+                    style=text_style(TYPE.body), selectable=True),
+            hint(page, tr("The NAS downloads with its own rules, quality and file names; change them in its web "
+                          "interface. Subscriptions, search and settings stay on this device.",
+                          "NAS 按它自己的规则、画质与命名下载，可在 NAS 的网页界面中修改；订阅、搜索与设置仍保存在本机。",
+                          "NAS は自身のルール・画質・ファイル名で保存します（NAS の Web 画面で変更）。購読・検索・設定はこの端末に残ります。")),
+            buttons(
+                ft.OutlinedButton(content=tr("Open its web interface", "打开网页界面", "Web 画面を開く"), icon=AppIcon.SERVER,
+                                  on_click=lambda _e: page.run_task(ft.UrlLauncher().launch_url, backend.url)),
+                ft.OutlinedButton(content=tr("Disconnect", "断开", "切断"), icon=AppIcon.SIGN_OUT, on_click=disconnect),
+            ),
+        ])
+    if shell.caps.wasm:
+        intro = tr("This page shows a made-up demo. Connect your own IwaraTool server (the Docker image) to sign in "
+                   "to Iwara, watch, and download to the NAS. The browser reaches it only at an HTTPS address that "
+                   "lets this site in (IWARATOOL_WEB_ALLOWED_ORIGINS).",
+                   "此页面目前显示虚构的演示数据。连接你自己的 IwaraTool 服务器（Docker 镜像）后，即可登录 Iwara、观看视频并下载到 NAS。"
+                   "浏览器只能通过 HTTPS 地址访问它，且服务器需允许本网站（IWARATOOL_WEB_ALLOWED_ORIGINS）。",
+                   "このページは架空のデモを表示しています。自分の IwaraTool サーバー（Docker イメージ）に接続すると、Iwara に"
+                   "ログインして視聴し、NAS に保存できます。ブラウザーからは、このサイトを許可した HTTPS アドレスでのみ接続できます"
+                   "（IWARATOOL_WEB_ALLOWED_ORIGINS）。")
+    else:
+        intro = ""
+    return card(page, title, [
+        hint(page, intro) if intro else None,
+        None if intro else hint(page, tr("Run IwaraTool's Docker image on a NAS or server and this device hands it the downloads: "
+                      "it keeps downloading while this device sleeps, and the library plays from the NAS.",
+                      "在 NAS 或服务器上运行 IwaraTool 的 Docker 镜像后，本机可以把下载交给它：本机休眠时也继续下载，"
+                      "资料库直接播放 NAS 上的文件。",
+                      "NAS やサーバーで IwaraTool の Docker イメージを動かすと、この端末はダウンロードを任せられます。"
+                      "端末がスリープしても保存が続き、ライブラリは NAS のファイルを再生します。")),
+        ft.TextField(value=url, dense=True, label=tr("Address", "地址", "アドレス"),
+                     hint_text="https://nas.example.com" if shell.caps.wasm else "http://192.168.1.10:8550",
+                     on_change=lambda e: set_url(e.control.value or ""), on_submit=connect, disabled=busy),
+        ft.TextField(value=password, dense=True, label=tr("Access password", "访问口令", "アクセスパスワード"),
+                     password=True, can_reveal_password=True, on_change=lambda e: set_password(e.control.value or ""),
+                     on_submit=connect, disabled=busy, error=error or None),
+        buttons(ft.FilledButton(content=tr("Connect", "连接", "接続"), icon=AppIcon.SERVER,
+                                disabled=busy or not url.strip(), on_click=connect)),
+    ])
 
 
 @ft.component
@@ -1219,6 +1302,7 @@ CARDS = {
     "about": AboutCard,
     "proxy": ProxyCard,
     "download_dir": DownloadDirCard,
+    "nas": NasCard,
     "quality": QualityCard,
     "behavior": BehaviorCard,
     "concurrency": ConcurrencyCard,
