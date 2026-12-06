@@ -49,7 +49,7 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 - **Get ready to upload**: the upload compressor fits a video under Iwara's 300 / 600 MB limit (H.264 + AAC, MP4, at least 720p) and the cover preview shows the 16 cover choices Iwara will offer. Needs ffmpeg.
 - **Fits every window**: a sidebar on wide windows, a navigation drawer and bottom bar on narrow ones and phones; Chinese / English / Japanese, light and dark themes, system notifications, a tray icon (Windows) or Dock (macOS), launch at login and backups.
 - **Android**: browse, search, subscribe, download and play on your phone or tablet, with picture-in-picture and optional background playback controlled from the notification; new APKs install over the old one as an update.
-- **In a browser**: run it on a NAS or server with Docker and use it from any browser behind a password, with downloads saved on the server and "Save to this device"; or put the WebAssembly page on any static host to browse, search, subscribe and play with nothing running on a server. See [Web](./docs/guide/web_en.md).
+- **On a NAS**: run it on a NAS or server with Docker and use it from any browser behind a password, or connect the desktop and Android apps to it so the NAS does the downloading and the library plays from it. A WebAssembly demo page can connect to your NAS too, given an HTTPS domain. See [NAS and Web](./docs/guide/web_en.md).
 
 ## Quick Start
 
@@ -58,7 +58,7 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 3. Paste a link on `Downloads` and click Download; a sheet shows what will be queued and with which rule.
 4. Use `Subscriptions` to follow authors or playlists and download what's new; downloaded videos appear in `Library`.
 
-More: [Installation](./docs/guide/install_en.md) · [Usage Guide](./docs/guide/usage_en.md) · [Reference (supported links, naming placeholders, build from source)](./docs/guide/reference_en.md) · [Local Data and Caches](./docs/guide/data_en.md) · [Web: Docker server and WebAssembly page](./docs/guide/web_en.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
+More: [Installation](./docs/guide/install_en.md) · [Usage Guide](./docs/guide/usage_en.md) · [Reference (supported links, naming placeholders, build from source)](./docs/guide/reference_en.md) · [Local Data and Caches](./docs/guide/data_en.md) · [NAS and Web: Docker server, connecting apps, WebAssembly demo](./docs/guide/web_en.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
 
 ## Contributing
 
