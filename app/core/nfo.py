@@ -7,7 +7,9 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
+
+from .folder_listing import FolderListing
 
 
 def parse_tags(tags_json: str) -> list[str]:
@@ -251,13 +253,13 @@ class NfoInfo:
     rating: str = ""
 
 
-def nfo_path_for(video_path: str) -> str:
+def nfo_path_for(video_path: str, isfile: Callable[[str], bool] = os.path.isfile) -> str:
     """The NFO beside a video: ``<stem>.nfo``, else the folder's ``movie.nfo``; "" when neither exists."""
 
     if not video_path:
         return ""
     candidates = (os.path.splitext(video_path)[0] + ".nfo", os.path.join(os.path.dirname(video_path), "movie.nfo"))
-    return next((path for path in candidates if os.path.isfile(path)), "")
+    return next((path for path in candidates if isfile(path)), "")
 
 
 def _unique(values) -> tuple[str, ...]:
@@ -313,15 +315,20 @@ def read_nfo(path: str) -> NfoInfo | None:
 _NFO_CACHE: dict[str, tuple[float, int, NfoInfo | None]] = {}
 
 
-def nfo_for_video(video_path: str) -> NfoInfo | None:
-    """The NFO next to ``video_path``, parsed once per change of the file (blocking: run off the UI loop)."""
+def nfo_for_video(video_path: str, listing: FolderListing | None = None) -> NfoInfo | None:
+    """The NFO next to ``video_path``, parsed once per change of the file (blocking: run off the UI loop).
 
-    path = nfo_path_for(video_path)
+    ``listing`` answers the file checks from one listing per folder (a whole library's read).
+    """
+
+    path = nfo_path_for(video_path, listing.isfile if listing is not None else os.path.isfile)
     if not path:
         return None
     try:
-        stat = os.stat(path)
+        stat = listing.stat(path) if listing is not None else os.stat(path)
     except OSError:
+        return None
+    if stat is None:
         return None
     cached = _NFO_CACHE.get(path)
     if cached and cached[0] == stat.st_mtime and cached[1] == stat.st_size:

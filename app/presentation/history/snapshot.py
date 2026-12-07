@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...core.folder_listing import FolderListing
 from ...core.nfo import NfoInfo, nfo_for_video
 from ...logging_setup import get_logger
 from . import library as lib
@@ -17,9 +18,14 @@ Snapshot = tuple[list[dict[str, Any]], dict[str, tuple], dict[str, tuple[str, ..
 
 
 def read(manager: Any) -> Snapshot:
-    """``(records, states, tags, infos)``; blocking (database and every file)."""
+    """``(records, states, tags, infos)``; blocking (database and every file).
+
+    The files are checked from one listing per folder, not one by one: thousands
+    of videos on a hard disk were thousands of seeks on every read.
+    """
     records = manager.get_history_records()
-    states = {str(r.get("video_id", "") or ""): lib.compute_record_state(r) for r in records}
+    listing = FolderListing()
+    states = {str(r.get("video_id", "") or ""): lib.compute_record_state(r, listing.isfile) for r in records}
     try:
         saved = manager.get_history_tags()
     except Exception:
@@ -30,7 +36,7 @@ def read(manager: Any) -> Snapshot:
         video_id = str(record.get("video_id", "") or "")
         path = str(record.get("file_path", "") or "")
         if path and states.get(video_id, ("", ""))[1] == "ok":
-            info = nfo_for_video(path)
+            info = nfo_for_video(path, listing)
             if info is not None:
                 infos[video_id] = info
     tags = {video_id: merged for video_id in set(saved) | set(infos)

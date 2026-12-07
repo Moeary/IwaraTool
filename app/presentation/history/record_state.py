@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, Callable
 
 from ...config import app_config
 from ...i18n import tr
@@ -22,8 +22,11 @@ def _video_url(video_id: str) -> str:
     return sites.video_url(str(video_id or "").strip())
 
 
-def compute_record_state(record: dict[str, Any]) -> tuple[str, str, str, bool]:
-    """``(label, key, detail, file exists)``: key is ``ok`` / ``moved`` / ``remote``."""
+def compute_record_state(record: dict[str, Any], isfile: Callable[[str], bool] = os.path.isfile) -> tuple[str, str, str, bool]:
+    """``(label, key, detail, file exists)``: key is ``ok`` / ``moved`` / ``remote``.
+
+    ``isfile`` answers whether the record's file is there (``FolderListing.isfile`` for a whole library).
+    """
 
     if record_is_remote(record):
         location = resolve_record_location(record)
@@ -52,7 +55,7 @@ def compute_record_state(record: dict[str, Any]) -> tuple[str, str, str, bool]:
             bool(location.local_path),
         )
     file_path = str(record.get("file_path", "") or "")
-    if not file_path or not os.path.isfile(file_path):
+    if not file_path or not isfile(file_path):
         return (
             tr("Moved", "已移走", "移動済み"),
             "moved",

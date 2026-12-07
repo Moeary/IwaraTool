@@ -40,9 +40,25 @@ class ImageService:
         self._clients_lock = threading.Lock()
         self._paths: dict[tuple[str, str], str] = {}
         self._pending: dict[tuple[str, str], asyncio.Future] = {}
+        self._local_files: set[str] = set()
 
     def known(self, kind: str, key: str) -> str:
         return self._paths.get((kind, key), "")
+
+    def known_local(self, path: str) -> bool:
+        """Whether a local picture (a download's thumbnail) was already found."""
+        return path in self._local_files
+
+    async def check_local(self, path: str) -> bool:
+        """Look for a local picture off the loop: a slow disk, busy with a library read, held
+        every render that checked its covers' files on the loop.  Only a found file is
+        remembered (a thumbnail may be written after its card first shows)."""
+        if path in self._local_files:
+            return True
+        found = await asyncio.to_thread(os.path.isfile, path)
+        if found:
+            self._local_files.add(path)
+        return found
 
     def _fetch(self, kind: str, key: str, url: str) -> str:
         client = getattr(self._local, "client", None)
@@ -104,10 +120,15 @@ def use_cached_image(service: ImageService, kind: str, key: str, url: str, local
         from ...browser import demo, relay
 
         return demo.image_url(url) if demo.active() else relay.image_url(url)
-    initial = local if local and os.path.isfile(local) else service.known(kind, key)
+    initial = local if local and service.known_local(local) else service.known(kind, key)
     path, set_path = ft.use_state(initial)
 
     async def load() -> None:
+        if path == local and local:
+            return
+        if local and await service.check_local(local):
+            set_path(local)
+            return
         if path or not key or not url and kind not in RESOLVES_WITHOUT_URL:
             return
         found = await service.get(kind, key, url)
@@ -119,5 +140,5 @@ def use_cached_image(service: ImageService, kind: str, key: str, url: str, local
         if found:
             set_path(found)
 
-    ft.use_effect(load, [kind, key, url])
+    ft.use_effect(load, [kind, key, url, local])
     return path
