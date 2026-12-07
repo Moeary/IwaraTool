@@ -25,6 +25,7 @@ from ...components.player import InlinePlayer
 from ...components.status_badge import BadgeKind, status_badge
 from ...components.video_actions import VideoMenu
 from ...icons import AppIcon
+from ...services import pickers
 from ...services.dialogs import prompt_text
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
@@ -112,7 +113,7 @@ async def rename_record(shell, video_id: str) -> None:
     store = shell.library
     record = store.record(video_id) or {}
     path = str(record.get("file_path", "") or "")
-    if not path or not os.path.isfile(path):
+    if not path or (not shell.remote and not os.path.isfile(path)):  # a NAS checks its own files
         notice(shell.page, "error", lib.operation_failed_title(), lib.missing_file_text())
         return
     title, label, button = lib.rename_texts()
@@ -153,11 +154,11 @@ async def relocate_record(shell, video_id: str) -> None:
     record = store.record(video_id) or {}
     current = str(record.get("file_path", "") or "")
     folder = os.path.dirname(current) if current and os.path.isdir(os.path.dirname(current)) else None
-    files = await ft.FilePicker().pick_files(dialog_title=lib.relocate_text(), initial_directory=folder,
-                                             allowed_extensions=["mp4", "mkv", "webm", "mov", "m4v"])
-    if not files:
+    chosen = await pickers.pick_file(lib.relocate_text(), ["mp4", "mkv", "webm", "mov", "m4v"], folder or "",
+                                     page=shell.page)
+    if not chosen:
         return
-    ok, message = await store.relocate(video_id, files[0].path or "")
+    ok, message = await store.relocate(video_id, chosen)
     notice(shell.page, "success" if ok else "error", lib.relocated_title() if ok else lib.operation_failed_title(), message)
 
 
@@ -345,7 +346,7 @@ def RecordPanel(video_id: str, *, wide: bool = True):
         ft.PopupMenuItem(content=lib.rename_texts()[2], icon=AppIcon.FILE,
                          on_click=lambda _e: page.run_task(rename_record, shell, video_id)),
     ]
-    if shell.caps.desktop:
+    if shell.caps.desktop and not shell.caps.remote:  # a NAS file is moved on the NAS
         manage.append(ft.PopupMenuItem(content=lib.relocate_text(), icon=AppIcon.LOCATE,
                                        on_click=lambda _e: page.run_task(relocate_record, shell, video_id)))
     manage.append(ft.PopupMenuItem(content=lib.remove_button(), icon=AppIcon.DELETE,

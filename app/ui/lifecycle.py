@@ -23,20 +23,33 @@ from .theme import DESKTOP_PLATFORMS
 logger = get_logger(__name__)
 
 
+def desktop_window(page: ft.Page) -> bool:
+    """A native desktop window (a desktop browser reports its OS too, but has no window to manage)."""
+    return page.platform in DESKTOP_PLATFORMS and not getattr(page, "web", False)
+
+
+def native_phone(page: ft.Page) -> bool:
+    return page.platform not in DESKTOP_PLATFORMS and not getattr(page, "web", False)
+
+
 async def start_app(page: ft.Page, *, services: bool = True) -> None:
     """``bootstrap.prepare`` (and ``start_services`` unless ``services`` is False) off the loop."""
 
+    if getattr(page, "web", False):
+        # Server mode: app/server prepared and started the services once, before the first tab;
+        # every tab is just another view of them.
+        return
     await asyncio.to_thread(bootstrap.prepare, frontend="flet")
     await prepare_phone_storage(page)  # before the queue resumes into the download folder
     if services:
         await asyncio.to_thread(bootstrap.start_services)
-        if page.platform in DESKTOP_PLATFORMS and login_items.is_supported() and login_items._packaged():
+        if desktop_window(page) and login_items.is_supported() and login_items._packaged():
             try:  # launch at login keeps starting this copy (and replaces an entry v1.2 left)
                 await asyncio.to_thread(login_items.follow_program)
             except OSError:
                 logger.warning("Could not update the launch-at-login entry", exc_info=True)
     install_close_handler(page)
-    if page.platform in DESKTOP_PLATFORMS:
+    if desktop_window(page):
         tray.sync(page)
 
 
@@ -50,7 +63,7 @@ def install_pause_handler(page: ft.Page, on_resume=None) -> None:
     close to wait for.  ``on_resume`` (a coroutine function) runs when it
     comes back.
     """
-    if page.platform in DESKTOP_PLATFORMS:
+    if not native_phone(page):
         return
 
     async def on_lifecycle(event: ft.AppLifecycleStateChangeEvent) -> None:
@@ -72,7 +85,7 @@ def install_back_handler(page: ft.Page, back) -> None:
     sheets are popped by Flutter before this runs.  The root view must not pop
     on its own, so it asks first (``can_pop=False`` + ``on_confirm_pop``).
     """
-    if page.platform in DESKTOP_PLATFORMS or not page.views:
+    if not native_phone(page) or not page.views:
         return
     view = page.views[0]
 
@@ -89,8 +102,14 @@ def install_back_handler(page: ft.Page, back) -> None:
 
 
 async def shutdown(page: ft.Page) -> None:
-    """Stop services and write settings, then close the window (desktop)."""
+    """Stop services and write settings, then close the window (desktop).
 
+    Never from a browser: in server mode the services are shared by every tab and paired device.
+    """
+
+    if getattr(page, "web", False):
+        logger.warning("Ignored a request to shut down from a browser session")
+        return
     tray.service(page).stop()
     from .stores.app_state import mounted_shell
 
@@ -106,7 +125,7 @@ async def shutdown(page: ft.Page) -> None:
         await asyncio.to_thread(bootstrap.stop, wait=True)
     except Exception:  # never keep the window open because saving failed
         logger.exception("Shutdown did not finish cleanly")
-    if page.platform in DESKTOP_PLATFORMS:
+    if desktop_window(page):
         await page.window.destroy()
 
 
@@ -166,7 +185,7 @@ async def pause_unless_background() -> None:
 
 
 def install_close_handler(page: ft.Page) -> None:
-    if page.platform not in DESKTOP_PLATFORMS:
+    if not desktop_window(page):
         return
     page.window.prevent_close = True
 

@@ -1,0 +1,7 @@
+# Only main.py, app/ and docker/ go into the image.
+*
+!main.py
+!app/
+!docker/
+**/__pycache__
+**/*.pyc

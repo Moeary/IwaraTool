@@ -25,6 +25,7 @@ from .. import routes
 from ..icons import AppIcon, StateIcon
 from ..services.notify import notice
 from ..theme import text_style
+from ..services.media_urls import save_to_device
 from ..tokens import TYPE, Space
 
 _ICONS = {
@@ -34,6 +35,7 @@ _ICONS = {
     va.PLAY_EXTERNAL: AppIcon.OPEN_IN_NEW,
     va.OPEN_FOLDER: AppIcon.FOLDER_OPEN,
     va.COPY_PATH: AppIcon.COPY,
+    va.SAVE_TO_DEVICE: AppIcon.SAVE_TO_DEVICE,
     va.NAS_FOLDER: AppIcon.FOLDER_OPEN,
     va.COPY_NAS_PATH: AppIcon.COPY,
     va.DOWNLOAD: AppIcon.DOWNLOAD,
@@ -70,7 +72,8 @@ class VideoMenu:
 
     @property
     def manager(self):
-        return self.shell.home.manager
+        """The downloads' manager: records, watched marks and upgrades are the NAS's when connected."""
+        return self.shell.downloads.manager
 
     def _kind(self, card: CardView) -> str:
         return "image" if card.kind == KIND_IMAGE else "video"
@@ -90,13 +93,15 @@ class VideoMenu:
             url=url,
             detail=bool(history_id),
             can_stream=bool(history_id) and not image and video.downloadable,
-            download=self.download and card.selectable and not image,
+            download=self.download and self.shell.caps.downloads and card.selectable and not image,
             author=video.author_username,
             select=touch and self.on_select is not None and card.selectable,
-            open_folder=self.shell.caps.open_folder,
+            open_folder=self.shell.caps.open_downloads,
             external_default=self._external_default(location),
+            save_to_device=self.shell.caps.save_to_device,
         )
-        if self.upgrade and history_id and not image and location.local_path and not location.is_remote:
+        if (self.upgrade and history_id and not image and (location.local_path or self.shell.remote)
+                and not location.is_remote):
             record = await asyncio.to_thread(self.manager.history.get_record, history_id) or {}
             quality = str(record.get("quality", "") or "")
             if quality_rank(quality) < quality_rank(BEST_QUALITY):
@@ -160,6 +165,8 @@ class VideoMenu:
         elif action.id == va.NAS_FOLDER:
             location = await asyncio.to_thread(va.record_location, self.manager, card.history_id)
             notice(page, "warning", va.cannot_open_title(), remote_unreachable_message(location, for_folder=True))
+        elif action.id == va.SAVE_TO_DEVICE:
+            await save_to_device(page, action.value)
         elif action.id in (va.COPY_PATH, va.COPY_NAS_PATH, va.COPY_LINK):
             await ft.Clipboard().set(action.value)
             notice(page, "success", va.copied_title(), action.value, duration_ms=1800)

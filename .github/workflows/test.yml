@@ -1,12 +1,22 @@
 name: Tests
 
+# A push or pull request that changes only documentation (Markdown, docs/,
+# the license) runs nothing; one code file among them runs everything.
 on:
   push:
     branches:
       - dev
       - main
       - "feat/**"
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "License"
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "License"
 
 permissions:
   contents: read
@@ -32,3 +42,73 @@ jobs:
 
       - name: Run tests
         run: pixi run test
+
+  # The server image (Dockerfile): it builds, starts as PUID:PGID, answers its health check
+  # and asks for the password.  Multi-arch images are built and pushed by build.yml on tags.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build --build-arg VERSION=ci -t iwaratool:ci .
+
+      - name: Start it and check it
+        shell: bash
+        run: |
+          # downloads/ as Docker makes a missing bind-mount folder: empty and owned by root.
+          mkdir -p "$RUNNER_TEMP/data"
+          sudo mkdir -p "$RUNNER_TEMP/downloads"
+          docker run -d --name iwaratool -p 8550:8550 -e IWARATOOL_WEB_PASSWORD=ci-password \
+            -e PUID=1234 -e PGID=1234 \
+            -v "$RUNNER_TEMP/data:/data" -v "$RUNNER_TEMP/downloads:/downloads" iwaratool:ci
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8550/healthz && break
+            sleep 1
+          done
+          echo
+          curl -fsS http://127.0.0.1:8550/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'accept: text/html' http://127.0.0.1:8550/)" = 303
+          curl -fsS http://127.0.0.1:8550/login | grep -q 'type="password"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -d password=wrong http://127.0.0.1:8550/login)" = 401
+          cookie=$(curl -s -D - -o /dev/null -d password=ci-password http://127.0.0.1:8550/login | grep -i '^set-cookie:' | sed 's/^[^:]*: //; s/;.*//')
+          test -n "$cookie"
+          curl -fsS -H "Cookie: $cookie" http://127.0.0.1:8550/ | grep -q '<html'
+          docker top iwaratool -eo pid,uid,args
+          test "$(docker top iwaratool -eo pid,uid,args | awk '$3 == "python" && $4 == "/app/main.py" {print $2}')" = 1234
+          test "$(stat -c %u "$RUNNER_TEMP/data/config.ini")" = 1234
+          test "$(stat -c %u "$RUNNER_TEMP/downloads")" = 1234
+          docker exec iwaratool ffmpeg -version | head -1
+          docker exec iwaratool aria2c --version | head -1
+
+      - name: Container log
+        if: always()
+        run: docker logs iwaratool || true
+
+  # The WebAssembly page must still build and start in its demo mode (headless Chrome).
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@v0.8.1
+        with:
+          cache: true
+          locked: true
+
+      - name: Build the site
+        run: pixi run build --platform web --label "ci-${GITHUB_SHA::7}"
+
+      - name: Start it in Chrome
+        run: pixi run python scripts/tools/web_smoke.py build/flet-out/web --shot web-smoke.png
+
+      - name: Upload the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-smoke
+          path: web-smoke.png
+          if-no-files-found: ignore

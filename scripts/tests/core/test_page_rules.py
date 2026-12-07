@@ -216,6 +216,21 @@ class TemporaryDownloadTests(_IsolatedRules):
         self.assertEqual(deleted, 0)
         self.assertTrue(os.path.exists(recorded))
 
+    @unittest.skipIf(os.name == "nt", "symbolic links need extra rights on Windows")
+    def test_a_linked_folder_inside_the_temporary_folder_does_not_lead_deletion_elsewhere(self):
+        root = os.path.join(self.root, "dl")
+        os.makedirs(os.path.join(root, "temp_video"))
+        outside = os.path.join(self.root, "elsewhere")
+        os.makedirs(outside)
+        victim = os.path.join(outside, "Precious_otherVideo14.mp4")
+        open(victim, "wb").close()
+        os.symlink(outside, os.path.join(root, "temp_video", "link"))
+        with patch.object(AppConfig, "download_dir", root):
+            deleted, errors = self.manager.delete_temporary_copies(
+                [os.path.join(root, "temp_video", "link", "Precious_otherVideo14.mp4")])
+        self.assertEqual((deleted, len(errors)), (0, 1))
+        self.assertTrue(os.path.exists(victim))
+
 
 if __name__ == "__main__":
     unittest.main()

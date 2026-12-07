@@ -148,9 +148,10 @@ def _actions(shell, model: DetailModel, set_playing) -> ft.Control:
             current = video or SearchVideo(video_id=model.item_id, title=model.item_id)
             await shell.downloads.stage_videos([current], rule_id=page_rule_id("detail"), label=current.title or model.item_id)
 
-        controls.append(ft.OutlinedButton(content=tr("Download", "下载", "ダウンロード"), icon=AppIcon.DOWNLOAD,
-                                          disabled=video is not None and not video.downloadable,
-                                          on_click=lambda _e: shell.page.run_task(queue)))
+        if shell.caps.downloads:
+            controls.append(ft.OutlinedButton(content=tr("Download", "下载", "ダウンロード"), icon=AppIcon.DOWNLOAD,
+                                              disabled=video is not None and not video.downloadable,
+                                              on_click=lambda _e: shell.page.run_task(queue)))
     likes = video.likes if video else 0
     like_icon = StateIcon.LIKE.active if state.liked else StateIcon.LIKE.rest
     controls.append(ft.OutlinedButton(

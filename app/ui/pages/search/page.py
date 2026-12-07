@@ -359,12 +359,12 @@ def SelectionBar():
                         expand=True),
                 ft.IconButton(icon=AppIcon.SELECT_ALL, tooltip=tr("Select all", "全选", "すべて選択"),
                               on_click=lambda _e: store.select_all()),
-                ft.FilledButton(
+                *([ft.FilledButton(
                     content=tr(f"Download ({count})", f"加入下载（{count}）", f"ダウンロード（{count}）") if not compact
                     else tr(f"Download {count}", f"下载 {count}", f"保存 {count}"),
                     icon=AppIcon.DOWNLOAD,
                     on_click=lambda _e: shell.page.run_task(queue),
-                ),
+                )] if shell.caps.downloads else []),
             ],
         ),
     )

@@ -20,11 +20,13 @@
   <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black">
   <img alt="Android" src="https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white">
+  <a href="https://github.com/Moeary/IwaraTool/pkgs/container/iwaratool"><img alt="Docker" src="https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white"></a>
+  <img alt="WebAssembly" src="https://img.shields.io/badge/WebAssembly-654FF0?logo=webassembly&logoColor=white">
 </p>
 
 [English](../../readme.md) | [简体中文](./readme_zh.md)
 
-煩わしいコマンドラインにさよなら！Windows・macOS・Linux・Android に対応したモダンなインターフェースの Iwara 一括ダウンローダー。初心者でもワンクリックで作者の全動画をダウンロードできます。
+煩わしいコマンドラインにさよなら！Windows・macOS・Linux・Android に対応し、Docker で NAS に置いてブラウザーからも使える、モダンなインターフェースの Iwara 一括ダウンローダー。初心者でもワンクリックで作者の全動画をダウンロードできます。
 
 ## プレビュー
 
@@ -42,11 +44,12 @@
 - **再生できるライブラリ**：保存した動画を表・リスト・カバーで表示し、絞り込み、NFO のタグ、前へ / 次へ、連続再生に対応。記録の削除は元に戻せます。低画質で保存した動画はより高い画質で再ダウンロードでき、より良い画質を取得できたときだけ元のファイルを置き換えます。「一時ファイル」ページでは視聴用に一時保存したファイルをまとめて管理できます。
 - **欲しいものだけ保存**：ルールで、いいね数・再生数・日付・タグ・タイトルのキーワードで絞り込め、ページごとにルールを記憶できます。
 - **好みの名前で保存**：命名プリセットを選ぶかテンプレートを直接編集し、メニューからフィールドを挿入。結果のファイル名をリアルタイムで表示します。
-- **NAS / サーバーへ保存**：NAS の aria2 にダウンロードを任せられます。ライブラリでは「リモート」と表示されローカルのファイルとは区別され、カバーはこの PC にキャッシュ。マウント先や HTTP アドレスを指定すれば再生できます。
+- **リモートの aria2 に任せる**：NAS の aria2 にダウンロードを任せられます。ライブラリでは「リモート」と表示されローカルのファイルとは区別され、カバーはこの PC にキャッシュ。マウント先や HTTP アドレスを指定すれば再生できます。
 - **既存ファイルを整理**：修復センターで、保存済みの動画をステップ形式でプレビューしながら一括リネーム・整理できます。古いファイル名の日付で似たタイトルを区別し、状態で一覧を絞り込め、複数の動画に一致した場合は候補から選べます。
 - **アップロードの準備**：アップロード圧縮で動画を Iwara の 300 / 600 MB 上限に収め（H.264 + AAC、MP4、720p 以上）、カバープレビューでアップロード後に選べる 16 枚の候補を事前に確認できます。ffmpeg が必要です。
 - **どんなウィンドウにも**：広い画面はサイドバー、狭い画面とスマートフォンはドロワーと下部バー。中／英／日の言語、ライト／ダークテーマ、システム通知、Windows のトレイ / macOS の Dock への常駐、ログイン時の自動起動、バックアップ。
 - **Android**：スマートフォンやタブレットで閲覧・検索・購読・ダウンロード・再生。ピクチャーインピクチャーと、通知から操作できるバックグラウンド再生に対応。新しい APK はそのまま上書きインストールで更新できます。
+- **NAS 版**：Docker で NAS やサーバーに置き、パスワード付きで任意のブラウザーから利用できます。デスクトップ版・Android 版から接続すればダウンロードを NAS に任せ、ライブラリは NAS のファイルを再生します。NAS に HTTPS ドメインがあれば WebAssembly デモページからも接続できます。[NAS と Web 版](../guide/web_ja.md) を参照。
 
 ## クイックスタート
 
@@ -55,7 +58,11 @@
 3. `ダウンロード` ページに URL を貼り付けて「ダウンロード」を押すと、追加される内容と使うルールがパネルに表示されます。
 4. `購読` で作者やプレイリストをフォローして新着を保存できます。保存した動画は `ライブラリ` で確認できます。
 
-詳細：[インストール](../guide/install_ja.md) · [使用ガイド](../guide/usage_ja.md) · [リファレンス（対応 URL、命名プレースホルダー、ソースからのビルド）](../guide/reference_ja.md) · [ローカルデータとキャッシュ](../guide/data_ja.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
+詳細：[インストール](../guide/install_ja.md) · [使用ガイド](../guide/usage_ja.md) · [リファレンス（対応 URL、命名プレースホルダー、ソースからのビルド）](../guide/reference_ja.md) · [ローカルデータとキャッシュ](../guide/data_ja.md) · [NAS と Web 版：Docker サーバー・アプリの接続・WebAssembly デモ](../guide/web_ja.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
+
+## フィードバック
+
+問題や欲しい機能があれば、アプリの「設定 → 情報 → フィードバック」で「問題を報告」または「機能を提案」を押してください。バージョン・プラットフォーム・設定が入力済みのフォームが GitHub で開きます。「ログを書き出す」で作る zip はアカウント・トークン・ユーザー名を含まないので、そのまま添付できます。[issue を直接作成](https://github.com/Moeary/IwaraTool/issues/new/choose) することもできます。アプリが起動しないときは [インストール · よくある質問](../guide/install_ja.md#よくある質問) を参照してください。
 
 ## 貢献
 

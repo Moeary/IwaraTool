@@ -33,6 +33,7 @@ class AppState:
     profile: dict = field(default_factory=dict)  # the signed-in account (core/account.current_profile)
     cover_size: int = 224  # the shared cover width (presentation/media/card_size.py)
     mini: dict = field(default_factory=dict)  # the video playing on in the corner: {video_id, title, site}
+    nas: str = ""  # the IwaraTool server downloads go to (core/remote), "" when they stay here
 
 
 # Provides the ``Shell`` controller (state + actions) to every component below the root.
@@ -49,17 +50,39 @@ def subscribe(state: AppState) -> None:
     ft.use_state(state)
 
 
-_MOUNTED: list = []  # the shell of this process's window (desktop and phone apps have exactly one)
+_MOUNTED: dict[int, object] = {}  # id(page) → its shell: one per window, one per browser tab in server mode
 
 
 def register_shell(shell) -> None:
     """Called by ``app.mount``: the fallback for ``use_shell`` below."""
-    _MOUNTED[:] = [shell]
+    _MOUNTED[id(shell.page)] = shell
+
+
+def unregister_shell(shell) -> None:
+    """A browser tab's session ended (server mode)."""
+    if _MOUNTED.get(id(shell.page)) is shell:
+        del _MOUNTED[id(shell.page)]
+
+
+def _current_page():
+    try:
+        return ft.context.page
+    except Exception:  # outside a session (a worker thread, tests)
+        return None
 
 
 def mounted_shell():
-    """The window's shell outside a component (shutdown), None before ``app.mount``."""
-    return _MOUNTED[0] if _MOUNTED else None
+    """The shell of the current session outside a component (shutdown), None before ``app.mount``.
+
+    Desktop and phone apps have exactly one; in server mode each browser tab
+    has its own and the Flet session context tells them apart.
+    """
+    page = _current_page()
+    if page is not None and id(page) in _MOUNTED:
+        return _MOUNTED[id(page)]
+    if len(_MOUNTED) == 1:
+        return next(iter(_MOUNTED.values()))
+    return None
 
 
 def use_shell():
@@ -68,12 +91,12 @@ def use_shell():
     Flet 1.1.3 loses the context for a component that re-renders on its own
     inside a memoized parent that was skipped (the parent component object is
     replaced and its contexts cleared; ``VideoGrid`` and the library rows are
-    memoized), so the window's registered shell stands in.
+    memoized), so the session's registered shell stands in.
     """
 
     shell = ft.use_context(ShellContext)
-    if shell is None and _MOUNTED:
-        shell = _MOUNTED[0]
+    if shell is None:
+        shell = mounted_shell()
     if shell is not None:
         subscribe(shell.state)
     return shell

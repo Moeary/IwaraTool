@@ -30,6 +30,8 @@ from ...i18n import tr
 from ...logging_setup import get_logger
 from ...presentation.formatting import _format_duration
 from ..icons import AppIcon
+from ..platform.capabilities import HOST_BROWSER, current_host
+from ..services.media_urls import browser_src
 from ..services.notify import notice
 from ..stores.app_state import use_shell
 from ..theme import palette_for, text_style
@@ -68,13 +70,36 @@ class PlaySource:
     local: bool = False
 
 
+def _nas_copy(video_id: str) -> str:
+    """The NAS's downloaded copy (``core/remote``) as an address, '' when not connected or not there."""
+    from ...core.remote import connection
+    from ...core.remote.client import RemoteError
+
+    remote = connection.active()
+    if remote is None:
+        return ""
+    try:
+        return remote.downloaded_media(video_id)
+    except RemoteError:
+        return ""
+
+
 def resolve_source(manager, video_id: str, site: str, quality: str | None = None) -> PlaySource:
     """The downloaded copy, else a stream; ``quality`` streams that quality even when a copy exists.
 
-    Blocking (history lookup, signing the file URL).
+    Blocking (history lookup, signing the file URL).  The WebAssembly page plays
+    Iwara's signed link directly: it needs no headers, and there is no proxy.
     """
+    if current_host() == HOST_BROWSER:
+        nas = _nas_copy(video_id) if quality is None else ""
+        if nas:
+            return PlaySource(nas, local=True)
+        with sites.site_scope(site):
+            url, name, _title, offered = preview_stream.resolve_file_url(
+                manager.api, video_id, quality or preview_stream.preview_quality())
+        return PlaySource(url, quality=str(name), qualities=offered)
     if quality is None:
-        local = video_player.downloaded_copy(video_id, manager)
+        local = _nas_copy(video_id) or video_player.downloaded_copy(video_id, manager)
         if local:
             signed_in = preview_stream.logged_in(manager.api)
             return PlaySource(local, local=True, qualities=preview_stream.allowed_qualities(signed_in))
@@ -554,7 +579,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 tooltip=tr("Picture-in-picture", "画中画", "ピクチャー・イン・ピクチャー"),
                 on_click=lambda _e: page.run_task(picture_in_picture)))
         content = PlayerVideo(
-            playlist=[ftv.VideoMedia(play.url)],
+            playlist=[ftv.VideoMedia(browser_src(page, play.url))],
             title=title,
             autoplay=source.get("autoplay", True),
             fill_color=palette.scrim,

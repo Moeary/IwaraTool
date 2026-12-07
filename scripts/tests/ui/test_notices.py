@@ -22,7 +22,7 @@ class SystemNoticesTests(unittest.TestCase):
         self.addCleanup(loop.close)
         tasks = []
         page = SimpleNamespace(run_task=lambda fn, *a: tasks.append(fn(*a)))
-        shell = SimpleNamespace(loop=loop, page=page, caps=SimpleNamespace(desktop=desktop))
+        shell = SimpleNamespace(loop=loop, page=page, caps=SimpleNamespace(desktop=desktop, window=desktop))
         manager = SimpleNamespace(get_task=lambda task_id: SimpleNamespace(title=f"T{task_id}", video_id="", error_msg="x"))
         patches = [
             mock.patch.object(system_notices, "notice", lambda _p, _k, title, message, **_kw: shown.append((title, message))),

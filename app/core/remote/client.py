@@ -1,0 +1,213 @@
+"""HTTP client of an IwaraTool server (``app/server/api.py``) and a manager that forwards to it."""
+from __future__ import annotations
+
+import functools
+from typing import Any
+from urllib.parse import urlencode
+
+from . import protocol
+
+TIMEOUT = 30
+CALL_TIMEOUT = 600
+PAIR_TIMEOUT = 15
+UNPAIR_TIMEOUT = 5  # disconnecting does not wait long for a NAS that is away
+
+
+class RemoteError(RuntimeError):
+    """The server could not be reached or refused the call (the message says why)."""
+
+
+class Unauthorized(RemoteError):
+    """The token is no longer valid (this device was removed on the server, or its password changed)."""
+
+
+def normalize_url(url: str) -> str:
+    import sys
+
+    url = (url or "").strip().rstrip("/")
+    if url and "://" not in url:
+        # A page in the browser reaches only HTTPS servers; an app on the local network mostly plain HTTP.
+        url = ("https://" if sys.platform == "emscripten" else "http://") + url
+    return url
+
+
+def _session():
+    import requests
+
+    session = requests.Session()
+    session.headers["Accept"] = "application/json"
+    return session
+
+
+def _error(response) -> RemoteError:
+    try:
+        body = response.json()
+        message = str(body.get("error") or "") if isinstance(body, dict) else ""
+    except ValueError:
+        message = ""
+    if 300 <= response.status_code < 400:
+        from ...i18n import tr
+
+        # Never followed: the token would go to wherever the redirect points.  The hint is the
+        # server's base address there (the part before /api/v1), which is what the field takes.
+        from urllib.parse import urljoin
+
+        target = urljoin(str(getattr(response, "url", "") or ""), str(response.headers.get("location", "") or ""))
+        where = target.split(protocol.API_PREFIX, 1)[0].rstrip("/") if protocol.API_PREFIX in target else target
+        return RemoteError(tr(f"The server redirects to {where}; enter that address instead.",
+                              f"服务器重定向到 {where}，请改填这个地址。",
+                              f"サーバーは {where} へリダイレクトしています。そのアドレスを入力してください。"))
+    message = message or f"HTTP {response.status_code}"
+    if response.status_code == 401 and "/pair" not in str(getattr(response, "url", "") or ""):
+        from ...i18n import tr
+
+        return Unauthorized(tr("The NAS no longer accepts this device (it was removed there, or its password changed). "
+                               "Connect again in Settings → Downloads.",
+                               "NAS 不再接受本设备（已在 NAS 上移除，或访问口令已更改）。请在「设置 → 下载」中重新连接。",
+                               "NAS はこの端末を受け付けなくなりました（NAS 側で削除されたか、パスワードが変更されました）。"
+                               "設定 → ダウンロード で接続し直してください。"))
+    return Unauthorized(message) if response.status_code == 401 else RemoteError(message)
+
+
+def _json_object(response) -> dict[str, Any]:
+    """The answer as a JSON object; anything else (a proxy's login page, another site) is a connection error."""
+    try:
+        data = response.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        from ...i18n import tr
+
+        raise RemoteError(tr("This address does not answer like an IwaraTool server.",
+                             "这个地址的应答不像 IwaraTool 服务器。",
+                             "このアドレスは IwaraTool サーバーとして応答していません。"))
+    return data
+
+
+def pair(url: str, password: str, device: str, *, session=None) -> dict[str, Any]:
+    """Sign this device in with the server's password: ``{"token", "version", "name"}``."""
+    import requests
+
+    session = session or _session()
+    try:
+        response = session.post(f"{normalize_url(url)}{protocol.API_PREFIX}/pair",
+                                json={"password": password, "device": device}, timeout=PAIR_TIMEOUT,
+                                allow_redirects=False)
+    except requests.RequestException as exc:
+        raise RemoteError(str(exc)) from exc
+    if response.status_code != 200:
+        raise _error(response)
+    data = _json_object(response)
+    if not data.get("token"):
+        raise RemoteError("Not an IwaraTool server")
+    return data
+
+
+class RemoteClient:
+    def __init__(self, url: str, token: str, *, session=None):
+        self.url = normalize_url(url)
+        self.token = token
+        self.session = session or _session()
+        self.session.headers[protocol.TOKEN_HEADER] = token
+
+    def _post(self, path: str, payload: dict[str, Any], timeout: float = TIMEOUT) -> Any:
+        import requests
+
+        try:
+            response = self.session.post(f"{self.url}{protocol.API_PREFIX}{path}", json=payload, timeout=timeout,
+                                         allow_redirects=False)
+        except requests.RequestException as exc:
+            raise RemoteError(str(exc)) from exc
+        if response.status_code != 200:
+            raise _error(response)
+        return _json_object(response)
+
+    def call(self, method: str, *args, **kwargs) -> Any:
+        # A listing pre-check reads a whole author or playlist on the server: allow it minutes.
+        from ...i18n import current_language
+
+        data = self._post("/call", {"method": method, "args": protocol.encode(list(args)),
+                                    "kwargs": protocol.encode(kwargs), "language": current_language()},
+                          timeout=CALL_TIMEOUT)
+        if isinstance(data, dict) and data.get("error"):
+            raise RemoteError(str(data["error"]))
+        return protocol.decode(data.get("result") if isinstance(data, dict) else None)
+
+    def unpair(self) -> bool:
+        """Leave the server's paired devices (best effort: False when it cannot be reached)."""
+        try:
+            return bool(self._post("/unpair", {}, timeout=UNPAIR_TIMEOUT).get("removed"))
+        except (RemoteError, ValueError, AttributeError):
+            return False
+
+    def info(self) -> dict[str, Any]:
+        import requests
+
+        try:
+            response = self.session.get(f"{self.url}{protocol.API_PREFIX}/info", timeout=PAIR_TIMEOUT,
+                                        allow_redirects=False)
+        except requests.RequestException as exc:
+            raise RemoteError(str(exc)) from exc
+        if response.status_code != 200:
+            raise _error(response)
+        return _json_object(response)
+
+    def absolute(self, path: str) -> str:
+        """A server path (``/media/…``) the player or an image can load: the address and the token."""
+        if not path or "://" in path:
+            return path
+        joiner = "&" if "?" in path else "?"
+        return f"{self.url}{path}{joiner}{urlencode({protocol.TOKEN_PARAM: self.token})}"
+
+
+class _RemoteHistory:
+    def __init__(self, client: RemoteClient):
+        self._client = client
+
+    def __getattr__(self, name: str):
+        if name in protocol.HISTORY_METHODS:
+            return functools.partial(self._client.call, "history." + name)
+        raise AttributeError(name)
+
+
+class RemoteManager:
+    """Quacks like the download manager for the downloads and the library; every call is a request."""
+
+    remote = True
+
+    def __init__(self, client: RemoteClient):
+        self.client = client
+        self.history = _RemoteHistory(client)
+        self.media: dict[str, str] = {}  # server path → its /media address, from the last library read
+
+    def __getattr__(self, name: str):
+        if name in protocol.MANAGER_METHODS:
+            return functools.partial(self.client.call, name)
+        raise AttributeError(f"{name} is not available from an IwaraTool server")
+
+    def library_snapshot(self):
+        data = self.client.call("library_snapshot") or {}
+        self.media.update(data.get("media") or {})
+        states = {key: tuple(value) for key, value in (data.get("states") or {}).items()}
+        tags = {key: tuple(value) for key, value in (data.get("tags") or {}).items()}
+        return list(data.get("records") or []), states, tags, dict(data.get("infos") or {})
+
+    def media_url(self, path: str) -> str:
+        """The address of a server file the library listed, '' when it was not listed."""
+        found = self.media.get(str(path or ""))
+        return self.client.absolute(found) if found else ""
+
+    def downloaded_media(self, video_id: str) -> str:
+        """The server's copy of ``video_id`` as an address this device can play, '' when it has none."""
+        return self.client.absolute(self.client.call("downloaded_media", video_id) or "")
+
+    def media_link(self, path: str, *, download: bool = False) -> str:
+        """A file the server downloaded, as an address ('' when the server does not know it)."""
+        return self.client.absolute(self.client.call("media_link", path, download) or "")
+
+    def rules(self) -> dict[str, Any]:
+        """``{"rules": [{"id", "name", …}], "active": id}`` — the server's download rules."""
+        return self.client.call("rules") or {}
+
+    def rule_payload(self, rule_id: str) -> dict[str, Any]:
+        return self.client.call("rule_payload", rule_id) or {}

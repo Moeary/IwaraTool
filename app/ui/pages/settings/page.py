@@ -17,7 +17,7 @@ from ...components.card_columns import card_columns
 from ...components.list_detail import ListDetail
 from ...components.navigation import SETTINGS_GROUP_ICONS as ICONS
 from ...components.page_frame import PageFrame
-from ...stores.app_state import use_shell
+from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 from .cards import CARDS
@@ -27,18 +27,26 @@ NAV_WIDTH = 248
 LIST_WIDTH_KEY = "flet_settings_list_width"
 
 DESKTOP_CARDS = {"ffmpeg", "window"}  # cards that only mean something on the desktop
+# This device's download settings: the NAS's own apply while downloads go there (core/remote).
+SERVER_CARDS = {"paired_devices"}  # only the server has devices paired with it
+LOCAL_DOWNLOAD_CARDS = {"quality", "behavior", "concurrency", "download_policy", "aria2", "download_dir"}
 
 
-def cards_of(group: groups.Group, *, desktop: bool) -> tuple[str, ...]:
-    return tuple(c for c in group.cards if desktop or c not in DESKTOP_CARDS)
+def cards_of(group: groups.Group, *, desktop: bool, remote: bool = False, server: bool = False) -> tuple[str, ...]:
+    return tuple(c for c in group.cards
+                 if (desktop or c not in DESKTOP_CARDS) and groups.card_shown(c)
+                 and not (remote and c in LOCAL_DOWNLOAD_CARDS) and not (server and c == "nas")
+                 and not (not server and c in SERVER_CARDS))
 
 
 @ft.component
 def GroupCards(key: str, width: float):
     shell = use_shell()
+    subscribe(shell.state)  # connecting to a NAS (state.nas) changes which download cards show
     desktop = shell.state.layout.is_desktop
     group = groups.find(key, desktop=desktop) or groups.groups()[0]
-    controls = [CARDS[name](key=f"card:{name}") for name in cards_of(group, desktop=desktop) if name in CARDS]
+    controls = [CARDS[name](key=f"card:{name}")
+                for name in cards_of(group, desktop=desktop, remote=shell.remote, server=shell.caps.server) if name in CARDS]
     # Two columns when the pane is wide enough, so the right half is not left empty.
     return card_columns(controls, width)
 

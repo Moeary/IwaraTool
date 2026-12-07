@@ -1,0 +1,6 @@
+# The server image's Python packages (pixi.toml for development; scripts/tools/build.py for the apps).
+flet[web]==1.1.3
+flet-video==1.1.3
+flet-permission-handler==1.1.3
+requests>=2.32.5,<3
+cloudscraper>=1.2.71

@@ -1,7 +1,7 @@
 [workspace]
 name = "IwaraTool"
-version = "1.3.3"
-description = "Iwara browser and batch downloader (Flet: Windows, macOS, Linux, Android)"
+version = "1.4.0"
+description = "Iwara browser and batch downloader (Flet: Windows, macOS, Linux, Android, Web)"
 authors = ["Moeary"]
 channels = ["conda-forge"]
 platforms = ["win-64", "linux-64", "osx-arm64", "osx-64"]
@@ -12,13 +12,15 @@ requests = ">=2.32.5,<3"
 
 [pypi-dependencies]
 cloudscraper = ">=1.2.71"
-flet = { version = "==1.1.3", extras = ["desktop", "cli"] }
+flet = { version = "==1.1.3", extras = ["desktop", "cli", "web"] }
 flet-video = "==1.1.3"
 flet-permission-handler = "==1.1.3"
 
 [tasks]
 start = { cmd = "python main.py", description = "运行程序" }
 demo = { cmd = "python main.py --demo", description = "离线演示（虚构数据，不碰真实数据）" }
+web = { cmd = "python main.py --web", description = "Web 服务器模式：浏览器打开 http://127.0.0.1:8550（对外监听需 IWARATOOL_WEB_PASSWORD）" }
+web-demo = { cmd = "python main.py --web --demo", description = "Web 服务器模式 + 离线演示数据" }
 test = { cmd = "python -X faulthandler -m unittest discover -s scripts/tests -t scripts/tests -p \"test_*.py\"", description = "运行全部测试" }
 build = { cmd = "python scripts/tools/build.py", description = "打包当前系统的桌面版到 dist/" }
 apk = { cmd = "python scripts/tools/build.py --platform apk", description = "打包 Android APK（需要 Android SDK，平时由 CI 构建）" }

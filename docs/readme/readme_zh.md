@@ -20,11 +20,13 @@
   <img alt="macOS" src="https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black">
   <img alt="Android" src="https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white">
+  <a href="https://github.com/Moeary/IwaraTool/pkgs/container/iwaratool"><img alt="Docker" src="https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white"></a>
+  <img alt="WebAssembly" src="https://img.shields.io/badge/WebAssembly-654FF0?logo=webassembly&logoColor=white">
 </p>
 
 [English](../../readme.md) | [日本語](./readme_ja.md)
 
-告别繁琐的命令行！拥有现代化界面的 Iwara 批量下载器，支持 Windows、macOS、Linux 和 Android，小白也能一键下载作者全视频。
+告别繁琐的命令行！拥有现代化界面的 Iwara 批量下载器，支持 Windows、macOS、Linux、Android，也能用 Docker 部署到 NAS 在浏览器中使用，小白也能一键下载作者全视频。
 
 ## 软件预览
 
@@ -42,11 +44,12 @@
 - **能播放的资料库**：已下载的视频以表格 / 列表 / 封面查看，支持筛选、NFO 标签、上一个 / 下一个与自动连播，删除记录可撤销。低画质的视频可以更高画质重新下载，拿到更好的画质才替换原文件；临时文件页集中管理为观看而临时下载的文件。
 - **只下想要的**：下载规则可按点赞、播放、日期、标签和标题关键词筛选，每个页面还能记住各自的规则。
 - **按你的习惯命名**：选一个命名预设或直接编辑模板，从菜单插入字段，实时显示最终文件名。
-- **下载到 NAS / 服务器**：交给 NAS 上的 aria2 下载；资料库标为“远端”而不会当成本机文件，封面缓存在本机，填写挂载目录或 HTTP 地址即可播放。
+- **交给远端 aria2**：把下载交给 NAS 上的 aria2；资料库标为“远端”而不会当成本机文件，封面缓存在本机，填写挂载目录或 HTTP 地址即可播放。
 - **整理已有文件**：修复中心以分步流程批量重命名或重新整理已下载的视频，执行前可预览。会参考旧文件名中的日期区分相近标题，可按状态筛选列表；文件名匹配到多个视频时可以手动挑选。
 - **上传前的准备**：上传压缩可把视频压到 Iwara 的 300 / 600MB 上限以内（H.264 + AAC、MP4、不低于 720p），封面预览提前展示上传后可选的 16 张封面。需要本机装有 ffmpeg。
 - **适配各种窗口**：宽窗口为侧栏，窄窗口与手机为抽屉和底栏；中 / 英 / 日界面，深浅色主题，系统通知，Windows 托盘 / macOS 程序坞常驻，开机自启与备份。
 - **Android**：在手机和平板上浏览、搜索、订阅、下载与播放，支持画中画和可在通知栏控制的后台播放；新版 APK 可直接覆盖安装升级。
+- **NAS 版**：用 Docker 部署到 NAS 或服务器，凭密码在任何浏览器中使用；桌面版与安卓版也可以连接它，把下载交给 NAS，资料库直接播放 NAS 上的文件。WebAssembly 演示页在 NAS 有 HTTPS 域名时同样可以连接。见 [NAS 与网页版](../guide/web.md)。
 
 ## 快速开始
 
@@ -55,7 +58,11 @@
 3. 在 `下载` 页粘贴链接并点“下载”，弹出的面板会列出将要加入的内容和使用的规则。
 4. 在 `订阅` 页关注作者或播放列表并下载新增内容；下载好的视频在 `资料库` 中查看。
 
-更多：[安装与上手](../guide/install.md) · [使用指南](../guide/usage.md) · [参考文档（支持的链接、命名占位符、从源码构建）](../guide/reference.md) · [本地数据与缓存](../guide/data.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
+更多：[安装与上手](../guide/install.md) · [使用指南](../guide/usage.md) · [参考文档（支持的链接、命名占位符、从源码构建）](../guide/reference.md) · [本地数据与缓存](../guide/data.md) · [NAS 与网页版：Docker 服务器、客户端连接、WebAssembly 演示](../guide/web.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
+
+## 问题反馈
+
+遇到问题或有想要的功能，可在程序的“设置 → 关于 → 问题反馈”中点“报告问题”或“功能建议”：会在 GitHub 打开已填好版本、平台和设置的表单，“导出日志包”生成的 zip 不含账号、令牌和用户名，可直接附上。也可以直接 [新建 issue](https://github.com/Moeary/IwaraTool/issues/new/choose)。程序打不开时见 [安装与上手 · 常见问题](../guide/install.md#常见问题)。
 
 ## 参与贡献
 

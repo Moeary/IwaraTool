@@ -12,7 +12,7 @@ menu on desktop, an action sheet on phones) and runs them by ``id``.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ...core.download.locations import FileLocation, resolve_record_location
 from ...i18n import tr
@@ -23,6 +23,7 @@ PLAY_BUILTIN = "play_builtin"  # a downloaded file in the app's own player, what
 PLAY_EXTERNAL = "play_external"  # a downloaded file in the system (or custom) player
 OPEN_FOLDER = "open_folder"
 COPY_PATH = "copy_path"
+SAVE_TO_DEVICE = "save_to_device"  # server mode: the browser downloads the server's file
 NAS_FOLDER = "nas_folder"
 COPY_NAS_PATH = "copy_nas_path"
 DOWNLOAD = "download"
@@ -48,7 +49,12 @@ def record_location(manager, video_id: str) -> FileLocation:
     if not video_id:
         return FileLocation()
     try:
-        return resolve_record_location(manager.history.get_record(video_id))
+        record = manager.history.get_record(video_id)
+        location = resolve_record_location(record)
+        if record and getattr(manager, "remote", False) and not location.playable_target:
+            # On an IwaraTool server (core/remote): played through its /media address.
+            location = replace(location, stream_url=manager.downloaded_media(video_id))
+        return location
     except Exception:
         return FileLocation()
 
@@ -104,6 +110,10 @@ def copy_path_label(*, remote: bool = False) -> str:
     if remote:
         return tr("Copy NAS path", "复制远端路径", "リモートのパスをコピー")
     return tr("Copy file path", "复制文件路径", "ファイルパスをコピー")
+
+
+def save_to_device_label() -> str:
+    return tr("Save to this device", "保存到本机", "この端末に保存")
 
 
 def open_browser_label() -> str:
@@ -172,10 +182,12 @@ def video_actions(
     select: bool = False,
     open_folder: bool = True,
     external_default: bool | None = None,
+    save_to_device: bool = False,
 ) -> list[VideoAction]:
     """The entries for one video, in menu order (``group`` marks the separators).
 
     ``open_folder`` is False where no file manager can be opened (phones).
+    ``save_to_device``: server mode, where the viewer can download the server's file.
     ``external_default``: where Settings plays a downloaded file (None: no
     choice offered); the other way is added after Play.
     """
@@ -191,11 +203,16 @@ def video_actions(
     if location.local_path:
         if open_folder:
             actions.append(VideoAction(OPEN_FOLDER, open_folder_label(), GROUP_PLAY))
+        if save_to_device:
+            actions.append(VideoAction(SAVE_TO_DEVICE, save_to_device_label(), GROUP_PLAY, location.local_path))
         actions.append(VideoAction(COPY_PATH, copy_path_label(), GROUP_PLAY, location.local_path))
     elif location.is_remote and location.remote_path:
         if open_folder:
             actions.append(VideoAction(NAS_FOLDER, open_folder_label(remote=True), GROUP_PLAY))
         actions.append(VideoAction(COPY_NAS_PATH, copy_path_label(remote=True), GROUP_PLAY, location.remote_path))
+    elif save_to_device and location.file_path and location.stream_url:
+        # A file on the IwaraTool server downloads go to (core/remote): saved through its signed link.
+        actions.append(VideoAction(SAVE_TO_DEVICE, save_to_device_label(), GROUP_PLAY, location.file_path))
     if download:
         actions.append(VideoAction(DOWNLOAD, download_label(), GROUP_DOWNLOAD))
     url = str(url or "").strip()

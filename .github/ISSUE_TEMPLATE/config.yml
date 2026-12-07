@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 使用说明 / User guide
+    url: https://github.com/Moeary/IwaraTool/blob/main/docs/guide/usage.md
+    about: 常见操作与设置的说明 / How to use the app and its settings
+  - name: 安装与常见问题 / Install and FAQ
+    url: https://github.com/Moeary/IwaraTool/blob/main/docs/guide/install.md#常见问题
+    about: 打不开、连不上、代理等 / Won't open, can't connect, proxy

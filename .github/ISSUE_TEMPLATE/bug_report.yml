@@ -1,0 +1,53 @@
+name: 问题反馈 / Bug report
+description: 程序出错、卡住、结果不对 / Something fails, freezes or gives a wrong result
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        程序内「设置 → 关于 → 问题反馈 → 报告问题」会自动填好版本、平台和诊断信息。日志可用同一处的「导出日志包」，已去掉账号、令牌和用户名，直接拖进下面的「日志」一栏即可。
+        In the app, Settings → About → Feedback → Report a problem fills in the version, platform and diagnostics; "Export logs" there makes a zip without your account, tokens or user name to drop into "Logs" below.
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / Version
+      description: 「设置 → 关于」中的版本号 / The version in Settings → About
+      placeholder: "1.4.0"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: 平台 / Platform
+      description: 系统与版本，安卓请写机型 / System and version; the model for Android
+      placeholder: "Windows 11 / macOS 15 (Apple Silicon) / Android 14 (Pixel 8) / Docker on Synology"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 / What happened
+      description: 看到了什么、期望是什么，可附截图 / What you saw and what you expected; screenshots welcome
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 从打开程序开始，怎样能再次遇到；只是偶尔出现也请说明 / From opening the app; say so if it only happens sometimes
+      placeholder: |
+        1. 打开资料库 / Open the library
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断信息 / Diagnostics
+      description: 「设置 → 关于 → 问题反馈 → 复制诊断信息」后粘贴到这里 / Paste from Settings → About → Feedback → Copy diagnostics
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / Logs
+      description: 把「导出日志包」得到的 zip 拖到这里，或粘贴相关的几行 / Drop the zip from "Export logs" here, or paste the relevant lines

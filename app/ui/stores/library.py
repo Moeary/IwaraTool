@@ -15,9 +15,10 @@ from typing import Any
 import flet as ft
 
 from ...config import app_config
-from ...core.nfo import NfoInfo, nfo_for_video
+from ...core.nfo import NfoInfo
 from ...logging_setup import get_logger
 from ...presentation.history import library as lib
+from ...presentation.history import snapshot
 from ...presentation.media.cards import CardView
 from ..services.images import SUBSCRIPTION
 from .temporary import TemporaryCopies
@@ -92,6 +93,7 @@ class LibraryStore:
         self._pending: dict[str, dict[str, Any]] = {}  # removed, not deleted yet (undo)
         self._play_order: list[str] = []  # the list as it was when playing started (see neighbour)
         self._pending_handle: asyncio.TimerHandle | None = None
+        self._pending_manager: Any = None  # the library the pending removals came from
         self._generation = 0
         self.active = False  # the library page is mounted
         self.stale = False  # the history changed while the page was away
@@ -204,28 +206,8 @@ class LibraryStore:
         self._generation += 1
         generation = self._generation
 
-        def read():
-            records = self.manager.get_history_records()
-            states = {str(r.get("video_id", "") or ""): lib.compute_record_state(r) for r in records}
-            try:
-                saved = self.manager.get_history_tags()
-            except Exception:
-                logger.exception("Reading the saved tags failed")
-                saved = {}
-            infos: dict[str, NfoInfo] = {}
-            for record in records:
-                video_id = str(record.get("video_id", "") or "")
-                path = str(record.get("file_path", "") or "")
-                if path and states.get(video_id, ("", ""))[1] == "ok":
-                    info = nfo_for_video(path)
-                    if info is not None:
-                        infos[video_id] = info
-            tags = {video_id: merged for video_id in set(saved) | set(infos)
-                    if (merged := lib.merge_tags(infos[video_id].tags if video_id in infos else (), saved.get(video_id, ())))}
-            return records, states, tags, infos
-
         try:
-            records, states, tags, infos = await asyncio.to_thread(read)
+            records, states, tags, infos = await asyncio.to_thread(snapshot.read_from, self.manager)
         except Exception:
             logger.exception("Reading the download history failed")
             records, states, tags, infos = [], {}, {}, {}
@@ -234,9 +216,11 @@ class LibraryStore:
         # An unchanged record keeps its old object, so its memoized row and card are not built again.
         old = self.by_id
         fresh: list[dict[str, Any]] = []
+        # Removals waiting for Undo are hidden in the library they were made in, not in another one.
+        hiding = self._pending if self._pending_manager in (None, self.manager) else {}
         for record in records:
             video_id = str(record.get("video_id", "") or "")
-            if video_id in self._pending:
+            if video_id in hiding:
                 continue
             previous = old.get(video_id)
             fresh.append(previous if previous is not None and previous == record else record)
@@ -442,6 +426,7 @@ class LibraryStore:
         if not ids:
             return
         self.flush()  # an earlier removal is final once a new one starts
+        self._pending_manager = self.manager  # deleted from this library even if the backend changes meanwhile
         for video_id in ids:
             self._pending[video_id] = self.by_id.pop(video_id)
         self.records = [r for r in self.records if str(r.get("video_id", "") or "") not in self._pending]
@@ -459,30 +444,61 @@ class LibraryStore:
             self._pending_handle.cancel()
             self._pending_handle = None
         restored, self._pending = self._pending, {}
-        if not restored:
-            return
+        made_in, self._pending_manager = self._pending_manager, None
+        if not restored or (made_in is not None and made_in is not self.manager):
+            return  # removed from the library shown before a switch: nothing was deleted, nothing to show
         self.records.extend(restored.values())
         self.by_id.update(restored)
         self._rebuild_authors()
         self.apply()
 
-    def _commit_later(self) -> None:
-        self._pending_handle = None
-        ids, self._pending = list(self._pending), {}
-        if ids:
-            self.shell.page.run_task(asyncio.to_thread, self.manager.remove_history_records, ids)
-
-    def flush(self) -> None:
-        """Delete what is waiting for undo now (a new removal, or the window closing)."""
+    def _take_pending(self) -> tuple[list[str], Any]:
         if self._pending_handle is not None:
             self._pending_handle.cancel()
             self._pending_handle = None
         ids, self._pending = list(self._pending), {}
+        manager, self._pending_manager = self._pending_manager or self.manager, None
+        return ids, manager
+
+    def _commit_later(self) -> None:
+        self._pending_handle = None
+        ids, manager = self._take_pending()
+        if ids:
+            self.shell.page.run_task(asyncio.to_thread, manager.remove_history_records, ids)
+
+    def flush(self) -> None:
+        """Delete what is waiting for undo now (a new removal, or the window closing)."""
+        ids, manager = self._take_pending()
         if ids:
             try:
-                self.manager.remove_history_records(ids)
+                manager.remove_history_records(ids)
             except Exception:
                 logger.exception("Removing history records failed")
+
+    async def commit_pending(self, timeout: float | None = None) -> bool:
+        """Delete what waits for Undo now, off the loop (before leaving a NAS, whose token then stops
+        working); False when it failed or did not finish within ``timeout`` seconds."""
+        if self._pending_manager is not None and self._pending_manager is not self.manager:
+            return True  # made in another library: its own Undo timer still runs
+        ids, manager = self._take_pending()
+        if not ids:
+            return True
+        try:
+            await asyncio.wait_for(asyncio.to_thread(manager.remove_history_records, ids), timeout)
+        except Exception:
+            logger.warning("Removing %d history records did not finish", len(ids), exc_info=True)
+            return False
+        return True
+
+    def switch_manager(self, manager: Any) -> None:
+        """Downloads moved to or from a NAS: this store reads the new library.  Removals still waiting
+        for Undo keep their timer and go to the library they were made in (``_pending_manager``)."""
+        self._generation += 1  # a read of the old library still running is dropped when it returns
+        if self._load_future is not None:
+            self._load_again = True  # ...and the running load reads the new one right after
+        self.manager = manager
+        self.temporary.manager = manager
+        self.stale = True
 
     # ── other actions ────────────────────────────────────────────────────────
 

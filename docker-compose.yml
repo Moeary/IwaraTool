@@ -1,0 +1,31 @@
+# IwaraTool web server on a NAS or server.  Copy this file, change the password, then:
+#
+#   docker compose up -d          # http://<server>:8550
+#   docker compose pull && docker compose up -d   # update
+#
+# Details: docs/guide/web.md (English: web_en.md, 日本語: web_ja.md)
+services:
+  iwaratool:
+    image: ghcr.io/moeary/iwaratool:latest
+    container_name: iwaratool
+    restart: unless-stopped
+    ports:
+      - "8550:8550"
+    environment:
+      # Required: the interface holds your Iwara account.  Or put it in a file and use
+      # IWARATOOL_WEB_PASSWORD_FILE (Docker secrets).
+      IWARATOOL_WEB_PASSWORD: "change-me"
+      # The user and group that own the download share (id -u / id -g on the NAS).
+      PUID: "1000"
+      PGID: "1000"
+      TZ: "Asia/Shanghai"
+      # Behind a reverse proxy on the same host: trust its X-Forwarded-* headers.
+      # FORWARDED_ALLOW_IPS: "*"
+      # Extra server folders the folder picker offers (colon separated).
+      # IWARATOOL_WEB_ROOTS: "/media"
+      # Other sites whose WebAssembly page may connect (default: the official demo page).
+      # IWARATOOL_WEB_ALLOWED_ORIGINS: "https://moeary.github.io,https://iwara.example.com"
+    volumes:
+      - ./data:/data              # settings, history, subscriptions, logs
+      - ./downloads:/downloads    # the default download folder
+      # - /volume1/video:/media   # more folders to download into or repair

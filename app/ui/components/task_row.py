@@ -17,6 +17,8 @@ from ...i18n import tr
 from ...presentation.downloads.task_statuses import _ACTIVE_STATUSES
 from ...presentation.downloads.task_text import priority_text, progress_ratio, task_cover_url, task_meta_text, task_url
 from .. import layout, routes
+from ...presentation.media.video_actions import save_to_device_label
+from ..services.media_urls import save_to_device
 from ..icons import AppIcon, NavIcon
 from ..stores.app_state import use_shell
 from ..services.notify import notice
@@ -44,10 +46,10 @@ def task_badge(task: DownloadTask, palette) -> ft.Control:
 
 async def _open_output(shell, task: DownloadTask, open_file: bool | None = None) -> None:
     """Completed task: the folder or the player (``None`` follows the setting); phones show the library record."""
-    if not shell.caps.open_folder:
+    if not shell.caps.open_downloads:
         # Phones: the library record, or the video's page for a copy kept out of the history
         # (a temporary download), which has no record and showed "not found".
-        recorded = await asyncio.to_thread(shell.manager.history.get_record, task.video_id) if task.video_id else None
+        recorded = await asyncio.to_thread(shell.downloads.manager.history.get_record, task.video_id) if task.video_id else None
         shell.open(routes.route(routes.LIBRARY, task.video_id) if recorded
                    else routes.route(routes.DETAIL, "video", task.video_id))
         return
@@ -56,7 +58,7 @@ async def _open_output(shell, task: DownloadTask, open_file: bool | None = None)
     if open_file and video_player.player_mode() == video_player.MODE_BUILTIN and task.video_id:
         # The built-in player lives in the library (or, for a download kept out of
         # the history such as a temporary one, on the video's page).
-        recorded = await asyncio.to_thread(shell.manager.history.get_record, task.video_id)
+        recorded = await asyncio.to_thread(shell.downloads.manager.history.get_record, task.video_id)
         if recorded:
             shell.library.play(task.video_id)
             shell.open(routes.route(routes.LIBRARY, task.video_id))
@@ -83,9 +85,13 @@ def _menu(shell, task: DownloadTask) -> ft.Control:
         await ft.UrlLauncher().launch_url(task_url(task))
 
     if task.status == TaskStatus.COMPLETED:
-        if shell.caps.open_folder:
+        if shell.caps.open_downloads:
             items.append(ft.PopupMenuItem(content=tr("Open folder", "打开所在文件夹", "フォルダーを開く"), icon=AppIcon.FOLDER_OPEN,
                                           on_click=lambda _e: shell.page.run_task(_open_output, shell, task, False)))
+        output = str(task.file_path or "")
+        if shell.caps.save_to_device and output:
+            items.append(ft.PopupMenuItem(content=save_to_device_label(), icon=AppIcon.SAVE_TO_DEVICE,
+                                          on_click=lambda _e: shell.page.run_task(save_to_device, shell.page, output)))
         items.append(ft.PopupMenuItem(content=tr("Show in library", "在资料库中查看", "ライブラリで表示"), icon=NavIcon.LIBRARY.rest,
                                       on_click=lambda _e: shell.open(routes.route(routes.LIBRARY, task.video_id))))
     if task.status in _ACTIVE_STATUSES or task.status in _QUEUED:

@@ -88,7 +88,7 @@ def FeedGrid(section: FeedSection, tab_id: str, rating: str, scope: str, on_scro
             content=ft.ProgressRing() if busy else ft.Text(paging["error"] or rules.empty_text(), style=text_style(TYPE.body)),
         )
     bar: list[ft.Control] = []
-    if tab.kind == "video":
+    if tab.kind == "video" and shell.caps.downloads:
         count = len(rules.queueable_ids([videos[k] for k in (selected or [c.key for c in cards]) if k in videos]))
         bar.append(ft.Row(spacing=Space.SM, controls=[
             ft.FilledTonalButton(content=rules.queue_text(len(selected), count), icon=AppIcon.DOWNLOAD,

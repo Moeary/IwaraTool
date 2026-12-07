@@ -140,6 +140,8 @@ def install_android_playback(android: Path) -> None:
 class IwaraBuild(Command):
     def register_flutter_extensions(self) -> None:
         super().register_flutter_extensions()
+        if self.package_platform == "Emscripten":
+            return  # the browser's own player: no brightness / volume gestures, no Android integration
         wire_player_gestures(self.flutter_packages_dir / "flet_video")
         wire_player_android(self.flutter_packages_dir / "flet_video")
 

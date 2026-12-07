@@ -20,6 +20,7 @@ from ....i18n import tr
 from ... import layout
 from ...components.tools_hub import hub_frame
 from ...icons import AppIcon, StateIcon
+from ...services import pickers
 from ...services.dialogs import prompt_text
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
@@ -49,7 +50,7 @@ def _role_color(palette, role: str | None):
 
 
 async def _pick_folder(title: str, initial: str) -> str:
-    return str(await ft.FilePicker().get_directory_path(dialog_title=title, initial_directory=initial or None) or "")
+    return await pickers.pick_directory(title, initial)
 
 
 def _card(page: ft.Page, title: str, controls: list[ft.Control | None]) -> ft.Control:
