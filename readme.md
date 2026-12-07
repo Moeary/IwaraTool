@@ -26,7 +26,7 @@
 
 [简体中文](./docs/readme/readme_zh.md) | [日本語](./docs/readme/readme_ja.md)
 
-Say goodbye to tedious command-line tools! An Iwara batch downloader with a modern interface for Windows, macOS, Linux and Android, so anyone can download all of a creator's videos with one click.
+Say goodbye to tedious command-line tools! An Iwara batch downloader with a modern interface for Windows, macOS, Linux and Android, which also runs on a NAS with Docker for use in a browser, so anyone can download all of a creator's videos with one click.
 
 ## Preview
 
@@ -44,7 +44,7 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 - **A library that plays**: every downloaded video in a table, list or cover view with filters, NFO tags, previous / next and autoplay; deletions can be undone. Videos saved in a low quality can be downloaded again in a better one, replacing the old file only when a better quality arrives, and a Temporary files page keeps the copies downloaded just for watching.
 - **Download only what you want**: rules filter by likes, views, date, tags and title keywords, and each page can remember its own rule.
 - **Name files your way**: pick a naming preset or edit the template, insert fields from a menu and see the resulting file name live.
-- **Save to a NAS or server**: hand downloads to aria2 running on your NAS; the library marks them "On NAS" (never as local files), covers stay cached here, and a mounted folder or HTTP address lets you play them.
+- **Hand downloads to a remote aria2**: let aria2 on your NAS download; the library marks them "On NAS" (never as local files), covers stay cached here, and a mounted folder or HTTP address lets you play them.
 - **Tidy existing files**: the Repair Center renames or reorganizes downloaded videos in a step-by-step flow with a preview. It reads the date in old file names to tell similar titles apart, filters the list by state, and lets you pick the right video when a name matches several.
 - **Get ready to upload**: the upload compressor fits a video under Iwara's 300 / 600 MB limit (H.264 + AAC, MP4, at least 720p) and the cover preview shows the 16 cover choices Iwara will offer. Needs ffmpeg.
 - **Fits every window**: a sidebar on wide windows, a navigation drawer and bottom bar on narrow ones and phones; Chinese / English / Japanese, light and dark themes, system notifications, a tray icon (Windows) or Dock (macOS), launch at login and backups.
@@ -59,6 +59,10 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 4. Use `Subscriptions` to follow authors or playlists and download what's new; downloaded videos appear in `Library`.
 
 More: [Installation](./docs/guide/install_en.md) · [Usage Guide](./docs/guide/usage_en.md) · [Reference (supported links, naming placeholders, build from source)](./docs/guide/reference_en.md) · [Local Data and Caches](./docs/guide/data_en.md) · [NAS and Web: Docker server, connecting apps, WebAssembly demo](./docs/guide/web_en.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
+
+## Feedback
+
+For a problem or a feature you would like, use Settings → About → Feedback → Report a problem or Suggest a feature in the app: it opens a GitHub form with the version, platform and settings filled in, and Export logs makes a zip without your account, tokens or user name to attach. You can also [open an issue](https://github.com/Moeary/IwaraTool/issues/new/choose) directly. If the app does not open, see [Installation · FAQ](./docs/guide/install_en.md#faq).
 
 ## Contributing
 
