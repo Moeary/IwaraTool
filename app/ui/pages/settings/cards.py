@@ -538,10 +538,11 @@ def NasCard():
             return
         # Removals waiting for Undo, while the NAS still accepts this device (not waiting long for one that is down).
         if not await shell.library.commit_pending(timeout=10):
-            notice(page, "warning", tr("Not removed on the NAS", "NAS 上未能删除", "NAS で削除できませんでした"),
-                   tr("The library records just removed could not be deleted on the NAS; they stay there.",
-                      "刚移除的资料库记录未能在 NAS 上删除，仍保留在 NAS 中。",
-                      "削除したライブラリの記録は NAS で削除できず、NAS に残っています。"), duration_ms=8000)
+            notice(page, "warning", tr("Removal not confirmed", "删除未确认", "削除を確認できませんでした"),
+                   tr("The NAS did not confirm deleting the library records just removed; check its library.",
+                      "NAS 未确认删除刚移除的资料库记录，请到 NAS 的资料库中核对。",
+                      "削除したライブラリの記録について NAS から確認が得られませんでした。NAS のライブラリを確認してください。"),
+                   duration_ms=8000)
         await asyncio.to_thread(nas.disconnect)
         if shell.caps.wasm:
             from ....browser.boot import reload

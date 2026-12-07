@@ -478,6 +478,8 @@ class LibraryStore:
     async def commit_pending(self, timeout: float | None = None) -> bool:
         """Delete what waits for Undo now, off the loop (before leaving a NAS, whose token then stops
         working); False when it failed or did not finish within ``timeout`` seconds."""
+        if self._pending_manager is not None and self._pending_manager is not self.manager:
+            return True  # made in another library: its own Undo timer still runs
         ids, manager = self._take_pending()
         if not ids:
             return True
@@ -491,6 +493,9 @@ class LibraryStore:
     def switch_manager(self, manager: Any) -> None:
         """Downloads moved to or from a NAS: this store reads the new library.  Removals still waiting
         for Undo keep their timer and go to the library they were made in (``_pending_manager``)."""
+        self._generation += 1  # a read of the old library still running is dropped when it returns
+        if self._load_future is not None:
+            self._load_again = True  # ...and the running load reads the new one right after
         self.manager = manager
         self.temporary.manager = manager
         self.stale = True
