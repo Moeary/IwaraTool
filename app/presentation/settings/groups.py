@@ -65,8 +65,9 @@ def groups() -> tuple[Group, ...]:
               tr("Shortcuts for every page and the app", "各页面与全局的快捷键", "各ページと全体のショートカット"),
               ("shortcuts",), desktop_only=True),
         Group("about", tr("About", "关于", "情報"),
-              tr("Version, author, licence and updates", "版本、作者、许可与更新", "バージョン・作者・ライセンス・更新"),
-              ("about",)),
+              tr("Version, author, licence, updates and feedback", "版本、作者、许可、更新与问题反馈",
+                 "バージョン・作者・ライセンス・更新・フィードバック"),
+              ("about", "feedback")),
     )
 
 
@@ -127,6 +128,39 @@ def about_lines() -> list[tuple[str, str]]:
     ]
 
 
+def new_issue_url(template: str, **fields: str) -> str:
+    """A new issue on GitHub from ``.github/ISSUE_TEMPLATE/<template>``, its fields (by ``id``) filled in."""
+    from urllib.parse import urlencode
+
+    query = {"template": template, **{key: value for key, value in fields.items() if value}}
+    return f"{REPOSITORY_URL}/issues/new?{urlencode(query)}"
+
+
+def feedback_texts() -> dict[str, str]:
+    return {
+        "title": tr("Feedback", "问题反馈", "フィードバック"),
+        "description": tr(
+            "Report a problem or suggest a feature on GitHub. The report starts with the version, platform and "
+            "settings filled in; diagnostics and exported logs leave out your account, tokens and user name.",
+            "在 GitHub 上报告问题或提出建议。报告问题时会自动填好版本、平台和设置；诊断信息与导出的日志不含账号、令牌和用户名。",
+            "GitHub で問題を報告したり機能を提案したりします。報告にはバージョン・プラットフォーム・設定が入力済みです。"
+            "診断情報と書き出したログにはアカウント・トークン・ユーザー名は含まれません。"),
+        "report": tr("Report a problem", "报告问题", "問題を報告"),
+        "suggest": tr("Suggest a feature", "功能建议", "機能を提案"),
+        "copy": tr("Copy diagnostics", "复制诊断信息", "診断情報をコピー"),
+        "export": tr("Export logs", "导出日志包", "ログを書き出す"),
+        "copied": tr("Diagnostics copied", "诊断信息已复制", "診断情報をコピーしました"),
+        "copied_hint": tr("Paste it into the issue, a forum post or a chat.", "可粘贴到 issue、论坛帖或聊天中。",
+                          "issue・掲示板・チャットに貼り付けられます。"),
+        "opened": tr("Opened the report on GitHub", "已在 GitHub 打开问题报告", "GitHub で報告を開きました"),
+        "opened_hint": tr("To attach logs, use Export logs here and drop the zip into the Logs field.",
+                          "如需附上日志，可点这里的「导出日志包」，把 zip 拖进「日志」一栏。",
+                          "ログを添付するには、ここの「ログを書き出す」で作った zip を「ログ」欄にドロップしてください。"),
+        "export_title": tr("Save logs", "保存日志包", "ログを保存"),
+        "exported": tr("Logs saved", "日志包已保存", "ログを保存しました"),
+    }
+
+
 def about_texts() -> dict[str, str]:
     return {
         "title": tr("About IwaraTool", "关于 IwaraTool", "IwaraTool について"),
@@ -135,7 +169,6 @@ def about_texts() -> dict[str, str]:
                       "Iwara の動画を閲覧・保存・整理します。"),
         "repository": tr("GitHub", "GitHub 仓库", "GitHub"),
         "releases": tr("Releases", "版本发布页", "リリース"),
-        "issues": tr("Report a problem", "反馈问题", "問題を報告"),
         "rating_title": tr("Content rating", "内容分级", "コンテンツ区分"),
         "rating_help": tr("Which works Home, Search and author pages show. The button at the top of the sidebar shows and switches it too.",
                           "首页、搜索与作者页显示哪些作品。侧栏顶部的按钮也显示并切换当前分级。",

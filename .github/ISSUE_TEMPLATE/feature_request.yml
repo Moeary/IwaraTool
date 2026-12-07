@@ -1,0 +1,26 @@
+name: 功能建议 / Feature request
+description: 希望新增或改进的功能 / Something new or better you would like
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 想做什么 / What you want to do
+      description: 遇到的场景和现在不方便的地方 / The situation and what is awkward today
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 希望的做法 / How it could work
+      description: 设想的操作方式，可附截图或其他软件的例子 / How you imagine it, screenshots or examples from other apps welcome
+  - type: input
+    id: version
+    attributes:
+      label: 当前版本 / Current version
+      placeholder: "1.4.0"
+  - type: input
+    id: platform
+    attributes:
+      label: 平台 / Platform
+      placeholder: "Windows / macOS / Linux / Android / Docker"

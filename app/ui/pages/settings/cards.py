@@ -330,10 +330,66 @@ def AboutCard():
         buttons(
             link(texts["repository"], groups.REPOSITORY_URL, AppIcon.BROWSER),
             link(texts["releases"], groups.RELEASES_URL, AppIcon.NEW),
-            link(texts["issues"], groups.REPOSITORY_URL + "/issues", AppIcon.ABOUT),
         ),
         *updates,
     ])
+
+
+@ft.component
+def FeedbackCard():
+    shell = use_shell()
+    page = shell.page
+    texts = groups.feedback_texts()
+
+    def facts() -> dict:
+        caps = shell.caps
+        return {"interface": f"{caps.platform}, {caps.host}", "toolkit": f"Flet {getattr(ft, '__version__', '?')}",
+                "signed_in": bool(shell.state.logged_in), "nas": caps.remote}
+
+    async def report() -> None:
+        from ....core import diagnostics
+
+        caps = shell.caps
+        summary = await asyncio.to_thread(diagnostics.summary, **facts())
+        os_line = next((line[4:] for line in summary.splitlines() if line.startswith("OS: ")), "")
+        await ft.UrlLauncher().launch_url(groups.new_issue_url(
+            "bug_report.yml", version=__version__, platform=f"{caps.platform} · {os_line}".strip(" ·"),
+            diagnostics=summary))
+        notice(page, "info", texts["opened"], texts["opened_hint"] if caps.logs else "", duration_ms=8000)
+
+    async def copy() -> None:
+        from ....core import diagnostics
+
+        text = await asyncio.to_thread(diagnostics.report, **facts())
+        await ft.Clipboard().set(text)
+        notice(page, "success", texts["copied"], texts["copied_hint"])
+
+    async def export() -> None:
+        from ....core import diagnostics
+
+        details = facts()
+        try:
+            saved = await save_made_file(
+                shell, lambda path: asyncio.to_thread(diagnostics.write_log_bundle, path, **details),
+                dialog_title=texts["export_title"], file_name=diagnostics.bundle_name(), extensions=["zip"])
+        except Exception as exc:
+            logger.exception("Exporting the logs failed")
+            notice(page, "error", stext("failed"), str(exc), duration_ms=6000)
+            return
+        if saved:
+            notice(page, "success", texts["exported"], saved[0], duration_ms=6000)
+
+    return card(page, texts["title"], [
+        buttons(
+            ft.OutlinedButton(content=texts["report"], icon=AppIcon.BUG, on_click=lambda _e: page.run_task(report)),
+            ft.OutlinedButton(content=texts["suggest"], icon=AppIcon.IDEA, on_click=lambda _e: page.run_task(
+                ft.UrlLauncher().launch_url, groups.new_issue_url("feature_request.yml", version=__version__,
+                                                                  platform=shell.caps.platform))),
+            ft.OutlinedButton(content=texts["copy"], icon=AppIcon.COPY, on_click=lambda _e: page.run_task(copy)),
+            ft.OutlinedButton(content=texts["export"], icon=AppIcon.ZIP, on_click=lambda _e: page.run_task(export))
+            if shell.caps.logs else None,
+        ),
+    ], description=texts["description"])
 
 
 @ft.component
@@ -1405,6 +1461,7 @@ CARDS = {
     "look": LookCard,
     "source": ContentSourceCard,
     "about": AboutCard,
+    "feedback": FeedbackCard,
     "proxy": ProxyCard,
     "download_dir": DownloadDirCard,
     "nas": NasCard,

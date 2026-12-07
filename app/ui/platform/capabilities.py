@@ -101,6 +101,11 @@ class Capabilities:
         return self.desktop and not self.wasm
 
     @property
+    def logs(self) -> bool:
+        """Log files are kept (not on the WebAssembly page, which writes none)."""
+        return not self.wasm
+
+    @property
     def open_folder(self) -> bool:
         """A file manager can be opened at a folder (on the device the window is on)."""
         return self.desktop and self.native
