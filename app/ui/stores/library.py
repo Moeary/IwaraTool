@@ -216,9 +216,11 @@ class LibraryStore:
         # An unchanged record keeps its old object, so its memoized row and card are not built again.
         old = self.by_id
         fresh: list[dict[str, Any]] = []
+        # Removals waiting for Undo are hidden in the library they were made in, not in another one.
+        hiding = self._pending if self._pending_manager in (None, self.manager) else {}
         for record in records:
             video_id = str(record.get("video_id", "") or "")
-            if video_id in self._pending:
+            if video_id in hiding:
                 continue
             previous = old.get(video_id)
             fresh.append(previous if previous is not None and previous == record else record)
@@ -473,14 +475,18 @@ class LibraryStore:
             except Exception:
                 logger.exception("Removing history records failed")
 
-    async def commit_pending(self) -> None:
-        """Delete what waits for Undo now, off the loop (before leaving a NAS, whose token then stops working)."""
+    async def commit_pending(self, timeout: float | None = None) -> bool:
+        """Delete what waits for Undo now, off the loop (before leaving a NAS, whose token then stops
+        working); False when it failed or did not finish within ``timeout`` seconds."""
         ids, manager = self._take_pending()
-        if ids:
-            try:
-                await asyncio.to_thread(manager.remove_history_records, ids)
-            except Exception:
-                logger.exception("Removing history records failed")
+        if not ids:
+            return True
+        try:
+            await asyncio.wait_for(asyncio.to_thread(manager.remove_history_records, ids), timeout)
+        except Exception:
+            logger.warning("Removing %d history records did not finish", len(ids), exc_info=True)
+            return False
+        return True
 
     def switch_manager(self, manager: Any) -> None:
         """Downloads moved to or from a NAS: this store reads the new library.  Removals still waiting

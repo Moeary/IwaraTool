@@ -146,9 +146,9 @@ async def relay(request: Request) -> Response:
             if urlsplit(target).hostname != urlsplit(previous).hostname:
                 # The account token is for the host it was sent to (as requests does on its own redirects).
                 sent = {k: v for k, v in sent.items() if k.lower() != "authorization"}
-            # requests' rules: 303 turns anything but HEAD into GET, 301 / 302 only POST; 307 / 308 keep all.
-            if (upstream.status_code == 303 and method != "HEAD") or \
-                    (upstream.status_code in (301, 302) and method == "POST"):
+            # requests' rules: 302 / 303 turn anything but HEAD into GET, 301 only POST; 307 / 308 keep all.
+            if (upstream.status_code in (302, 303) and method != "HEAD") or \
+                    (upstream.status_code == 301 and method == "POST"):
                 method, data = "GET", None
                 sent = {k: v for k, v in sent.items() if k.lower() != "content-type"}
         raise PermissionError("too many redirects")

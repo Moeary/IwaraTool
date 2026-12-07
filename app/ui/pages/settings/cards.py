@@ -536,7 +536,12 @@ def NasCard():
                                 "ダウンロードとライブラリはこの端末に戻ります。NAS のファイルとタスクはそのまま残ります。"),
                              confirm_label=tr("Disconnect", "断开", "切断")):
             return
-        await shell.library.commit_pending()  # removals waiting for Undo, while the NAS still accepts this device
+        # Removals waiting for Undo, while the NAS still accepts this device (not waiting long for one that is down).
+        if not await shell.library.commit_pending(timeout=10):
+            notice(page, "warning", tr("Not removed on the NAS", "NAS 上未能删除", "NAS で削除できませんでした"),
+                   tr("The library records just removed could not be deleted on the NAS; they stay there.",
+                      "刚移除的资料库记录未能在 NAS 上删除，仍保留在 NAS 中。",
+                      "削除したライブラリの記録は NAS で削除できず、NAS に残っています。"), duration_ms=8000)
         await asyncio.to_thread(nas.disconnect)
         if shell.caps.wasm:
             from ....browser.boot import reload
