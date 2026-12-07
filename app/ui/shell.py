@@ -465,9 +465,7 @@ class Shell:
         manager = nas.active() or download_manager
         self.downloads.manager = manager
         self.tasks.manager = manager
-        self.library.manager = manager
-        self.library.temporary.manager = manager
-        self.library.stale = True
+        self.library.switch_manager(manager)
         self._remote_done = 0
         self.tasks.apply_snapshot([])
         self.apply_downloads_routes()
@@ -722,8 +720,10 @@ class Shell:
             self.page.window.minimized = True
             self.page.update()
         elif action in ("close_window", "quit_app"):
-            from .lifecycle import shutdown
+            from .lifecycle import desktop_window, shutdown
 
+            if not desktop_window(self.page):
+                return False  # a browser tab: the server's services serve every tab and paired device
             await shutdown(self.page)
         else:
             return False

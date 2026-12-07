@@ -33,6 +33,14 @@ class RedactTests(unittest.TestCase):
             self.assertNotIn(leaked, out)
         self.assertIn("a=1", out)
 
+    def test_nas_tokens_and_signed_links_are_replaced(self):
+        text = ("Player failed: https://nas.lan:8550/media/f/abcSIGNED123/video.mp4?iwaratool_token=PAIRSECRET "
+                "headers {'X-IwaraTool-Token': 'HEADERSECRET'} /media/s/STREAMSIG")
+        out = diagnostics.redact(text, secrets=[])
+        for leaked in ("abcSIGNED123", "PAIRSECRET", "HEADERSECRET", "STREAMSIG"):
+            self.assertNotIn(leaked, out)
+        self.assertIn("video.mp4", out)
+
     def test_signed_in_name_from_settings_is_replaced(self):
         with mock.patch.object(diagnostics, "_known_secrets", return_value=["SecretUser"]):
             self.assertEqual(diagnostics.redact("login SecretUser ok"), "login <redacted> ok")

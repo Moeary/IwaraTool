@@ -57,8 +57,9 @@ jobs:
       - name: Start it and check it
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/data" "$RUNNER_TEMP/downloads"
-          sudo chown 1234:1234 "$RUNNER_TEMP/downloads"
+          # downloads/ as Docker makes a missing bind-mount folder: empty and owned by root.
+          mkdir -p "$RUNNER_TEMP/data"
+          sudo mkdir -p "$RUNNER_TEMP/downloads"
           docker run -d --name iwaratool -p 8550:8550 -e IWARATOOL_WEB_PASSWORD=ci-password \
             -e PUID=1234 -e PGID=1234 \
             -v "$RUNNER_TEMP/data:/data" -v "$RUNNER_TEMP/downloads:/downloads" iwaratool:ci
@@ -77,6 +78,7 @@ jobs:
           docker top iwaratool -eo pid,uid,args
           test "$(docker top iwaratool -eo pid,uid,args | awk '$3 == "python" && $4 == "/app/main.py" {print $2}')" = 1234
           test "$(stat -c %u "$RUNNER_TEMP/data/config.ini")" = 1234
+          test "$(stat -c %u "$RUNNER_TEMP/downloads")" = 1234
           docker exec iwaratool ffmpeg -version | head -1
           docker exec iwaratool aria2c --version | head -1
 

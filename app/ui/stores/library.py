@@ -93,6 +93,7 @@ class LibraryStore:
         self._pending: dict[str, dict[str, Any]] = {}  # removed, not deleted yet (undo)
         self._play_order: list[str] = []  # the list as it was when playing started (see neighbour)
         self._pending_handle: asyncio.TimerHandle | None = None
+        self._pending_manager: Any = None  # the library the pending removals came from
         self._generation = 0
         self.active = False  # the library page is mounted
         self.stale = False  # the history changed while the page was away
@@ -423,6 +424,7 @@ class LibraryStore:
         if not ids:
             return
         self.flush()  # an earlier removal is final once a new one starts
+        self._pending_manager = self.manager  # deleted from this library even if the backend changes meanwhile
         for video_id in ids:
             self._pending[video_id] = self.by_id.pop(video_id)
         self.records = [r for r in self.records if str(r.get("video_id", "") or "") not in self._pending]
@@ -447,23 +449,38 @@ class LibraryStore:
         self._rebuild_authors()
         self.apply()
 
-    def _commit_later(self) -> None:
-        self._pending_handle = None
-        ids, self._pending = list(self._pending), {}
-        if ids:
-            self.shell.page.run_task(asyncio.to_thread, self.manager.remove_history_records, ids)
-
-    def flush(self) -> None:
-        """Delete what is waiting for undo now (a new removal, or the window closing)."""
+    def _take_pending(self) -> tuple[list[str], Any]:
         if self._pending_handle is not None:
             self._pending_handle.cancel()
             self._pending_handle = None
         ids, self._pending = list(self._pending), {}
+        manager, self._pending_manager = self._pending_manager or self.manager, None
+        return ids, manager
+
+    def _commit_later(self) -> None:
+        self._pending_handle = None
+        ids, manager = self._take_pending()
+        if ids:
+            self.shell.page.run_task(asyncio.to_thread, manager.remove_history_records, ids)
+
+    def flush(self) -> None:
+        """Delete what is waiting for undo now (a new removal, or the window closing)."""
+        ids, manager = self._take_pending()
         if ids:
             try:
-                self.manager.remove_history_records(ids)
+                manager.remove_history_records(ids)
             except Exception:
                 logger.exception("Removing history records failed")
+
+    def switch_manager(self, manager: Any) -> None:
+        """Downloads moved to or from a NAS: removals still waiting for Undo go to the library they
+        were made in (off the loop), then this store reads the new one."""
+        ids, previous = self._take_pending()
+        if ids:
+            self.shell.page.run_task(asyncio.to_thread, previous.remove_history_records, ids)
+        self.manager = manager
+        self.temporary.manager = manager
+        self.stale = True
 
     # ── other actions ────────────────────────────────────────────────────────
 

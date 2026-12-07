@@ -12,8 +12,9 @@
 """
 from __future__ import annotations
 
+import re
 import threading
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -28,12 +29,14 @@ from ..logging_setup import get_logger
 logger = get_logger(__name__)
 
 _CHUNK = 64 * 1024
-RELAY_SUFFIXES = (".iwara.tv", ".iwara.ai", "oreno3d.com")
+RELAY_DOMAINS = ("iwara.tv", "iwara.ai", "oreno3d.com")  # these and their subdomains
+RELAY_MAX_REDIRECTS = 5
+_HOST_NAME = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
 # Request headers the relay passes on; the browser may not set Origin / Referer / User-Agent itself.
 # Not Accept: Cloudflare challenges the API's requests that accept only "*/*" (a browser's fetch default).
 RELAY_REQUEST_HEADERS = ("authorization", "x-version", "x-site", "content-type", "range", "accept-language")
 RELAY_RESPONSE_HEADERS = ("content-type", "content-range", "accept-ranges", "content-length", "cache-control",
-                          "last-modified", "etag")
+                          "last-modified", "etag", "retry-after")
 
 
 async def serve_file(request: Request) -> Response:
@@ -96,8 +99,17 @@ def _relay_session():
 
 
 def relay_host_allowed(host: str) -> bool:
-    host = host.lower()
-    return any(host == suffix.lstrip(".") or host.endswith(suffix) for suffix in RELAY_SUFFIXES)
+    """A plain host name (no port, user or other URL parts) that is one of ``RELAY_DOMAINS`` or under one."""
+    host = str(host or "").lower()
+    if not _HOST_NAME.match(host):
+        return False
+    return any(host == domain or host.endswith("." + domain) for domain in RELAY_DOMAINS)
+
+
+def _relay_url_allowed(url: str) -> bool:
+    parts = urlsplit(url)
+    return (parts.scheme == "https" and not parts.username and not parts.password and parts.port in (None, 443)
+            and relay_host_allowed(parts.hostname or ""))
 
 
 def _site_origin(headers) -> str:
@@ -119,11 +131,26 @@ async def relay(request: Request) -> Response:
     body = await request.body()
 
     def forward():
-        return _relay_session().request(request.method, url, headers=headers, data=body or None, timeout=30,
-                                        allow_redirects=True)
+        # Redirects are followed here, each hop checked, so the relay never reaches a host off the list.
+        session, method, target, data = _relay_session(), request.method, url, body or None
+        for _hop in range(RELAY_MAX_REDIRECTS + 1):
+            upstream = session.request(method, target, headers=headers, data=data, timeout=30, allow_redirects=False)
+            location = upstream.headers.get("location") if upstream.is_redirect else None
+            if not location:
+                return upstream
+            upstream.close()
+            target = urljoin(target, location)
+            if not _relay_url_allowed(target):
+                raise PermissionError(f"redirect to {urlsplit(target).hostname!r} refused")
+            if upstream.status_code in (301, 302, 303) and method not in ("GET", "HEAD"):
+                method, data = "GET", None
+        raise PermissionError("too many redirects")
 
     try:
         upstream = await run_in_threadpool(forward)
+    except PermissionError as exc:
+        logger.warning("Relay to %s refused: %s", host, exc)
+        return Response("Redirect not allowed", status_code=502)
     except Exception:
         logger.warning("Relay to %s failed", host, exc_info=True)
         return Response("Upstream failed", status_code=502)

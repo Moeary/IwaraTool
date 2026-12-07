@@ -184,7 +184,7 @@ def _token(scope, headers: dict[str, str]) -> str:
 
 
 CORS_ALLOW_HEADERS = "content-type, x-iwaratool-token, authorization, x-version, x-site, range, accept, accept-language"
-CORS_EXPOSE_HEADERS = "content-type, content-range, accept-ranges, content-length, etag, last-modified"
+CORS_EXPOSE_HEADERS = "content-type, content-range, accept-ranges, content-length, etag, last-modified, retry-after"
 
 
 def _safe_next(value: str) -> str:

@@ -102,8 +102,14 @@ def install_back_handler(page: ft.Page, back) -> None:
 
 
 async def shutdown(page: ft.Page) -> None:
-    """Stop services and write settings, then close the window (desktop)."""
+    """Stop services and write settings, then close the window (desktop).
 
+    Never from a browser: in server mode the services are shared by every tab and paired device.
+    """
+
+    if getattr(page, "web", False):
+        logger.warning("Ignored a request to shut down from a browser session")
+        return
     tray.service(page).stop()
     from .stores.app_state import mounted_shell
 

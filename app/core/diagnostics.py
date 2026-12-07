@@ -28,11 +28,13 @@ _RECORD = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})[,.]\d+\s+(\w+)\s+(
 _SECRETS = (
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer <redacted>"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "<token>"),
-    (re.compile(r"(?i)([?&;\s](?:access_token|refresh_token|token|password|passwd|secret|key|hash|auth|signature)=)[^&\s'\"]+"),
+    (re.compile(r"(?i)([?&;\s](?:[\w-]*token|password|passwd|secret|key|hash|auth|signature)=)[^&\s'\"]+"),
      r"\1<redacted>"),
     (re.compile(r"(?i)(\"(?:access_token|refresh_token|token|auth_token|password|secret)\"\s*:\s*\")[^\"]*"), r"\1<redacted>"),
     (re.compile(r"(?i)((?:access_token|refresh_token|auth_token|password|rpc_token)\s*[:=]\s*)['\"]?[^\s,'\"&]+"),
      r"\1<redacted>"),
+    (re.compile(r"(?i)(x-iwaratool-token['\"]?\s*[:=]\s*['\"]?)[^\s,'\"]+"), r"\1<redacted>"),
+    (re.compile(r"(/media/[fs]/)[^/\s?'\"]+"), r"\1<redacted>"),  # a NAS's signed file and stream links
     (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"), "<email>"),
 )
 _THREAD_NUMBER = re.compile(r"^(\w+ \[[^\]]*?)_\d+\]")  # the same pool's threads count as one
@@ -48,6 +50,14 @@ def _known_secrets() -> list[str]:
             value = ""
         if len(value) >= 3:
             values.append(value)
+    try:
+        from .remote import connection
+
+        paired = connection.backend()
+        if paired is not None and len(paired.token) >= 3:
+            values.append(paired.token)  # the NAS pairing token, in any form a log line carries it
+    except Exception:
+        pass
     return sorted(set(values), key=len, reverse=True)
 
 

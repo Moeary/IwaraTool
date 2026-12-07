@@ -91,6 +91,22 @@ class LibraryStoreTests(unittest.TestCase):
         self.assertEqual(manager.removed, [["v3"]])
         self.assertNotIn("v3", store.by_id)
 
+    def test_pending_removal_stays_with_its_library_when_the_backend_changes(self):
+        store, manager, _ui = self.make()
+        nas = FakeManager()
+
+        async def run():
+            await store.load()
+            store.remove(["v2"])
+            store.switch_manager(nas)  # connected to a NAS before Undo ran out
+            await asyncio.sleep(0.05)
+            store.flush()
+
+        asyncio.run(run())
+        self.assertEqual(manager.removed, [["v2"]])
+        self.assertEqual(nas.removed, [])
+        self.assertIs(store.manager, nas)
+
     def test_selection_and_paging(self):
         store, _manager, _ui = self.make()
         asyncio.run(store.load())
