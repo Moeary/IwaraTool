@@ -133,17 +133,24 @@ async def relay(request: Request) -> Response:
     def forward():
         # Redirects are followed here, each hop checked, so the relay never reaches a host off the list.
         session, method, target, data = _relay_session(), request.method, url, body or None
+        sent = dict(headers)
         for _hop in range(RELAY_MAX_REDIRECTS + 1):
-            upstream = session.request(method, target, headers=headers, data=data, timeout=30, allow_redirects=False)
+            upstream = session.request(method, target, headers=sent, data=data, timeout=30, allow_redirects=False)
             location = upstream.headers.get("location") if upstream.is_redirect else None
             if not location:
                 return upstream
             upstream.close()
-            target = urljoin(target, location)
+            previous, target = target, urljoin(target, location)
             if not _relay_url_allowed(target):
                 raise PermissionError(f"redirect to {urlsplit(target).hostname!r} refused")
-            if upstream.status_code in (301, 302, 303) and method not in ("GET", "HEAD"):
+            if urlsplit(target).hostname != urlsplit(previous).hostname:
+                # The account token is for the host it was sent to (as requests does on its own redirects).
+                sent = {k: v for k, v in sent.items() if k.lower() != "authorization"}
+            # requests' rules: 303 turns anything but HEAD into GET, 301 / 302 only POST; 307 / 308 keep all.
+            if (upstream.status_code == 303 and method != "HEAD") or \
+                    (upstream.status_code in (301, 302) and method == "POST"):
                 method, data = "GET", None
+                sent = {k: v for k, v in sent.items() if k.lower() != "content-type"}
         raise PermissionError("too many redirects")
 
     try:

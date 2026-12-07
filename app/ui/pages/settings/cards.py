@@ -536,6 +536,7 @@ def NasCard():
                                 "ダウンロードとライブラリはこの端末に戻ります。NAS のファイルとタスクはそのまま残ります。"),
                              confirm_label=tr("Disconnect", "断开", "切断")):
             return
+        await shell.library.commit_pending()  # removals waiting for Undo, while the NAS still accepts this device
         await asyncio.to_thread(nas.disconnect)
         if shell.caps.wasm:
             from ....browser.boot import reload
@@ -672,8 +673,14 @@ def PairedDevicesCard():
             return
         try:
             registry.remove(device.id)
-        except OSError as exc:
-            notice(page, "error", stext("failed"), str(exc), duration_ms=8000)
+        except OSError:
+            logger.exception("Removing a paired device was not saved")
+            notice(page, "warning", tr("Not saved", "未能保存", "保存できませんでした"),
+                   tr("The device is signed out now, but the list could not be written: it may get in again after "
+                      "the server restarts. Check the data folder's free space and permissions.",
+                      "该设备已立即退出，但名单未能写入磁盘：服务器重启后它可能恢复访问。请检查数据目录的剩余空间与权限。",
+                      "端末は今すぐサインアウトしましたが、一覧を書き込めませんでした。サーバーの再起動後に再び接続できる"
+                      "可能性があります。データフォルダーの空き容量と権限を確認してください。"), duration_ms=10000)
         refresh()
 
     found = registry.list()

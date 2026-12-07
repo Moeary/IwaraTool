@@ -68,8 +68,8 @@ class HostThrottleTests(unittest.TestCase):
     def test_pause_is_capped_and_honours_a_longer_retry_after(self):
         self.assertEqual(self.gate.rate_limited("h", retry_after=20.0), 20.0)
         self.clock.now += 20.0
-        self.assertEqual(self.gate.rate_limited("h", retry_after=120.0), 120.0)  # longer than the doubling cap
-        self.clock.now += 120.0
+        self.assertEqual(self.gate.rate_limited("h", retry_after=90.0), 90.0)  # longer than the doubling cap
+        self.clock.now += 90.0
         self.assertEqual(self.gate.rate_limited("h", retry_after=86400.0), net_policy.MAX_HOST_RETRY_AFTER_SECONDS)
 
     def test_threads_leave_a_pause_one_by_one(self):

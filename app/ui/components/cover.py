@@ -34,6 +34,8 @@ def Cover(
     nas = connection.media_url(local) if local else ""
     cached = use_cached_image(shell.images, kind, key, url, "" if nas else local)
     path = nas or browser_src(shell.page, cached)
+    # The NAS's file may be gone (410): then the cached or online cover, when there is one.
+    fallback = browser_src(shell.page, cached) if nas and cached else ""
     palette = palette_for(shell.page)
     height = width / aspect
     if round:
@@ -46,7 +48,9 @@ def Cover(
             bgcolor=palette.field,
             alignment=ft.Alignment.CENTER,
             content=ft.Image(src=path, width=side, height=side, fit=ft.BoxFit.COVER, gapless_playback=True,
-                             error_content=ft.Icon(icon)) if path else ft.Icon(icon),
+                             error_content=ft.Image(src=fallback, width=side, height=side, fit=ft.BoxFit.COVER,
+                                                    error_content=ft.Icon(icon)) if fallback else ft.Icon(icon))
+            if path else ft.Icon(icon),
         )
         return ft.Container(width=width, height=height, alignment=ft.Alignment.CENTER, content=picture)
     content = (
@@ -58,7 +62,9 @@ def Cover(
             gapless_playback=True,
             fade_in_animation=Motion.COVER_FADE,
             cache_width=int(width * 2),  # decode at display size (HiDPI), not the original
-            error_content=ft.Icon(icon, color=palette.on_surface_variant),
+            error_content=ft.Image(src=fallback, width=width, height=height, fit=fit, cache_width=int(width * 2),
+                                   error_content=ft.Icon(icon, color=palette.on_surface_variant))
+            if fallback else ft.Icon(icon, color=palette.on_surface_variant),
         )
         if path
         else ft.Icon(icon, color=palette.on_surface_variant)

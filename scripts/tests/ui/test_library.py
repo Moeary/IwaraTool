@@ -99,13 +99,16 @@ class LibraryStoreTests(unittest.TestCase):
             await store.load()
             store.remove(["v2"])
             store.switch_manager(nas)  # connected to a NAS before Undo ran out
-            await asyncio.sleep(0.05)
             store.flush()
+            store.remove(["v3"])  # shown until the NAS library is read
+            store.switch_manager(manager)
+            store.undo()  # still undoable after a switch: nothing was deleted
+            await store.commit_pending()
 
         asyncio.run(run())
         self.assertEqual(manager.removed, [["v2"]])
         self.assertEqual(nas.removed, [])
-        self.assertIs(store.manager, nas)
+        self.assertIs(store.manager, manager)
 
     def test_selection_and_paging(self):
         store, _manager, _ui = self.make()

@@ -48,8 +48,12 @@ def _error(response) -> RemoteError:
     if 300 <= response.status_code < 400:
         from ...i18n import tr
 
-        # Never followed: the token would go to wherever the redirect points.
-        where = str(response.headers.get("location", "") or "")
+        # Never followed: the token would go to wherever the redirect points.  The hint is the
+        # server's base address there (the part before /api/v1), which is what the field takes.
+        from urllib.parse import urljoin
+
+        target = urljoin(str(getattr(response, "url", "") or ""), str(response.headers.get("location", "") or ""))
+        where = target.split(protocol.API_PREFIX, 1)[0].rstrip("/") if protocol.API_PREFIX in target else target
         return RemoteError(tr(f"The server redirects to {where}; enter that address instead.",
                               f"服务器重定向到 {where}，请改填这个地址。",
                               f"サーバーは {where} へリダイレクトしています。そのアドレスを入力してください。"))

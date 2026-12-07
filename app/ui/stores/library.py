@@ -442,8 +442,9 @@ class LibraryStore:
             self._pending_handle.cancel()
             self._pending_handle = None
         restored, self._pending = self._pending, {}
-        if not restored:
-            return
+        made_in, self._pending_manager = self._pending_manager, None
+        if not restored or (made_in is not None and made_in is not self.manager):
+            return  # removed from the library shown before a switch: nothing was deleted, nothing to show
         self.records.extend(restored.values())
         self.by_id.update(restored)
         self._rebuild_authors()
@@ -472,12 +473,18 @@ class LibraryStore:
             except Exception:
                 logger.exception("Removing history records failed")
 
-    def switch_manager(self, manager: Any) -> None:
-        """Downloads moved to or from a NAS: removals still waiting for Undo go to the library they
-        were made in (off the loop), then this store reads the new one."""
-        ids, previous = self._take_pending()
+    async def commit_pending(self) -> None:
+        """Delete what waits for Undo now, off the loop (before leaving a NAS, whose token then stops working)."""
+        ids, manager = self._take_pending()
         if ids:
-            self.shell.page.run_task(asyncio.to_thread, previous.remove_history_records, ids)
+            try:
+                await asyncio.to_thread(manager.remove_history_records, ids)
+            except Exception:
+                logger.exception("Removing history records failed")
+
+    def switch_manager(self, manager: Any) -> None:
+        """Downloads moved to or from a NAS: this store reads the new library.  Removals still waiting
+        for Undo keep their timer and go to the library they were made in (``_pending_manager``)."""
         self.manager = manager
         self.temporary.manager = manager
         self.stale = True

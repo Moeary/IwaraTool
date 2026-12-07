@@ -157,18 +157,22 @@ class LibraryImportTests(unittest.TestCase):
         self.manager._get_existing_file_index = lambda: calls.append(1) or {}
         with mock.patch.object(AppConfig, "download_dir", self.root), \
                 mock.patch.object(library_import, "_files_by_name", wraps=library_import._files_by_name) as scan:
-            first = library_import.merge(self.manager, [{"video_id": "dupe00001", "file_path": "/x/same name.mp4"}])
-            second = library_import.merge(self.manager, [{"video_id": "uniq00002", "file_path": "/x/only here.mp4"}])
+            first = library_import.merge(self.manager, [{"video_id": "dupe00001", "file_path": "/x/same name.mp4"}], "imp1")
+            second = library_import.merge(self.manager, [{"video_id": "uniq00002", "file_path": "/x/only here.mp4"}], "imp1")
+            self.assertEqual((len(calls), scan.call_count), (1, 1))  # the second batch reused the first's scan
+            late = self.file("author", "copied later.mp4")
+            again = library_import.merge(self.manager, [{"video_id": "late00003", "file_path": "/x/copied later.mp4"}], "imp2")
         self.assertEqual(first, {"added": 0, "already": 0, "missing": 1})
         self.assertEqual(second, {"added": 1, "already": 0, "missing": 0})
+        self.assertEqual(again, {"added": 1, "already": 0, "missing": 0})  # a new import scans again
         self.assertEqual(self.history.get_record("uniq00002")["file_path"], unique)
-        self.assertEqual((len(calls), scan.call_count), (1, 1))  # the second batch reused the first's scan
+        self.assertEqual(self.history.get_record("late00003")["file_path"], late)
 
     def test_send_goes_in_batches(self):
         from app.core.remote import library_import
 
         client = mock.Mock()
-        client.call.side_effect = lambda method, batch: {"added": len(batch), "already": 0, "missing": 0}
+        client.call.side_effect = lambda method, batch, import_id: {"added": len(batch), "already": 0, "missing": 0}
         seen = []
         counts = library_import.send(mock.Mock(client=client), [{"video_id": str(i)} for i in range(120)],
                                      progress=lambda done, total: seen.append((done, total)))

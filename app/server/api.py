@@ -95,11 +95,12 @@ def media_link(path: str, download: bool = False) -> str:
     return _signed(path, download) if known else ""
 
 
-def import_library(records: list) -> dict[str, int]:
-    """Records from a device's own library whose files were copied here (``core/remote/library_import``)."""
+def import_library(records: list, import_id: str = "") -> dict[str, int]:
+    """Records from a device's own library whose files were copied here (``core/remote/library_import``);
+    ``import_id`` ties one import's batches together (they share a scan of the download folder)."""
     from ..core.remote import library_import
 
-    return library_import.merge(_manager(), records if isinstance(records, list) else [])
+    return library_import.merge(_manager(), records if isinstance(records, list) else [], str(import_id or "")[:64])
 
 
 EXTRA = {"library_snapshot": library_snapshot, "rules": rules, "rule_payload": rule_payload,

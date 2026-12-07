@@ -54,7 +54,7 @@ def _known_secrets() -> list[str]:
         from .remote import connection
 
         paired = connection.backend()
-        if paired is not None and len(paired.token) >= 3:
+        if paired is not None and len(paired.token) >= 3 and paired.token != "open":  # "open": no password, no secret
             values.append(paired.token)  # the NAS pairing token, in any form a log line carries it
     except Exception:
         pass

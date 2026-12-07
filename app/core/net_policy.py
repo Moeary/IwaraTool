@@ -31,7 +31,9 @@ RETRY_STATUSES = frozenset({429, 502, 503, 504})
 MAX_RETRY_AFTER_SECONDS = 30.0
 BASE_BACKOFF_SECONDS = 1.0
 MAX_HOST_PAUSE_SECONDS = 60.0  # the doubling pause after 429s in a row stops growing here
-MAX_HOST_RETRY_AFTER_SECONDS = 600.0  # a 429's Retry-After may pause the host longer, up to this
+# A 429's Retry-After may pause the host longer, up to this: well inside a NAS call's time limit
+# (core/remote/client.CALL_TIMEOUT), with room for the retries and the work itself.
+MAX_HOST_RETRY_AFTER_SECONDS = 120.0
 RATE_LIMITED_INTERVAL_SECONDS = 0.5  # spacing per host after a 429 until it answers normally again
 CANCEL_POLL_SECONDS = 0.1
 
