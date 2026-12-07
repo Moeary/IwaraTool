@@ -46,6 +46,10 @@ async def _wait_for(events: list, wanted: set, start: int, wait: float = WAIT) -
     return ""
 
 
+# What a client reports even without a window session: our own CLOSE, and the start-up resize.
+_NO_SESSION_EVENTS = (ft.WindowEventType.CLOSE, ft.WindowEventType.RESIZE, ft.WindowEventType.RESIZED)
+
+
 async def _window(page: ft.Page, report: dict) -> None:
     app_config.minimize_to_tray = True  # the smoke test's own temporary settings
     tray.sync(page)
@@ -75,9 +79,9 @@ async def _window(page: ft.Page, report: dict) -> None:
     await asyncio.wait_for(service.show_window(), STEP)
     report["after_show"] = await _wait_for(events, SHOWN, start)
     report["window_events"] = [e.value for e in events]
-    if not [e for e in events if e != ft.WindowEventType.CLOSE]:
-        # No native event at all, not even the start-up resize: a client without a window session
-        # (the CI Mac).  Nothing to judge by; say so instead of passing or failing.
+    if not [e for e in events if e not in _NO_SESSION_EVENTS]:
+        # No native event beyond the start-up resize: a client without a window session that would
+        # minimize or hide (the CI Macs).  Nothing to judge by; say so instead of passing or failing.
         report["window_check"] = "inconclusive: this client reports no window events"
     elif not report["after_close"] and not report["after_show"]:
         report["failures"].append("closing with keep-running on did not hide or minimize the window")
