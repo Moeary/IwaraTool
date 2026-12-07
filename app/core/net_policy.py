@@ -30,7 +30,8 @@ logger = get_logger(__name__)
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
 MAX_RETRY_AFTER_SECONDS = 30.0
 BASE_BACKOFF_SECONDS = 1.0
-MAX_HOST_PAUSE_SECONDS = 60.0
+MAX_HOST_PAUSE_SECONDS = 60.0  # the doubling pause after 429s in a row stops growing here
+MAX_HOST_RETRY_AFTER_SECONDS = 600.0  # a 429's Retry-After may pause the host longer, up to this
 RATE_LIMITED_INTERVAL_SECONDS = 0.5  # spacing per host after a 429 until it answers normally again
 CANCEL_POLL_SECONDS = 0.1
 
@@ -108,23 +109,32 @@ class HostThrottle:
         self._strikes: dict[str, int] = {}
 
     def wait(self, host: str, min_interval: float, sleep: Callable[[float], None] | None = None) -> float:
-        """Block until ``host`` may be hit again; returns the time slept."""
+        """Block until ``host`` may be hit again; returns the time slept.
+
+        A pause that starts while this request waits for its turn (another thread's 429) is
+        waited out too: the turn is taken again after it."""
         if not host:
             return 0.0
-        with self._lock:
-            now = self._clock()
-            paused = self._paused_until.get(host, 0.0)
-            if self._strikes.get(host):
-                # Leaving a pause one by one, so the threads that waited do not all ask at once.
-                min_interval = max(min_interval, RATE_LIMITED_INTERVAL_SECONDS)
-            if min_interval <= 0 and paused <= now:
-                return 0.0
-            slot = max(now, paused, self._next_slot.get(host, 0.0))
-            self._next_slot[host] = slot + max(0.0, min_interval)
-        delay = slot - now
-        if delay > 0:
-            (sleep or self._sleep)(delay)
-        return max(delay, 0.0)
+        total = 0.0
+        while True:
+            with self._lock:
+                now = self._clock()
+                paused = self._paused_until.get(host, 0.0)
+                spacing = min_interval
+                if self._strikes.get(host):
+                    # Leaving a pause one by one, so the threads that waited do not all ask at once.
+                    spacing = max(spacing, RATE_LIMITED_INTERVAL_SECONDS)
+                if spacing <= 0 and paused <= now:
+                    return total
+                slot = max(now, paused, self._next_slot.get(host, 0.0))
+                self._next_slot[host] = slot + max(0.0, spacing)
+            delay = slot - now
+            if delay > 0:
+                (sleep or self._sleep)(delay)
+                total += delay
+            with self._lock:
+                if self._paused_until.get(host, 0.0) <= max(slot, self._clock()):
+                    return total
 
     def rate_limited(self, host: str, retry_after: float | None = None) -> float:
         """``host`` answered 429: pause every request to it, twice as long as the last time
@@ -139,7 +149,7 @@ class HostThrottle:
                 self._strikes[host] = strikes
             pause = min(BASE_BACKOFF_SECONDS * (2 ** (max(strikes, 1) - 1)), MAX_HOST_PAUSE_SECONDS)
             if retry_after is not None:
-                pause = max(pause, min(retry_after, MAX_HOST_PAUSE_SECONDS))
+                pause = max(pause, min(retry_after, MAX_HOST_RETRY_AFTER_SECONDS))
             self._paused_until[host] = max(until, now + pause)
             return self._paused_until[host] - now
 

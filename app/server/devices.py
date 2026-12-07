@@ -39,6 +39,7 @@ class Devices:
         self._lock = threading.Lock()
         self._devices: dict[str, Device] = {}
         self._saved_seen: dict[str, float] = {}
+        self._unsaved = False  # a change (a removal) the file does not hold yet: written again on flush
         self._load()
 
     def _load(self) -> None:
@@ -61,7 +62,7 @@ class Devices:
                 self._devices[device.id] = device
                 self._saved_seen[device.id] = device.last_seen
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
         data = {"key": self._key, "devices": [asdict(d) for d in self._devices.values()]}
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,8 +75,11 @@ class Devices:
             temporary.replace(self._path)
         except OSError:
             logger.exception("Could not save the paired devices")
-            return
+            self._unsaved = True
+            return False
         self._saved_seen = {d.id: d.last_seen for d in self._devices.values()}
+        self._unsaved = False
+        return True
 
     def add(self, name: str, address: str = "", now: float | None = None) -> Device:
         now = now or time.time()
@@ -103,10 +107,13 @@ class Devices:
             return True
 
     def remove(self, device_id: str) -> bool:
+        """Sign the device out.  Its token stops working at once; ``OSError`` when the list could not be
+        written (it would come back after a restart), which the next change or ``flush`` tries again."""
         with self._lock:
             if self._devices.pop(device_id, None) is None:
                 return False
-            self._save()
+            if not self._save():
+                raise OSError("The paired devices could not be saved; the device may come back after a restart")
         return True
 
     def list(self) -> list[Device]:
@@ -116,7 +123,7 @@ class Devices:
 
     def flush(self) -> None:
         with self._lock:
-            if any(d.last_seen != self._saved_seen.get(d.id) for d in self._devices.values()):
+            if self._unsaved or any(d.last_seen != self._saved_seen.get(d.id) for d in self._devices.values()):
                 self._save()
 
 

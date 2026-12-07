@@ -210,6 +210,9 @@ def video_actions(
         if open_folder:
             actions.append(VideoAction(NAS_FOLDER, open_folder_label(remote=True), GROUP_PLAY))
         actions.append(VideoAction(COPY_NAS_PATH, copy_path_label(remote=True), GROUP_PLAY, location.remote_path))
+    elif save_to_device and location.file_path and location.stream_url:
+        # A file on the IwaraTool server downloads go to (core/remote): saved through its signed link.
+        actions.append(VideoAction(SAVE_TO_DEVICE, save_to_device_label(), GROUP_PLAY, location.file_path))
     if download:
         actions.append(VideoAction(DOWNLOAD, download_label(), GROUP_DOWNLOAD))
     url = str(url or "").strip()

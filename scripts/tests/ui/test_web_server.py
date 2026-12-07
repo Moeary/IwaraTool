@@ -150,6 +150,25 @@ class AuthenticatorTests(unittest.TestCase):
             self.assertEqual(Devices(path, Authenticator("new", b"s" * 32).devices_key()).list(), [])
             self.assertFalse(again.seen("unknown"))
 
+    def test_a_removal_that_could_not_be_saved_is_reported_and_saved_later(self):
+        from unittest import mock
+
+        from app.server.auth import Authenticator
+        from app.server.devices import Devices
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "paired_devices.json"
+            key = Authenticator("pw", b"s" * 32).devices_key()
+            devices = Devices(path, key)
+            phone = devices.add("phone", now=100)
+            with mock.patch.object(Path, "write_text", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    devices.remove(phone.id)
+            self.assertFalse(devices.known(phone.id))  # refused at once all the same
+            self.assertEqual([d.id for d in Devices(path, key).list()], [phone.id])  # the file still has it
+            devices.flush()
+            self.assertEqual(Devices(path, key).list(), [])
+
     def test_throttle_locks_out_after_many_failures(self):
         from app.server.auth import FAILURES_BEFORE_LOCK, LOCK_SECONDS, Throttle
 

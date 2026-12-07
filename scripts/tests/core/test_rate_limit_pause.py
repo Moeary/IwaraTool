@@ -68,13 +68,30 @@ class HostThrottleTests(unittest.TestCase):
     def test_pause_is_capped_and_honours_a_longer_retry_after(self):
         self.assertEqual(self.gate.rate_limited("h", retry_after=20.0), 20.0)
         self.clock.now += 20.0
-        self.assertEqual(self.gate.rate_limited("h", retry_after=600.0), net_policy.MAX_HOST_PAUSE_SECONDS)
+        self.assertEqual(self.gate.rate_limited("h", retry_after=120.0), 120.0)  # longer than the doubling cap
+        self.clock.now += 120.0
+        self.assertEqual(self.gate.rate_limited("h", retry_after=86400.0), net_policy.MAX_HOST_RETRY_AFTER_SECONDS)
 
     def test_threads_leave_a_pause_one_by_one(self):
         self.gate.rate_limited("h")
         waits = [self.gate.wait("h", 0.0, sleep=lambda _s: None) for _ in range(3)]
         self.assertEqual(waits, [1.0, 1.0 + net_policy.RATE_LIMITED_INTERVAL_SECONDS,
                                  1.0 + 2 * net_policy.RATE_LIMITED_INTERVAL_SECONDS])
+
+    def test_a_pause_starting_while_waiting_for_a_turn_is_waited_out(self):
+        gate = self.gate
+
+        def sleep(seconds):  # while this request sleeps toward its turn, another thread gets a 429
+            self.clock.sleep(seconds)
+            if len(self.clock.slept) == 1:
+                gate.rate_limited("h")
+
+        self.clock.now = 100.0
+        gate.wait("h", 0.5)  # takes the slot at 100.0; the next one is at 100.5
+        waited = gate.wait("h", 0.5, sleep=sleep)
+        self.assertEqual(self.clock.slept[0], 0.5)
+        self.assertGreaterEqual(self.clock.now, 101.5)  # the 1 s pause began at 100.5
+        self.assertGreaterEqual(waited, 1.5)
 
 
 class PolicyTests(unittest.TestCase):

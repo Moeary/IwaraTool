@@ -160,7 +160,11 @@ def routes(authenticator, throttle) -> list[Route]:
 
     async def unpair(request: Request) -> JSONResponse:
         device_id = authenticator.device_of(request.headers.get(protocol.TOKEN_HEADER, "")) if authenticator else ""
-        removed = bool(device_id) and authenticator.devices is not None and authenticator.devices.remove(device_id)
+        try:
+            removed = bool(device_id) and authenticator.devices is not None and authenticator.devices.remove(device_id)
+        except OSError:
+            logger.exception("Device %s left, but the paired list could not be saved", device_id)
+            removed = True  # refused from now on; the list is written again on the next change or at exit
         if removed:
             logger.info("Device %s left the paired list", device_id)
         return JSONResponse({"removed": removed})

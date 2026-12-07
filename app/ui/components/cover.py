@@ -26,8 +26,14 @@ def Cover(
     fit: ft.BoxFit = ft.BoxFit.COVER,  # CONTAIN shows the whole picture (the library's cover viewer)
     placeholder=None,  # background behind the picture; the cover placeholder color by default
 ):
+    from ...core.remote import connection
+
     shell = use_shell()
-    path = browser_src(shell.page, use_cached_image(shell.images, kind, key, url, local))
+    # A NAS's library lists its thumbnails with signed addresses: those first (custom covers, and
+    # covers whose post is gone), not a look on this device's disk for the NAS's path.
+    nas = connection.media_url(local) if local else ""
+    cached = use_cached_image(shell.images, kind, key, url, "" if nas else local)
+    path = nas or browser_src(shell.page, cached)
     palette = palette_for(shell.page)
     height = width / aspect
     if round:

@@ -129,7 +129,7 @@ class Shell:
         self._rail_reach: float | None = None  # where a rail drag has got to (moves arrive faster than renders)
         self._last_tool = "rules"  # the Tools entry reopens the tool used last (presentation/tools/hub.py keys)
         self._closed = False
-        self._remote_done = 0  # finished NAS downloads seen by the last poll (a new one re-reads the library)
+        self._remote_done: set[str] | None = None  # finished NAS task IDs at the last poll (a new one re-reads the library)
         self._return_to = routes.HOME  # where Back leaves a phone's secondary page (settings, rules…)
         self._pending_size: tuple[float, float] | None = None
         self._video_fullscreen = False  # the layout holds still meanwhile (see set_video_fullscreen)
@@ -466,7 +466,7 @@ class Shell:
         self.downloads.manager = manager
         self.tasks.manager = manager
         self.library.switch_manager(manager)
-        self._remote_done = 0
+        self._remote_done = None
         self.tasks.apply_snapshot([])
         self.apply_downloads_routes()
         self.state.nas = nas.backend().url if nas.backend() else ""  # re-renders the navigation and pages
@@ -494,8 +494,9 @@ class Shell:
             await self.tasks.reload()
             active, staged = self.tasks.badges
             self.state.active_downloads, self.state.staged_downloads = active, staged
-            done = sum(1 for item in self.tasks.items.values() if item.task.status == TaskStatus.COMPLETED)
-            if done > self._remote_done and self._remote_done:
+            # A task finished since the last read (by its ID: counts miss the first one and cleared lists).
+            done = {task_id for task_id, item in self.tasks.items.items() if item.task.status == TaskStatus.COMPLETED}
+            if self._remote_done is not None and done - self._remote_done:
                 self.library.request_reload()
             self._remote_done = done
             busy = active or self.state.destination == routes.DOWNLOADS

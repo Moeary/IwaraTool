@@ -41,9 +41,18 @@ def _session():
 
 def _error(response) -> RemoteError:
     try:
-        message = str(response.json().get("error") or "")
+        body = response.json()
+        message = str(body.get("error") or "") if isinstance(body, dict) else ""
     except ValueError:
         message = ""
+    if 300 <= response.status_code < 400:
+        from ...i18n import tr
+
+        # Never followed: the token would go to wherever the redirect points.
+        where = str(response.headers.get("location", "") or "")
+        return RemoteError(tr(f"The server redirects to {where}; enter that address instead.",
+                              f"服务器重定向到 {where}，请改填这个地址。",
+                              f"サーバーは {where} へリダイレクトしています。そのアドレスを入力してください。"))
     message = message or f"HTTP {response.status_code}"
     if response.status_code == 401 and "/pair" not in str(getattr(response, "url", "") or ""):
         from ...i18n import tr
@@ -56,6 +65,21 @@ def _error(response) -> RemoteError:
     return Unauthorized(message) if response.status_code == 401 else RemoteError(message)
 
 
+def _json_object(response) -> dict[str, Any]:
+    """The answer as a JSON object; anything else (a proxy's login page, another site) is a connection error."""
+    try:
+        data = response.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        from ...i18n import tr
+
+        raise RemoteError(tr("This address does not answer like an IwaraTool server.",
+                             "这个地址的应答不像 IwaraTool 服务器。",
+                             "このアドレスは IwaraTool サーバーとして応答していません。"))
+    return data
+
+
 def pair(url: str, password: str, device: str, *, session=None) -> dict[str, Any]:
     """Sign this device in with the server's password: ``{"token", "version", "name"}``."""
     import requests
@@ -63,13 +87,14 @@ def pair(url: str, password: str, device: str, *, session=None) -> dict[str, Any
     session = session or _session()
     try:
         response = session.post(f"{normalize_url(url)}{protocol.API_PREFIX}/pair",
-                                json={"password": password, "device": device}, timeout=PAIR_TIMEOUT)
+                                json={"password": password, "device": device}, timeout=PAIR_TIMEOUT,
+                                allow_redirects=False)
     except requests.RequestException as exc:
         raise RemoteError(str(exc)) from exc
     if response.status_code != 200:
         raise _error(response)
-    data = response.json()
-    if not isinstance(data, dict) or not data.get("token"):
+    data = _json_object(response)
+    if not data.get("token"):
         raise RemoteError("Not an IwaraTool server")
     return data
 
@@ -85,12 +110,13 @@ class RemoteClient:
         import requests
 
         try:
-            response = self.session.post(f"{self.url}{protocol.API_PREFIX}{path}", json=payload, timeout=timeout)
+            response = self.session.post(f"{self.url}{protocol.API_PREFIX}{path}", json=payload, timeout=timeout,
+                                         allow_redirects=False)
         except requests.RequestException as exc:
             raise RemoteError(str(exc)) from exc
         if response.status_code != 200:
             raise _error(response)
-        return response.json()
+        return _json_object(response)
 
     def call(self, method: str, *args, **kwargs) -> Any:
         # A listing pre-check reads a whole author or playlist on the server: allow it minutes.
@@ -114,12 +140,13 @@ class RemoteClient:
         import requests
 
         try:
-            response = self.session.get(f"{self.url}{protocol.API_PREFIX}/info", timeout=PAIR_TIMEOUT)
+            response = self.session.get(f"{self.url}{protocol.API_PREFIX}/info", timeout=PAIR_TIMEOUT,
+                                        allow_redirects=False)
         except requests.RequestException as exc:
             raise RemoteError(str(exc)) from exc
         if response.status_code != 200:
             raise _error(response)
-        return response.json()
+        return _json_object(response)
 
     def absolute(self, path: str) -> str:
         """A server path (``/media/…``) the player or an image can load: the address and the token."""

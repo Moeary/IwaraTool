@@ -145,7 +145,8 @@ class DownloadService:
         if selection.needs_resolution:
             try:
                 result = await asyncio.to_thread(
-                    resolve_queue_ids, self.manager, selection.videos, concurrency=configured_resolution_concurrency()
+                    # Resolved here (the search runs on this device); only the Iwara IDs go to a NAS.
+                    resolve_queue_ids, download_manager if self.remote else self.manager, selection.videos, concurrency=configured_resolution_concurrency()
                 )
             except Exception:
                 logger.exception("Resolving queued search results failed")
@@ -207,7 +208,13 @@ class DownloadService:
         return await asyncio.to_thread(self.manager.staged_example, batch_id)
 
     def staged_rule_name(self, rule_id: str) -> str:
-        return self.manager.staged_rule_name(rule_id) if rule_id else ""
+        """Read while rendering: a NAS's rule names come from the rules read when it connected, never a request."""
+        if not rule_id:
+            return ""
+        if self.remote:
+            rule = self._remote_rule(rule_id)
+            return str((rule or {}).get("name", "") or rule_id)
+        return self.manager.staged_rule_name(rule_id)
 
     async def restage(self, rule_id: str, batch_id: str) -> int:
         return await asyncio.to_thread(self.manager.restage, rule_id, batch_id=batch_id)

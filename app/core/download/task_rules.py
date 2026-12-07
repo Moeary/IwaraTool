@@ -129,12 +129,18 @@ class TaskRulesMixin:
     def delete_temporary_copies(self, paths) -> tuple[int, list[str]]:
         """Delete files inside the temporary folders only; ``(deleted, errors)``."""
 
-        folders = [os.path.normcase(os.path.abspath(folder)) for folder in self._temporary_folders()]
+        roots = self._temporary_folders()
+        folders = [os.path.normcase(os.path.abspath(folder)) for folder in roots]
+        # A linked folder inside a temporary folder must not lead the deletion elsewhere: the file's
+        # real folder has to be inside a temporary folder's real path too (a paired client sends paths).
+        real_folders = [os.path.normcase(os.path.realpath(folder)) for folder in roots]
         recorded = self._recorded_paths()
         deleted, errors, ids = 0, [], []
         for path in map(str, paths):
             full = os.path.normcase(os.path.abspath(path))
+            real_parent = os.path.normcase(os.path.realpath(os.path.dirname(os.path.abspath(path))))
             if not any(full.startswith(folder + os.sep) for folder in folders) \
+                    or not any(real_parent == folder or real_parent.startswith(folder + os.sep) for folder in real_folders) \
                     or full in recorded or os.path.normcase(os.path.realpath(path)) in recorded:
                 errors.append(f"{path}: not a temporary copy")
                 continue

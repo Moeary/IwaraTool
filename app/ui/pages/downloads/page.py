@@ -216,11 +216,34 @@ def TaskTabs():
 
 
 @ft.component
+def OfflineBanner():
+    """The NAS does not answer, or no longer accepts this device: why, and the way back to its settings."""
+    shell = use_shell()
+    store = shell.tasks
+    subscribe(store.index)
+    if not store.index.offline:
+        return ft.Container(height=0)
+    palette = palette_for(shell.page)
+    return ft.Container(
+        padding=Space.MD, border_radius=Radius.CARD, bgcolor=palette.danger.bg,
+        content=ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+            ft.Icon(AppIcon.WARNING, color=palette.danger.fg, size=Size.ICON),
+            ft.Text(store.index.offline, expand=True, selectable=True,
+                    style=text_style(TYPE.body, color=palette.danger.fg)),
+            ft.TextButton(content=tr("Download settings", "打开下载设置", "ダウンロード設定"),
+                          on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "downloads"))),
+        ]),
+    )
+
+
+@ft.component
 def TaskList():
     shell = use_shell()
     store = shell.tasks
     subscribe(store.index)
     if not store.index.loaded:
+        if store.index.offline:
+            return ft.Container(expand=True)  # the banner above says why nothing loads
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
     ids = store.visible_ids()
     if not ids:
@@ -303,7 +326,7 @@ def DownloadsPage(destination: str, path: str):
     body = ft.Column(
         expand=True,
         spacing=Space.MD,
-        controls=[LinkBar(), StagingCard(), tools, *([ft.Row([query])] if compact else []), TaskList()],
+        controls=[OfflineBanner(), LinkBar(), StagingCard(), tools, *([ft.Row([query])] if compact else []), TaskList()],
     )
     return PageFrame(
         title=routes.label(routes.DOWNLOADS),

@@ -145,6 +145,25 @@ class LibraryImportTests(unittest.TestCase):
         known = self.history.get_record("known1234")
         self.assertEqual((known["title"], known["file_path"], known["watched_at"]), ("NAS copy", "/nas/k.mp4", "2025-03-04 05:06:07"))
 
+    def test_one_import_scans_once_and_does_not_guess_between_same_named_files(self):
+        from app.config import AppConfig
+        from app.core.remote import library_import
+
+        os.makedirs(os.path.join(self.root, "other"))
+        self.file("author", "same name.mp4")
+        self.file("other", "same name.mp4")
+        unique = self.file("author", "only here.mp4")
+        calls = []
+        self.manager._get_existing_file_index = lambda: calls.append(1) or {}
+        with mock.patch.object(AppConfig, "download_dir", self.root), \
+                mock.patch.object(library_import, "_files_by_name", wraps=library_import._files_by_name) as scan:
+            first = library_import.merge(self.manager, [{"video_id": "dupe00001", "file_path": "/x/same name.mp4"}])
+            second = library_import.merge(self.manager, [{"video_id": "uniq00002", "file_path": "/x/only here.mp4"}])
+        self.assertEqual(first, {"added": 0, "already": 0, "missing": 1})
+        self.assertEqual(second, {"added": 1, "already": 0, "missing": 0})
+        self.assertEqual(self.history.get_record("uniq00002")["file_path"], unique)
+        self.assertEqual((len(calls), scan.call_count), (1, 1))  # the second batch reused the first's scan
+
     def test_send_goes_in_batches(self):
         from app.core.remote import library_import
 
@@ -156,6 +175,18 @@ class LibraryImportTests(unittest.TestCase):
         self.assertEqual(counts["added"], 120)
         self.assertEqual(seen, [(50, 120), (100, 120), (120, 120)])
         self.assertEqual(client.call.call_args_list[0].args[0], "import_library")
+
+
+
+class NasLibraryActionTests(unittest.TestCase):
+    def test_a_nas_file_can_be_saved_to_this_device(self):
+        from app.core.download.locations import FileLocation
+        from app.presentation.media import video_actions as va
+
+        location = FileLocation(file_path="/downloads/a/v.mp4", stream_url="https://nas:8550/media/f/sig/v.mp4")
+        saves = [a for a in va.video_actions(location, save_to_device=True) if a.id == va.SAVE_TO_DEVICE]
+        self.assertEqual([a.value for a in saves], ["/downloads/a/v.mp4"])
+        self.assertFalse([a for a in va.video_actions(location, save_to_device=False) if a.id == va.SAVE_TO_DEVICE])
 
 
 if __name__ == "__main__":

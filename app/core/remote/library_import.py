@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import os
 import re
+import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -25,6 +27,11 @@ logger = get_logger(__name__)
 BATCH = 50
 VIDEO_EXTENSIONS = (".mp4", ".mkv", ".webm", ".mov", ".m4v")
 THUMBNAIL_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+IMPORT_PAUSE_SECONDS = 60.0  # batches closer together than this are one import: the folder is scanned once
+
+# One import's view of the download folder, shared by its batches (``merge``).
+_scan_lock = threading.Lock()
+_scan: dict[str, Any] = {"root": "", "at": 0.0, "by_id": None, "by_name": None}
 
 
 def local_records(history) -> list[dict[str, Any]]:
@@ -50,6 +57,8 @@ def _file_name(record: dict[str, Any]) -> str:
 
 
 def _files_by_name(root: str, skipped: set[str]) -> dict[str, str]:
+    """Video files by lower-case name; a name found in more than one folder maps to "" (which one is
+    meant cannot be told, so neither is guessed)."""
     found: dict[str, str] = {}
     for dirpath, dirnames, filenames in os.walk(root):
         if skipped:
@@ -57,7 +66,8 @@ def _files_by_name(root: str, skipped: set[str]) -> dict[str, str]:
                            if os.path.normcase(os.path.abspath(os.path.join(dirpath, d))) not in skipped]
         for name in filenames:
             if name.lower().endswith(VIDEO_EXTENSIONS):
-                found.setdefault(name.lower(), os.path.join(dirpath, name))
+                key = name.lower()
+                found[key] = "" if key in found else os.path.join(dirpath, name)
     return found
 
 
@@ -79,10 +89,16 @@ def merge(manager, records: list[dict[str, Any]]) -> dict[str, int]:
         return {"added": 0, "already": 0, "missing": 0}
     root = os.path.abspath(str(app_config.download_dir or ""))
     existing = manager.history.get_records([str(r["video_id"]).strip() for r in rows])
-    with manager._existing_file_index_lock:
-        manager._existing_file_index_built_at = 0  # files copied a moment ago count
-    by_id = manager._get_existing_file_index()
-    by_name: dict[str, str] | None = None
+    with _scan_lock:
+        now = time.monotonic()
+        if _scan["root"] != root or now - _scan["at"] > IMPORT_PAUSE_SECONDS or _scan["by_id"] is None:
+            # A new import: files copied a moment ago count.  Its later batches reuse this scan.
+            with manager._existing_file_index_lock:
+                manager._existing_file_index_built_at = 0
+            _scan.update(root=root, by_id=manager._get_existing_file_index(), by_name=None)
+        _scan["at"] = now
+        by_id = _scan["by_id"]
+        by_name: dict[str, str] | None = _scan["by_name"]
     already, missing = 0, 0
     to_import: list[dict[str, Any]] = []
     for record in rows:
@@ -98,6 +114,8 @@ def merge(manager, records: list[dict[str, Any]]) -> dict[str, int]:
             if name:
                 if by_name is None:
                     by_name = _files_by_name(root, manager._temporary_output_dirs(root)) if os.path.isdir(root) else {}
+                    with _scan_lock:
+                        _scan["by_name"] = by_name
                 path = by_name.get(name, "")
         if not path or not os.path.isfile(path):
             missing += 1

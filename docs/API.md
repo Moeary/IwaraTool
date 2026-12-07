@@ -17,7 +17,7 @@ Contents: [1 Conventions and authentication](#1-conventions-and-authentication) 
 ### Pacing and retries
 - Requests to one host are spaced at least `request_min_interval_ms` apart (default 200 ms).
 - `429`, `502`, `503`, `504` and transient network errors are retried up to `request_max_retries` times (default 2) with exponential back-off (1 s, 2 s, 4 s, … capped at 30 s); a `Retry-After` header is honoured up to 30 s.
-- On `429` every request to that host, from every thread, pauses together: 1 s the first time, doubling while 429s keep coming, up to 60 s or a longer `Retry-After`; after the pause the waiting threads go on half a second apart until the host answers normally.
+- On `429` every request to that host, from every thread, pauses together: 1 s the first time, doubling while 429s keep coming, up to 60 s or a longer `Retry-After` (at most 10 minutes); after the pause the waiting threads go on half a second apart until the host answers normally.
 - Both settings live under Settings → Account and network → Request pacing. Background work (Home rows, covers, subscription refresh) uses its own HTTP session per worker, carrying the same token and proxy, so independent requests overlap instead of queueing.
 
 ### Login — verified

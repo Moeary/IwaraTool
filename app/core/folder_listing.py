@@ -14,9 +14,10 @@ import os
 import sys
 import unicodedata
 
-# APFS folds case and Unicode normalization but ``normcase`` does not: there a name
-# the listing misses, but which matches a listed one once folded, is asked of the file.
-_FOLDING = sys.platform == "darwin"
+# Windows' ``normcase`` folds case already.  Elsewhere a file system may fold case or Unicode
+# normalization (APFS, an SMB mount with nocase): a name the listing misses, but which matches a
+# listed one once folded, is asked of the file itself.
+_FOLDING = sys.platform != "win32"
 
 
 def _folded(name: str) -> str:

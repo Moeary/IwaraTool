@@ -670,7 +670,10 @@ def PairedDevicesCard():
                                 f"「{device.name or '?'}」は、パスワードで接続し直すまでこのサーバーを使えなくなります。"),
                              confirm_label=tr("Remove", "移除", "削除")):
             return
-        registry.remove(device.id)
+        try:
+            registry.remove(device.id)
+        except OSError as exc:
+            notice(page, "error", stext("failed"), str(exc), duration_ms=8000)
         refresh()
 
     found = registry.list()
