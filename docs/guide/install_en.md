@@ -34,6 +34,12 @@ Extract the archive into any folder and run `IwaraTool.exe`. Settings and histor
 
 The Windows build is not code-signed: on first run SmartScreen may say "Windows protected your PC"; click More info → Run anyway. Some antivirus programs may also flag it by mistake; allow the program's folder if so. Releases are built from this repository's source by GitHub Actions, so you can check it or run from source.
 
+**Double-clicking `IwaraTool.exe` does nothing**: a ZIP downloaded by a browser carries Windows' "came from another computer" mark, and the extracted program is then blocked without a word. Right-click the downloaded ZIP → Properties → tick Unblock → OK, and extract it again; or open PowerShell in the program's folder and run:
+
+```powershell
+Get-ChildItem -Recurse | Unblock-File
+```
+
 ## Linux installation and updates
 
 Install the runtime dependencies on Ubuntu 24.04, extract the ZIP into a writable directory and run `./IwaraTool`.
@@ -105,6 +111,15 @@ More in the [Usage Guide](./usage_en.md) and the [Reference](./reference_en.md).
 **Home or Search never finishes loading**: the network most likely cannot reach Iwara directly. Make sure the proxy client is running and either turn on System Proxy / TUN or enter the right port in the app. Clash Verge Rev uses `7897` by default, not the `7890` found in older guides.
 
 **macOS says the app "can't be opened" or "is damaged"**. See the first-launch section above and check that the ZIP matches your Mac's processor.
+
+**The app does not open**:
+
+- Windows, nothing happens on double-click: unblock the ZIP as described under "Windows: install and update" and extract it again; for SmartScreen click More info → Run anyway; for an antivirus program allow the program's folder.
+- macOS: see the first-launch section above; for "is damaged" run `xattr -dr com.apple.quarantine /Applications/IwaraTool.app`.
+- Linux: check the dependencies listed above and run it from a writable folder.
+- Still nothing: attach the logs from `data/logs/` beside the program (`~/Library/Application Support/IwaraTool/logs/` on macOS) to an [issue](https://github.com/Moeary/IwaraTool/issues/new/choose).
+
+**How do I report a problem?** Settings → About → Feedback → Report a problem opens a report on GitHub with the version, platform and settings filled in; Export logs makes a zip without your account, tokens or user name to drop into it.
 
 **Where is my data, and how do I uninstall?** On macOS settings and caches live in `~/Library/Application Support/IwaraTool/`, and videos go to `~/Downloads/IwaraTool/` by default. To uninstall, move IwaraTool from Applications to the Trash, and delete the data folder too if you no longer need it. The Windows and Linux builds keep their data in the `data/` folder next to the program. See [Local Data and Cache](./data_en.md).
 

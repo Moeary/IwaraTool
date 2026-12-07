@@ -34,6 +34,12 @@
 
 Windows 版没有代码签名，首次运行时 SmartScreen 可能提示“Windows 已保护你的电脑”，点“更多信息 → 仍要运行”即可；个别杀毒软件也可能误报，可将程序所在文件夹加入信任。程序由 GitHub Actions 从本仓库源码构建，可自行核对或从源码运行。
 
+**双击 `IwaraTool.exe` 没有任何反应**：浏览器下载的 ZIP 带有 Windows 的“来自其他计算机”标记，解压出的程序会被系统静默阻止。右键下载的 ZIP →“属性”→ 勾选“解除锁定”→“确定”，再重新解压；或者在程序文件夹中打开 PowerShell，执行：
+
+```powershell
+Get-ChildItem -Recurse | Unblock-File
+```
+
 ## Linux：安装与更新
 
 在 Ubuntu 24.04 上安装运行依赖，然后在有写权限的目录中解压 ZIP 并运行 `./IwaraTool`。
@@ -105,6 +111,15 @@ xattr -dr com.apple.quarantine /Applications/IwaraTool.app
 **首页或搜索一直加载失败**：多半是网络无法直连 Iwara。确认代理软件正在运行，并按上文开启系统代理 / TUN，或在程序内填写正确端口。Clash Verge Rev 默认是 `7897`，不是旧教程中常见的 `7890`。
 
 **macOS 提示“无法打开”或“已损坏”**。见上文「首次启动的安全提示」，并确认下载的安装包与芯片匹配。
+
+**程序打不开怎么办**：
+
+- Windows 双击没反应：按上文「Windows：安装与更新」解除 ZIP 的锁定后重新解压；SmartScreen 拦截时点“更多信息 → 仍要运行”；杀毒软件拦截时把程序文件夹加入信任。
+- macOS：见上文「首次启动的安全提示」；提示“已损坏”时执行 `xattr -dr com.apple.quarantine /Applications/IwaraTool.app`。
+- Linux：确认已安装上文列出的依赖，并在有写权限的目录中运行。
+- 仍然打不开：把程序旁 `data/logs/`（macOS 为 `~/Library/Application Support/IwaraTool/logs/`）中的日志附在 [issue](https://github.com/Moeary/IwaraTool/issues/new/choose) 里。
+
+**如何反馈问题**：在“设置 → 关于 → 问题反馈”中点“报告问题”，会在 GitHub 打开已填好版本、平台和设置的报告；“导出日志包”生成的 zip 已去掉账号、令牌和用户名，可直接拖进报告。
 
 **数据保存在哪里、如何卸载**：macOS 的设置与缓存位于 `~/Library/Application Support/IwaraTool/`，视频默认下载到 `~/Downloads/IwaraTool/`。卸载时把“应用程序”中的 IwaraTool 移到废纸篓；若不再需要数据，再删除上述数据目录。Windows / Linux 版的数据位于程序旁的 `data/` 文件夹。详见 [本地数据与缓存](./data.md)。
 
