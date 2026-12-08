@@ -24,5 +24,20 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(groups.visible(desktop=True)[-1].key, "about")
 
 
+    def test_every_card_can_be_found_by_its_title(self):
+        from app.i18n import pinned_language
+
+        shown = [(g, c) for g in groups.groups() for c in g.cards]
+        with pinned_language("zh"):
+            titles = groups.card_titles()
+            self.assertEqual({c for _g, c in shown} - set(titles), set())
+            self.assertEqual([c for _g, c in groups.search("代理", shown)], ["proxy"])
+            self.assertEqual([c for _g, c in groups.search("  ", shown)], [])
+            # The group's title matches too, and every word must be found.
+            self.assertIn("aria2", [c for _g, c in groups.search("下载", shown)])
+            self.assertEqual([c for _g, c in groups.search("下载 aria2", shown)], ["aria2"])
+        with pinned_language("en"):
+            self.assertEqual([c for _g, c in groups.search("PROXY", shown)], ["proxy"])
+
 if __name__ == "__main__":
     unittest.main()
