@@ -36,7 +36,7 @@ class ProtocolTests(unittest.TestCase):
 
 class RemoteManagerTests(unittest.TestCase):
     def test_calls_forward_and_unknown_names_fail(self):
-        from app.core.remote.client import RemoteManager
+        from app.core.remote.client import LOOKUP_TIMEOUT, RemoteManager
 
         client = mock.Mock()
         client.call.return_value = ["ok"]
@@ -44,8 +44,8 @@ class RemoteManagerTests(unittest.TestCase):
         manager = RemoteManager(client)
         self.assertEqual(manager.get_tasks(), ["ok"])
         client.call.assert_called_with("get_tasks")
-        manager.history.get_record("v")
-        client.call.assert_called_with("history.get_record", "v")
+        manager.history.get_record("v")  # a lookup a page waits for: a short time limit
+        client.call_within.assert_called_with(LOOKUP_TIMEOUT, "history.get_record", "v")
         with self.assertRaises(AttributeError):
             manager.apply_config
         self.assertTrue(manager.remote)
@@ -200,6 +200,117 @@ class LibraryImportTests(unittest.TestCase):
         self.assertEqual(seen, [(50, 120), (100, 120), (120, 120)])
         self.assertEqual(client.call.call_args_list[0].args[0], "import_library")
 
+
+
+class NasDownloadStateTests(unittest.TestCase):
+    """While connected, pages mark what the NAS downloaded or queued; this device's records are not mixed in."""
+
+    def setUp(self):
+        import threading
+
+        from app.core.history import DownloadHistory
+        from app.core.subscription.items import SubscriptionItemsMixin
+        from app.core.subscription.sources import SubscriptionSourcesMixin
+        from app.core.subscription.store import SubscriptionStore
+
+        self.folder = tempfile.TemporaryDirectory()
+        db = os.path.join(self.folder.name, "history.db")
+        self.local_file = os.path.join(self.folder.name, "local.mp4")
+        open(self.local_file, "wb").close()
+
+        class Manager(SubscriptionItemsMixin, SubscriptionSourcesMixin):
+            def _ensure_subscription_thumbnail_cache(self, *_args):
+                return ""
+
+        self.manager = Manager()
+        self.manager.subscriptions = SubscriptionStore(db)
+        self.manager.history = DownloadHistory(db)
+        self.manager._lock = threading.Lock()
+        self.manager._tasks = {}
+        self.source = self.manager.subscriptions.add_source("author", "alice", "Alice")
+        self.manager.subscriptions.upsert_items(self.source, [{"video_id": v, "title": v}
+                                                              for v in ("local1", "nasdone", "nasmove", "nasqueue")])
+        # Downloaded on this device before connecting.
+        self.manager.history.upsert_downloaded({"video_id": "local1", "file_path": self.local_file})
+        self.nas = mock.Mock()
+        self.nas.download_states.return_value = {"nasdone": {"status": "downloaded", "task": ""},
+                                                 "nasmove": {"status": "moved", "task": ""},
+                                                 "nasqueue": {"status": "", "task": "pending"}}
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def states(self, connected: bool):
+        from app.presentation.subscription.item_queries import item_state
+
+        with mock.patch("app.core.remote.connection.active", return_value=self.nas if connected else None):
+            items = self.manager.get_subscription_items(self.source)
+            sources = self.manager.get_subscription_sources()
+            recent = self.manager.get_subscription_recent_items(8, resolve_thumbnails=False)
+        return ({i["video_id"]: item_state(i) for i in items}, sources[0]["downloaded_count"],
+                {i["video_id"]: item_state(i) for i in recent[self.source]})
+
+    def test_subscriptions_show_this_device_or_the_nas_never_both(self):
+        local, local_count, local_recent = self.states(connected=False)
+        self.assertEqual(local["local1"], "downloaded")
+        self.assertNotIn(local["nasdone"], ("downloaded", "moved", "queued"))
+        self.assertEqual(local_count, 1)
+        self.assertEqual(local_recent, local)
+        self.nas.download_states.assert_not_called()  # nothing of the NAS is read without a connection
+
+        nas, nas_count, nas_recent = self.states(connected=True)
+        self.assertNotIn(nas["local1"], ("downloaded", "moved"))
+        self.assertEqual((nas["nasdone"], nas["nasmove"], nas["nasqueue"]), ("downloaded", "moved", "queued"))
+        self.assertEqual(nas_count, 2)
+        self.assertEqual(nas_recent, nas)
+
+    def test_a_nas_that_does_not_answer_marks_nothing(self):
+        from app.core.remote.client import RemoteError
+
+        self.nas.download_states.side_effect = RemoteError("timed out")
+        nas, count, _recent = self.states(connected=True)
+        self.assertEqual(count, 0)
+        self.assertFalse({"downloaded", "moved"} & set(nas.values()))
+
+    def test_marking_downloaded_goes_to_the_nas(self):
+        self.nas.mark_video_items_downloaded.return_value = 1
+        self.nas.restore_subscription_items_downloaded.return_value = 0
+        with mock.patch("app.core.remote.connection.active", return_value=self.nas):
+            self.assertEqual(self.manager.mark_subscription_items_downloaded(["nasqueue"]), 1)
+            self.manager.restore_subscription_items_downloaded(["nasmove"])
+        self.assertIsNone(self.manager.history.get_record("nasqueue"))  # not in this device's records
+        self.assertEqual(self.nas.mark_video_items_downloaded.call_args.args[0][0]["video_id"], "nasqueue")
+        self.nas.restore_subscription_items_downloaded.assert_called_once_with(["nasmove"])
+
+    def test_the_server_answers_from_its_own_records_and_tasks(self):
+        from types import SimpleNamespace
+
+        from app.core.models import TaskStatus
+        from app.presentation.search.download_status import SearchDownloadStatus, statuses_from_states
+        from app.server import api
+
+        manager = SimpleNamespace(
+            history=self.manager.history,
+            get_tasks=lambda: [SimpleNamespace(video_id="Queued1", status=TaskStatus.QUEUED_META)])
+        with mock.patch.object(api, "_manager", return_value=manager):
+            states = api.dispatch("download_states", [["local1", "queued1", "unknown"]], {})
+        self.assertEqual(states, {"local1": {"status": "downloaded", "task": ""},
+                                  "queued1": {"status": "", "task": "queued_meta"}})
+        self.assertEqual(statuses_from_states(states, ["local1", "unknown"]),
+                         {"local1": SearchDownloadStatus.DOWNLOADED, "unknown": SearchDownloadStatus.NOT_DOWNLOADED})
+
+    def test_playing_a_downloaded_copy_uses_the_nas_copy_while_connected(self):
+        from app.core.playback import video_player
+
+        self.nas.downloaded_media.return_value = "https://nas/media/v.mp4?t=1"
+        with mock.patch("app.core.remote.connection.active", return_value=self.nas), \
+                mock.patch.object(video_player, "downloaded_copy", return_value="/local/v.mp4") as local:
+            self.assertEqual(video_player.downloaded_target("v", object()), "https://nas/media/v.mp4?t=1")
+            local.assert_not_called()
+        with mock.patch("app.core.remote.connection.active", return_value=None), \
+                mock.patch.object(video_player, "downloaded_copy", return_value="/local/v.mp4"):
+            self.assertEqual(video_player.downloaded_target("v", object()), "/local/v.mp4")
+        self.nas.downloaded_media.assert_called_once_with("v")
 
 
 class NasLibraryActionTests(unittest.TestCase):

@@ -612,9 +612,12 @@ def NasCard():
                        f"ダウンロードとライブラリは {shown}（{backend.url}）にあります。"),
                     style=text_style(TYPE.body), selectable=True),
             hint(page, tr("The NAS downloads with its own rules, quality and file names; change them in its web "
-                          "interface. Subscriptions, search and settings stay on this device.",
-                          "NAS 按它自己的规则、画质与命名下载，可在 NAS 的网页界面中修改；订阅、搜索与设置仍保存在本机。",
-                          "NAS は自身のルール・画質・ファイル名で保存します（NAS の Web 画面で変更）。購読・検索・設定はこの端末に残ります。")),
+                          "interface. Subscriptions, search and settings stay on this device, but what they mark as "
+                          "downloaded is what the NAS has.",
+                          "NAS 按它自己的规则、画质与命名下载，可在 NAS 的网页界面中修改；订阅、搜索与设置仍保存在本机，"
+                          "但其中的“已下载”标记按 NAS 上的记录显示。",
+                          "NAS は自身のルール・画質・ファイル名で保存します（NAS の Web 画面で変更）。購読・検索・設定はこの端末に"
+                          "残りますが、「保存済み」の表示は NAS の記録に従います。")),
             None if shell.caps.wasm else hint(page, tr(
                 "Videos this device downloaded before stay in its own library. Copy their files to the NAS and "
                 "import the library to see them there too.",

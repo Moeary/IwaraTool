@@ -76,9 +76,34 @@ def _signed(path: str, download: bool = False) -> str:
 
 
 def downloaded_media(video_id: str) -> str:
-    """The address of a recorded video's file, '' when there is none."""
-    record = _manager().history.get_record(video_id) or {}
-    return _signed(str(record.get("file_path", "") or ""))
+    """The address of a recorded video's file, else of its finished temporary copy; '' when there is none."""
+    manager = _manager()
+    record = manager.history.get_record(video_id) or {}
+    found = _signed(str(record.get("file_path", "") or ""))
+    return found or _signed(manager.temporary_copy_path(str(video_id or "")))
+
+
+def download_states(video_ids: list) -> dict[str, dict[str, str]]:
+    """What this server has of each video: ``{id: {"status", "task"}}`` for the ones it has anything of.
+
+    ``status`` is a ``SearchDownloadStatus`` value of its record ("downloaded", "moved", "remote")
+    checked against its own disk, ``task`` the status of a task for it; IDs it knows nothing of are left out.
+    """
+    from ..presentation.search.download_status import SearchDownloadStatus, query_download_statuses
+
+    ids = [str(v).strip() for v in (video_ids if isinstance(video_ids, list) else [])
+           if str(v or "").strip()][:protocol.STATES_LIMIT]
+    manager = _manager()
+    statuses = query_download_statuses(manager.history, ids)
+    tasks = {task.video_id.lower(): task.status.value for task in manager.get_tasks() if task.video_id}
+    states: dict[str, dict[str, str]] = {}
+    for video_id in ids:
+        status = statuses.get(video_id)
+        recorded = status.value if status not in (None, SearchDownloadStatus.NOT_DOWNLOADED) else ""
+        task = tasks.get(video_id.lower(), "")
+        if recorded or task:
+            states[video_id] = {"status": recorded, "task": task}
+    return states
 
 
 def media_link(path: str, download: bool = False) -> str:
@@ -103,7 +128,8 @@ def import_library(records: list, import_id: str = "") -> dict[str, int]:
 
 
 EXTRA = {"library_snapshot": library_snapshot, "rules": rules, "rule_payload": rule_payload,
-         "downloaded_media": downloaded_media, "media_link": media_link, "import_library": import_library}
+         "downloaded_media": downloaded_media, "media_link": media_link, "import_library": import_library,
+         "download_states": download_states}
 
 
 def dispatch(method: str, args: list, kwargs: dict, language: str = "") -> Any:

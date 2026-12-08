@@ -6,10 +6,48 @@ import os
 from typing import Any
 
 from ...i18n import tr
+from ...logging_setup import get_logger
 from ...signal_bus import signal_bus
 from ..download.task_metadata import _subscription_download_block_from_error
 from .. import site as sites
 from ..download.locations import record_is_remote, resolve_record_location
+
+logger = get_logger(__name__)
+
+
+def nas_manager():
+    """The NAS's manager when downloads go there (``core/remote``), else None.
+
+    Subscriptions stay in this device's database, but while connected the NAS downloads
+    them: what is downloaded or queued is then the NAS's (its records and tasks), and
+    this device's own records are not mixed in.  Without a connection nothing of the
+    NAS is read.
+    """
+    from ..remote import connection
+
+    return connection.active()
+
+
+def nas_download_states(video_ids: list[str]) -> dict[str, dict[str, str]] | None:
+    """``{id: {"status", "task"}}`` from the NAS when connected (``{}`` when it does not answer), else None."""
+    from ..remote.client import RemoteError
+
+    nas = nas_manager()
+    if nas is None:
+        return None
+    try:
+        return nas.download_states(video_ids)
+    except RemoteError as exc:
+        logger.info("The NAS did not say what it downloaded: %s", exc)
+        return {}
+
+
+def _apply_nas_state(item: dict[str, Any], state: dict[str, str]) -> None:
+    status = str(state.get("status", "") or "")
+    item["downloaded"] = bool(status)
+    item["download_file_path"] = ""  # a path on the NAS: nothing this device can open
+    item["download_remote"] = status == "remote"  # the NAS's own aria2 host
+    item["download_file_exists"] = status == "downloaded"
 
 
 class SubscriptionItemsMixin:
@@ -18,7 +56,8 @@ class SubscriptionItemsMixin:
     def get_subscription_items(self, source_id: int | None = None) -> list[dict[str, Any]]:
         items = self.subscriptions.list_items(source_id)
         video_ids = [str(item.get("video_id", "") or "") for item in items]
-        history_records = self.history.get_records(video_ids)
+        nas_states = nas_download_states(video_ids)
+        history_records = self.history.get_records(video_ids) if nas_states is None else {}
         with self._lock:
             task_info_by_video_id = {
                 task.video_id.lower(): (task.status.value, task.error_msg)
@@ -47,18 +86,23 @@ class SubscriptionItemsMixin:
                     download_state = inferred_state
                     download_reason = inferred_reason or task_error
                     self.subscriptions.update_item_download_state(video_id, download_state, download_reason)
-            location = resolve_record_location(history_record)
-            item["downloaded"] = bool(history_record)
-            item["download_file_path"] = location.local_path or file_path
-            # A copy on the aria2 host is "remote", never "on this machine".
-            item["download_remote"] = location.is_remote
-            item["download_file_exists"] = bool(file_path and os.path.exists(file_path)) and not location.is_remote
+            if nas_states is None:
+                location = resolve_record_location(history_record)
+                item["downloaded"] = bool(history_record)
+                item["download_file_path"] = location.local_path or file_path
+                # A copy on the aria2 host is "remote", never "on this machine".
+                item["download_remote"] = location.is_remote
+                item["download_file_exists"] = bool(file_path and os.path.exists(file_path)) and not location.is_remote
+            else:
+                state = nas_states.get(video_id, {})
+                _apply_nas_state(item, state)
+                task_status = str(state.get("task", "") or "") or task_status
             item["thumbnail_path"] = cached_thumbnail_path  # always the cache, never the download's own cover
             item["task_status"] = task_status
             item["queued"] = bool(task_status)
             item["download_state"] = download_state
             item["download_reason"] = download_reason
-            item["downloadable"] = not bool(history_record) and not bool(task_status) and not download_state
+            item["downloadable"] = not item["downloaded"] and not bool(task_status) and not download_state
         return items
 
     def subscription_cover_path(self, video_id: str, thumbnail_url: str = "") -> str:
@@ -93,7 +137,9 @@ class SubscriptionItemsMixin:
 
         recent = self.subscriptions.list_recent_items(per_source)
         items = [item for rows in recent.values() for item in rows]
-        history_records = self.history.get_records([str(item.get("video_id", "") or "") for item in items])
+        video_ids = [str(item.get("video_id", "") or "") for item in items]
+        nas_states = nas_download_states(video_ids)
+        history_records = self.history.get_records(video_ids) if nas_states is None else {}
         with self._lock:
             task_status_by_video_id = {
                 task.video_id.lower(): task.status.value
@@ -112,11 +158,16 @@ class SubscriptionItemsMixin:
                 if resolve_thumbnails
                 else ""
             )
+            item["thumbnail_path"] = cached  # always the cache, never the download's own cover
+            item["queued"] = bool(task_status_by_video_id.get(video_id.lower()))
+            if nas_states is not None:
+                state = nas_states.get(video_id, {})
+                _apply_nas_state(item, state)
+                item["queued"] = item["queued"] or bool(state.get("task"))
+                continue
             item["downloaded"] = bool(record)
             item["download_remote"] = record_is_remote(record)
             item["download_file_exists"] = bool(file_path and os.path.exists(file_path)) and not item["download_remote"]
-            item["thumbnail_path"] = cached  # always the cache, never the download's own cover
-            item["queued"] = bool(task_status_by_video_id.get(video_id.lower()))
         return recent
 
     def mark_subscription_items_seen(self, video_ids: list[str]):
@@ -131,13 +182,18 @@ class SubscriptionItemsMixin:
         for video_id in ids:
             if video_id not in known:
                 items.append({"video_id": video_id, "source_url": sites.video_url(video_id)})
-        marked = self.mark_video_items_downloaded(items)
+        nas = nas_manager()
+        # Connected: the NAS records them, so it does not download them (its library, not this device's).
+        marked = int(nas.mark_video_items_downloaded(items) or 0) if nas is not None else self.mark_video_items_downloaded(items)
         if marked:
             self.subscriptions.mark_items_seen(ids)
         return marked
 
     def restore_subscription_items_downloaded(self, video_ids: list[str]) -> int:
         ids = list(dict.fromkeys(str(v or "").strip() for v in video_ids if str(v or "").strip()))
+        nas = nas_manager()
+        if nas is not None:  # the moved records are the NAS's, checked against its disk
+            return int(nas.restore_subscription_items_downloaded(ids) or 0) if ids else 0
         restored = 0
         for video_id in ids:
             record = self.history.get_record(video_id)

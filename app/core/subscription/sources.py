@@ -7,6 +7,7 @@ from typing import Any
 from ...config import app_config
 from ...i18n import tr
 from ...signal_bus import signal_bus
+from .items import nas_download_states
 from ..download.task_metadata import (
     SUBSCRIPTION_UNAVAILABLE_STATE as _SUBSCRIPTION_UNAVAILABLE_STATE,
     _dict_or_empty,
@@ -143,7 +144,9 @@ class SubscriptionSourcesMixin:
         counts_by_source: dict[int, dict[str, int]] = {}
         items = self.subscriptions.list_items(None)
         video_ids = [str(item.get("video_id", "") or "") for item in items]
-        history_records = self.history.get_records(video_ids)
+        nas_states = nas_download_states(video_ids)  # connected: what the NAS downloaded
+        history_records = (self.history.get_records(video_ids) if nas_states is None
+                           else {video_id: state for video_id, state in nas_states.items() if state.get("status")})
         for item in items:
             source_id = int(item.get("source_id", 0) or 0)
             video_id = str(item.get("video_id", "") or "")

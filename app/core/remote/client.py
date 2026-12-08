@@ -9,6 +9,8 @@ from . import protocol
 
 TIMEOUT = 30
 CALL_TIMEOUT = 600
+# A lookup a page waits for (what is downloaded): give up soon on a NAS that is away.
+LOOKUP_TIMEOUT = (5, 30)
 PAIR_TIMEOUT = 15
 UNPAIR_TIMEOUT = 5  # disconnecting does not wait long for a NAS that is away
 
@@ -110,7 +112,7 @@ class RemoteClient:
         self.session = session or _session()
         self.session.headers[protocol.TOKEN_HEADER] = token
 
-    def _post(self, path: str, payload: dict[str, Any], timeout: float = TIMEOUT) -> Any:
+    def _post(self, path: str, payload: dict[str, Any], timeout=TIMEOUT) -> Any:
         import requests
 
         try:
@@ -124,11 +126,14 @@ class RemoteClient:
 
     def call(self, method: str, *args, **kwargs) -> Any:
         # A listing pre-check reads a whole author or playlist on the server: allow it minutes.
+        return self.call_within(CALL_TIMEOUT, method, *args, **kwargs)
+
+    def call_within(self, timeout, method: str, *args, **kwargs) -> Any:
         from ...i18n import current_language
 
         data = self._post("/call", {"method": method, "args": protocol.encode(list(args)),
                                     "kwargs": protocol.encode(kwargs), "language": current_language()},
-                          timeout=CALL_TIMEOUT)
+                          timeout=timeout)
         if isinstance(data, dict) and data.get("error"):
             raise RemoteError(str(data["error"]))
         return protocol.decode(data.get("result") if isinstance(data, dict) else None)
@@ -166,7 +171,7 @@ class _RemoteHistory:
 
     def __getattr__(self, name: str):
         if name in protocol.HISTORY_METHODS:
-            return functools.partial(self._client.call, "history." + name)
+            return functools.partial(self._client.call_within, LOOKUP_TIMEOUT, "history." + name)
         raise AttributeError(name)
 
 
@@ -199,7 +204,16 @@ class RemoteManager:
 
     def downloaded_media(self, video_id: str) -> str:
         """The server's copy of ``video_id`` as an address this device can play, '' when it has none."""
-        return self.client.absolute(self.client.call("downloaded_media", video_id) or "")
+        return self.client.absolute(self.client.call_within(LOOKUP_TIMEOUT, "downloaded_media", video_id) or "")
+
+    def download_states(self, video_ids: list[str]) -> dict[str, dict[str, str]]:
+        """``{id: {"status", "task"}}``: what the server downloaded or queued of these videos (api.download_states)."""
+        ids = list(dict.fromkeys(str(v).strip() for v in video_ids if str(v or "").strip()))
+        states: dict[str, dict[str, str]] = {}
+        for start in range(0, len(ids), protocol.STATES_LIMIT):
+            found = self.client.call_within(LOOKUP_TIMEOUT, "download_states", ids[start:start + protocol.STATES_LIMIT])
+            states.update(found if isinstance(found, dict) else {})
+        return states
 
     def media_link(self, path: str, *, download: bool = False) -> str:
         """A file the server downloaded, as an address ('' when the server does not know it)."""

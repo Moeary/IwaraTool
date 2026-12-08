@@ -92,7 +92,7 @@ class DetailModel:
         if self.kind != "video":
             return
         try:
-            self.state.local = await asyncio.to_thread(video_player.downloaded_copy, self.item_id, self.store.manager)
+            self.state.local = await asyncio.to_thread(video_player.downloaded_target, self.item_id, self.store.manager)
         except Exception:
             logger.debug("Looking for a downloaded copy failed", exc_info=True)
 
