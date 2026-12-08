@@ -12,7 +12,6 @@ Download the file for your system from [Releases](https://github.com/Moeary/Iwar
 | --- | --- | --- |
 | Windows 10 / 11 (64-bit) | `IwaraTool-Windows-AMD64-v<version>.zip` | Extract and run `IwaraTool.exe` |
 | macOS · Apple Silicon | `IwaraTool-macOS-AppleSilicon-ARM64-v<version>.zip` | Apple M-series chips |
-| macOS · Intel | `IwaraTool-macOS-Intel-x86_64-v<version>.zip` | Intel processors |
 | Linux · x86-64 (Ubuntu 24.04) | `IwaraTool-Linux-AMD64-v<version>.zip` | Install dependencies, extract and run `IwaraTool` |
 | Android | `IwaraTool-Android-arm64-v8a-v<version>.apk` (recommended) | Pick by processor, see below; allow "install unknown apps" when asked |
 | NAS / server (Docker) | `ghcr.io/moeary/iwaratool` | Use it in a browser, or as the download back end of the desktop and Android apps, see [NAS and Web](./web_en.md) |
@@ -20,7 +19,7 @@ Download the file for your system from [Releases](https://github.com/Moeary/Iwar
 
 ## macOS: install
 
-Open About This Mac in the Apple menu. Choose the Apple Silicon build if Chip shows an Apple M-series chip, or the Intel build if Processor shows Intel.
+The macOS build is for Apple Silicon (M-series chips) only. The last package for Intel Macs is v1.4.0; for later versions, [run from source](./reference_en.md#run--build-from-source).
 
 1. Double-click the downloaded `.zip` to extract `IwaraTool.app`.
 2. Drag `IwaraTool.app` into the Applications folder.

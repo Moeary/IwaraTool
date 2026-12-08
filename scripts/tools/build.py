@@ -32,8 +32,8 @@ Steps:
    Web: the static site of the WebAssembly page (``app/browser``), with
    hash routes so any static host can serve it, zipped as
    dist/IwaraTool-Web-<label>.zip.
-7. Zip it as dist/IwaraTool-<Platform>-<arch>-<label>.zip. macOS is built
-   separately on Apple Silicon and Intel. Android is built
+7. Zip it as dist/IwaraTool-<Platform>-<arch>-<label>.zip. Releases build
+   macOS on Apple Silicon only (an Intel Mac still builds its own x86_64 zip). Android is built
    twice: one APK per ABI (--split-per-abi) and a universal one, copied as
    dist/IwaraTool-Android-<arm64-v8a|armeabi-v7a|x86_64|universal>-<label>.apk.
 8. macOS: forget the build's own bundles in Launch Services (so Spotlight, Launchpad

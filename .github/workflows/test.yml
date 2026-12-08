@@ -21,8 +21,16 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch replaces a run still going.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+# A pull request from a branch of this repository was already tested by its push:
+# only pull requests from forks run again.
 jobs:
   test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -46,6 +54,7 @@ jobs:
   # The server image (Dockerfile): it builds, starts as PUID:PGID, answers its health check
   # and asks for the password.  Multi-arch images are built and pushed by build.yml on tags.
   docker:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -88,6 +97,7 @@ jobs:
 
   # The WebAssembly page must still build and start in its demo mode (headless Chrome).
   web:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

@@ -7,7 +7,7 @@ Details that most users never need. The README keeps only what helps you get sta
 ## Platform notes
 
 - **Windows**: download `IwaraTool-Windows-AMD64-<version>.zip` from [Releases](https://github.com/Moeary/IwaraTool/releases), extract it and run `IwaraTool.exe`. Data lives in `data/` beside the program, so extracting into the folder of an older version keeps its data. A tray icon and launch at login are available.
-- **macOS** has separate ZIPs for Apple Silicon and Intel. GitHub Actions builds and smoke-tests each ZIP on its matching architecture. Extract `IwaraTool.app` and drag it into Applications. See [Installation and First Steps](./install_en.md) for the first-launch prompt and proxy settings.
+- **macOS** has a ZIP for Apple Silicon, built and smoke-tested on an Apple Silicon runner (the last Intel ZIP is v1.4.0). Extract `IwaraTool.app` and drag it into Applications. See [Installation and First Steps](./install_en.md) for the first-launch prompt and proxy settings.
   - Data lives in `~/Library/Application Support/IwaraTool/`; downloads default to `~/Downloads/IwaraTool/`.
   - Update by replacing the `.app`; your data is kept.
 - **Android**: `IwaraTool-Android-<version>.apk`. Every release is signed with the same long-lived key, so a new APK installs over the old one as an update and keeps the data.

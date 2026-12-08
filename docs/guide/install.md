@@ -12,7 +12,6 @@
 | --- | --- | --- |
 | Windows 10 / 11（64 位） | `IwaraTool-Windows-AMD64-v<版本>.zip` | 解压后运行 `IwaraTool.exe` |
 | macOS · Apple Silicon | `IwaraTool-macOS-AppleSilicon-ARM64-v<版本>.zip` | 适用于 M 系列芯片 |
-| macOS · Intel | `IwaraTool-macOS-Intel-x86_64-v<版本>.zip` | 适用于 Intel 处理器 |
 | Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-AMD64-v<版本>.zip` | 安装依赖并解压后运行 `IwaraTool` |
 | Android | `IwaraTool-Android-arm64-v8a-v<版本>.apk`（推荐） | 按设备架构选择，见下文；安装时需允许“安装未知应用” |
 | NAS / 服务器（Docker） | `ghcr.io/moeary/iwaratool` | 在浏览器中使用，或作为桌面版 / 安卓版的下载后端，见 [NAS 与网页版](./web.md) |
@@ -20,7 +19,7 @@
 
 ## macOS：安装
 
-在苹果菜单的「关于本机」里确认机型。「芯片」显示 Apple M 系列时选 Apple Silicon 版，「处理器」显示 Intel 时选 Intel 版。
+macOS 版只提供 Apple Silicon（M 系列芯片）版本。Intel Mac 的最后一个安装包是 v1.4.0，之后的版本可以[从源码运行](./reference.md#从源码运行--构建)。
 
 1. 双击下载的 `.zip`，解压得到 `IwaraTool.app`。
 2. 把 `IwaraTool.app` 拖到“应用程序”文件夹。

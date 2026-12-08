@@ -12,7 +12,6 @@
 | --- | --- | --- |
 | Windows 10 / 11（64 ビット） | `IwaraTool-Windows-AMD64-v<バージョン>.zip` | 展開して `IwaraTool.exe` を実行 |
 | macOS · Apple シリコン | `IwaraTool-macOS-AppleSilicon-ARM64-v<バージョン>.zip` | Apple M シリーズ向け |
-| macOS · Intel | `IwaraTool-macOS-Intel-x86_64-v<バージョン>.zip` | Intel プロセッサー向け |
 | Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-AMD64-v<バージョン>.zip` | 依存パッケージをインストールし、展開して `IwaraTool` を実行 |
 | Android | `IwaraTool-Android-arm64-v8a-v<バージョン>.apk`（推奨） | 端末のアーキテクチャで選ぶ（下記参照）。インストール時に「不明なアプリのインストール」を許可 |
 | NAS / サーバー（Docker） | `ghcr.io/moeary/iwaratool` | ブラウザーで使用、またはデスクトップ版 / Android 版のダウンロード先。[NAS と Web 版](./web_ja.md) を参照 |
@@ -20,7 +19,7 @@
 
 ## macOS：インストール
 
-Apple メニューの「この Mac について」を開きます。「チップ」が Apple M シリーズなら Apple シリコン版、「プロセッサ」が Intel なら Intel 版を選んでください。
+macOS 版は Apple シリコン（M シリーズチップ）専用です。Intel Mac 向けの最後のパッケージは v1.4.0 で、それ以降は[ソースから実行](./reference_ja.md#ソースから実行--ビルド)できます。
 
 1. ダウンロードした `.zip` をダブルクリックして `IwaraTool.app` を取り出します。
 2. `IwaraTool.app` を「アプリケーション」フォルダへドラッグします。
