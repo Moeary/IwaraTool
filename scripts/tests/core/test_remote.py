@@ -299,6 +299,20 @@ class NasDownloadStateTests(unittest.TestCase):
         self.assertEqual(statuses_from_states(states, ["local1", "unknown"]),
                          {"local1": SearchDownloadStatus.DOWNLOADED, "unknown": SearchDownloadStatus.NOT_DOWNLOADED})
 
+    def test_an_older_server_answers_from_its_records(self):
+        from app.core.remote.client import NotAvailable, RemoteManager
+
+        client = mock.Mock()
+
+        def call_within(_timeout, method, *args):
+            if method == "download_states":
+                raise NotAvailable("download_states is not available")
+            return {"nasdone": {"video_id": "nasdone"}}
+
+        client.call_within.side_effect = call_within
+        self.assertEqual(RemoteManager(client).download_states(["nasdone", "other"]),
+                         {"nasdone": {"status": "downloaded", "task": ""}})
+
     def test_playing_a_downloaded_copy_uses_the_nas_copy_while_connected(self):
         from app.core.playback import video_player
 
