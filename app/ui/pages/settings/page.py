@@ -148,7 +148,8 @@ def SettingsPage(destination: str, path: str):
             found = (SearchResults(query, view.body_width(layout.MAX_WIDTH_FORM), key="settings-results") if searching
                      else GroupList("", pick))
             return PageFrame(title=routes.label(routes.SETTINGS), max_width=layout.MAX_WIDTH_FORM,
-                             body=ft.Column(expand=True, spacing=Space.MD, controls=[
+                             body=ft.Column(expand=True, spacing=Space.MD,
+                                            horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=[
                                  search_field(query, set_query), ft.Container(expand=True, content=found)]))
         return PageFrame(title=asked.title, body=GroupCards(asked.key, view.body_width(layout.MAX_WIDTH_FORM),
                                                             key=f"cards:{asked.key}"), max_width=layout.MAX_WIDTH_FORM)
