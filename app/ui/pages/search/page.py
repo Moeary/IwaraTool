@@ -16,6 +16,7 @@ from ....presentation.search.download_status import SearchDownloadStatus
 from ....presentation.search.history_entries import search_history_label
 from ... import layout, routes
 from ...components.download_sheet import open_download_sheet
+from ...components.field_clear import clear_suffix
 from ...components.filter_sheet import open_filter_sheet
 from ...components.cover_size import PerRowMenu
 from ...components.page_frame import PageFrame
@@ -181,11 +182,7 @@ def QueryBar():
         expand=True,
         on_change=lambda e: store.set_keyword(e.control.value or ""),
         on_submit=submit,
-        # Compact, so the field keeps its height when the clear button appears (a full 48 px button grew it).
-        suffix=ft.IconButton(icon=AppIcon.CLEAR, icon_size=Size.ICON, tooltip=tr("Clear", "清除", "クリア"),
-                             padding=0, visual_density=ft.VisualDensity.COMPACT,
-                             size_constraints=ft.BoxConstraints(max_width=Size.AVATAR_SM, max_height=Size.AVATAR_SM),
-                             on_click=lambda _e: store.set_keyword("")) if state.keyword else None,
+        suffix=clear_suffix(lambda _e: store.set_keyword("")) if state.keyword else None,
     )
     # By paging state, not visible cards: filters may hide a whole page while more pages follow.
     paged = (not compact and state.searched
