@@ -54,6 +54,7 @@ docker run -d --name iwaratool --restart unless-stopped -p 8550:8550 \
 | `IWARATOOL_WEB_NO_AUTH` | `0` | `1` でパスワードなし。独自の認証プロキシ（Authelia など）の背後でのみ使用 |
 | `IWARATOOL_WEB_HOST` / `IWARATOOL_WEB_PORT` | `0.0.0.0` / `8550`（イメージ内） | 待ち受けアドレスとポート |
 | `IWARATOOL_WEB_ROOTS` | — | フォルダー選択に追加するフォルダー（`:` 区切り） |
+| `IWARATOOL_WEB_NAME` | `IwaraTool-<コンテナ ID>` | 接続したアプリに表示されるサーバー名。コンテナ外ではホスト名 |
 | `PUID` / `PGID` / `UMASK` | `1000` / `1000` / `022` | 実行ユーザー・グループと新規ファイルの権限 |
 | `TZ` | — | タイムゾーン（ログやファイル名の日付） |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | `X-Forwarded-*` を信頼するリバースプロキシ |

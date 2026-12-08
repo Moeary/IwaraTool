@@ -88,6 +88,26 @@ class ConnectionTests(unittest.TestCase):
             finally:
                 connection._state["loaded"] = False
 
+    def test_a_renamed_server_shows_its_new_name(self):
+        from app.core.remote import connection
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"IWARATOOL_DATA_DIR": folder}), \
+                mock.patch.object(connection, "pair", return_value={"token": "tok", "version": "1.4.0",
+                                                                    "name": "IwaraTool-15b712bd2567"}), \
+                mock.patch("app.core.remote.connection.RemoteClient.info",
+                           return_value={"version": "1.4.1", "name": "Home NAS"}):
+            connection._state["loaded"] = False
+            try:
+                connection.connect("nas:8550", "pw", "phone")
+                manager = connection.active()
+                found = connection.refresh_info()
+                self.assertEqual((found.name, found.version, found.token), ("Home NAS", "1.4.1", "tok"))
+                self.assertIs(connection.active(), manager)
+                connection._state["loaded"] = False
+                self.assertEqual(connection.backend().name, "Home NAS")
+            finally:
+                connection._state["loaded"] = False
+
 
 class LibraryImportTests(unittest.TestCase):
     def setUp(self):

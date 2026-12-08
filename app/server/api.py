@@ -15,7 +15,6 @@ Everything but ``pair`` needs the token or a signed-in browser (``auth.AuthMiddl
 from __future__ import annotations
 
 import asyncio
-import platform
 from pathlib import Path
 from typing import Any
 
@@ -127,7 +126,9 @@ def dispatch(method: str, args: list, kwargs: dict, language: str = "") -> Any:
 
 
 def _server_name() -> str:
-    return (platform.node() or "").split(".")[0] or "IwaraTool"
+    from .settings import server_name
+
+    return server_name()
 
 
 def routes(authenticator, throttle) -> list[Route]:

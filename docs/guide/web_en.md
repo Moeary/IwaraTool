@@ -54,6 +54,7 @@ The server has no "Open folder", external player or window features. To get a fi
 | `IWARATOOL_WEB_NO_AUTH` | `0` | `1` = no password; use only behind your own sign-in proxy (Authelia…) |
 | `IWARATOOL_WEB_HOST` / `IWARATOOL_WEB_PORT` | `0.0.0.0` / `8550` (in the image) | address and port |
 | `IWARATOOL_WEB_ROOTS` | — | extra folders for the folder picker, `:` separated |
+| `IWARATOOL_WEB_NAME` | `IwaraTool-<container ID>` | the server name connected apps show; the host name outside a container |
 | `PUID` / `PGID` / `UMASK` | `1000` / `1000` / `022` | user, group and new-file mode |
 | `TZ` | — | time zone for logs and dates in file names |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | reverse proxies whose `X-Forwarded-*` headers are trusted |

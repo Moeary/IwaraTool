@@ -504,7 +504,21 @@ def NasCard():
     password, set_password = ft.use_state("")
     busy, set_busy = ft.use_state(False)
     error, set_error = ft.use_state("")
+    _shown_name, set_shown_name = ft.use_state("")
     backend = nas.backend()
+
+    async def refresh_name() -> None:
+        # Renamed on the NAS (IWARATOOL_WEB_NAME) since pairing: show the name it gives now.
+        if nas.backend() is None:
+            return
+        try:
+            found = await asyncio.to_thread(nas.refresh_info)
+        except RemoteError:
+            return
+        if found is not None:
+            set_shown_name(found.name)
+
+    ft.use_effect(lambda: page.run_task(refresh_name), [shell.state.nas])
 
     async def connect(_e=None) -> None:
         if not url.strip() or busy:

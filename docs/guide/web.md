@@ -54,6 +54,7 @@ docker run -d --name iwaratool --restart unless-stopped -p 8550:8550 \
 | `IWARATOOL_WEB_NO_AUTH` | `0` | `1` = 不要密码；只在前面有自己的登录代理（Authelia 等）时使用 |
 | `IWARATOOL_WEB_HOST` / `IWARATOOL_WEB_PORT` | `0.0.0.0` / `8550`（镜像内） | 监听地址与端口 |
 | `IWARATOOL_WEB_ROOTS` | — | 文件夹选择器额外列出的目录，`:` 分隔 |
+| `IWARATOOL_WEB_NAME` | `IwaraTool-<容器 ID>` | 客户端连上 NAS 后显示的服务器名称；不在容器里时默认为主机名 |
 | `PUID` / `PGID` / `UMASK` | `1000` / `1000` / `022` | 运行身份与新文件权限 |
 | `TZ` | — | 时区，影响日志与文件名中的日期 |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | 信任哪些反向代理的 `X-Forwarded-*` 头 |
