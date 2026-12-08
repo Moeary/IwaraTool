@@ -140,7 +140,7 @@ def follow_program(*, home: Path | None = None, platform: str = sys.platform,
     """Point an existing entry at this program; True when it was rewritten.
 
     A packaged app calls this at start: an entry left by v1.2 (its own
-    ``IwaraTool-Windows-AMD64-<version>.exe``) or by a copy that has moved
+    ``IwaraTool-Windows-amd64-<version>.exe``) or by a copy that has moved
     would otherwise start another program, or none, at login.
     """
     if not is_supported(platform):

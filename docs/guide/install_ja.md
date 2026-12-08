@@ -10,9 +10,9 @@
 
 | システム | ファイル | 備考 |
 | --- | --- | --- |
-| Windows 10 / 11（64 ビット） | `IwaraTool-Windows-AMD64-v<バージョン>.zip` | 展開して `IwaraTool.exe` を実行 |
-| macOS · Apple シリコン | `IwaraTool-macOS-AppleSilicon-ARM64-v<バージョン>.zip` | Apple M シリーズ向け |
-| Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-AMD64-v<バージョン>.zip` | 依存パッケージをインストールし、展開して `IwaraTool` を実行 |
+| Windows 10 / 11（64 ビット） | `IwaraTool-Windows-amd64-v<バージョン>.zip` | 展開して `IwaraTool.exe` を実行 |
+| macOS · Apple シリコン | `IwaraTool-macOS-arm64-v<バージョン>.zip` | Apple M シリーズ向け |
+| Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-amd64-v<バージョン>.zip` | 依存パッケージをインストールし、展開して `IwaraTool` を実行 |
 | Android | `IwaraTool-Android-arm64-v8a-v<バージョン>.apk`（推奨） | 端末のアーキテクチャで選ぶ（下記参照）。インストール時に「不明なアプリのインストール」を許可 |
 | NAS / サーバー（Docker） | `ghcr.io/moeary/iwaratool` | ブラウザーで使用、またはデスクトップ版 / Android 版のダウンロード先。[NAS と Web 版](./web_ja.md) を参照 |
 | 任意のブラウザー（WebAssembly） | `IwaraTool-Web-v<バージョン>.zip` | デモページ。HTTPS ドメインのある NAS に接続可能。[NAS と Web 版](./web_ja.md) を参照 |
@@ -55,7 +55,7 @@ Android 版はプロセッサーの種類ごとに小さな APK を用意して�
 
 - `arm64-v8a`：近年のほぼすべてのスマートフォン・タブレット。**まずはこれ**；
 - `armeabi-v7a`：古い 32 ビット ARM 端末；
-- `x86_64`：エミュレーターや一部の Chromebook；
+- `amd64`（x86_64）：エミュレーターや一部の Chromebook；
 - `universal`：すべてを含む大きなファイル。分からないときに。
 
 アプリ内で新しいバージョンが見つかると、この端末向けの APK を直接ダウンロードします。`.apk` のインストール時に「不明なアプリのインストール」を許可してください。すべてのリリースが同じ署名を持つため、新しい `.apk` をそのままインストールすれば上書き更新され、データも残ります。

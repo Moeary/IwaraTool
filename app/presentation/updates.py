@@ -37,9 +37,12 @@ def apk_for(apks: dict, abis: list[str]) -> str:
     """The release APK for a device that runs ``abis`` (best first), else the universal one."""
     names = {str(name): str(url) for name, url in (apks or {}).items() if url}
     for abi in abis or []:
-        for name, url in names.items():
-            if f"-{abi}-" in name:
-                return url
+        # x86_64 builds are named amd64 since v1.4.1 (scripts/tools/build.py), x86_64 before.
+        labels = (abi, "amd64") if abi == "x86_64" else (abi,)
+        for label in labels:
+            for name, url in names.items():
+                if f"-{label}-" in name:
+                    return url
     return next((url for name, url in names.items() if "-universal-" in name), "")
 
 
