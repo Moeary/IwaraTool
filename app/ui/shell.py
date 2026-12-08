@@ -475,11 +475,13 @@ class Shell:
         await self.refresh_badges()
         await self.reread_download_marks()
 
-    async def reread_download_marks(self) -> None:
+    async def reread_download_marks(self, *, everywhere: bool = True) -> None:
         """What is downloaded or queued, read again where pages mark it (search results, subscriptions):
-        from the NAS while connected, from this device otherwise."""
+        from the NAS while connected, from this device otherwise.  ``everywhere=False`` (a NAS download
+        finished) leaves subscriptions alone unless they show: their pages read them again when opened."""
         await self.search.refresh_statuses()
-        if self.subscriptions.state.loaded:
+        shown = everywhere or self.state.destination == routes.SUBSCRIPTIONS
+        if shown and self.subscriptions.state.loaded:
             await self.subscriptions.load()
             await self.subscriptions.reload_items()
 
@@ -507,7 +509,7 @@ class Shell:
             done = {task_id for task_id, item in self.tasks.items.items() if item.task.status == TaskStatus.COMPLETED}
             if self._remote_done is not None and done - self._remote_done:
                 self.library.request_reload()
-                self.page.run_task(self.reread_download_marks)
+                self.page.run_task(self.reread_download_marks, everywhere=False)
             self._remote_done = done
             busy = active or self.state.destination == routes.DOWNLOADS
             await asyncio.sleep(2 if busy else 10)
