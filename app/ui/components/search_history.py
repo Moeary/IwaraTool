@@ -18,10 +18,6 @@ from .search_presets import edit_preset, save_label
 from .search_rows import entry_title, search_dialog, search_row
 
 
-def management_label() -> str:
-    return tr("Manage search history", "管理搜索记录", "検索履歴の管理")
-
-
 def show_results(shell, entry) -> None:
     from .. import routes
 

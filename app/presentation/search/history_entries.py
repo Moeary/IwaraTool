@@ -179,6 +179,12 @@ def without_searches(history: list[dict[str, str]], site: str, entry: dict[str, 
     return [row for row in history if history_site(row) != site or (key is not None and query_key(row) != key)]
 
 
+def management_label() -> str:
+    from ...i18n import tr
+
+    return tr("Manage search history", "管理搜索记录", "検索履歴の管理")
+
+
 def search_history_label(entry: dict[str, str]) -> str:
     from .options import scope_items, sort_choices, source_label
 

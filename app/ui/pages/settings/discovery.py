@@ -9,10 +9,12 @@ from ....config import app_config
 from ....core import hanime1
 from ....core.rules import rule_store
 from ....i18n import tr
+from ....presentation.search.history_entries import management_label
+from ....presentation.search.presets import quick_label, saved_label
 from ....presentation.settings import values as sv
 from ....presentation.settings.texts import stext
-from ...components.quick_search import open_quick_search, quick_label
-from ...components.search_history import management_label, open_history
+from ...components.quick_search import open_quick_search
+from ...components.search_history import open_history
 from ...icons import AppIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
@@ -64,7 +66,7 @@ def SearchHistoryCard():
                "履歴はサイト別に表示され、上限は全サイト共通です。履歴を消去したり上限を下げたりしても、保存した検索は残ります。") if history.persistent else
             tr("Saved searches and history are kept by site for this session only.",
                "常用搜索和历史记录按站点分开，仅在本次会话中保留。", "保存した検索と履歴はサイト別に、このセッションでのみ保持されます。"))
-    return card(page, stext("search_history"), [
+    return card(page, f"{saved_label()} · {stext('search_history')}", [
         row(page, stext("remembered_searches"), number_field(
             history.limit, lambda t: page.run_task(resize, t), suffix=stext("items_1_100"),
             width=160, key=f"hist:{tick}"), compact=is_compact(shell)),

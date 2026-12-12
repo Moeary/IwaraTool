@@ -51,8 +51,8 @@ def groups() -> tuple[Group, ...]:
                  "保存先・データフォルダー・キャッシュ・バックアップとログ"),
               ("download_dir", "data_paths", "home_cache", "maintenance")),
         Group("search", tr("Search", "搜索", "検索"),
-              tr("Search engine, history, limits and the tag dictionary", "搜索方式、历史、数量上限与标签词典",
-                 "検索方式・履歴・上限・タグ辞書"),
+              tr("Search engine, quick search, history, limits and tags", "搜索方式、快捷搜索、历史、数量上限与标签词典",
+                 "検索方式・クイック検索・履歴・上限・タグ辞書"),
               ("search_engine", "search_history", "search_limit", "search_bridge")),
         Group("subscriptions", tr("Subscriptions", "订阅", "購読"),
               tr("Automatic refresh and subscribe prompts", "自动刷新与订阅提示", "自動更新と購読の確認"),
@@ -87,6 +87,8 @@ def shared_cards(group: Group) -> tuple[str, ...]:
 
 def card_titles(*, hanime: bool = False) -> dict[str, tuple[str, ...]]:
     """The titles each card of the new page shows (a merged card: each part's), for the settings search."""
+    from ..search.history_entries import management_label
+    from ..search.presets import quick_label, saved_label
     from .texts import stext
 
     about, feedback = about_texts(), feedback_texts()
@@ -111,7 +113,7 @@ def card_titles(*, hanime: bool = False) -> dict[str, tuple[str, ...]]:
         "home_cache": (stext("home_cache"),),
         "maintenance": (stext("backup_logs"),),
         "search_engine": (stext("search_engine"),),
-        "search_history": (stext("search_history"),),
+        "search_history": (stext("search_history"), quick_label(), saved_label(), management_label()),
         "search_limit": (stext("search_download_limit"),),
         "search_bridge": (stext("oreno3d_iwara_search_loading"),),
         "subscription_automation": (stext("subscription_automation"),),
@@ -178,7 +180,7 @@ def _hanime_group(group: Group) -> Group:
                       "Hanime1 登录与共用代理", "Hanime1 ログイン・共通プロキシ"),
         "browsing": tr("Site, Hanime1 home rows and playback", "站点、Hanime1 首页栏目与播放",
                        "サイト・Hanime1 ホームの行・再生"),
-        "search": tr("Search history and limits", "搜索历史与数量上限", "検索履歴と件数制限"),
+        "search": tr("Quick search, history and limits", "快捷搜索、搜索历史与数量上限", "クイック検索・履歴・件数制限"),
         "system": tr("Window, startup, FFmpeg and cover loading", "窗口与启动、FFmpeg 和封面加载",
                      "ウィンドウ・起動・FFmpeg・カバー読み込み"),
     }

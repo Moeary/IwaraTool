@@ -7,25 +7,21 @@ from ...core import providers
 from ...i18n import tr
 from ...presentation import shortcuts
 from ...presentation.clipboard_links import browse_link
-from ...presentation.search.history_entries import query_entry, query_key, search_history_label
+from ...presentation.search.history_entries import management_label, query_entry, query_key, search_history_label
 from ...presentation.search.options import source_label
-from ...presentation.search.presets import SearchChoices, SearchPreset, savable_entry
+from ...presentation.search.presets import SearchChoices, SearchPreset, quick_label, savable_entry, saved_label
 from .. import layout, routes
 from ..icons import AppIcon
 from ..services.dialogs import dialog_open
 from ..theme import palette_for, text_style
 from ..tokens import TYPE
 from .field_clear import clear_suffix
-from .search_history import management_label, open_history, show_results
+from .search_history import open_history, show_results
 from .search_rows import QuickResults, entry_title, search_dialog, search_row
 from .search_presets import edit_preset, remove_preset, rename_label, save_label, update_label
 
 
 RECENT_PREVIEW = 6
-
-
-def quick_label() -> str:
-    return tr("Quick search", "快捷搜索", "クイック検索")
 
 
 def quick_search_button(shell) -> ft.Control:
@@ -233,7 +229,7 @@ class _QuickSearch:
                                                   lambda _e: self.edit(self.current), key="save-current",
                                                   icon=AppIcon.SAVE_SEARCH))
         if named:
-            self.results.section(tr("Saved searches", "常用搜索", "保存した検索"))
+            self.results.section(saved_label())
         for item, label in named:
             self.results.add(item.name, label, AppIcon.SAVED_SEARCH,
                              lambda _e, item=item: self.run(item.entry, saved=item), [self.menu(item)])

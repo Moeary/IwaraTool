@@ -8,7 +8,7 @@ On macOS, runtime data lives in `~/Library/Application Support/IwaraTool/`; `dat
 
 | Path | Purpose |
 | --- | --- |
-| `data/config.ini` | Token, interface, search history, concurrency and download settings |
+| `data/config.ini` | Token, interface, search history, saved searches, concurrency and download settings |
 | `data/tasks.json` | Recoverable queued, running, failed, and cancelled task state |
 | `data/history.db` | Download history, subscriptions and refresh state. The development build also stores local saves and follows by site here. |
 | `data/playback_positions.json` | Up to 300 recent playback positions. The player skips the first 10 seconds and the last 15 seconds when saving positions. |

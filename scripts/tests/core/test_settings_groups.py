@@ -24,6 +24,19 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(groups.visible(desktop=True)[-1].key, "about")
 
 
+    def test_saved_search_and_quick_search_names_find_the_shared_card_for_both_sites(self):
+        from app.i18n import pinned_language
+
+        queries = {"en": ("Saved searches", "Quick search"), "zh": ("常用搜索", "快捷搜索", "搜索记录"),
+                   "ja": ("保存した検索", "クイック検索")}
+        for lang, terms in queries.items():
+            with pinned_language(lang):
+                for hanime in (False, True):
+                    group = groups.find("search", desktop=False, hanime=hanime)
+                    shown = [(group, card) for card in group.cards]
+                    for query in terms:
+                        self.assertEqual(groups.search(query, shown, hanime=hanime), [(group, "search_history")])
+
     def test_every_card_can_be_found_by_its_title(self):
         from app.i18n import pinned_language
 

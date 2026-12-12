@@ -36,6 +36,14 @@ class SearchPreset:
         return variant, ""
 
 
+def quick_label() -> str:
+    return tr("Quick search", "快捷搜索", "クイック検索")
+
+
+def saved_label() -> str:
+    return tr("Saved searches", "常用搜索", "保存した検索")
+
+
 def clean_name(value: object) -> str:
     name = value.strip() if isinstance(value, str) else ""
     return name if len(name) <= NAME_LIMIT and all(c.isprintable() or c in "\u3000\u200d" for c in name) else ""
