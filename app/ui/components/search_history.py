@@ -56,7 +56,7 @@ def show_results(shell, entry) -> None:
     shell.open(routes.route(routes.SEARCH))
 
 
-def open_history(shell) -> None:
+def open_history(shell, *, term: str = "") -> None:
     store, page = shell.search, shell.page
     site = shell.state.browse_site
     palette = palette_for(page)
@@ -66,7 +66,7 @@ def open_history(shell) -> None:
         return
     rows = ft.ListView(expand=True, spacing=Space.XS)
     field = ft.TextField(
-        key="history-filter", dense=True, prefix_icon=AppIcon.SEARCH, visible=count > 8,
+        key="history-filter", value=term, dense=True, prefix_icon=AppIcon.SEARCH, visible=bool(term) or count > 8,
         hint_text=tr("Filter searches", "筛选搜索记录", "履歴を絞り込む"), on_change=lambda _e: refresh())
     busy = False
 
@@ -144,7 +144,7 @@ def open_history(shell) -> None:
         title=ft.Text(f"{title} · {site.label}", style=text_style(TYPE.section_title_compact)),
         inset_padding=Space.MD, content_padding=ft.Padding.symmetric(horizontal=Space.MD, vertical=Space.SM),
         content=ft.Container(
-            width=Size.DIALOG_MAX_WIDTH, height=max(72, min(480, view.usable_height - 208, count * 66 + 12)),
+            width=Size.DIALOG_MAX_WIDTH, height=max(72, min(480, view.usable_height - 208, count * 66 + (68 if field.visible else 12))),
             content=ft.Column(spacing=Space.SM, controls=[field, rows])),
         actions=[
             ft.TextButton(content=tr("Clear this site", "清空本站记录", "このサイトの履歴を消去"),

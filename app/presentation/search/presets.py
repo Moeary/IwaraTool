@@ -101,3 +101,24 @@ def name_issue(name: str, items: tuple[SearchPreset, ...], previous: SearchPrese
         return tr("This site already has a search with that name.", "本站已有同名搜索，请换个名称。",
                   "このサイトではすでにその名前を使っています。")
     return ""
+
+
+class SearchChoices:
+    """Index this dialog's labels once. Never keep query text in a process-wide cache."""
+
+    def __init__(self, saved: tuple[SearchPreset, ...], recent: list[dict[str, str]]):
+        self.keys = {query_key(item.entry) for item in saved}
+        self.saved = [(item, search_history_label(item.entry)) for item in saved]
+        self.recent = [(entry, search_history_label(entry)) for entry in recent if query_key(entry) not in self.keys]
+
+    def named(self, text: str) -> list[tuple[SearchPreset, str]]:
+        names = [(item, label) for item, label in self.saved if matches(item.entry, label, text, item.name)]
+        if text:
+            key = text.casefold()
+            names.sort(key=lambda pair: pair[0].name.casefold() != key)
+        return names
+
+    def history(self, text: str) -> list[tuple[dict[str, str], str]]:
+        if not text:
+            return self.recent
+        return [(entry, label) for entry, label in self.recent if matches(entry, label, text)]

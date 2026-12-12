@@ -252,3 +252,19 @@ class QuickSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((saved.name, saved.entry.get("genre")), ("Wave", "MMD"))
         self.assertNotIn("tracking", str(saved.entry))
         self.assertFalse(self.tasks)
+
+    async def test_preview_searches_beyond_the_first_six_and_keeps_the_filter_in_the_manager(self):
+        from app.ui.components.quick_search import RECENT_PREVIEW
+
+        self.store.state.history = [dict(self.entry, keyword=f"Air {n}") for n in range(100)]
+        _, listener, rows = self.popup()
+        self.assertEqual(sum(isinstance(c, ft.Row) for c in rows.controls), RECENT_PREVIEW)
+        self.type_text(listener.content, "air 99")
+        self.assertIn("Air 99", rows.controls[-1].controls[0].tooltip)
+        self.type_text(listener.content, "air 9")
+        rows.controls[-1].on_click(None)
+        field, matches = self.dialogs[-1].content.content.controls
+        self.assertTrue(field.visible)
+        self.assertEqual(field.value, "air 9")
+        self.assertEqual(len(matches.controls), 19)
+        self.assertFalse(self.tasks)

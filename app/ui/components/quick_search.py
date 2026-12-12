@@ -7,9 +7,9 @@ from ...core import providers
 from ...i18n import tr
 from ...presentation import shortcuts
 from ...presentation.clipboard_links import browse_link
-from ...presentation.search.history_entries import query_key, search_history_label
+from ...presentation.search.history_entries import query_entry, query_key, search_history_label
 from ...presentation.search.options import source_label
-from ...presentation.search.presets import SearchPreset, matches, savable_entry
+from ...presentation.search.presets import SearchChoices, SearchPreset, savable_entry
 from .. import routes
 from ..icons import AppIcon
 from ..services.dialogs import dialog_open
@@ -18,6 +18,9 @@ from ..tokens import TYPE, Size, Space
 from .field_clear import clear_suffix
 from .search_history import entry_title, management_label, open_history, search_row, show_results
 from .search_presets import edit_preset, remove_preset, rename_label, save_label, update_label
+
+
+RECENT_PREVIEW = 6
 
 
 def quick_label() -> str:
@@ -47,14 +50,17 @@ class _QuickSearch:
         self.store, self.page = shell.search, shell.page
         self.site, self.view = shell.state.browse_site, shell.state.layout
         self.palette = palette_for(self.page)
-        self.current = self.store.current_query() if shell.state.path == routes.route(routes.SEARCH) else None
+        self.on_search = shell.state.path == routes.route(routes.SEARCH)
+        self.current = self.store.current_query() if self.on_search else None
+        self.reload_entries()
         self.field = ft.TextField(
             key="quick-query", dense=True, autofocus=self.view.is_desktop,
             hint_text=tr("Keyword, link or saved name", "关键词、链接或常用搜索名", "キーワード、リンク、保存名"),
             prefix_icon=AppIcon.SEARCH, text_input_action=ft.TextInputAction.SEARCH,
-            on_change=lambda _e: self.refresh(), on_submit=self.submit,
+            on_change=lambda _e: self.render(), on_submit=self.submit,
         )
         self.rows = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=Space.XS)
+        self.choices = []
         self.dialog = ft.AlertDialog(
             key="quick-search-dialog", inset_padding=Space.MD, content_padding=Space.MD,
             content=ft.Container(width=Size.DIALOG_MAX_WIDTH, height=min(510, max(144, self.view.usable_height - 72)),
@@ -63,8 +69,17 @@ class _QuickSearch:
                                      self.rows])),
         )
 
+    def reload_entries(self):
+        self.entries = SearchChoices(self.store.saved_queries(), self.store.recent())
+        self.can_save = self.current is not None and query_key(self.current) not in self.entries.keys
+
+    def refresh(self):
+        if self.active():
+            self.reload_entries()
+            self.render()
+
     def show(self):
-        self.refresh()
+        self.render()
         self.page.show_dialog(self.dialog)
 
     def header(self):
@@ -87,7 +102,7 @@ class _QuickSearch:
     def manage(self, _e):
         if self.active():
             self.close()
-            open_history(self.shell)
+            open_history(self.shell, term=(self.field.value or "").strip())
 
     def edit(self, entry, previous=None):
         if self.active() and (not previous or previous in self.store.saved_queries()):
@@ -119,7 +134,7 @@ class _QuickSearch:
 
     def clear(self, _e):
         self.field.value = ""
-        self.refresh()
+        self.render()
 
     def submit(self, _e):
         if self.active() and self.choices:
@@ -128,10 +143,15 @@ class _QuickSearch:
     async def move(self, event):
         if not self.active() or not self.choices or event.key not in ("Arrow Up", "Arrow Down"):
             return
-        self.choices[self.index].controls[0].bgcolor = None
+        previous = self.choices[self.index]
+        previous.controls[0].bgcolor = None
+        if previous.controls[-1].key == "enter-hint":
+            previous.controls[-1].visible = False
         self.index = (self.index + (1 if event.key == "Arrow Down" else -1)) % len(self.choices)
         selected = self.choices[self.index]
         selected.controls[0].bgcolor = self.palette.primary_container
+        if selected.controls[-1].key == "enter-hint":
+            selected.controls[-1].visible = True
         self.rows.update()
         await self.rows.scroll_to(scroll_key=selected.key)
 
@@ -148,31 +168,38 @@ class _QuickSearch:
     def typed_action(self, text):
         entry = {"keyword": text, "source": self.store.state.source, "scope": "videos", "sort": "date"}
         if link := browse_link(text):
-            name = providers.BROWSE_SITES[link.site].label
+            target = providers.BROWSE_SITES[link.site]
+            name, detail = target.label, link.url
+            if filters := link.filters:
+                details = query_entry(link.site, filters.keyword, target.provider, "videos",
+                                      filters.sort, filters.genre, filters.hanime)
+                detail = search_history_label(details)
+
+            def follow(_e):
+                if self.active():
+                    self.close()
+                    self.shell.open_link(link)
+
             title = tr(f"Open on {name}", f"在 {name} 打开", f"{name} で開く")
-            self.choice(title, link.url or search_history_label(savable_entry(link.site, {
-                **entry, "source": providers.BROWSE_SITES[link.site].provider}) or entry),
-                AppIcon.LINK, lambda _e: self.run(entry))
+            self.choice(title, detail, AppIcon.LINK, follow)
         elif "://" in text:
             self.rows.controls.append(ft.Text(tr(
                 "Enter a supported link or a keyword.", "请输入支持的链接或关键词。", "対応するリンクかキーワードを入力してください。")))
         else:
             source = source_label(entry["source"], short=True)
             title = tr(f"Search videos for “{text}”", f"搜索视频「{text}」", f"「{text}」の動画を検索")
-            hint = [ft.Icon(AppIcon.ENTER, size=Size.ICON_SM)] if not self.choices and self.view.is_desktop else []
+            hint = [ft.Icon(AppIcon.ENTER, size=Size.ICON_SM, key="enter-hint")] if not self.choices and self.view.is_desktop else []
             self.choice(title, source, AppIcon.SEARCH, lambda _e: self.run(entry), hint)
 
-    def refresh(self):
+    def render(self):
         if self.store.site_key != self.site.key:
             self.close()
             return
         text = (self.field.value or "").strip()
         self.field.suffix = clear_suffix(self.clear) if self.field.value else None
         self.index, self.choices, self.rows.controls = 0, [], []
-        saved = self.store.saved_queries()
-        keys = {query_key(item.entry) for item in saved}
-        self.can_save = self.current and query_key(self.current) not in keys
-        exact = next((s for s in saved if s.name.casefold() == text.casefold()), None)
+        named = self.entries.named(text)
+        exact = named and named[0][0].name.casefold() == text.casefold()
         if text and not exact:
             self.typed_action(text)
         elif not text and self.can_save:
@@ -180,36 +207,45 @@ class _QuickSearch:
             self.rows.controls.append(search_row(self.palette, title, search_history_label(self.current),
                                                   lambda _e: self.edit(self.current), key="save-current",
                                                   icon=AppIcon.SAVE_SEARCH))
-        first = True
-        for item in sorted(saved, key=lambda s: s != exact):
-            label = search_history_label(item.entry)
-            if matches(item.entry, label, text, item.name):
-                if first:
-                    self.section(tr("Saved searches", "常用搜索", "保存した検索"))
-                    first = False
-                self.choice(item.name, label, AppIcon.SAVED_SEARCH,
-                            lambda _e, item=item: self.run(item.entry, saved=item), [self.menu(item)])
+        if named:
+            self.section(tr("Saved searches", "常用搜索", "保存した検索"))
+        for item, label in named:
+            self.choice(item.name, label, AppIcon.SAVED_SEARCH,
+                        lambda _e, item=item: self.run(item.entry, saved=item), [self.menu(item)])
         if exact:
             self.typed_action(text)
-        first = True
-        for entry in self.store.recent():
-            if query_key(entry) in keys:
-                continue
-            label = search_history_label(entry)
-            if not matches(entry, label, text):
-                continue
-            if first:
-                self.section(tr("Recent searches", "最近搜索", "最近の検索"))
-                first = False
-            clean = savable_entry(self.site.key, entry)
-            save = ft.IconButton(icon=AppIcon.SAVE_SEARCH, tooltip=save_label(),
-                                 on_click=lambda _e, clean=clean: self.edit(clean))
-            self.choice(entry_title(entry, label), label, AppIcon.HISTORY,
-                        lambda _e, entry=entry: self.run(entry, recent=True), [save] if clean else [])
+        self.recent_rows(text)
         if not text and not self.choices:
             self.rows.controls.append(ft.Text(tr(
                 "Save a search here to reuse its filters.", "在这里保存搜索，下次可直接使用同一组条件。",
                 "検索を保存すると次回も同じ条件で検索できます。"),
                 style=text_style(TYPE.meta, color=self.palette.on_surface_variant)))
+            if not self.on_search:
+                self.rows.controls.append(ft.TextButton(icon=AppIcon.TUNE, content=tr(
+                    "Choose search filters", "去搜索页选条件", "検索ページで条件を選択"), on_click=self.open_filters))
         if self.dialog.open:
             self.dialog.update()
+
+    def open_filters(self, _e):
+        if self.active():
+            self.close()
+            self.store.set_options_open(True)
+            self.shell.open(routes.route(routes.SEARCH))
+
+    def recent_rows(self, text):
+        recent = self.entries.history(text)
+        if not recent:
+            return
+        self.section(tr("Recent searches", "最近搜索", "最近の検索"))
+        for entry, label in recent[:RECENT_PREVIEW]:
+            clean = savable_entry(self.site.key, entry)
+            actions = []
+            if clean and (text or clean != self.current):
+                actions.append(ft.IconButton(icon=AppIcon.SAVE_SEARCH, tooltip=save_label(),
+                                             on_click=lambda _e, clean=clean: self.edit(clean)))
+            self.choice(entry_title(entry, label), label, AppIcon.HISTORY,
+                        lambda _e, entry=entry: self.run(entry, recent=True), actions)
+        if len(recent) > RECENT_PREVIEW:
+            self.rows.controls.append(ft.TextButton(
+                icon=AppIcon.HISTORY, content=tr("See all matches", "查看全部记录", "すべての履歴を表示"),
+                on_click=self.manage))
