@@ -1,7 +1,7 @@
 """Search: source, keyword, scope and sort over one cover grid.
 
 Phones read the next page when the grid reaches its end; wider windows page
-with buttons.  Selecting cards shows the action bar with "Add to downloads".
+with buttons.  Selections can be saved locally or downloaded.
 """
 from __future__ import annotations
 
@@ -10,10 +10,11 @@ import flet as ft
 from ... import routes
 from ...components.page_frame import PageFrame
 from ...components.scroll_collapse import use_scroll_collapse
+from ...components.selection_bar import SelectionBar
 from ...stores.app_state import subscribe, use_shell
 from ...tokens import Space
 from .controls import OptionsRow, QueryBar, Suggestions
-from .results import Results, SelectionBar, StatusLine
+from .results import SCOPE, Results, StatusLine
 
 
 @ft.component
@@ -37,7 +38,7 @@ def SearchPage(destination: str, path: str):
             Suggestions(key="suggestions"),
             *([OptionsRow(key="options")] if state.options_open and not link else []),
             StatusLine(key="status"),
-            *([SelectionBar(key="selection")] if state.selecting else []),
+            *([SelectionBar(shell.search, SCOPE, key="selection")] if state.selecting else []),
             Results(on_scroll, key="results"),
         ],
     )

@@ -138,6 +138,69 @@ class DeviceSavesTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("v1", self.owner.bookmarks.current.records.index().videos)
         self.assertFalse(self.local.records.index().videos)
 
+    async def test_selection_saves_only_resolved_videos_on_the_same_host(self):
+        from app.ui.components.selection_bar import edit_saves, selected_videos
+
+        store = self.owner.hanime_feeds["saves"]
+        one, two = clip("one"), clip("two")
+        store.videos = {v.video_id: v for v in (one, two)}
+        store._rebuild()
+        store.select_all()
+        selected = store.state.selected
+        videos = selected_videos(self.local, store)
+        self.assertEqual(videos, (one, two))
+        self.owner.state.site = "ai"
+        self.assertFalse(selected_videos(self.owner.bookmarks.current, store))
+        await edit_saves(self.local, store, selected, videos)
+        self.assertIsNone(self.local.state.index)
+        self.owner.state.site = "tv"
+        store.toggle(store.cards[0])
+        await edit_saves(self.local, store, selected, videos)
+        self.assertIsNone(self.local.state.index)
+        store.select_all()
+        with patch.object(self.local.records, "index", wraps=self.local.records.index) as read:
+            await edit_saves(self.local, store, selected, videos)
+            read.assert_called_once()
+        self.assertFalse(store.state.selecting)
+        self.assertEqual(self.local.state.index.videos, {"one", "two"})
+        self.notice.call_args.kwargs["on_action"]()
+        self.owner.open.assert_called_once_with("/subscriptions/bookmarks")
+        store.select_all()
+        two.source_kind = "oreno3d"
+        self.assertFalse(selected_videos(self.local, store))
+        two.source_kind = "iwara_image"
+        store._rebuild()
+        self.assertFalse(selected_videos(self.local, store))
+
+    async def test_bulk_delete_requires_confirmation_and_restarts_filtered_pagination(self):
+        from app.ui.components.selection_bar import edit_saves, selected_videos
+
+        self.owner.state.provider = "hanime1"
+        local = self.owner.bookmarks.current
+        fresh = tuple(video(f"hanime1-{n+1}", f"Song {n}") for n in range(125))
+        self.assertEqual(await local.change_many(fresh, True), 125)
+        self.assertEqual(await local.change_many(fresh, True), 0)
+        await local.visit_saved()
+        store = local.saved
+        store.filter("Song")
+        await self.tasks[-1]
+        await store.load(True)
+        store.select_all()
+        selected, videos = store.state.selected, selected_videos(local, store)
+        self.assertEqual(len(videos), 120)
+        self.enterContext(patch("app.ui.components.selection_bar.notice"))
+        with patch("app.ui.components.selection_bar.confirm", return_value=False) as ask:
+            await edit_saves(local, store, selected, videos)
+            self.assertEqual(len(local.state.index.videos), 125)
+            self.assertEqual(store.state.selected, selected)
+            ask.return_value = True
+            await edit_saves(local, store, selected, videos)
+        await local.visit_saved()
+        self.assertEqual(store.state.query, "Song")
+        self.assertFalse(store.state.selecting)
+        self.assertEqual(list(store.videos), [v.video_id for v in fresh[120:]])
+        self.assertIsNone(store.next_page)
+
     async def test_playlist_menu_offers_independent_device_saves(self):
         from app.ui.components.bookmarks import playlist_option
 

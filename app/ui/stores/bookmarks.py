@@ -86,30 +86,44 @@ class BookmarkStore:
 
     async def change(self, item: SearchVideo | str, wanted: bool) -> bool:
         """Apply the requested state once, including for repeated clicks and Undo."""
+        return await self._change(item, wanted) is not None
+
+    async def change_many(self, videos: tuple[SearchVideo, ...], wanted: bool) -> int | None:
+        """Return the actual number of changes. None means the action failed or became stale."""
+        return await self._change(videos, wanted) if videos else 0
+
+    async def _change(self, item: SearchVideo | str | tuple[SearchVideo, ...], wanted: bool) -> int | None:
         async with self._lock:
             if not self.active:
-                return False
-            video = isinstance(item, SearchVideo)
-            if not video:
-                item = item.strip()
+                return None
             self.state.writing = True
             try:
-                action = self.records.save if video else self.records.follow
-                await asyncio.to_thread(action, item, wanted)
+                if isinstance(item, tuple):
+                    count = await asyncio.to_thread(self.records.save_many, item, wanted)
+                elif isinstance(item, SearchVideo):
+                    count = await asyncio.to_thread(self.records.save, item, wanted)
+                else:
+                    item = item.strip()
+                    await asyncio.to_thread(self.records.follow, item, wanted)
+                    count = 1
                 if self._closed:
-                    return False
+                    return None
                 index = await asyncio.to_thread(self.records.index)
                 if self._closed:
-                    return False
-                if video:
+                    return None
+                if isinstance(item, tuple):
+                    # A whole page can disappear. Restart pagination under the same filter.
+                    if self.state.index is None or self.state.index.videos != index.videos:
+                        self.saved.clear(keep_filter=bool(index.videos))
+                elif isinstance(item, SearchVideo):
                     self.saved.changed(item.video_id, removed=not wanted)
                 elif wanted:
                     self.state.selected = item
                 self._show(index)
-                return self.active
+                return count if self.active else None
             except Exception:
                 self.state.error = tr("Could not update the local lists.", "无法更新本地列表。", "ローカルのリストを更新できません。")
-                return False
+                return None
             finally:
                 self.state.writing = False
 

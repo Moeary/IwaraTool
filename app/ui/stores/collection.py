@@ -53,17 +53,19 @@ class CollectionStore(VideoListActions):
     def scroll_key(self) -> str:
         return f"collection:{id(self)}:{self._scroll_id}"
 
-    def clear(self) -> None:
+    def clear(self, *, keep_filter: bool = False) -> None:
         self._generation += 1
-        self._loader = None
-        self.key = ()
+        if not keep_filter:
+            self._loader = None
+            self.key = ()
+            self.state.query = ""
         self.videos.clear()
         self.cards, self.items, self.statuses = [], {}, {}
         self.creators = self.playlists = ()
         self.next_page = None
         self._check_boundary = False
         self.clear_selection()
-        self.state.query = self.state.error = ""
+        self.state.error = ""
         self.state.loaded = self.state.loading = self.stale = False
         self._scroll_id += 1
         self.state.revision += 1

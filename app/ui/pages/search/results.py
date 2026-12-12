@@ -10,7 +10,6 @@ from ....presentation.media.cards import KIND_AUTHOR, KIND_IMAGE, KIND_PLAYLIST,
 from ....presentation.search import options
 from ....presentation.search.download_status import SearchDownloadStatus
 from ... import layout, routes
-from ...components.download_sheet import open_download_sheet
 from ...components.status_badge import BadgeKind
 from ...components.video_actions import VideoMenu
 from ...components.video_grid import VideoGrid
@@ -18,7 +17,7 @@ from ...icons import AppIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
-from ...tokens import TYPE, Radius, Size, Space
+from ...tokens import TYPE, Size, Space
 
 SCOPE = "search"
 
@@ -70,60 +69,6 @@ def StatusLine():
         controls.append(ft.Text(text, style=text_style(TYPE.meta, color=palette.on_surface_variant), max_lines=2,
                                 overflow=ft.TextOverflow.ELLIPSIS, selectable=True))
     return ft.Column(spacing=Space.XS, controls=controls)
-
-
-@ft.component
-def SelectionBar(collection=None, scope: str = ""):
-    shell = use_shell()
-    store = collection or shell.search
-    state = store.state
-    subscribe(state)
-    if not state.selecting:
-        return ft.Container(height=0)
-    count = len(state.selected)
-    compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
-
-    async def queue() -> None:
-        values = store.selected_values()
-
-        async def confirmed(rule_id: str) -> None:
-            outcome = await shell.downloads.stage_search_selection(values, rule_id=rule_id)
-            if outcome.get("staged") or outcome.get("direct"):
-                store.clear_selection()
-
-        open_download_sheet(
-            shell,
-            scope=scope or SCOPE,
-            title=tr(f"Download {count} selected", f"下载选中的 {count} 项", f"選択した {count} 件をダウンロード"),
-            summary=tr("They are checked first and wait on the Downloads page for your confirmation.",
-                       "会先检查一遍，然后在下载页等待确认。",
-                       "先に確認し、ダウンロードページで確定を待ちます。"),
-            on_confirm=confirmed,
-        )
-
-    palette = palette_for(shell.page)
-    return ft.Container(
-        bgcolor=palette.primary_container,
-        border_radius=Radius.CONTROL,
-        padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XS),
-        content=ft.Row(
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=[
-                ft.IconButton(icon=AppIcon.CLOSE, tooltip=tr("Clear selection", "取消选择", "選択を解除"),
-                              on_click=lambda _e: store.clear_selection()),
-                ft.Text(tr(f"{count} selected", f"已选 {count} 项", f"{count} 件選択"), style=text_style(TYPE.label),
-                        expand=True),
-                ft.IconButton(icon=AppIcon.SELECT_ALL, tooltip=tr("Select all", "全选", "すべて選択"),
-                              on_click=lambda _e: store.select_all()),
-                *([ft.FilledButton(
-                    content=tr(f"Download ({count})", f"加入下载（{count}）", f"ダウンロード（{count}）") if not compact
-                    else tr(f"Download {count}", f"下载 {count}", f"保存 {count}"),
-                    icon=AppIcon.DOWNLOAD,
-                    on_click=lambda _e: shell.page.run_task(queue),
-                )] if shell.caps.downloads else []),
-            ],
-        ),
-    )
 
 
 def _empty(icon, text: str, action: ft.Control | None = None) -> ft.Control:

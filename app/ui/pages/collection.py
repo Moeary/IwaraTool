@@ -13,13 +13,14 @@ from .. import layout, routes
 from ..components.cover_size import PerRowMenu
 from ..components.field_clear import clear_suffix
 from ..components.page_frame import PageFrame
+from ..components.selection_bar import SelectionBar
 from ..components.video_actions import VideoMenu
 from ..components.video_grid import VideoGrid
 from ..icons import AppIcon, StateIcon
 from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Space
-from .search.results import SelectionBar, card_badges
+from .search.results import card_badges
 
 
 def likes_title() -> str:
@@ -95,7 +96,7 @@ def CollectionVideos(store, scope: str, empty: str, caption: str = "", width: fl
         ]),
     ]
     if state.selecting:
-        controls.append(SelectionBar(collection=store, scope=scope))
+        controls.append(SelectionBar(store, scope, width))
     if state.error:
         controls.append(ft.Text(state.error, style=text_style(TYPE.meta, color=palette.danger.fg)))
     if state.loading:

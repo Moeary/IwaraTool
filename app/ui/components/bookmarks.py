@@ -31,7 +31,7 @@ def save_label(local, saved: bool) -> str:
 
 
 async def change(local, item: SearchVideo | str, wanted: bool, *, undo: bool = False) -> None:
-    shell, page = local.shell, local.shell.page
+    page = local.shell.page
     if not await local.change(item, wanted):
         if local.active and local.state.error:
             notice(page, "warning", local.state.error)
@@ -40,7 +40,6 @@ async def change(local, item: SearchVideo | str, wanted: bool, *, undo: bool = F
         return
     video = isinstance(item, SearchVideo)
     tab = SAVED if video else CREATORS
-    path = routes.route(routes.SUBSCRIPTIONS, tab)
     title = list_title(local, tab)
     if not wanted:
         async def restore():
@@ -51,19 +50,26 @@ async def change(local, item: SearchVideo | str, wanted: bool, *, undo: bool = F
                on_action=lambda: page.run_task(restore))
         return
 
+    message = (tr(f"Added to {title}", f"已加入「{title}」", f"「{title}」に追加しました") if local.persistent else
+               tr("Kept only for this session", "仅在本次会话中保留", "このセッション中のみ保存されます"))
+    offer_view(local, message, creator="" if video else item)
+
+
+def offer_view(local, message: str, *, creator: str = "") -> None:
+    shell, page = local.shell, local.shell.page
+    path = routes.route(routes.SUBSCRIPTIONS, CREATORS if creator else SAVED)
+
     def show():
         if not local.active or shell.state.path == path:
             return
-        if video:
-            local.saved.filter("")
+        if creator:
+            local.state.selected = creator
         else:
-            local.state.selected = item
+            local.saved.filter("")
         shell.open(path)
 
     if shell.state.path == path:
         return
-    message = (tr(f"Added to {title}", f"已加入「{title}」", f"「{title}」に追加しました") if local.persistent else
-               tr("Kept only for this session", "仅在本次会话中保留", "このセッション中のみ保存されます"))
     notice(page, "success", message, action=tr("View", "查看", "表示"), on_action=show, duration_ms=4500)
 
 
