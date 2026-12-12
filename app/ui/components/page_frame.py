@@ -25,6 +25,7 @@ def PageFrame(
     scroll: bool = False,
     below: ft.Control | None = None,  # under the title row (the Tools tabs)
     compact_header: bool = False,
+    show_account: bool = True,  # narrow search keeps account access in the drawer
     title_content: ft.Control | None = None,  # takes the title's place (Search puts its query bar there)
     hide_header: bool = False,  # scrolled away (components/scroll_collapse.py)
 ):
@@ -53,7 +54,7 @@ def PageFrame(
             )
         )
     trailing = list(actions or [])
-    if state.layout.nav_mode == layout.NAV_BAR:
+    if show_account and state.layout.nav_mode == layout.NAV_BAR:
         trailing.append(account_button(shell))
     header = ft.Container(
         padding=ft.Padding.only(

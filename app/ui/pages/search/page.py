@@ -42,4 +42,4 @@ def SearchPage(destination: str, path: str):
         ],
     )
     return PageFrame(title=routes.label(routes.SEARCH), body=body, title_content=QueryBar(key="query"),
-                     compact_header=True, hide_header=collapsed)
+                     compact_header=True, hide_header=collapsed, show_account=shell.state.layout.content_width >= 440)
