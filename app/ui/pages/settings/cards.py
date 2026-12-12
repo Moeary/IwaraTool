@@ -504,7 +504,21 @@ def NasCard():
     password, set_password = ft.use_state("")
     busy, set_busy = ft.use_state(False)
     error, set_error = ft.use_state("")
+    _shown_name, set_shown_name = ft.use_state("")
     backend = nas.backend()
+
+    async def refresh_name() -> None:
+        # Renamed on the NAS (IWARATOOL_WEB_NAME) since pairing: show the name it gives now.
+        if nas.backend() is None:
+            return
+        try:
+            found = await asyncio.to_thread(nas.refresh_info)
+        except RemoteError:
+            return
+        if found is not None:
+            set_shown_name(found.name)
+
+    ft.use_effect(lambda: page.run_task(refresh_name), [shell.state.nas])
 
     async def connect(_e=None) -> None:
         if not url.strip() or busy:
@@ -598,9 +612,12 @@ def NasCard():
                        f"ダウンロードとライブラリは {shown}（{backend.url}）にあります。"),
                     style=text_style(TYPE.body), selectable=True),
             hint(page, tr("The NAS downloads with its own rules, quality and file names; change them in its web "
-                          "interface. Subscriptions, search and settings stay on this device.",
-                          "NAS 按它自己的规则、画质与命名下载，可在 NAS 的网页界面中修改；订阅、搜索与设置仍保存在本机。",
-                          "NAS は自身のルール・画質・ファイル名で保存します（NAS の Web 画面で変更）。購読・検索・設定はこの端末に残ります。")),
+                          "interface. Subscriptions, search and settings stay on this device, but what they mark as "
+                          "downloaded is what the NAS has.",
+                          "NAS 按它自己的规则、画质与命名下载，可在 NAS 的网页界面中修改；订阅、搜索与设置仍保存在本机，"
+                          "但其中的“已下载”标记按 NAS 上的记录显示。",
+                          "NAS は自身のルール・画質・ファイル名で保存します（NAS の Web 画面で変更）。購読・検索・設定はこの端末に"
+                          "残りますが、「保存済み」の表示は NAS の記録に従います。")),
             None if shell.caps.wasm else hint(page, tr(
                 "Videos this device downloaded before stay in its own library. Copy their files to the NAS and "
                 "import the library to see them there too.",
@@ -808,9 +825,13 @@ def ConcurrencyCard():
         refresh()
 
     rows: list[ft.Control | None] = [
-        row(page, stext("max_tasks_in_resolving_queued_downloading"), ft.Slider(
-            min=low, max=high, divisions=high - low, value=app_config.max_concurrent, label="{value}", width=260,
-            on_change_end=lambda e: (sv.set_max_concurrent(int(e.control.value)), refresh())), compact=_compact(shell)),
+        # Always stacked: beside its long label the slider squeezed the text into a narrow column.
+        row(page, stext("max_tasks_in_resolving_queued_downloading"), ft.Row(spacing=Space.SM, controls=[
+            ft.Slider(min=low, max=high, divisions=high - low, value=app_config.max_concurrent, label="{value}",
+                      expand=True, on_change_end=lambda e: (sv.set_max_concurrent(int(e.control.value)), refresh())),
+            ft.Text(str(app_config.max_concurrent), style=text_style(TYPE.label), width=Size.ICON_LG,
+                    text_align=ft.TextAlign.END),
+        ]), compact=True),
         row(page, tr("Connections per file (built-in downloader)", "每个文件的连接数（内置下载器）",
                      "ファイルごとの接続数（内蔵ダウンローダー）"),
             dropdown(str(app_config.native_download_connections), [(str(n), str(n)) for n in (1, 2, 4, 8, 16)],

@@ -19,6 +19,8 @@ services:
       PUID: "1000"
       PGID: "1000"
       TZ: "Asia/Shanghai"
+      # The name the desktop and Android apps show once connected (default IwaraTool-<container ID>).
+      # IWARATOOL_WEB_NAME: "IwaraTool-NAS"
       # Behind a reverse proxy on the same host: trust its X-Forwarded-* headers.
       # FORWARDED_ALLOW_IPS: "*"
       # Extra server folders the folder picker offers (colon separated).

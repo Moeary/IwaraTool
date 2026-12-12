@@ -9,17 +9,15 @@ on:
 permissions:
   contents: write
   packages: write  # the server image on GHCR
+  actions: read    # the emulator jobs wait for the APK of their own run
+
+# A tag is pushed on a commit of main whose Tests run already passed on every
+# platform; here the tests run once more on Linux beside the builds, not before
+# each of them, and the release waits for them.
 
 jobs:
-  # Desktop builds, for tags and on demand.
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-15, macos-26-intel, ubuntu-24.04]
-
-    runs-on: ${{ matrix.os }}
-
+  test:
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -32,6 +30,25 @@ jobs:
 
       - name: Run tests
         run: pixi run test
+
+  # Desktop builds, for tags and on demand.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, ubuntu-24.04]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@v0.8.1
+        with:
+          cache: true
+          locked: true
 
       - name: Install Linux build and playback dependencies
         if: runner.os == 'Linux'
@@ -73,7 +90,7 @@ jobs:
       # result in smoke-test mode and zips it into dist/.
       - name: Build, audit and smoke-test
         shell: bash
-        # A tag names the files by its version alone (IwaraTool-Windows-AMD64-v1.3.0.zip);
+        # A tag names the files by its version alone (IwaraTool-Windows-amd64-v1.4.1.zip);
         # other runs add the commit so artifacts of different commits stay apart.
         run: |
           label="${GITHUB_REF_NAME//\//-}"
@@ -124,9 +141,6 @@ jobs:
         with:
           cache: true
           locked: true
-
-      - name: Run tests
-        run: pixi run test
 
       - name: Build, sign and audit the APK
         shell: bash
@@ -199,10 +213,12 @@ jobs:
 
   # Start the APK on emulators shaped like a phone, a foldable and a tablet:
   # it must keep running for 90 s with no Python traceback; screenshots are kept.
-  # Real devices stay a manual check.
+  # Real devices stay a manual check.  These jobs start with build-android rather
+  # than after it: the system image downloads and the emulator boots while the APK
+  # builds, then the script waits for the APK (wait_for_artifact.sh).
   android-emulator:
-    needs: build-android
     runs-on: ubuntu-latest
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -227,20 +243,34 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download the APK
-        uses: actions/download-artifact@v4
-        with:
-          name: build-Android
-          path: apk
-
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # The emulator and its system image come from dl.google.com, which often cuts a
+      # download short on the runners (Premature EOF): fetch them here with retries, so
+      # the runner action below finds them installed.
+      - name: Download the emulator and system image
+        shell: bash
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          for attempt in 1 2 3 4; do
+            if "$sdkmanager" --install emulator "system-images;android-34;google_apis;x86_64" --channel=0 \
+                 < <(yes) > "$RUNNER_TEMP/sdkmanager.log" 2>&1; then
+              exit 0
+            fi
+            tail -5 "$RUNNER_TEMP/sdkmanager.log"
+            echo "::warning::Android SDK download failed (attempt $attempt)"
+            sleep $((attempt * 15))
+          done
+          exit 1
+
       - name: Run on the emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GH_TOKEN: ${{ github.token }}
         with:
           api-level: 34
           target: google_apis
@@ -248,7 +278,10 @@ jobs:
           profile: ${{ matrix.profile }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash scripts/tools/android_smoke.sh "$(ls apk/*-x86_64-*.apk)" emulator-out ${{ matrix.label }} "${{ matrix.setup }}"
+          # The runner action runs each line of the script on its own.
+          script: |
+            bash scripts/tools/wait_for_artifact.sh build-Android apk build-android
+            bash scripts/tools/android_smoke.sh "$(ls apk/*-amd64-*.apk)" emulator-out ${{ matrix.label }} "${{ matrix.setup }}"
 
       - name: Upload screenshots and logs
         if: always()
@@ -304,7 +337,7 @@ jobs:
 
   # The APK ships only if it started on every emulator.
   release:
-    needs: [build, build-android, android-emulator, build-web]
+    needs: [test, build, build-android, android-emulator, build-web]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:

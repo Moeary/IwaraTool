@@ -69,13 +69,36 @@ def Stepper(step: int, on_pick):
     subscribe(shell.repair.state)
     palette = palette_for(shell.page)
     store: RepairStore = shell.repair
-    # Narrow windows label only the current step.
-    narrow = shell.state.layout.width_class in (layout.WIDTH_COMPACT, layout.WIDTH_MEDIUM)
+    titles = step_titles()
+
+    def reachable(index: int) -> bool:
+        return not store.state.busy and (index <= STEP_OPTIONS or (index == STEP_PREVIEW and bool(store.items))
+                                         or (index == STEP_DONE and bool(store.state.result)))
+
+    if shell.state.layout.width_class == layout.WIDTH_COMPACT:
+        # Phones: "Step n of 5" and the current title over a bar of five segments (a reachable one opens its step).
+        segments = [ft.Container(
+            expand=True, height=Space.LG, alignment=ft.Alignment.CENTER,
+            on_click=(lambda _e, i=index: on_pick(i)) if reachable(index) and index != step else None,
+            tooltip=title if index != step else None,
+            content=ft.Container(height=4, border_radius=Radius.FULL,
+                                 bgcolor=palette.primary if index <= step else palette.outline_variant),
+        ) for index, title in enumerate(titles)]
+        return ft.Column(spacing=0, controls=[
+            ft.Text(spans=[
+                ft.TextSpan(tr(f"Step {step + 1} of {len(titles)}", f"第 {step + 1} / {len(titles)} 步",
+                               f"ステップ {step + 1} / {len(titles)}"),
+                            style=text_style(TYPE.meta, color=palette.on_surface_variant)),
+                ft.TextSpan("  "),
+                ft.TextSpan(titles[step], style=text_style(TYPE.label)),
+            ]),
+            ft.Row(spacing=Space.XS, controls=segments),
+        ])
+    # Tablet widths label only the current step.
+    narrow = shell.state.layout.width_class == layout.WIDTH_MEDIUM
     items: list[ft.Control] = []
-    for index, title in enumerate(step_titles()):
+    for index, title in enumerate(titles):
         current, past = index == step, index < step
-        reachable = not store.state.busy and (index <= STEP_OPTIONS or (index == STEP_PREVIEW and store.items)
-                                              or (index == STEP_DONE and store.state.result))
         dot = ft.Container(
             width=24, height=24, border_radius=Radius.FULL, alignment=ft.Alignment.CENTER,
             bgcolor=palette.primary if current or past else palette.container,
@@ -83,14 +106,14 @@ def Stepper(step: int, on_pick):
                 str(index + 1), style=text_style(TYPE.meta, color=palette.on_primary if current else palette.on_surface_variant)),
         )
         items.append(ft.Container(
-            on_click=(lambda _e, i=index: on_pick(i)) if reachable else None, border_radius=Radius.CONTROL,
+            on_click=(lambda _e, i=index: on_pick(i)) if reachable(index) else None, border_radius=Radius.CONTROL,
             padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XS),
             tooltip=title if narrow and not current else None,
             content=ft.Row(tight=True, spacing=Space.SM, controls=[
                 dot, *([ft.Text(title, style=text_style(TYPE.label, color=None if current else palette.on_surface_variant))]
                        if current or not narrow else [])]),
         ))
-        if index < 4:
+        if index < len(titles) - 1:
             items.append(ft.Container(width=Space.LG if narrow else 24, height=1, bgcolor=palette.outline_variant))
     return ft.Row(scroll=ft.ScrollMode.AUTO, spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=items)
 

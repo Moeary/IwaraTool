@@ -84,6 +84,60 @@ def shared_cards(group: Group) -> tuple[str, ...]:
     return tuple(card for key in group.cards for card in MERGED.get(key, (key,)))
 
 
+def card_titles() -> dict[str, tuple[str, ...]]:
+    """The titles each card of the new page shows (a merged card: each part's), for the settings search."""
+    from .texts import stext
+
+    about, feedback = about_texts(), feedback_texts()
+    return {
+        "look": (stext("appearance"), stext("font"), stext("interface_language")),
+        "source": (stext("site"), about["rating_title"]),
+        "home_layout": (stext("home_rows"),),
+        "card_clicks": (stext("clicking_results"),),
+        "playback": (stext("video_playback"),),
+        "account": (stext("account_login"),),
+        "proxy": (stext("proxy"),),
+        "request_policy": (stext("request_pacing"),),
+        "nas": (tr("IwaraTool on a NAS", "NAS 上的 IwaraTool", "NAS の IwaraTool"), "NAS"),
+        "paired_devices": (tr("Paired devices", "已配对的设备", "ペアリング済みの端末"),),
+        "quality": (stext("preferred_quality"),),
+        "behavior": (stext("download_behavior"),),
+        "concurrency": (stext("concurrent_downloads"),),
+        "download_policy": (stext("download_policy"),),
+        "aria2": ("Aria2 RPC",),
+        "download_dir": (stext("download_directory"),),
+        "data_paths": (stext("local_data_paths"),),
+        "home_cache": (stext("home_cache"),),
+        "maintenance": (stext("backup_logs"),),
+        "search_engine": (stext("search_engine"),),
+        "search_history": (stext("search_history"),),
+        "search_limit": (stext("search_download_limit"),),
+        "search_bridge": (stext("oreno3d_iwara_search_loading"),),
+        "subscription_automation": (stext("subscription_automation"),),
+        "subscription_prompt": (stext("download_subscription_prompt"),),
+        "window": (stext("window_startup"),),
+        "ffmpeg": ("FFmpeg",),
+        "cover_performance": (stext("refresh_and_cover_performance"),),
+        "shortcuts": (stext("keyboard_shortcuts"),),
+        "about": (about["title"], stext("github_release_updates")),
+        "feedback": (feedback["title"],),
+    }
+
+
+def search(query: str, shown: list[tuple[Group, str]]) -> list[tuple[Group, str]]:
+    """The ``(group, card)`` pairs whose card title or group title holds every word of ``query``."""
+    words = query.casefold().split()
+    if not words:
+        return []
+    titles = card_titles()
+    found = []
+    for group, card in shown:
+        text = " ".join((*titles.get(card, ()), group.title)).casefold()
+        if all(word in text for word in words):
+            found.append((group, card))
+    return found
+
+
 # Classic categories and card names → the group that holds them now.
 ALIASES = {
     "general": "appearance", "home": "browsing", "network": "account", "tools": "system",

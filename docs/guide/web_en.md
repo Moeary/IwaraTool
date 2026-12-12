@@ -54,6 +54,7 @@ The server has no "Open folder", external player or window features. To get a fi
 | `IWARATOOL_WEB_NO_AUTH` | `0` | `1` = no password; use only behind your own sign-in proxy (Authelia…) |
 | `IWARATOOL_WEB_HOST` / `IWARATOOL_WEB_PORT` | `0.0.0.0` / `8550` (in the image) | address and port |
 | `IWARATOOL_WEB_ROOTS` | — | extra folders for the folder picker, `:` separated |
+| `IWARATOOL_WEB_NAME` | `IwaraTool-<container ID>` | the server name connected apps show; the host name outside a container |
 | `PUID` / `PGID` / `UMASK` | `1000` / `1000` / `022` | user, group and new-file mode |
 | `TZ` | — | time zone for logs and dates in file names |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | reverse proxies whose `X-Forwarded-*` headers are trusted |
@@ -141,7 +142,7 @@ Once connected:
 
 - The Downloads page shows the NAS's tasks and waiting list. Downloads added from Home, Search, video pages and subscriptions all go to the NAS. They are saved with the **NAS's** rules, quality and file names, which you change in the NAS's web interface. This device's Rules page and its download settings are hidden meanwhile.
 - The library shows the NAS's records. Playing, watched marks, renaming, removing and re-downloading in a better quality all happen on the NAS. "Save to this device" downloads the file from the NAS through the system browser.
-- Subscriptions, search history, Home rows and other settings stay on each device.
+- Subscriptions, search history, Home rows and other settings stay on each device. The downloaded, moved and queued marks in search results, subscriptions and video pages, and the downloaded copy a video page plays, follow the **NAS's** records and tasks; this device's earlier downloads are not mixed in (they show again after disconnecting). Nothing of the NAS is read while not connected.
 - The device pairs once and keeps a token of its own (`nas_backend.json` in the data folder).
 
 The same card can Disconnect. Downloads and the library then go back to this device; the NAS keeps its files and tasks and drops this device from its paired list.

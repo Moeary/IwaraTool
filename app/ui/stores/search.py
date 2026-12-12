@@ -17,6 +17,7 @@ from ...config import app_config
 from ...core.cancellation import CancelToken
 from ...core.rating import api_rating
 from ...core.search.limits import configured_resolution_concurrency, resolution_mode
+from ...core.remote.client import RemoteError
 from ...core.search.models import SearchFilters, SearchPageResult
 from ...core.search.post_filter import PostFilter, apply_post_filter
 from ...core.search.resolution import OrenoLinkResolver, apply_oreno_link
@@ -25,7 +26,11 @@ from ...logging_setup import get_logger
 from ...presentation import preferences
 from ...presentation.media.cards import CardView, card_for
 from ...presentation.search import options, tag_completion
-from ...presentation.search.download_status import SearchDownloadStatus, query_download_statuses
+from ...presentation.search.download_status import (
+    SearchDownloadStatus,
+    query_download_statuses,
+    statuses_from_states,
+)
 from ...presentation.search.history_entries import read_search_history, record_search
 from ...presentation.search.request import PROBLEM_WARNING, ResultSet, page_size, request_problem
 
@@ -371,8 +376,18 @@ class SearchStore:
         if not ids:
             return
         generation = self._generation
+        downloads = getattr(self.shell, "downloads", None)
+        backend = downloads.manager if downloads is not None else self.manager
         try:
-            statuses = await asyncio.to_thread(query_download_statuses, self.manager.history, ids)
+            if getattr(backend, "remote", False):
+                # Connected to a NAS: what it downloaded, never this device's own records.
+                states = await asyncio.to_thread(backend.download_states, ids)
+                statuses = statuses_from_states(states, ids)
+            else:
+                statuses = await asyncio.to_thread(query_download_statuses, self.manager.history, ids)
+        except RemoteError as exc:
+            logger.info("The NAS did not say what it downloaded: %s", exc)
+            statuses = {}
         except Exception:
             logger.exception("Could not read download states for search results")
             return

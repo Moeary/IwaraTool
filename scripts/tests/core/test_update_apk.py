@@ -26,6 +26,14 @@ class ApkChoiceTests(unittest.TestCase):
         self.assertEqual(apk_for(self.APKS, []), "https://x/universal")
         self.assertEqual(apk_for({}, ["arm64-v8a"]), "")
 
+    def test_x86_64_devices_find_the_amd64_apk(self):
+        from app.presentation.updates import apk_for
+
+        apks = {"IwaraTool-Android-amd64-v1.4.1.apk": "https://x/amd64",
+                "IwaraTool-Android-universal-v1.4.1.apk": "https://x/universal"}
+        self.assertEqual(apk_for(apks, ["x86_64", "x86"]), "https://x/amd64")
+        self.assertEqual(apk_for(self.APKS, ["x86_64"]), "https://x/x86_64")  # releases before v1.4.1
+
     def test_build_names_each_apk_by_its_abi(self):
         import build
 
@@ -33,6 +41,13 @@ class ApkChoiceTests(unittest.TestCase):
         self.assertEqual(build.apk_abi(Path("app-armeabi-v7a-release.apk")), "armeabi-v7a")
         self.assertEqual(build.apk_abi(Path("app-x86_64-release.apk")), "x86_64")
         self.assertEqual(build.apk_abi(Path("app-release.apk")), "universal")
+        self.assertEqual(build.ANDROID_ABI_LABELS[build.apk_abi(Path("app-x86_64-release.apk"))], "amd64")
+
+    def test_x86_64_is_amd64_on_every_platform(self):
+        import build
+
+        for machine, label in (("AMD64", "amd64"), ("x86_64", "amd64"), ("arm64", "arm64"), ("aarch64", "arm64")):
+            self.assertEqual(build.arch_label(machine), label)
 
 
 if __name__ == "__main__":

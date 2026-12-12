@@ -121,7 +121,7 @@ async def _play(shell, model: DetailModel, set_playing) -> None:
         return
     mode = video_player.player_mode()
     if mode != video_player.MODE_BUILTIN:
-        target = await asyncio.to_thread(video_player.downloaded_copy, video.video_id, shell.home.manager)
+        target = await asyncio.to_thread(video_player.downloaded_target, video.video_id, shell.home.manager)
         if target and video_player.opens_externally(target, mode):
             ok, message = await asyncio.to_thread(video_player.open_local_video, target, mode=mode)
             if not ok:

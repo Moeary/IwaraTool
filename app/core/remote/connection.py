@@ -106,6 +106,25 @@ def connect(url: str, password: str, device: str = "") -> Backend:
     return found
 
 
+def refresh_info() -> Backend | None:
+    """Read the server's name and version again (both may change after pairing); the kept backend."""
+    current = backend()
+    if current is None:
+        return None
+    answer = RemoteClient(current.url, current.token).info()
+    name = str(answer.get("name", "") or "") or current.name
+    version = str(answer.get("version", "") or "") or current.version
+    if (name, version) == (current.name, current.version):
+        return current
+    updated = Backend(url=current.url, token=current.token, device=current.device, version=version, name=name)
+    with _lock:
+        if _state["backend"] != current:  # disconnected or connected elsewhere meanwhile
+            return _state["backend"]
+        _write(updated)
+        _state["backend"] = updated  # same address and token: the manager stays
+    return updated
+
+
 def disconnect() -> None:
     """Back to downloading on this device; the server forgets this device too when it can be reached."""
     manager = active()

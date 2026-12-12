@@ -30,11 +30,14 @@ MANAGER_METHODS = frozenset({
     "get_history_records", "get_history_tags", "remove_history_records", "rename_history_file",
     "set_videos_watched", "update_history_details", "sync_history_with_download_folder",
     "upgradable_ids", "upgrade_quality", "list_temporary_copies", "delete_temporary_copies",
+    # subscriptions (they stay on the device; what they downloaded is the server's)
+    "mark_video_items_downloaded", "restore_subscription_items_downloaded",
 })
 HISTORY_METHODS = frozenset({"get_record", "get_records"})
 # Calls that are not manager methods (app/server/api.py answers them).
 EXTRA_CALLS = frozenset({"library_snapshot", "rules", "rule_payload", "downloaded_media", "media_link",
-                         "import_library"})
+                         "import_library", "download_states"})
+STATES_LIMIT = 20000  # video IDs in one download_states call (every subscription's items at once)
 # Task fields a task list does not need over the network (large API copies).
 HEAVY_TASK_FIELDS = ("raw_json", "stage_raw_json")
 

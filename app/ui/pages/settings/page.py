@@ -11,12 +11,15 @@ from __future__ import annotations
 import flet as ft
 
 from ....config import app_config
+from ....i18n import tr
 from ....presentation.settings import groups
 from ... import layout, routes
 from ...components.card_columns import card_columns
+from ...components.field_clear import clear_suffix
 from ...components.list_detail import ListDetail
 from ...components.navigation import SETTINGS_GROUP_ICONS as ICONS
 from ...components.page_frame import PageFrame
+from ...icons import AppIcon
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
@@ -49,6 +52,40 @@ def GroupCards(key: str, width: float):
                 for name in cards_of(group, desktop=desktop, remote=shell.remote, server=shell.caps.server) if name in CARDS]
     # Two columns when the pane is wide enough, so the right half is not left empty.
     return card_columns(controls, width)
+
+
+@ft.component
+def SearchResults(query: str, width: float):
+    """The cards whose title (or group) matches ``query``, from every group, each under its group's name."""
+    shell = use_shell()
+    subscribe(shell.state)
+    desktop = shell.state.layout.is_desktop
+    palette = palette_for(shell.page)
+    shown = [(g, c) for g in groups.visible(desktop=desktop)
+             for c in cards_of(g, desktop=desktop, remote=shell.remote, server=shell.caps.server) if c in CARDS]
+    found = groups.search(query, shown)
+    if not found:
+        return ft.Container(padding=ft.Padding.only(top=Space.LG), content=ft.Text(
+            tr(f"No settings match “{query.strip()}”.", f"没有与“{query.strip()}”匹配的设置。",
+               f"「{query.strip()}」に一致する設定はありません。"),
+            style=text_style(TYPE.body, color=palette.on_surface_variant)))
+    return card_columns([
+        ft.Column(spacing=Space.XS, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=[
+            ft.Text(group.title, style=text_style(TYPE.meta, color=palette.on_surface_variant)),
+            CARDS[name](key=f"card:{name}"),
+        ])
+        for group, name in found
+    ], width)
+
+
+def search_field(query: str, set_query) -> ft.Control:
+    return ft.TextField(
+        value=query, dense=True, prefix_icon=AppIcon.SEARCH,
+        hint_text=tr("Search settings", "搜索设置", "設定を検索"),
+        on_change=lambda e: set_query(e.control.value or ""),
+        suffix=clear_suffix(lambda _e: set_query("")) if query else None,
+        key="settings-search",
+    )
 
 
 @ft.component
@@ -92,9 +129,12 @@ def SettingsPage(destination: str, path: str):
     desktop = view.is_desktop
     remembered, set_remembered = ft.use_state(
         lambda: str(app_config.get_ui_value(groups.GROUP_KEY, "appearance") or "appearance"))
+    query, set_query = ft.use_state("")
+    searching = bool(query.strip())
     asked = groups.find(parts[0], desktop=desktop) if parts else None
 
     def pick(key: str) -> None:
+        set_query("")  # a group picked from the list replaces the search results
         app_config.set_ui_value(groups.GROUP_KEY, key)
         if not view.two_pane:
             shell.open(routes.route(routes.SETTINGS, key))
@@ -105,19 +145,33 @@ def SettingsPage(destination: str, path: str):
 
     if not view.two_pane:
         if asked is None:
-            return PageFrame(title=routes.label(routes.SETTINGS), body=GroupList("", pick), max_width=layout.MAX_WIDTH_FORM)
+            found = (SearchResults(query, view.body_width(layout.MAX_WIDTH_FORM), key="settings-results") if searching
+                     else GroupList("", pick))
+            return PageFrame(title=routes.label(routes.SETTINGS), max_width=layout.MAX_WIDTH_FORM,
+                             body=ft.Column(expand=True, spacing=Space.MD,
+                                            horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=[
+                                 search_field(query, set_query), ft.Container(expand=True, content=found)]))
         return PageFrame(title=asked.title, body=GroupCards(asked.key, view.body_width(layout.MAX_WIDTH_FORM),
                                                             key=f"cards:{asked.key}"), max_width=layout.MAX_WIDTH_FORM)
     current = asked or groups.find(remembered, desktop=desktop) or groups.groups()[0]
     palette = palette_for(shell.page)
 
     def detail(width: float) -> ft.Control:
+        if searching:
+            return ft.Column(expand=True, spacing=Space.SM, controls=[
+                ft.Text(tr("Search results", "搜索结果", "検索結果"), style=text_style(TYPE.section_title_compact)),
+                ft.Container(expand=True, content=SearchResults(query, width, key="settings-results")),
+            ])
         return ft.Column(expand=True, spacing=Space.SM, controls=[
             ft.Text(current.title, style=text_style(TYPE.section_title_compact)),
             ft.Text(current.summary, style=text_style(TYPE.meta, color=palette.on_surface_variant)),
             ft.Container(expand=True, content=GroupCards(current.key, width, key=f"cards:{current.key}")),
         ])
 
-    body = ListDetail(GroupList(current.key, pick), detail, total_width=view.body_width(layout.MAX_WIDTH_GRID),
+    groups_pane = ft.Column(expand=True, spacing=Space.SM, controls=[
+        search_field(query, set_query),
+        ft.Container(expand=True, content=GroupList("" if searching else current.key, pick)),
+    ])
+    body = ListDetail(groups_pane, detail, total_width=view.body_width(layout.MAX_WIDTH_GRID),
                       store_key=LIST_WIDTH_KEY, default=NAV_WIDTH, key="settings-groups")
     return PageFrame(title=routes.label(routes.SETTINGS), body=body, max_width=layout.MAX_WIDTH_GRID)

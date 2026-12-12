@@ -62,6 +62,19 @@ def download_status_text(status: SearchDownloadStatus) -> str:
     return tr("Not identified yet", "尚未识别", "未識別")
 
 
+def statuses_from_states(states: dict[str, dict[str, str]], video_ids: list[str]) -> dict[str, SearchDownloadStatus]:
+    """``query_download_statuses`` from a server's answer (``download_states``): what it has, checked on its disk."""
+    statuses: dict[str, SearchDownloadStatus] = {}
+    for video_id in dict.fromkeys(str(value or "").strip() for value in video_ids):
+        if not video_id:
+            continue
+        try:
+            statuses[video_id] = SearchDownloadStatus(str((states.get(video_id) or {}).get("status", "") or ""))
+        except ValueError:
+            statuses[video_id] = SearchDownloadStatus.NOT_DOWNLOADED
+    return statuses
+
+
 def query_download_statuses(
     history: Any, video_ids: list[str], *, interrupted=None
 ) -> dict[str, SearchDownloadStatus]:

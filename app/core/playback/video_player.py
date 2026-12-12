@@ -110,6 +110,30 @@ def downloaded_copy(video_id: str, manager) -> str:
     return find(video_id) if callable(find) else ""
 
 
+def nas_copy(video_id: str) -> str:
+    """The NAS's downloaded copy (``core/remote``) as an address, '' when not connected or not there."""
+    from ..remote import connection
+    from ..remote.client import RemoteError
+
+    remote = connection.active()
+    if remote is None:
+        return ""
+    try:
+        return remote.downloaded_media(video_id)
+    except RemoteError:
+        return ""
+
+
+def downloaded_target(video_id: str, manager) -> str:
+    """The downloaded copy to play: the NAS's while connected (this device's own copies are not
+    mixed in then, as in the library), else this device's file or temporary copy.  Blocking."""
+    from ..remote import connection
+
+    if connection.active() is not None:
+        return nas_copy(video_id)
+    return downloaded_copy(video_id, manager)
+
+
 def opens_externally(target: str, mode: str | None = None) -> bool:
     """True when ``target`` goes to an external player; False means the built-in window plays it.
 

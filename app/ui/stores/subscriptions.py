@@ -13,8 +13,10 @@ from typing import Any
 
 import flet as ft
 
+from ...core.remote.client import RemoteError
 from ...core.subscription.batch import refresh_sources
 from ...core.search.models import SearchVideo
+from ...i18n import tr
 from ...logging_setup import get_logger
 from ...presentation.media.cards import CardView, video_card
 from ...presentation.subscription import text as sub_text
@@ -358,7 +360,11 @@ class SubscriptionStore:
         if not ids:
             notice(self.shell.page, "warning", sub_text.select_videos_first_text())
             return
-        count = await asyncio.to_thread(self.manager.mark_subscription_items_downloaded, ids)
+        try:
+            count = await asyncio.to_thread(self.manager.mark_subscription_items_downloaded, ids)
+        except RemoteError as exc:  # connected: the NAS keeps these marks
+            notice(self.shell.page, "error", tr("The NAS did not answer", "NAS 未响应", "NAS が応答しません"), str(exc))
+            return
         notice(self.shell.page, "success", *sub_text.marked_notice(int(count or 0)))
         model.clear_selection()
         await self.load()
@@ -371,7 +377,11 @@ class SubscriptionStore:
         if not ids:
             notice(self.shell.page, "warning", sub_text.select_moved_first_text())
             return
-        count = await asyncio.to_thread(self.manager.restore_subscription_items_downloaded, ids)
+        try:
+            count = await asyncio.to_thread(self.manager.restore_subscription_items_downloaded, ids)
+        except RemoteError as exc:  # connected: the NAS keeps these marks
+            notice(self.shell.page, "error", tr("The NAS did not answer", "NAS 未响应", "NAS が応答しません"), str(exc))
+            return
         notice(self.shell.page, "success", *sub_text.restored_notice(int(count or 0)))
         model.clear_selection()
         await self.load()

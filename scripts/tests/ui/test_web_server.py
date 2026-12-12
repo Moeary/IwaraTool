@@ -76,6 +76,15 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings.parse([], {"IWARATOOL_WEB_ALLOWED_ORIGINS": ""}).allowed_origins, ())
         self.assertNotIn("hunter2", repr(parsed))
 
+    def test_server_name(self):
+        from app.server import settings
+
+        self.assertEqual(settings.server_name({"IWARATOOL_WEB_NAME": "  Home   NAS "}, host="x"), "Home NAS")
+        self.assertEqual(settings.server_name({}, host="15b712bd2567", container=True), "IwaraTool-15b712bd2567")
+        self.assertEqual(settings.server_name({}, host="itx.local", container=False), "itx")
+        self.assertEqual(settings.server_name({}, host="", container=True), "IwaraTool")
+        self.assertEqual(len(settings.server_name({"IWARATOOL_WEB_NAME": "n" * 200})), settings.NAME_LIMIT)
+
 
 class WebMediaTests(unittest.TestCase):
     def setUp(self):

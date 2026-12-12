@@ -32,10 +32,11 @@ Steps:
    Web: the static site of the WebAssembly page (``app/browser``), with
    hash routes so any static host can serve it, zipped as
    dist/IwaraTool-Web-<label>.zip.
-7. Zip it as dist/IwaraTool-<Platform>-<arch>-<label>.zip. macOS is built
-   separately on Apple Silicon and Intel. Android is built
-   twice: one APK per ABI (--split-per-abi) and a universal one, copied as
-   dist/IwaraTool-Android-<arm64-v8a|armeabi-v7a|x86_64|universal>-<label>.apk.
+7. Zip it as dist/IwaraTool-<Platform>-<amd64|arm64>-<label>.zip: x86-64 is amd64 on every
+   platform. Releases build macOS on Apple Silicon only (an Intel Mac still builds its own amd64
+   zip). Android is built twice: one APK per ABI (--split-per-abi) and a universal one, copied as
+   dist/IwaraTool-Android-<arm64-v8a|armeabi-v7a|amd64|universal>-<label>.apk (the ARM ones keep
+   Android's ABI names, which the in-app update of earlier versions looks for).
 8. macOS: forget the build's own bundles in Launch Services (so Spotlight, Launchpad
    and "Open With" do not list a copy per build folder) and, with --install, replace
    the single test copy at /Applications/IwaraTool Dev.app (the release IwaraTool.app
@@ -132,8 +133,12 @@ requestLegacyExternalStorage = true
 # An APK per ABI keeps the download small (Python and its libraries are native
 # code); the universal one holds them all, for when the device's ABI is unknown.
 ANDROID_ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
+# The file names: x86-64 is amd64 everywhere (Android's x86_64 ABI too); app/presentation/updates.py
+# maps a device's ABI back to it.
+ANDROID_ABI_LABELS = {"arm64-v8a": "arm64-v8a", "armeabi-v7a": "armeabi-v7a", "x86_64": "amd64",
+                      "universal": "universal"}
+ARCH_LABELS = {"amd64": "amd64", "x86_64": "amd64", "x64": "amd64", "arm64": "arm64", "aarch64": "arm64"}
 PLATFORM_LABELS = {"macos": "macOS", "windows": "Windows", "linux": "Linux", "apk": "Android", "web": "Web"}
-MACOS_ARCH_LABELS = {"arm64": "AppleSilicon-ARM64", "x86_64": "Intel-x86_64"}
 DESKTOP_TARGETS = frozenset({"macos", "windows", "linux"})
 TEST_INSTALL = Path("/Applications/IwaraTool Dev.app")  # the one test copy on this Mac
 OLD_TEST_INSTALLS = (Path("/Applications/IwaraTool Flet.app"),)  # earlier names of that copy, removed on install
@@ -152,11 +157,9 @@ def host_platform() -> str:
     return "linux"
 
 
-def arch_label(target: str) -> str:
-    machine = platform.machine().lower()
-    if target == "macos":
-        return MACOS_ARCH_LABELS[machine]
-    return {"amd64": "AMD64", "x86_64": "AMD64", "arm64": "ARM64", "aarch64": "ARM64"}.get(machine, machine)
+def arch_label(machine: str | None = None) -> str:
+    machine = (platform.machine() if machine is None else machine).lower()
+    return ARCH_LABELS.get(machine, machine)
 
 
 def app_version() -> str:
@@ -428,7 +431,7 @@ def package(target: str, out: Path, label: str) -> Path:
         if not apks:
             raise SystemExit(f"no .apk in {out}")
         for apk in apks:  # one per ABI (--split-per-abi), or the universal one
-            target_path = DIST / f"IwaraTool-Android-{apk_abi(apk)}-{label}.apk"
+            target_path = DIST / f"IwaraTool-Android-{ANDROID_ABI_LABELS[apk_abi(apk)]}-{label}.apk"
             shutil.copy2(apk, target_path)
             print(f"Artifact: {target_path.relative_to(ROOT)} ({target_path.stat().st_size / 1e6:.1f} MB)")
         return target_path
@@ -438,7 +441,7 @@ def package(target: str, out: Path, label: str) -> Path:
         shutil.make_archive(str(archive.with_suffix("")), "zip", root_dir=out)
         print(f"Artifact: {archive.relative_to(ROOT)} ({archive.stat().st_size / 1e6:.1f} MB)")
         return archive
-    archive = DIST / f"IwaraTool-{PLATFORM_LABELS[target]}-{arch_label(target)}-{label}.zip"
+    archive = DIST / f"IwaraTool-{PLATFORM_LABELS[target]}-{arch_label()}-{label}.zip"
     archive.unlink(missing_ok=True)
     if target == "macos":
         app = sorted(out.glob("*.app"))[0]
@@ -514,7 +517,7 @@ def main() -> None:
         package(args.platform, built, label)
     if args.platform == "apk":
         missing = [abi for abi in (*ANDROID_ABIS, "universal")
-                   if not (DIST / f"IwaraTool-Android-{abi}-{label}.apk").is_file()]
+                   if not (DIST / f"IwaraTool-Android-{ANDROID_ABI_LABELS[abi]}-{label}.apk").is_file()]
         if missing:
             raise SystemExit(f"missing APKs for {', '.join(missing)}")
     if args.platform == "macos":

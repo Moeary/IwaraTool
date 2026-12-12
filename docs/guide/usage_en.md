@@ -79,7 +79,7 @@ Tools → Repair changes existing videos in five steps: folder → naming rule a
 Pick the source (Iwara / Oreno3D) and type keywords at the top; the scope chips below switch between videos, images, authors, tags and playlists, next to the sort, Filter and the cover size. The clock button in the header opens the search history.
 
 - **Keywords and tags**: Iwara's keyword and tag searches keep their own input and sort. Keywords sort by newest, relevance, views or likes; quote an exact phrase; leave it empty to browse. In the Tags scope, suggestions in Chinese, English and Japanese appear under the field; separate several tags with commas to find videos that have all of them.
-- **Download marks**: from the local history and whether the file exists: "Downloaded" while the file is there, "Moved" when its path is gone, "On NAS" when a remote aria2 saved it; Oreno3D results are checked once their Iwara ID is known.
+- **Download marks** come from the NAS’s records, files and tasks while connected to [IwaraTool on a NAS](./web_en.md). After disconnecting, they follow local history again. “Downloaded” means the file is present, “Moved” means its path is gone and “On NAS” means a remote aria2 saved it. Oreno3D results are checked once their Iwara ID is known.
 - **Authors**: author results open the author page in the app.
 
 ### Filtering after a search
@@ -107,6 +107,8 @@ Enable aria2 RPC in Settings → Downloads → aria2, turn on "aria2 runs on ano
 Remote downloads are marked "On NAS", apart from "Downloaded" and "Moved": they are never treated as local files and "Clear moved records" leaves them alone. In remote mode videos already on the NAS are skipped. Covers are always cached here; without a mount NFO is skipped and the remote aria2 saves the cover beside the video. "Test connection" checks that aria2 answers and the mount path works. This is the recommended setup on phones: the phone only browses and submits, and the other device downloads without the phone's background limits.
 
 ## Settings
+
+Type part of a card title or group name in “Search settings” to find and edit settings across all groups. Separate words with spaces to show only cards that match every word.
 
 Settings is grouped by purpose: Appearance (theme, language, font), Browsing (site, content rating, Home rows, clicks on covers, player), Account and network (sign-in, proxy, request pacing), Downloads (quality, behavior, concurrency, policy, aria2), Storage (download folder, data folder, Home cache, backup / restore / logs / import from an older version), Search, Subscriptions, System (window and startup, FFmpeg, cover and refresh concurrency), Keyboard shortcuts, and About at the foot of the list (version, licence, links, update checks and feedback). Every change is saved at once; text and numbers are saved when you leave the field or press Enter, and the proxy needs Apply.
 
