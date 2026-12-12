@@ -220,7 +220,7 @@ class VideoMenu:
         elif action.id == va.AUTHOR_PAGE:
             if hanime1.native_id(card.history_id):
                 shell.search.search_for(hanime1.SOURCE, action.value)
-                shell.select(routes.SEARCH)
+                shell.open(routes.route(routes.SEARCH))
             else:
                 shell.open(routes.route(routes.AUTHOR, action.value))
         elif action.id == va.SELECT and self.on_select is not None:

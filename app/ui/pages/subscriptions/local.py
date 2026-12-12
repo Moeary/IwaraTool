@@ -31,7 +31,7 @@ def _empty(shell, tab):
                              "リストは今回のセッション中のみ有効です。")
     return centered(StateIcon.SAVED.rest if tab == SAVED else StateIcon.SUBSCRIBE.rest, message,
                     ft.OutlinedButton(content=tr("Browse videos", "浏览视频", "動画を探す"), icon=AppIcon.SEARCH,
-                                      on_click=lambda _e: shell.select(routes.SEARCH)))
+                                      on_click=lambda _e: shell.open(routes.route(routes.SEARCH))))
 
 
 @ft.component

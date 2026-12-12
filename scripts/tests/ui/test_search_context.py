@@ -110,6 +110,30 @@ class SearchContextTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(owner.state.browse_site.key, "ai")
         owner.open.assert_called_with("/author/artist")
 
+    def test_pasted_link_switches_host_before_opening_and_survives_the_late_site_event(self):
+        from app.presentation.clipboard_links import browse_link
+        from app.ui.browsing import BrowsingActions
+        from app.ui.navigation import ShellNavigator
+        from app.ui.stores.app_state import AppState
+
+        owner = BrowsingActions()
+        owner.state = AppState(site="tv")
+        owner.search, owner.details, owner.likes = Mock(), Mock(), Mock()
+        owner.page, owner.home, owner._reload_subscriptions = Mock(), Mock(), Mock()
+        owner.navigator = ShellNavigator(lambda *_: None)
+        owner.open = owner.navigator.open
+        owner.open("/detail/video/old")
+        with patch("app.presentation.preferences.set_site", side_effect=lambda key: setattr(self.site, "return_value", key)):
+            owner.open_link(browse_link("https://iwara.ai/video/second"))
+        self.assertEqual(owner.state.site, "ai")
+        owner._on_site_changed("ai")
+        owner.details.clear_site.assert_called_once_with(hanime=False)
+        owner.likes.clear.assert_called_once()
+        self.assertEqual(owner.navigator.path, "/detail/video/second")
+        self.assertTrue(owner.navigator.back())
+        self.assertEqual(owner.navigator.path, "/home")
+        self.assertFalse(owner.navigator.back())
+
     async def test_changed_iwara_filter_invalidates_old_results_but_preserves_query(self):
         store = self.store
         store.set_keyword("keep me")

@@ -34,11 +34,20 @@ class BrowsingActions:
         self.page.run_task(self.search.rerun)
         self.home.set_rating(rating)
 
-    def _on_site_changed(self, _key: str) -> None:
-        self.state.site = preferences.current_site()
+    def _sync_iwara_site(self) -> None:
+        """Do this before opening a pasted link. A later site_changed must not close the new video."""
+        key = preferences.current_site()
+        if key == self.state.site:
+            return
+        self.state.site = key
+        self.details.clear_site(hanime=False)
         self.likes.clear()
-        if not self.state.hanime:
+        if self.state.provider == providers.IWARA:
             self.search.switch_site(self.state.browse_site)
+            self.navigator.reset_browsing()
+
+    def _on_site_changed(self, _key: str) -> None:
+        self._sync_iwara_site()
         self.page.run_task(self.home.reload_all)
         self._reload_subscriptions()
 
@@ -79,7 +88,7 @@ class BrowsingActions:
         target.activate()
         if target.provider == providers.IWARA:
             preferences.set_site(key)
-            self.state.site = preferences.current_site()
+            self._sync_iwara_site()
         self.search.switch_site(target)
         self.state.drawer_open = self.state.account_open = False
 

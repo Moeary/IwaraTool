@@ -23,6 +23,26 @@ class ShellNavigatorTests(unittest.TestCase):
         self.assertEqual(self.nav.path, "/home")
         self.assertFalse(self.nav.back())
 
+    def test_switching_sites_peels_old_video_and_author_overlays_off_shared_pages(self):
+        self.nav.open("/detail/video/old")
+        self.nav.switch(routes.LIBRARY)
+        self.nav.open("/library/entry")
+        self.nav.open("/detail/video/temporary")
+        self.nav.open("/author/someone")
+        self.nav.open("/settings/network")
+        self.nav.reset_browsing()
+        self.assertEqual(self.nav.path, "/settings/network")
+        self.assertTrue(self.nav.back())
+        self.assertEqual(self.nav.path, "/settings")
+        self.nav.switch(routes.LIBRARY)
+        self.assertEqual(self.nav.path, "/library/entry")
+        self.assertTrue(self.nav.back())
+        self.assertEqual(self.nav.path, "/library")
+        self.assertFalse(self.nav.back())
+        self.nav.switch(routes.HOME)
+        self.assertEqual(self.nav.path, "/home")
+        self.assertFalse(self.nav.back())
+
     def test_link_into_another_destination_returns_to_the_caller(self):
         self.nav.switch(routes.SEARCH)
         self.nav.open("/detail/video/a")

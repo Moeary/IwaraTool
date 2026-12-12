@@ -100,7 +100,7 @@ def AuthorBody(username: str):
     if shell.search.hanime_available():
         def find_hanime(_event):
             shell.search.search_for(hanime1.SOURCE, name)
-            shell.select(routes.SEARCH)
+            shell.open(routes.route(routes.SEARCH))
 
         tabs.controls.append(ft.TextButton(
             content="Hanime1", icon=AppIcon.SEARCH, on_click=find_hanime,

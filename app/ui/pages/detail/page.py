@@ -192,7 +192,7 @@ def _actions(shell, model: DetailModel, set_playing, download=None, save=None, *
 
 def _find(shell, source: str, keyword: str, scope: str = "videos") -> None:
     shell.search.search_for(source, keyword, scope)
-    shell.select(routes.SEARCH)
+    shell.open(routes.route(routes.SEARCH))
 
 
 def _author(shell, model: DetailModel) -> ft.Control | None:

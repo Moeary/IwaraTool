@@ -205,6 +205,23 @@ class DetailStoreTests(unittest.TestCase):
         asyncio.run(model.toggle_like())
         self.assertEqual(self.manager.likes, [("video", "v1", False)])
 
+    def test_tag_search_opens_results_and_back_returns_to_the_actual_caller(self):
+        from app.ui import routes
+        from app.ui.navigation import ShellNavigator
+        from app.ui.pages.detail.page import _find
+
+        nav = ShellNavigator(lambda *_: None)
+        nav.switch(routes.SEARCH)
+        nav.open("/detail/video/old")
+        nav.switch(routes.HOME)
+        nav.open("/detail/video/current")
+        owner = SimpleNamespace(search=mock.Mock(), open=nav.open)
+        _find(owner, "iwara", "dance", "tags")
+        owner.search.search_for.assert_called_once_with("iwara", "dance", "tags")
+        self.assertEqual(nav.path, "/search")
+        self.assertTrue(nav.back())
+        self.assertEqual(nav.path, "/detail/video/current")
+
     def test_creator_insert_and_playback_keep_the_link_controls_identifiable(self):
         from app.ui import layout
         from app.ui.icons import AppIcon
