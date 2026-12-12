@@ -182,7 +182,10 @@ def Results(on_scroll=None):
 
     async def resolve_and_open(item) -> None:
         """Oreno3D results that resolve on demand: find the Iwara video, then open it."""
-        history_id, error = await store.resolve_one(item)
+        result = await store.resolve_one(item)
+        if result is None or shell.state.path != routes.route(routes.SEARCH):
+            return
+        history_id, error = result
         if history_id:
             shell.details.remember(item, history_id)
             shell.open(routes.route(routes.DETAIL, "video", history_id))

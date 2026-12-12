@@ -59,6 +59,16 @@ class SearchContext:
     def hanime_available(self) -> bool:
         return preferences.can_browse_hanime(active=getattr(self.shell.state, "hanime", False))
 
+    def source_allowed(self, source: str) -> bool:
+        """History entries and implicit requests may only use registered, available sources."""
+        if source not in providers.SEARCH_SOURCES:
+            return False
+        if source == options.SOURCE_ORENO3D:
+            return options.oreno3d_available()
+        if source == hanime1.SOURCE:
+            return self.hanime_available()
+        return providers.for_provider(source, preferences.current_site()).enabled()
+
     def switch_site(self, target: providers.BrowseSite) -> None:
         if not target.enabled():
             return
@@ -70,15 +80,22 @@ class SearchContext:
         self._switch_context(source)
 
     def recent(self) -> list[dict[str, str]]:
-        """Keep the two providers' menus separate, including when both sites are enabled."""
-        hanime = self.state.source == hanime1.SOURCE
-        if hanime and not self.hanime_available():
-            return []
-        return [item for item in self.state.history if (item.get("source") == hanime1.SOURCE) == hanime
-                and (item.get("source") != options.SOURCE_ORENO3D or options.oreno3d_available())]
+        """Auxiliary indexes share their provider's menu, never another provider's."""
+        current = providers.search_provider(self.state.source)
+        allowed = {source for source in providers.SEARCH_SOURCES
+                   if providers.search_provider(source) == current and self.source_allowed(source)}
+        return [item for item in self.state.history if item.get("source") in allowed]
+
+    def invalidate_results(self, provider: str) -> None:
+        """Changing a site's host or rating invalidates its results, not the draft."""
+        for source, saved in self._saved.items():
+            if providers.search_provider(source) == provider:
+                saved.request = None
+                saved.results = ResultSet()
+                saved.starts = []
 
     def _switch_context(self, source: str) -> bool:
-        """Keep Hanime1 searches separate. Switching sites never submits the other site's query."""
+        """Keep provider searches separate. Switching sites never submits the other site's query."""
         state = self.state
         if providers.search_provider(source) == providers.search_provider(state.source):
             return False
@@ -130,11 +147,9 @@ class SearchContext:
         self._saved.pop(hanime1.SOURCE, None)
 
     def set_source(self, source: str, *, auto: bool = True) -> None:
-        if source == options.SOURCE_ORENO3D and not options.oreno3d_available():
+        if not self.source_allowed(source):
             return
-        if source == hanime1.SOURCE and not self.hanime_available():
-            return
-        if hanime1.SOURCE not in (self.state.source, source):
+        if providers.search_provider(self.state.source) == providers.search_provider(source):
             self._source_pinned = True
             self._auto_routed = False
         if self._switch_context(source):

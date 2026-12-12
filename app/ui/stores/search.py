@@ -10,17 +10,15 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-
 from ...config import app_config
 from ...core import hanime1, providers, site as sites
 from ...core.hanime1.catalog import Refinements
 from ...core.hanime1.parsing import parse_search_link
 from ...core.cancellation import CancelToken
 from ...core.rating import api_rating
-from ...core.search.limits import configured_resolution_concurrency, resolution_mode
+from ...core.search.limits import resolution_mode
 from ...core.search.models import SearchFilters, SearchPageResult
 from ...core.search.post_filter import PostFilter, apply_post_filter
-from ...core.search.resolution import OrenoLinkResolver, apply_oreno_link
 from ...core.search.service import run_search
 from ...i18n import tr
 from ...logging_setup import get_logger
@@ -30,7 +28,8 @@ from ...presentation.search import options, tag_completion
 from ...presentation.search.download_status import SearchDownloadStatus
 from ...presentation.search.history_entries import read_search_history, record_search
 from ...presentation.search.request import PROBLEM_WARNING, ResultSet, page_size, request_problem
-from .search_context import SearchContext, SearchState, SavedSearch
+from .oreno_links import OrenoLinks
+from .search_context import SavedSearch, SearchContext, SearchState
 from .video_list import VideoListActions
 
 AUTO_SEARCH_NEEDS_KEYWORD = frozenset({"authors", "tags", "playlists"})
@@ -38,18 +37,16 @@ AUTO_SEARCH_NEEDS_KEYWORD = frozenset({"authors", "tags", "playlists"})
 logger = get_logger(__name__)
 
 
-class SearchStore(SearchContext, VideoListActions):
-    def __init__(self, shell, manager: Any, *, start_hanime: bool = False):
+class SearchStore(SearchContext, OrenoLinks, VideoListActions):
+    def __init__(self, shell, manager: Any, *, provider: str = providers.IWARA):
         self.shell = shell
         self.manager = manager
         default = str(app_config.search_default_source or options.SOURCE_ORENO3D)
-        if default == options.SOURCE_ORENO3D and not options.oreno3d_available():
-            default = options.SOURCE_IWARA
-        if default == hanime1.SOURCE:
+        if providers.search_provider(default) != providers.IWARA or not self.source_allowed(default):
             default = options.SOURCE_IWARA
         self.iwara_source = default
-        if start_hanime and self.hanime_available():
-            default = hanime1.SOURCE
+        if provider != providers.IWARA and self.source_allowed(provider):
+            default = provider
         self.state = SearchState(source=default, history=read_search_history())
         self.results = ResultSet()
         self.items: dict[str, Any] = {}  # card key -> SearchVideo / SearchAuthor / SearchPlaylist
@@ -62,7 +59,7 @@ class SearchStore(SearchContext, VideoListActions):
         self._request: tuple[SearchFilters, str, str] | None = None
         self._source_pinned = False
         self._auto_routed = False
-        self._bump_pending = False
+        self._bump_generation: int | None = None
         self._suggest_serial = 0
         self._saved: dict[str, SavedSearch] = {}
 
@@ -158,9 +155,7 @@ class SearchStore(SearchContext, VideoListActions):
 
     def apply_history(self, entry: dict[str, str]) -> None:
         source = entry.get("source", self.state.source)
-        if source == hanime1.SOURCE and not self.hanime_available():
-            return
-        if source == options.SOURCE_ORENO3D and not options.oreno3d_available():
+        if not self.source_allowed(source):
             return
         self._switch_context(source)
         self._source_pinned = True
@@ -254,11 +249,10 @@ class SearchStore(SearchContext, VideoListActions):
 
     async def rerun(self) -> None:
         """The rating or site changed: read the same query again."""
-        if not self.hanime_available():
+        if self.state.source == hanime1.SOURCE and not self.hanime_available():
             self.disable_hanime()
-        if self.state.source == hanime1.SOURCE:
-            # A different window changed Iwara's site or rating. Its old results are stale.
-            self._saved.clear()
+        if providers.search_provider(self.state.source) != providers.IWARA:
+            self.invalidate_results(providers.IWARA)
             if not options.oreno3d_available():
                 self.iwara_source = options.SOURCE_IWARA
             return
@@ -414,94 +408,6 @@ class SearchStore(SearchContext, VideoListActions):
                 self.items[card.key] = item
                 cards.append(card)
         self.cards = cards
-
-    # ── download states and Oreno3D links ────────────────────────────────────
-
-    async def _resolve_oreno(self, videos: list, generation: int, token: CancelToken) -> None:
-        candidates = [v for v in videos if v.source_kind == "oreno3d" and not v.iwara_url and not v.download_video_id]
-        if not candidates:
-            return
-        loop = asyncio.get_running_loop()
-
-        def on_item(event: dict[str, Any]) -> None:
-            loop.call_soon_threadsafe(self._on_link, event, generation)
-
-        def on_progress(done: int, total: int) -> None:
-            loop.call_soon_threadsafe(self._on_resolve_progress, done, total, generation)
-
-        resolver = OrenoLinkResolver(
-            self.manager,
-            generation,
-            candidates,
-            concurrency=configured_resolution_concurrency(),
-            hydrate_metadata=True,
-            on_item=on_item,
-            on_progress=on_progress,
-            should_stop=lambda: token.cancelled,
-        )
-        try:
-            await asyncio.to_thread(resolver.run)
-        except Exception:
-            logger.exception("Resolving Oreno3D results failed")
-        if generation == self._generation:
-            self.state.status = self.found_text()
-            await self.refresh_statuses()
-
-    async def resolve_one(self, video) -> tuple[str, str]:
-        """Find one Oreno3D result on Iwara now (a click when results resolve on demand).
-
-        Returns ``(history_id, error)``: the Iwara ID to open, or why it could not be found.
-        """
-        events: list[dict[str, Any]] = []
-        resolver = OrenoLinkResolver(self.manager, self._generation, [video], concurrency=1, hydrate_metadata=True,
-                                     on_item=events.append)
-        try:
-            result = await asyncio.to_thread(resolver.run)
-        except Exception as exc:
-            logger.exception("Resolving an Oreno3D result failed")
-            return "", str(exc)
-        for event in events:
-            link = event.get("link")
-            if isinstance(link, dict):
-                apply_oreno_link(video, link)
-        self._rebuild_cards()
-        self.state.revision += 1
-        card = card_for(video)
-        history_id = card.history_id if card is not None else ""
-        errors = result.get("errors") or []
-        return history_id, "" if history_id else (str(errors[0]) if errors else "")
-
-    def _on_resolve_progress(self, done: int, total: int, generation: int) -> None:
-        if generation == self._generation and total and done < total:
-            self.state.status = options.resolving_ids_text(done, total)
-
-    def _on_link(self, event: dict[str, Any], generation: int) -> None:
-        if generation != self._generation:
-            return
-        # Looked up among all results, not the visible cards: an Oreno3D result whose stats are not known yet
-        # is hidden by a post filter (minimum likes …) until this link brings them.
-        video_id = str(event.get("video_id") or "")
-        video = next((v for v in self.results.videos if v.video_id == video_id), None) if video_id else None
-        link = event.get("link")
-        if video is None or not isinstance(link, dict) or not apply_oreno_link(video, link):
-            return
-        self._schedule_bump()
-
-    def _schedule_bump(self) -> None:
-        """Many links land at once: rebuild the cards at most every 200 ms."""
-        if self._bump_pending:
-            return
-        self._bump_pending = True
-
-        async def bump() -> None:
-            await asyncio.sleep(0.2)
-            self._bump_pending = False
-            self._rebuild_cards()
-            if self.post_filter_applies() and not self.state.loading:
-                self.state.status = self.found_text()
-            self.state.revision += 1
-
-        self.shell.page.run_task(bump)
 
     def close(self) -> None:
         self._token.cancel("closed")

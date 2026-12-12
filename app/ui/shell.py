@@ -62,7 +62,6 @@ class Shell(BrowsingActions, WindowActions):
         if not routes.allowed(first, desktop=desktop):
             first = routes.HOME  # --route /repair on a phone
         selected = startup_site()
-        browsing_hanime = selected.provider == hanime1.SOURCE
         self.state = AppState(
             layout=self._layout(page.width or 1280, page.height or 800),
             destination=first,
@@ -92,7 +91,7 @@ class Shell(BrowsingActions, WindowActions):
         self.downloads = DownloadService(self, downloads_manager)
         self.tasks = TaskStore(downloads_manager)
         self.images = ImageService(download_manager)
-        self.search = SearchStore(self, download_manager, start_hanime=browsing_hanime)
+        self.search = SearchStore(self, download_manager, provider=selected.provider)
         self.likes = CollectionStore(self, download_manager)
         self.hanime_feeds = HanimeFeeds(self, download_manager)
         self.hanime_account = HanimeSession(self)
