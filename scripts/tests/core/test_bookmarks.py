@@ -62,6 +62,29 @@ class BookmarkTests(unittest.TestCase):
         self.local.save(video(1), True)
         self.assertEqual(self.local.saved(0).videos[0].video_id, "hanime1-1")
 
+    def test_batch_keeps_grid_order_and_only_counts_new_saves(self):
+        self.local.save(video(1), True)
+        self.local.save(video(4), True)
+        selection = [video(n) for n in (1, 2, 3)]
+        self.assertEqual(self.local.save_many(selection, True), 2)
+        self.assertEqual(self.local.save_many(selection, True), 0)
+        self.assertEqual([v.title for v in self.local.saved(0).videos], ["Clip 2", "Clip 3", "Clip 4", "Clip 1"])
+        self.assertEqual(self.local.save_many(selection, False), 3)
+        self.assertEqual(self.local.save_many(selection, False), 0)
+        self.assertEqual(self.local.index().videos, {"hanime1-4"})
+
+    def test_batch_rejects_foreign_videos_and_rolls_back_failed_writes(self):
+        self.local.save(video(1), True)
+        for wanted in (True, False):
+            with self.assertRaises(ValueError):
+                self.local.save_many([video(1), SearchVideo("other", "Iwara"), video(3)], wanted)
+            self.assertEqual(self.local.index().videos, {"hanime1-1"})
+        broken = video(2)
+        broken.views = 1 << 65
+        with self.assertRaises(OverflowError):
+            self.local.save_many([broken, video(3)], True)
+        self.assertEqual(self.local.index().videos, {"hanime1-1"})
+
     def test_iwara_records_keep_the_exact_host_and_handle_after_restart(self):
         for key, name in (("tv", "one"), ("ai", "two")):
             local = Bookmarks(key, self.path)

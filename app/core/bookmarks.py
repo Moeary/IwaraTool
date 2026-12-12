@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -111,24 +112,30 @@ class Bookmarks:
                     and not any(item.media_keys.is_site_url(video.source_url) for item in providers.MEDIA_SITES))
         return True
 
-    def save(self, video: SearchVideo, wanted: bool) -> None:
-        key = video.video_id
-        if not self.accepts(video):
+    def save(self, video: SearchVideo, wanted: bool) -> int:
+        return self.save_many((video,), wanted)
+
+    def save_many(self, videos: Sequence[SearchVideo], wanted: bool) -> int:
+        """Change one selection atomically. Existing saves keep their position."""
+        if not all(self.accepts(video) for video in videos):
             raise ValueError("The video belongs to a different site")
         with self._db() as conn:
             if not wanted:
-                conn.execute("DELETE FROM video_bookmarks WHERE site=? AND video_id=?", (self.site.key, key))
-                return
+                return conn.executemany(
+                    "DELETE FROM video_bookmarks WHERE site=? AND video_id=?",
+                    ((self.site.key, video.video_id) for video in videos),
+                ).rowcount
+            # The list reads newest first. Insert backwards to preserve visible grid order.
             # No raw metadata, HTML, playable files, account state or relative timestamps.
-            conn.execute("""
+            return conn.executemany("""
                 INSERT OR IGNORE INTO video_bookmarks
                 (site, video_id, title, creator, cover, published_at, duration, views, likes, approval_percent,
                  downloadable, username, rating)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (self.site.key, key, video.title, video.author_name or video.author_username,
-                  self._cover(video.thumbnail_url), video.published_at, video.duration, video.views,
-                  video.like_count, video.approval_percent, video.downloadable, video.author_username,
-                  self.site.fixed_rating or api_rating(video.rating)))
+            """, ((self.site.key, video.video_id, video.title, video.author_name or video.author_username,
+                   self._cover(video.thumbnail_url), video.published_at, video.duration, video.views,
+                   video.like_count, video.approval_percent, video.downloadable, video.author_username,
+                   self.site.fixed_rating or api_rating(video.rating)) for video in reversed(videos))).rowcount
 
     def saved(self, page: int, size: int = 60, *, rating: str = "", query: str = "") -> CollectionPage:
         # Fixed-rating sites have no per-video rating in version 4 profiles.
