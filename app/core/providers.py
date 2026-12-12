@@ -20,6 +20,7 @@ class MediaKeys:
     key_from_url: Callable[[str], str]
     is_site_url: Callable[[str], bool]
     watch_url: Callable[[str], str]
+    cover_url: Callable[[str], str] | None = None
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,7 @@ BROWSE_SITES = {
         hanime1.SOURCE, "Hanime1", "H1", hanime1.SOURCE, fixed_rating=RATING_ECCHI,
         opt_in="hanime1_enabled", available=lambda: hanime1.available(), active=lambda: hanime1.enabled(),
         media_keys=MediaKeys(hanime1.PREFIX, hanime1.native_id, hanime1.key_from_url,
-                             hanime1.is_site_url, hanime1.watch_url),
+                             hanime1.is_site_url, hanime1.watch_url, hanime1.media_url),
     ),
 }
 

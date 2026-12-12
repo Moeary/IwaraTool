@@ -37,6 +37,21 @@ class MigrationTests(unittest.TestCase):
         self.assertIn("downloaded_by_site", indexes)
         self.assertTrue({"source_site", "native_id"} <= columns(conn, "downloaded"))
 
+    def test_v3_gains_empty_local_lists_without_reclassifying_downloads_or_subscriptions(self):
+        with self.connect() as conn:
+            migrate(conn, STEPS[:3])
+            conn.execute("INSERT INTO downloaded(video_id, source_site) VALUES ('hanime1-27', 'hanime1')")
+            conn.commit()
+            migrate(conn)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM video_bookmarks").fetchone(), (0,))
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM creator_bookmarks").fetchone(), (0,))
+            conn.executemany("INSERT INTO creator_bookmarks(site, creator) VALUES (?, 'Same')", [("hanime1",), ("tv",)])
+            conn.commit()
+            migrate(conn)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM creator_bookmarks").fetchone(), (2,))
+            self.assertEqual(conn.execute("SELECT video_id FROM downloaded").fetchone(), ("hanime1-27",))
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM sources").fetchone(), (0,))
+
     def test_v2_media_sites_are_backfilled_without_changing_ids_paths_dates_or_tags(self):
         with self.connect() as conn:
             migrate(conn, STEPS[:2])

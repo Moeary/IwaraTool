@@ -17,7 +17,7 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import v0001_baseline, v0002_library_order_index, v0003_media_identity
+from . import v0001_baseline, v0002_library_order_index, v0003_media_identity, v0004_bookmarks
 
 
 @dataclass(frozen=True)
@@ -35,4 +35,5 @@ STEPS: tuple[Step, ...] = tuple(_step(m) for m in (
     v0001_baseline,
     v0002_library_order_index,
     v0003_media_identity,
+    v0004_bookmarks,
 ))
