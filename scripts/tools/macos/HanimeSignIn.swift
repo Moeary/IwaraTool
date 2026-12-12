@@ -18,6 +18,10 @@ final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
     private var web: WKWebView!
     private var hint: NSTextField!
     private var done: NSButton!
+    private var instructions: String {
+        text("Sign in on the site, then press Done.", "请在原站完成登录和验证，再点「完成登录」。",
+             "サイトでログインと認証を済ませ、完了を押してください。")
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
@@ -44,13 +48,12 @@ final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
-        hint = NSTextField(wrappingLabelWithString: text("Sign in on the site, then press Done.",
-            "请在原站完成登录和验证，再点「完成登录」。", "サイトでログインと認証を済ませ、完了を押してください。"))
+        hint = NSTextField(wrappingLabelWithString: instructions)
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         done = NSButton(title: text("Done", "完成登录", "完了"), target: self, action: #selector(finish))
         done.bezelStyle = .rounded
         let cancel = NSButton(title: text("Cancel", "取消", "キャンセル"), target: self, action: #selector(closeWindow))
-        cancel.keyEquivalent = "\u{1b}"
+        // Escape belongs to the site's verification dialog. Only an explicit click cancels sign-in.
         let back = NSButton(title: text("Reload login", "重开登录页", "ログインを再読込"), target: self, action: #selector(load))
         let bar = NSStackView(views: [hint, back, cancel, done])
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -74,7 +77,10 @@ final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         load()
     }
 
-    @objc func load() { web.load(URLRequest(url: website)) }
+    @objc func load() {
+        hint.stringValue = instructions
+        web.load(URLRequest(url: website))
+    }
     @objc func closeWindow() { window.close() }
     func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
 
@@ -86,8 +92,24 @@ final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
     func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         // Verification widgets can use subframes. Never replace the sign-in page with another site.
+        if action.targetFrame?.isMainFrame != false, let url = action.request.url,
+           (trusted(url) && url.path == "/auth/google") || url.host == "accounts.google.com" {
+            hint.stringValue = text(
+                "Use email and password here. For Google, sign in in your browser and choose Enter session manually in the app.",
+                "此窗口请用邮箱和密码。使用 Google 时，请在浏览器登录后回应用选「手动填写会话」。",
+                "ここではメールアドレスとパスワードを使用してください。Google の場合はブラウザーでログインし、アプリで「セッションを手動入力」を選んでください。")
+            decisionHandler(.cancel)
+            return
+        }
         guard let frame = action.targetFrame else { decisionHandler(.cancel); return }
         decisionHandler(!frame.isMainFrame || trusted(action.request.url) ? .allow : .cancel)
+    }
+
+    func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        hint.stringValue = text("Check your connection or proxy, then reload the login page.",
+            "登录页无法加载，请检查网络或代理设置，再重开登录页。",
+            "接続またはプロキシ設定を確認し、ログインページを再読込してください。")
     }
 
     @objc func finish() {

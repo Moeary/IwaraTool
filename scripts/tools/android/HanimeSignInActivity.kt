@@ -108,8 +108,19 @@ class HanimeSignInActivity : Activity() {
         }
         view.isSaveEnabled = false
         view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.isForMainFrame && !trusted(request.url)
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false // verification widgets
+                val url = request.url
+                if ((trusted(url) && url.path?.trimEnd('/') == "/auth/google") || url.host == "accounts.google.com") {
+                    hint.text = text(
+                        "Use email and password here. For Google, use your browser and enter the session manually.",
+                        "此处请用邮箱和密码。使用 Google 时，请在浏览器登录后回应用选「手动填写会话」。",
+                        "ここではメールアドレスとパスワードを使用してください。Google の場合はブラウザーでログインし、アプリで「セッションを手動入力」を選んでください。"
+                    )
+                    return true
+                }
+                return !trusted(url)
+            }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 done.isEnabled = false
