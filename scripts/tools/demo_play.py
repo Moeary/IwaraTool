@@ -33,10 +33,10 @@ async def play(shell, route: str) -> None:
         shell.state.logged_in = True  # the made-up account (avatar, name) for the rail, drawer and panel
         shell.state.profile = {"id": user["id"], "name": user["name"], "username": user["username"],
                                "avatar_url": avatar_url(user)}
-    if os.environ.get("IWARATOOL_DEMO_DUAL") == "1":
-        import demo_dual
+        if os.environ.get("IWARATOOL_DEMO_DUAL") == "1":
+            import demo_dual
 
-        await shell.hanime_account.sign_in(demo_dual.SESSION, False)
+            await shell.hanime_account.sign_in(demo_dual.SESSION, False)
     if destination == routes.DETAIL and os.environ.get("IWARATOOL_DEMO_PLAY"):
         from app.core.playback import video_player
 
@@ -68,7 +68,7 @@ async def play(shell, route: str) -> None:
             actions = await menu.actions(card, touch=True)
             open_action_sheet(shell.page, card.title, actions, lambda action: shell.page.run_task(menu.run, card, action))
     elif destination == routes.SUBSCRIPTIONS and shell.state.hanime:
-        return  # Hanime1 follows come from the demo account rather than local Iwara subscriptions.
+        return  # Leave the selected guest or account list alone.
     elif destination in (routes.SUBSCRIPTIONS, routes.LIBRARY, routes.AUTHOR) and demo_fixture.ROOT:
         # Library records and six author subscriptions filled by a (fake) refresh.
         await asyncio.to_thread(demo_fixture.seed, demo_fixture.ROOT)
