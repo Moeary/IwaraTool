@@ -13,11 +13,11 @@ watched, rename, remove).
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 
 import flet as ft
 
 from ....core.media_identity import record_site, site_label
-from ....core.playback import video_player
 from ....i18n import tr
 from ....presentation.history import library as lib
 from ....presentation.history import library_text
@@ -26,7 +26,7 @@ from ... import layout, routes
 from ...components.cover import Cover
 from ...components.player import InlinePlayer
 from ...components.status_badge import BadgeKind, status_badge
-from ...components.video_actions import VideoMenu
+from ...components.video_actions import VideoMenu, menu_items, plays_externally
 from ...icons import AppIcon
 from ...services import pickers
 from ...services.dialogs import prompt_text
@@ -51,9 +51,14 @@ def badge_for(store: LibraryStore, record: dict, page: ft.Page) -> ft.Control | 
 
 
 def record_menu(shell, store: LibraryStore) -> VideoMenu:
+    def handed_off(card) -> None:
+        if store.state.playing == card.history_id:
+            store.stop()
+
     return VideoMenu(shell, scope=SCOPE, download=False, upgrade=True,
                      item_for=lambda card: lib.record_video(store.by_id.get(card.history_id, {})) if card.history_id in store.by_id else None,
                      on_select=lambda card: store.toggle(card.history_id),
+                     on_external_play=handed_off,
                      play_here=lambda card: play_record(shell, card.history_id))
 
 
@@ -277,6 +282,26 @@ def CoverViewer():
 # ── the record ───────────────────────────────────────────────────────────────
 
 
+def panel_actions(actions: list[va.VideoAction], *, playing: bool) -> tuple[list[va.VideoAction], list[va.VideoAction]]:
+    """Keep playback and common actions visible, with utilities in the record menu."""
+    players, common, more = [], [], []
+    choice = any(a.id in (va.PLAY_BUILTIN, va.PLAY_EXTERNAL) for a in actions)
+    for action in actions:
+        if action.id in (va.PLAY, va.PLAY_BUILTIN, va.PLAY_EXTERNAL):
+            external = plays_externally(action)
+            if playing and not external:
+                continue
+            if action.id == va.PLAY and (choice or playing):
+                label = va.play_external_label if external else va.play_builtin_label
+                action = replace(action, label=label(default=not playing))
+            players.append(action)
+        elif action.id in (va.DETAIL, va.OPEN_FOLDER, va.NAS_FOLDER, va.SAVE_TO_DEVICE, va.WATCH_LATER, va.REMOVE_LATER):
+            common.append(action)
+        else:
+            more.append(action)
+    return players + common, more
+
+
 @ft.component
 def RecordPanel(video_id: str, *, wide: bool = True):
     shell = use_shell()
@@ -303,9 +328,8 @@ def RecordPanel(video_id: str, *, wide: bool = True):
     watched = bool(str(record.get("watched_at", "") or ""))
     playable = key in ("ok", "remote")
 
-    def run(action) -> None:
-        if action.id == va.PLAY_BUILTIN or (
-                action.id == va.PLAY and not (action.value and video_player.opens_externally(action.value))):
+    def run(action: va.VideoAction) -> None:
+        if action.id in (va.PLAY, va.PLAY_BUILTIN) and not plays_externally(action):
             store.play(video_id)  # the built-in player plays here, not on the post's page
             return
         page.run_task(menu.run, card, action)
@@ -336,14 +360,16 @@ def RecordPanel(video_id: str, *, wide: bool = True):
                 show_checkmark=False, on_select=lambda _e, tag=tag: store.toggle_tag(tag))
         for tag in tags
     ]) if tags else None
-    # Playing is what a downloaded record is for: first and filled; the rest keep the menu order.
-    ordered = sorted(actions, key=lambda action: action.id != va.PLAY)
+    playing = store.state.playing == video_id
+    primary, more = panel_actions(actions, playing=playing)
     buttons: list[ft.Control] = [
-        (ft.FilledButton if action.id == va.PLAY else ft.OutlinedButton)(
+        (ft.FilledButton if action.id == va.PLAY and not playing else ft.OutlinedButton)(
             content=action.label, on_click=lambda _e, action=action: run(action))
-        for action in ordered
+        for action in primary
     ]
     manage: list[ft.PopupMenuItem] = [
+        *menu_items(more, run),
+        *([ft.PopupMenuItem()] if more else []),
         ft.PopupMenuItem(content=library_text.watched_texts(watched), icon=AppIcon.WATCHED,
                          on_click=lambda _e: page.run_task(toggle_watched, shell, [video_id], not watched)),
         ft.PopupMenuItem(content=library_text.edit_details_texts()[0], icon=AppIcon.EDIT,

@@ -51,6 +51,12 @@ _ICONS = {
 }
 
 
+def plays_externally(action: va.VideoAction) -> bool:
+    """Resolve the default player the same way in the menu and the library panel."""
+    return action.id == va.PLAY_EXTERNAL or (
+        action.id == va.PLAY and bool(action.value) and video_player.opens_externally(action.value))
+
+
 class VideoMenu:
     """What a page's video cards offer; ``item_for`` maps a card to its ``SearchVideo``."""
 
@@ -63,6 +69,7 @@ class VideoMenu:
         on_select: Callable[[CardView], None] | None = None,
         download: bool = True,
         play_here: Callable[[CardView], None] | None = None,
+        on_external_play: Callable[[CardView], None] | None = None,
         upgrade: bool = False,
         watch_later_list: bool = False,
     ):
@@ -71,6 +78,7 @@ class VideoMenu:
         self.scope = scope
         self.item_for = item_for
         self.play_here = play_here
+        self.on_external_play = on_external_play
         self.on_select = on_select
         self.download = download  # False on the library: its records are downloaded already
         self.upgrade = upgrade  # the library: download a lower-quality file again in a better one
@@ -160,15 +168,16 @@ class VideoMenu:
         shell, page = self.shell, self.shell.page
         video = self.item_for(card)
         kind = self._kind(card)
-        if action.id == va.PLAY_EXTERNAL or (
-                action.id == va.PLAY and action.value and video_player.opens_externally(action.value)):
+        if plays_externally(action):
             mode = video_player.external_mode() if action.id == va.PLAY_EXTERNAL else None
             ok, message = await asyncio.to_thread(video_player.open_local_video, action.value, mode=mode)
             if not ok:
                 notice(page, "error", va.cannot_open_title(), message)
-            elif card.history_id:
-                # Played, as when the app's own player plays it (the library's "unwatched" scope).
-                await asyncio.to_thread(self.manager.set_videos_watched, [card.history_id], True)
+            else:
+                if self.on_external_play is not None:
+                    self.on_external_play(card)
+                if card.history_id:
+                    await asyncio.to_thread(self.manager.set_videos_watched, [card.history_id], True)
             return
         if action.id in (va.PLAY, va.PLAY_BUILTIN) and self.play_here is not None and card.history_id:
             self.play_here(card)
