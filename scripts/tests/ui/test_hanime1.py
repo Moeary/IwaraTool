@@ -155,6 +155,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         from app.ui.components.site_switcher import _menus
 
         shell.details = Mock()
+        shell.hanime_home = Mock()
         shell.state.rating = self.rating.return_value = "general"
         # The class-level setting is a plain attribute in this test, never persisted.
         with patch.dict(app_config.__dict__), patch.object(type(app_config), "hanime1_enabled", False), \

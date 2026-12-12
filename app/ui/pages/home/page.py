@@ -10,9 +10,11 @@ import flet as ft
 
 from ....core.home.feed import MODE_AUTHOR
 from ....i18n import tr
+from ....presentation.home import hanime as hanime_layout
 from ....presentation.home import section_feed as rules
 from ....presentation.media.cards import CardView
 from ... import layout, routes
+from ...components import hanime_account
 from ...components.download_sheet import open_download_sheet
 from ...components.feed_grid import FeedGrid
 from ...components.cover_size import CoverSizeSlider
@@ -22,7 +24,8 @@ from ...components.video_card import VideoCard, text_height
 from ...components.video_grid import cover_size_for
 from ...icons import AppIcon, StateIcon
 from ...stores.app_state import subscribe, use_shell
-from ...stores.home import HomeRow
+from ...stores.home import RowControls
+from ..search.results import card_badges
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 
@@ -36,27 +39,47 @@ def open_card(shell, card: CardView, videos: dict | None = None) -> None:
     shell.open(routes.route(routes.DETAIL, kind, card.cover_key))
 
 
-def show_more(shell, row: HomeRow) -> None:
+def show_more(shell, row: RowControls) -> None:
     tab = row.feed.tab
+    if shell.state.hanime:
+        if tab.needs_login:
+            updates = shell.hanime_feeds["updates"]
+            if updates.key[2:] not in ((), ("",)) or updates.state.query:
+                updates.clear()
+            shell.open(routes.route(routes.SUBSCRIPTIONS))
+        else:
+            shell.search.browse_hanime(keyword=tab.value, genre=dict(tab.params)["genre"], sort=tab.sort)
+            shell.search.set_options_open(True)
+            shell.open(routes.route(routes.SEARCH))
+        return
     if not tab.opens_in_search:
         shell.open(routes.route(routes.HOME, row.section.id, tab.id))
         return
     if tab.mode == MODE_AUTHOR:
         shell.open(routes.route(routes.AUTHOR, tab.value))
         return
-    request = tab.search_request()
-    store = shell.search
-    store.set_source("iwara")
-    store.set_scope(str(request.get("scope") or "videos"))
-    store.set_keyword(str(request.get("keyword") or ""))
-    if request.get("sort"):
-        store.set_sort(str(request["sort"]))
-    shell.select(routes.SEARCH)
-    shell.page.run_task(store.search)
+    shell.search.apply_history({"source": "iwara", **tab.search_request()})
+    shell.open(routes.route(routes.SEARCH))
 
 
-def queue_row(shell, row: HomeRow) -> None:
-    videos = row.queueable()
+def _shown(shell, row: RowControls):
+    view = shell.state.layout
+    if view.width_class == layout.WIDTH_COMPACT:
+        return row.state.cards
+    metrics = layout.grid_metrics(view.body_width(), view.width_class, text_height=text_height(),
+                                  cover_size=cover_size_for(shell))
+    return row.state.cards[: metrics.columns * row.store.preview_lines]
+
+
+def _queueable(shell, row: RowControls) -> list:
+    if row.state.selected:
+        return row.queueable()
+    shown = {card.history_id for card in _shown(shell, row)}
+    return [video for video in row.queueable() if video.video_id in shown]
+
+
+def queue_row(shell, row: RowControls) -> None:
+    videos = _queueable(shell, row)
     if not videos:
         return
 
@@ -76,14 +99,21 @@ def queue_row(shell, row: HomeRow) -> None:
 # ── one row ──────────────────────────────────────────────────────────────────
 
 
-def _header(shell, row: HomeRow, compact: bool) -> ft.Control:
+def _title(row: RowControls, compact: bool) -> str:
+    title = row.section.title
+    if compact and row.feed.tab.needs_login and title == hanime_layout.mode_label(hanime_layout.UPDATES):
+        return tr("Following", "订阅更新", "購読の新着")
+    return title
+
+
+def _header(shell, row: RowControls, compact: bool) -> ft.Control:
     state = row.state
     palette = palette_for(shell.page)
     tabs = row.section.tabs
     fold = ft.Container(
         content=ft.Row(tight=True, spacing=Space.XS, controls=[
-            ft.Text(row.section.title, style=text_style(TYPE.section_title_compact if compact else TYPE.section_title),
-                    max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+            ft.Text(_title(row, compact), style=text_style(TYPE.section_title_compact if compact else TYPE.section_title),
+                    max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, expand=True, expand_loose=True),
             ft.Icon(StateIcon.EXPAND.rest if state.collapsed else StateIcon.EXPAND.active, size=Size.ICON,
                     color=palette.on_surface_variant),
         ]),
@@ -98,7 +128,7 @@ def _header(shell, row: HomeRow, compact: bool) -> ft.Control:
                          on_click=lambda _e: shell.page.run_task(row.reload, True)),
     ]
     if row.feed.tab.kind == "video" and shell.caps.downloads:
-        count = len(row.queueable())
+        count = len(_queueable(shell, row))
         menu_items.insert(0, ft.PopupMenuItem(content=rules.queue_text(len(state.selected), count), icon=AppIcon.DOWNLOAD,
                                               disabled=count == 0, on_click=lambda _e: queue_row(shell, row)))
     if state.selected:
@@ -114,12 +144,14 @@ def _header(shell, row: HomeRow, compact: bool) -> ft.Control:
         trailing.append(ft.TextButton(content=rules.new_posts_text(), on_click=lambda _e: row.apply_pending()))
     trailing += [
         ft.PopupMenuButton(icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=menu_items),
-        ft.TextButton(content=row.feed.more_text(), on_click=lambda _e: show_more(shell, row)),
+        ft.TextButton(key=f"more-{row.section.id}", content=(
+            tr("More ›", "查看更多 ›", "もっと見る ›") if compact else row.feed.more_text()),
+            on_click=lambda _e: show_more(shell, row)),
     ]
     rows: list[ft.Control] = [ft.Row(
         vertical_alignment=ft.CrossAxisAlignment.CENTER,
         spacing=Space.XS,
-        controls=[ft.Container(expand=True, content=ft.Row([fold])), *trailing],
+        controls=[ft.Container(expand=True, content=fold), *trailing],
     )]
     if len(tabs) > 1 and not state.collapsed:
         rows.append(ft.Row(scroll=ft.ScrollMode.AUTO, spacing=Space.SM, controls=[
@@ -130,7 +162,7 @@ def _header(shell, row: HomeRow, compact: bool) -> ft.Control:
     return ft.Column(spacing=Space.XS, controls=rows)
 
 
-def _message(shell, row: HomeRow) -> ft.Control:
+def _message(shell, row: RowControls) -> ft.Control:
     state = row.state
     palette = palette_for(shell.page)
     controls: list[ft.Control] = [ft.Text(state.message, style=text_style(TYPE.body, color=palette.on_surface_variant))]
@@ -144,18 +176,28 @@ def _message(shell, row: HomeRow) -> ft.Control:
 
 
 @ft.component
-def HomeRowView(row: HomeRow):
+def HomeRowView(row: RowControls):
     shell = use_shell()
     state = row.state
     subscribe(state)
+    subscribe(shell.tasks.index)
     view = shell.state.layout
     compact = view.width_class == layout.WIDTH_COMPACT
     if state.login_required and not state.collapsed:
+        hanime = shell.state.hanime
+        label = hanime_account.sign_in_label() if hanime else rules.login_button_text()
+
+        def sign_in(_e):
+            if hanime and shell.hanime_account.allowed:
+                hanime_account.open_login(shell)
+            else:
+                shell.open_account()
+
         return ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-            ft.Text(row.section.title, style=text_style(TYPE.section_title_compact), expand=True,
+            ft.Text(_title(row, compact), style=text_style(TYPE.section_title_compact), expand=True,
                     max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, tooltip=state.message),
-            ft.TextButton(content=rules.login_button_text(), icon=AppIcon.LOGIN,
-                          on_click=lambda _e: shell.open_account()),
+            ft.TextButton(content=tr("Sign in", "登录", "ログイン") if compact else label, icon=AppIcon.LOGIN,
+                          tooltip=label, disabled=hanime and shell.hanime_account.state.busy, on_click=sign_in),
         ])
     header = _header(shell, row, compact)
     if state.collapsed:
@@ -163,12 +205,13 @@ def HomeRowView(row: HomeRow):
     if not state.cards:
         return ft.Column(spacing=Space.SM, controls=[header, _message(shell, row)])
 
+    badges = card_badges(shell, state.cards, row.statuses)
     menu = VideoMenu(shell, scope=SCOPE, item_for=lambda c: row.videos.get(c.key), on_select=row.toggle)
 
     def card(item: CardView, width: float) -> ft.Control:
         return VideoCard(item, width, shell.page, selected=item.key in state.selected, selecting=bool(state.selected),
                          touch=view.is_touch, on_open=lambda c: open_card(shell, c, row.videos), on_toggle=row.toggle,
-                         menu=menu, key=item.key)
+                         menu=menu, badge=badges.get(item.key), key=item.key)
 
     if compact:
         height = SHELF_CARD * 9 / 16 + text_height()
@@ -182,7 +225,7 @@ def HomeRowView(row: HomeRow):
     else:
         metrics = layout.grid_metrics(view.body_width(), view.width_class, text_height=text_height(),
                                       cover_size=cover_size_for(shell))
-        shown = state.cards[: metrics.columns * 2]
+        shown = _shown(shell, row)
         body = ft.Column(spacing=metrics.gap, controls=[
             ft.Row(spacing=metrics.gap, vertical_alignment=ft.CrossAxisAlignment.START,
                    controls=[card(item, metrics.tile_width) for item in shown[start:start + metrics.columns]])
@@ -197,13 +240,15 @@ def HomeRowView(row: HomeRow):
 @ft.component
 def HomeFeed():
     shell = use_shell()
-    store = shell.home
+    store = shell.homes[shell.state.provider]
+    subscribe(shell.hanime_account.state)
+    login_epoch = shell.hanime_account.state.epoch if shell.state.hanime else 0
 
-    async def first_show() -> None:
+    def first_show() -> None:
         store.refresh_ages()
-        await store.reload_all()
+        store.run(store.reload_all)
 
-    ft.use_effect(first_show, [shell.state.home_revision])
+    ft.use_effect(first_show, [shell.state.home_revision, login_epoch])
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     menu = ft.PopupMenuButton(
         icon=AppIcon.MORE,
@@ -215,8 +260,6 @@ def HomeFeed():
                              on_click=lambda _e: store.fold_all(True)),
             ft.PopupMenuItem(content=tr("Unfold all", "全部展开", "すべて展開"), icon=StateIcon.EXPAND.rest,
                              on_click=lambda _e: store.fold_all(False)),
-            ft.PopupMenuItem(content=tr("Customize rows…", "自定义栏目…", "行をカスタマイズ…"), icon=AppIcon.TUNE,
-                             on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "home"))),
         ],
     )
     body = ft.ListView(
@@ -225,7 +268,9 @@ def HomeFeed():
         padding=ft.Padding.only(bottom=Space.XL),
         controls=[HomeRowView(row, key=row.section.id) for row in store.rows],
     )
-    return PageFrame(title=routes.label(routes.HOME), body=body, actions=[CoverSizeSlider(), menu])
+    customize = ft.IconButton(icon=AppIcon.TUNE, tooltip=tr("Customize Home", "自定义首页", "ホームをカスタマイズ"),
+                              key="customize-home", on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "home", "rows")))
+    return PageFrame(title=routes.label(routes.HOME), body=body, actions=[CoverSizeSlider(), customize, menu])
 
 
 @ft.component
@@ -243,10 +288,7 @@ def HomeBrowse(section_id: str, tab_id: str):
 @ft.component
 def HomePage(destination: str, path: str):
     route = routes.parse(path)
-    if use_shell().state.hanime:
-        from .hanime import HanimeHome
-
-        return HanimeHome()
-    if len(route.parts) >= 2:
+    shell = use_shell()
+    if not shell.state.hanime and len(route.parts) >= 2:
         return HomeBrowse(route.parts[0], route.parts[1])
-    return HomeFeed()
+    return HomeFeed(key=shell.state.provider)

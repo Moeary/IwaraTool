@@ -73,9 +73,9 @@ def StatusLine():
 
 
 @ft.component
-def SelectionBar(home: bool = False, collection=None, scope: str = ""):
+def SelectionBar(collection=None, scope: str = ""):
     shell = use_shell()
-    store = collection or (shell.hanime_home if home else shell.search)
+    store = collection or shell.search
     state = store.state
     subscribe(state)
     if not state.selecting:
@@ -93,7 +93,7 @@ def SelectionBar(home: bool = False, collection=None, scope: str = ""):
 
         open_download_sheet(
             shell,
-            scope=scope or ("home" if home else SCOPE),
+            scope=scope or SCOPE,
             title=tr(f"Download {count} selected", f"下载选中的 {count} 项", f"選択した {count} 件をダウンロード"),
             summary=tr("They are checked first and wait on the Downloads page for your confirmation.",
                        "会先检查一遍，然后在下载页等待确认。",
@@ -140,9 +140,9 @@ def _empty(icon, text: str, action: ft.Control | None = None) -> ft.Control:
 
 
 @ft.component
-def Results(on_scroll=None, home: bool = False):
+def Results(on_scroll=None):
     shell = use_shell()
-    store = shell.hanime_home if home else shell.search
+    store = shell.search
     state = store.state
     subscribe(state)
     subscribe(shell.tasks.index)  # queue badges follow tasks coming and going
@@ -202,8 +202,8 @@ def Results(on_scroll=None, home: bool = False):
         badges=card_badges(shell, store.cards, store.statuses),
         on_open=open_card,
         on_toggle=store.toggle,
-        on_end_reached=end_reached if (home or compact) and state.has_next else None,
-        menu=VideoMenu(shell, scope="home" if home else SCOPE, item_for=lambda c: store.items.get(c.key),
+        on_end_reached=end_reached if compact and state.has_next else None,
+        menu=VideoMenu(shell, scope=SCOPE, item_for=lambda c: store.items.get(c.key),
                        on_select=store.toggle),
         wide_touch_cover_size=True,
         on_scroll=on_scroll,

@@ -15,7 +15,8 @@ import flet as ft
 from ....config import app_config
 from ....core import account, backup, hanime1, login_items
 from ....core.home.cache import DEFAULT_CACHE_MINUTES, HOME_CACHE_MINUTES_KEY, shared_cache
-from ....core.home.feed import default_specs, load_specs, save_specs
+from ....core.home import feed
+from ....presentation.home import hanime as hanime_layout
 from ....core.playback import preview_stream, video_player
 from ....core.rating import RATINGS, rating_label
 from ...components.site_switcher import site_button
@@ -262,13 +263,12 @@ def BrowserStorageCard():
 def HomeLayoutCard():
     shell = use_shell()
     page = shell.page
-    if shell.state.hanime:
-        return HanimeHomeCard()
-    shown = [spec.display_title() for spec in load_specs() if spec.enabled]
+    storage = hanime_layout if shell.state.hanime else feed
+    shown = [spec.display_title() for spec in storage.load_specs() if spec.enabled]
 
     async def reset() -> None:
         if await confirm(page, stext("reset_home"), stext("replace_your_home_rows_with_the"), confirm_label=stext("reset_to_default")):
-            save_specs(default_specs())
+            storage.save_specs(storage.default_specs())
             _signal("home_layout_changed")
 
     return card(page, stext("home_rows"), [
@@ -278,32 +278,7 @@ def HomeLayoutCard():
                             on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "home", "rows"))),
             ft.OutlinedButton(content=stext("reset_to_default"), on_click=lambda _e: page.run_task(reset)),
         ),
-    ], description=stext("rows_can_be_the_newest_uploads"))
-
-
-@ft.component
-def HanimeHomeCard():
-    from ....presentation.search.hanime import genre_label
-    from ....presentation.search.options import sort_choices
-
-    shell = use_shell()
-    page = shell.page
-    _tick, refresh = use_refresh()
-    chart, genre = hanime1.home_defaults()
-    charts = [(key, label) for label, key in sort_choices(hanime1.SOURCE, "videos", "") if key in hanime1.CHARTS]
-    genres = [(g, genre_label(g)) for g in ("", *hanime1.GENRES)]
-
-    def save(key, value):
-        app_config.set_ui_value(key, value)
-        shell.hanime_home.show_chart(*hanime1.home_defaults())
-        refresh()
-
-    return card(page, tr("Hanime1 home", "Hanime1 首页", "Hanime1 ホーム"), [
-        row(page, tr("Default chart", "默认榜单", "既定のランキング"),
-            dropdown(chart, charts, lambda value: save("hanime1_home_chart", value), width=200), compact=_compact(shell)),
-        row(page, tr("Default category", "默认分类", "既定のカテゴリー"),
-            dropdown(genre, genres, lambda value: save("hanime1_home_genre", value), width=200), compact=_compact(shell)),
-    ])
+    ], description=hanime_layout.customize_hint() if shell.state.hanime else stext("rows_can_be_the_newest_uploads"))
 
 
 @ft.component

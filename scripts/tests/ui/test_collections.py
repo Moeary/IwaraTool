@@ -35,6 +35,7 @@ def shell():
                             page=SimpleNamespace(web=False), caps=Capabilities("macos"),
                             downloads=SimpleNamespace(manager=client))
     owner.hanime_feeds = HanimeFeeds(owner, client)
+    owner.hanime_home = Mock()
     owner.hanime_account = HanimeSession(owner)
     return owner
 

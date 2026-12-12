@@ -45,6 +45,8 @@ class BrowsingActions:
         """Search, history, creator links and the site picker share a browsing context."""
         if self.state.provider == provider:
             return
+        if self.state.hanime:
+            self.hanime_home.pause()
         self.state.provider = provider
         self.state.rating = self.state.browse_site.fixed_rating or preferences.current_rating()
         app_config.set_ui_value("browse_source", provider)
@@ -64,7 +66,7 @@ class BrowsingActions:
     def disable_hanime(self) -> None:
         self._hide_hanime()
         self.search.disable_hanime()
-        self.hanime_home.disable_hanime()
+        self.hanime_home.close()
         self.hanime_account.close()
         app_config.set_ui_value("browse_source", providers.IWARA)
 

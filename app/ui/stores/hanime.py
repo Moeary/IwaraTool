@@ -102,6 +102,7 @@ class HanimeSession:
         self._saved = b""
         self.shell.state.hanime_name = ""
         self.shell.hanime_feeds.clear()
+        self.shell.hanime_home.clear_private()
         self.state.busy = self.state.remembered = False
         self.state.error = ""
         self.state.epoch += 1
@@ -207,6 +208,7 @@ class HanimeSession:
                 # Verification may rotate the session. Only persist a changed value.
                 self._saved = hashlib.sha256(value.encode()).digest()
             self.shell.hanime_feeds.clear()
+            self.shell.hanime_home.clear_private()
             self.state.epoch += 1
             epoch = self.state.epoch
             self.state.remembered = remember and self.can_remember

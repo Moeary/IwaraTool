@@ -129,7 +129,7 @@ def card_titles(*, hanime: bool = False) -> dict[str, tuple[str, ...]]:
     if hanime:
         titles["home_layout"] = (tr("Hanime1 home", "Hanime1 首页", "Hanime1 ホーム"),
                                  tr("Category", "分类", "カテゴリー"), tr("Chart", "榜单", "ランキング"))
-        titles["account"] += (tr("Saved", "收藏", "保存"), tr("Following", "订阅", "購読"))
+        titles["home_layout"] += (stext("home_rows"), tr("Subscriptions", "订阅", "購読"))
         for card in ("quality", "playback"):
             titles[card] += ("Hanime1",)
     return titles
@@ -174,10 +174,10 @@ _IWARA_ONLY = {"subscription_automation", "subscription_prompt", "request_policy
 
 def _hanime_group(group: Group) -> Group:
     summaries = {
-        "account": tr("Hanime1 sign-in, saved videos, subscriptions and shared proxies",
-                      "Hanime1 登录、收藏、订阅与共用代理", "Hanime1 ログイン・保存・購読・共通プロキシ"),
-        "browsing": tr("Site, Hanime1 charts, categories and playback", "站点、Hanime1 榜单、分类与播放",
-                       "サイト・Hanime1 ランキング・カテゴリー・再生"),
+        "account": tr("Hanime1 sign-in and shared proxies",
+                      "Hanime1 登录与共用代理", "Hanime1 ログイン・共通プロキシ"),
+        "browsing": tr("Site, Hanime1 home rows and playback", "站点、Hanime1 首页栏目与播放",
+                       "サイト・Hanime1 ホームの行・再生"),
         "search": tr("Search history and limits", "搜索历史与数量上限", "検索履歴と件数制限"),
         "system": tr("Window, startup, FFmpeg and cover loading", "窗口与启动、FFmpeg 和封面加载",
                      "ウィンドウ・起動・FFmpeg・カバー読み込み"),

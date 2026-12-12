@@ -39,21 +39,18 @@ logger = get_logger(__name__)
 
 
 class SearchStore(SearchContext, VideoListActions):
-    def __init__(self, shell, manager: Any, *, start_hanime: bool = False, hanime_home: bool = False):
+    def __init__(self, shell, manager: Any, *, start_hanime: bool = False):
         self.shell = shell
         self.manager = manager
-        self.hanime_home = hanime_home
         default = str(app_config.search_default_source or options.SOURCE_ORENO3D)
         if default == options.SOURCE_ORENO3D and not options.oreno3d_available():
             default = options.SOURCE_IWARA
         if default == hanime1.SOURCE:
             default = options.SOURCE_IWARA
         self.iwara_source = default
-        if hanime_home or (start_hanime and self.hanime_available()):
+        if start_hanime and self.hanime_available():
             default = hanime1.SOURCE
-        self.state = SearchState(source=default, history=[] if hanime_home else read_search_history())
-        if hanime_home:
-            self.state.sort, self.state.genre = hanime1.home_defaults()
+        self.state = SearchState(source=default, history=read_search_history())
         self.results = ResultSet()
         self.items: dict[str, Any] = {}  # card key -> SearchVideo / SearchAuthor / SearchPlaylist
         self.cards: list[CardView] = []
@@ -121,13 +118,6 @@ class SearchStore(SearchContext, VideoListActions):
         """Commit all picks together. A category, a chart or a tag is itself a search."""
         self.apply_history({"source": hanime1.SOURCE, "keyword": keyword, "genre": genre,
                             "sort": sort, **filters.history()})
-
-    def show_chart(self, sort: str, genre: str) -> None:
-        if not self.hanime_home or not self.shell.state.hanime:
-            return
-        self.state.genre = genre if genre in hanime1.GENRES else ""
-        self.state.sort = sort if sort in hanime1.SORTS else "date"
-        self.shell.page.run_task(self._auto_search, False, self._generation)
 
     def set_scope(self, scope: str) -> None:
         self.state.scope = scope if scope in options.supported_scopes(self.state.source) else "videos"
@@ -294,7 +284,7 @@ class SearchStore(SearchContext, VideoListActions):
     @property
     def scroll_key(self) -> str:
         """Names one set of results: back from a video's page, the grid returns to where it was."""
-        return f"{'hanime-home' if self.hanime_home else 'search'}:{self._scroll_id}"
+        return f"search:{self._scroll_id}"
 
     async def jump_to_page(self, number: int) -> None:
         """Pager: page ``number`` (1-based), typed by the user."""

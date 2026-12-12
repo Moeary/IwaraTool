@@ -25,7 +25,6 @@ SORTS = {
 }
 GENRES = ("裏番", "泡麵番", "Motion Anime", "3DCG", "2.5D", "2D動畫", "AI生成", "MMD", "Cosplay", "新番預告")
 QUALITY_CAPS = ("1080", "720", "480")
-CHARTS = ("date", "release", "daily", "weekly", "monthly", "watching")
 
 
 class HanimeError(RuntimeError):
@@ -46,14 +45,6 @@ def enabled() -> bool:
 def disabled_message() -> str:
     return tr("Enable Hanime1 in Settings → Browsing first.", "请先在设置的浏览选项中启用 Hanime1。",
               "設定の閲覧項目で Hanime1 を有効にしてください。")
-
-
-def home_defaults() -> tuple[str, str]:
-    from ...config import app_config
-
-    chart = app_config.get_ui_value("hanime1_home_chart", "date")
-    genre = app_config.get_ui_value("hanime1_home_genre", "")
-    return (chart if chart in CHARTS else "date", genre if genre in GENRES else "")
 
 
 def preferred_quality(*, streaming: bool = False) -> str:

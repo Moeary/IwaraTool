@@ -199,6 +199,8 @@ class HomeRow(RowControls):
 
 
 class HomeRows:
+    preview_lines = 2
+
     def __init__(self, shell, manager: Any):
         self.shell = shell
         self.manager = manager

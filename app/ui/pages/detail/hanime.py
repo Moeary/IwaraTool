@@ -81,6 +81,7 @@ def HanimeActions(video_id: str, author: str, find, primary: list[ft.Control], l
                     feeds["saves"].changed(video_id, removed=not args[1])
                 elif function == Account.follow:
                     feeds.follow_changed(author, args[1])
+                    shell.hanime_home.clear_private()
                 elif function in (Account.save, Account.create_playlist):
                     feeds["playlists"].stale = True
                 link = {}

@@ -15,7 +15,7 @@ from dataclasses import replace
 import flet as ft
 
 from ..config import app_config
-from ..core import account, hanime1
+from ..core import account, hanime1, providers
 from ..core.download.manager import download_manager
 from ..core.remote import connection as nas
 from ..core.playback import video_player
@@ -46,6 +46,7 @@ from .browsing import BrowsingActions, startup_site
 from .stores.search import SearchStore
 from .stores.collection import CollectionStore, HanimeFeeds
 from .stores.hanime import HanimeSession
+from .stores.hanime_home import HanimeHomeStore
 from .stores.tasks import TaskStore
 from .theme import apply_theme
 from .tokens import Size
@@ -118,11 +119,12 @@ class Shell(BrowsingActions):
         self.tasks = TaskStore(downloads_manager)
         self.images = ImageService(download_manager)
         self.search = SearchStore(self, download_manager, start_hanime=browsing_hanime)
-        self.hanime_home = SearchStore(self, download_manager, hanime_home=True)
         self.likes = CollectionStore(self, download_manager)
         self.hanime_feeds = HanimeFeeds(self, download_manager)
         self.hanime_account = HanimeSession(self)
         self.home = HomeStore(self, download_manager)
+        self.hanime_home = HanimeHomeStore(self, download_manager)
+        self.homes = {providers.IWARA: self.home, hanime1.SOURCE: self.hanime_home}
         self.details = DetailStore(self, download_manager)
         self.subscriptions = SubscriptionStore(self, download_manager)
         self.library = LibraryStore(self, downloads_manager)
@@ -615,7 +617,8 @@ class Shell(BrowsingActions):
         self._reload_subscriptions()
 
     def _on_home_layout_changed(self) -> None:
-        self.home.sync_layout()
+        for store in self.homes.values():
+            store.sync_layout()
         self.state.home_revision += 1
 
     def _on_language(self, _code: str) -> None:

@@ -125,17 +125,6 @@ class SearchContext:
         return state.searched
 
     def disable_hanime(self) -> None:
-        if self.hanime_home:
-            self._restart()
-            self._request = None
-            self.results.clear()
-            self.cards = []
-            self.items.clear()
-            self.statuses.clear()
-            self.clear_selection()
-            self.state.loading = self.state.searched = False
-            self.state.status = ""
-            return
         if self.state.source == hanime1.SOURCE:
             self._switch_context(self.iwara_source)
         self._saved.pop(hanime1.SOURCE, None)
