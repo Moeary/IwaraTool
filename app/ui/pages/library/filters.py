@@ -11,6 +11,7 @@ from __future__ import annotations
 import flet as ft
 
 from ....presentation.history import library as lib
+from ....presentation.history import library_text
 from ... import layout
 from ...icons import AppIcon
 from ...theme import palette_for, text_style
@@ -53,33 +54,33 @@ def filter_sheet(shell, on_close, find: str, set_find, *, tags_only: bool = Fals
         for tag, count in every[:TAGS_SHOWN]
     ]
     tags = _section(
-        lib.tags_title(),
-        ft.Text(lib.tags_hint() if store.tag_list else lib.no_tags_text(),
+        library_text.tags_title(),
+        ft.Text(library_text.tags_hint() if store.tag_list else library_text.no_tags_text(),
                 style=text_style(TYPE.meta, color=palette.on_surface_variant)),
-        *([ft.TextField(value=find, hint_text=lib.filter_tags_placeholder(), prefix_icon=AppIcon.SEARCH, dense=True,
+        *([ft.TextField(value=find, hint_text=library_text.filter_tags_placeholder(), prefix_icon=AppIcon.SEARCH, dense=True,
                         on_change=lambda e: set_find(e.control.value or ""))] if len(store.tag_list) > 12 else []),
         ft.Row(wrap=True, spacing=Space.XS, run_spacing=Space.XS, controls=tag_chips),
-        *([ft.TextButton(content=lib.clear_tags_text(), icon=AppIcon.CLEAR, on_click=lambda _e: store.clear_tags())]
+        *([ft.TextButton(content=library_text.clear_tags_text(), icon=AppIcon.CLEAR, on_click=lambda _e: store.clear_tags())]
           if state.tags else []),
     )
     sections: list[ft.Control] = []
     if not tags_only:
         direction = ft.IconButton(
             icon=AppIcon.SORT_DESC if state.reverse else AppIcon.SORT_ASC,
-            tooltip=lib.sort_direction_text(state.reverse),
+            tooltip=library_text.sort_direction_text(state.reverse),
             on_click=lambda _e: store.set_sort(state.sort),  # the same column again flips it
         )
         sections += [
-            _section(lib.search_field_title(), _chips(lib.search_field_choices(), lib.SEARCH_FIELDS[state.search_field],
+            _section(library_text.search_field_title(), _chips(lib.search_field_choices(), lib.SEARCH_FIELDS[state.search_field],
                                                       store.set_field)),
-            _section(lib.state_title(), _chips(lib.state_choices(), state.state_filter, store.set_state_filter)),
-            _section(lib.sort_title(), ft.Row(spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.START, controls=[
+            _section(library_text.state_title(), _chips(lib.state_choices(), state.state_filter, store.set_state_filter)),
+            _section(library_text.sort_title(), ft.Row(spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.START, controls=[
                 ft.Container(expand=True, content=_chips(lib.sort_choices(), state.sort, store.set_sort)), direction])),
         ]
     sections.append(tags)
     body = ft.Column(tight=True, spacing=Space.LG, scroll=ft.ScrollMode.AUTO, controls=sections)
-    title = lib.tags_title() if tags_only else lib.filters_title()
-    close = ft.TextButton(content=lib.close_text(), on_click=lambda _e: on_close())
+    title = library_text.tags_title() if tags_only else library_text.filters_title()
+    close = ft.TextButton(content=library_text.close_text(), on_click=lambda _e: on_close())
     if compact:
         return ft.BottomSheet(
             show_drag_handle=True, scrollable=True, on_dismiss=lambda _e: on_close(),
@@ -97,7 +98,7 @@ def filter_sheet(shell, on_close, find: str, set_find, *, tags_only: bool = Fals
 def filter_button(store, on_open, *, tags_only: bool = False) -> ft.Control:
     count = len(store.state.tags) if tags_only else active_filters(store)
     icon = ft.Icon(AppIcon.TAG if tags_only else AppIcon.FILTER, badge=ft.Badge(label=str(count)) if count else None)
-    return ft.IconButton(icon=icon, tooltip=lib.tags_title() if tags_only else lib.filters_title(), on_click=lambda _e: on_open())
+    return ft.IconButton(icon=icon, tooltip=library_text.tags_title() if tags_only else library_text.filters_title(), on_click=lambda _e: on_open())
 
 
 def active_tag_row(store) -> ft.Control | None:
@@ -106,5 +107,5 @@ def active_tag_row(store) -> ft.Control | None:
     return ft.Row(spacing=Space.XS, scroll=ft.ScrollMode.AUTO, controls=[
         *[ft.Chip(label=tag, leading=ft.Icon(AppIcon.TAG, size=Size.ICON_SM),
                        on_delete=lambda _e, tag=tag: store.toggle_tag(tag)) for tag in sorted(store.state.tags, key=str.casefold)],
-        ft.TextButton(content=lib.clear_tags_text(), on_click=lambda _e: store.clear_tags()),
+        ft.TextButton(content=library_text.clear_tags_text(), on_click=lambda _e: store.clear_tags()),
     ])

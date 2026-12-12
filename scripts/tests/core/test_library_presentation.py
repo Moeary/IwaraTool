@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from app.presentation.history import library as lib
+from app.presentation.history import library_text
 
 
 def state_of(record):
@@ -64,7 +65,7 @@ class LibraryRulesTests(unittest.TestCase):
         self.assertIn("2026-11-20", lib.record_line(RECORDS[0]))
 
     def test_remove_prompt_lists_at_most_five(self):
-        prompt = lib.remove_prompt([f"t{i}" for i in range(7)])
+        prompt = library_text.remove_prompt([f"t{i}" for i in range(7)])
         self.assertIn("t4", prompt)
         self.assertNotIn("t5", prompt)
 
