@@ -205,10 +205,11 @@ def web_url(kind: str, item_id: str, key: str | None = None) -> str:
 
 def video_url(video_id: str, key: str | None = None) -> str:
     # Tasks and history retain the media ID even when the browsing site changes.
-    from .hanime1 import watch_url
+    from .providers import media_site
 
-    if url := watch_url(video_id):
-        return url
+    owner = media_site(video_id)
+    if owner:
+        return owner.media_keys.watch_url(video_id)
     return web_url("video", video_id, key)
 
 

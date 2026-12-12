@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from ...core import hanime1
+from ...core import providers
 from ...core import site as sites
 from ...core.media_identity import record_site, site_label
 from ...core.search.models import SearchVideo
@@ -303,20 +303,25 @@ def all_authors_text(total: int) -> str:
 
 
 def record_url(record: dict[str, Any]) -> str:
-    return str(record.get("source_url") or sites.video_url(str(record.get("video_id") or ""), record_site(record)))
+    key = str(record.get("video_id") or "")
+    owner = providers.media_site(key)
+    if owner:
+        return owner.media_keys.watch_url(key)
+    return str(record.get("source_url") or sites.video_url(key, record_site(record)))
 
 
 def record_video(record: dict[str, Any]) -> SearchVideo:
     """The post a record was saved from (its stored API answer), or what the record itself knows."""
 
     video_id = str(record.get("video_id", "") or "")
-    if hanime1.native_id(video_id):
+    owner = providers.media_site(video_id)
+    if owner:
         return SearchVideo(
-            video_id=video_id, download_video_id=video_id, source_kind=hanime1.SOURCE,
-            source_url=hanime1.watch_url(video_id), title=str(record.get("title") or video_id),
+            video_id=video_id, download_video_id=video_id, source_kind=owner.provider,
+            source_url=owner.media_keys.watch_url(video_id), title=str(record.get("title") or video_id),
             author_username=str(record.get("author") or ""), published_at=str(record.get("published_at") or ""),
             likes=_number(record.get("likes")), views=_number(record.get("views")),
-            duration=float(_number(record.get("duration"))), rating="ecchi", downloadable=hanime1.enabled(),
+            duration=float(_number(record.get("duration"))), rating=owner.fixed_rating, downloadable=owner.enabled(),
         )
     try:
         raw = json.loads(str(record.get("raw_json", "") or "") or "{}")
@@ -395,7 +400,9 @@ def write_history_csv(path: str, records: list[dict[str, Any]]) -> None:
         writer.writerow(HISTORY_CSV_FIELDS)
         for record in records:
             key = str(record.get("video_id") or "")
-            values = {**record, "source_site": record_site(record), "native_id": hanime1.native_id(key) or key,
+            owner = providers.media_site(key)
+            native = owner.media_keys.native_id(key) if owner else key
+            values = {**record, "source_site": record_site(record), "native_id": native,
                       "source_url": record_url(record)}
             row = [str(values.get(field, "") or "") for field in HISTORY_CSV_FIELDS]
             writer.writerow(row)

@@ -61,10 +61,16 @@ BROWSE_SITES = {
 
 # A provider is a native source. A third-party index also belongs to that provider,
 # but has no separate account, library namespace or destination in the site menu.
+MEDIA_SITES = tuple(item for item in BROWSE_SITES.values() if item.media_keys is not None)
 NATIVE_PROVIDERS = tuple(dict.fromkeys(item.provider for item in BROWSE_SITES.values()))
 _INDEXES = {IWARA: (ORENO3D,)}
 SEARCH_SOURCES = tuple(source for provider in NATIVE_PROVIDERS
                        for source in (provider, *_INDEXES.get(provider, ())))
+
+
+def media_site(video_id: str) -> BrowseSite | None:
+    """A namespaced media key identifies its site. Shared Iwara IDs need the record's host."""
+    return next((item for item in MEDIA_SITES if item.media_keys.native_id(video_id)), None)
 
 
 def normalize_search_source(value: object) -> str:

@@ -10,10 +10,9 @@ import json
 from typing import Any
 
 from . import site as sites
-from .providers import BROWSE_SITES
+from .providers import BROWSE_SITES, MEDIA_SITES, media_site
 
 SOURCE_SITES = tuple(BROWSE_SITES)
-_NAMESPACED = tuple(item for item in BROWSE_SITES.values() if item.media_keys is not None)
 _IWARA_IDS = {item.site_id: item.key for item in sites.SITES.values()}
 
 
@@ -39,14 +38,14 @@ def _legacy_site(row: dict[str, Any]) -> str:
 def record_site(row: dict[str, Any]) -> str:
     """Also works with snapshots from older servers. Never depend on the open site."""
     key = str(row.get("video_id") or "")
-    for item in _NAMESPACED:
-        if item.media_keys.native_id(key):
-            return item.key
+    owner = media_site(key)
+    if owner:
+        return owner.key
     site = str(row.get("source_site") or "").strip().lower()
     if site in SOURCE_SITES:
         return site
     url = str(row.get("source_url") or "")
-    for item in _NAMESPACED:
+    for item in MEDIA_SITES:
         if item.media_keys.key_from_url(url) or row.get("provider") == item.provider:
             return item.key
     return _legacy_site(row)
@@ -63,7 +62,7 @@ def normalize_record(row: dict[str, Any]) -> dict[str, Any] | None:
     # Independent providers may export a bare native ID with a site or a watch
     # URL. Never accept a key that disagrees with either of those identifiers.
     owner = None
-    for item in _NAMESPACED:
+    for item in MEDIA_SITES:
         keys = item.media_keys
         if (keys.native_id(key) or declared == item.key or row.get("provider") == item.provider
                 or keys.is_site_url(url)):
