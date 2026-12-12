@@ -405,9 +405,9 @@ def SubscriptionsOverview():
     ft.use_effect(lambda: shell.page.run_task(store.load), [])
 
     add = (ft.IconButton(icon=AppIcon.ADD, tooltip=sub_text.add_title(), on_click=lambda _e: shell.page.run_task(_add, shell))
-           if compact else
+           if compact or view.body_width() < 690 else
            ft.FilledButton(content=sub_text.add_title(), icon=AppIcon.ADD, on_click=lambda _e: shell.page.run_task(_add, shell)))
-    title = (routes.short_label(routes.SUBSCRIPTIONS) if compact and view.content_width < 460
+    title = (routes.short_label(routes.SUBSCRIPTIONS) if view.content_width < 570
              else routes.label(routes.SUBSCRIPTIONS))
     actions = overview_actions(shell, add)
     sources = store.visible_sources()

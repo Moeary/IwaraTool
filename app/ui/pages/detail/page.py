@@ -113,11 +113,14 @@ async def _play(shell, model: DetailModel, set_playing) -> None:
 # ── title, actions, author, description, tags ────────────────────────────────
 
 
-def _actions(shell, model: DetailModel, set_playing, download=None, save=None) -> ft.Control:
+def _actions(shell, model: DetailModel, set_playing, download=None, save=None, *, width: float) -> ft.Control:
     state = model.state
     video = state.video
     view = shell.state.layout
     compact = view.width_class == layout.WIDTH_COMPACT
+    # A wide tablet can still leave a narrow video column next to recommendations.
+    label_space = 650 if shell.state.language == "zh" else 780
+    more_menu = compact or width < label_space + (100 if shell.state.logged_in and not model.is_hanime else 0)
     controls: list[ft.Control] = []
     if model.kind == "video":
         if not state.playing:
@@ -148,7 +151,7 @@ def _actions(shell, model: DetailModel, set_playing, download=None, save=None) -
         props = dict(key="like", icon=like_icon, tooltip=detail_info.like_tooltip(state.liked),
                      disabled=state.loading or bool(state.error) or state.like_busy or video is None,
                      on_click=lambda _e: shell.page.run_task(model.toggle_like))
-        if compact and (view.content_width < 355 or not state.playing and model.kind == "video"):
+        if more_menu and (width < 340 or not state.playing and model.kind == "video"):
             controls.append(ft.IconButton(**props))
         else:
             controls.append(ft.OutlinedButton(content=detail_info.like_text(state.liked, likes), **props))
@@ -169,7 +172,7 @@ def _actions(shell, model: DetailModel, set_playing, download=None, save=None) -
         (AppIcon.LINK, tr("Copy link", "复制链接", "リンクをコピー"), lambda _e: shell.page.run_task(copy_link)),
     ]
     links = []
-    if compact:
+    if more_menu:
         links.append(ft.PopupMenuButton(key="more", icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=[
             ft.PopupMenuItem(key=str(icon), content=text, icon=icon, on_click=callback) for icon, text, callback in extras]))
     else:
@@ -277,7 +280,7 @@ def DetailBody(model: DetailModel):
     # later shrank the stage, so the cover first filled a tablet screen and then jumped.
     side = candidate if model.kind == "video" or state.loading or state.related else 0
     main_width = available - side - side_gap if side else available
-    short_action = main_width < 390
+    short_action = main_width < (420 if shell.state.language == "zh" else 580)
     download, set_download = ft.use_state(None)
 
     async def describe_rule():
@@ -336,8 +339,8 @@ def DetailBody(model: DetailModel):
     save = None
     if (model.kind == "video" and state.video and not model.is_hanime and not shell.state.hanime
             and model.site == shell.state.site):
-        save, _ = bookmarks.detail_buttons(shell, state.video, "", icon_only=view.width_class == layout.WIDTH_COMPACT)
-    main.append(_actions(shell, model, set_playing, download, save))
+        save, _ = bookmarks.detail_buttons(shell, state.video, "", icon_only=main_width < 480)
+    main.append(_actions(shell, model, set_playing, download, save, width=main_width))
     for block in (_author(shell, model), _tags(shell, model)):
         if block is not None:
             main.append(block)

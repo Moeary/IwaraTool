@@ -8,6 +8,7 @@ from ....core.hanime1.catalog import Refinements
 from ....i18n import tr
 from ....presentation.search.hanime import genre_label
 from ... import layout
+from ...components.cover_size import PerRowMenu
 from ...icons import AppIcon
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
@@ -19,12 +20,19 @@ def compact_filters(view) -> bool:
     return view.width_class == layout.WIDTH_COMPACT or view.height_class == layout.HEIGHT_COMPACT
 
 
+def size_in_options(view) -> bool:
+    """Keep the pager and at least one short query visible in narrow desktop panes."""
+    return view.width_class != layout.WIDTH_COMPACT and view.body_width() < 560
+
+
 def sort_controls(shell, choices, selected: str, on_pick) -> list[ft.Control]:
-    if compact_filters(shell.state.layout):
-        return [picker(shell, tr("Sort", "排序", "並べ替え"), selected,
+    view = shell.state.layout
+    size = [PerRowMenu(view.body_width(), key="per-row")] if size_in_options(view) else []
+    if compact_filters(view):
+        return [*size, picker(shell, tr("Sort", "排序", "並べ替え"), selected,
                        [(key, label) for label, key in choices], on_pick, icon=AppIcon.SORT)]
     palette = palette_for(shell.page)
-    return [
+    return size + [
         ft.Container(
             key=f"sort-{key}", border_radius=Radius.FULL, ink=True,
             padding=ft.Padding.symmetric(vertical=Space.SM, horizontal=Space.MD),

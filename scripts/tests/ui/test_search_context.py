@@ -27,6 +27,17 @@ class SearchContextTests(unittest.IsolatedAsyncioTestCase):
         self.shell.browsing_changed = lambda provider: setattr(self.shell.state, "hanime", provider == hanime1.SOURCE)
         self.store = SearchStore(self.shell, SimpleNamespace(history=SimpleNamespace(get_records=lambda _: {})))
 
+    def test_header_moves_secondary_controls_out_of_a_narrow_query_row(self):
+        from app.ui.layout import LayoutState
+        from app.ui.pages.search.controls import _source_in_header
+        from app.ui.pages.search.filters import size_in_options
+
+        for width, source, size in ((360, False, False), (604, False, True), (720, False, False), (1440, True, False)):
+            with self.subTest(width=width):
+                view = LayoutState(width, 810, "macos")
+                self.assertEqual(_source_in_header(view), source)
+                self.assertEqual(size_in_options(view), size)
+
     async def test_sfw_hides_private_site_history_without_losing_its_draft(self):
         store = self.store
         store.switch_site(providers.BROWSE_SITES[hanime1.SOURCE])

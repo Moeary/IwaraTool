@@ -16,10 +16,10 @@ def personal_button(shell, tab: str, title: str, short: str, icon, *, icon_only:
         shell.open(routes.route(routes.SUBSCRIPTIONS, tab))
 
     view = shell.state.layout
-    if view.width_class != layout.WIDTH_COMPACT:
-        return ft.OutlinedButton(content=title, icon=icon, on_click=open_list)
     if icon_only or view.content_width < 360:
         return ft.IconButton(icon=icon, tooltip=title, on_click=open_list)
+    if view.width_class != layout.WIDTH_COMPACT and view.body_width() >= 600:
+        return ft.OutlinedButton(content=title, icon=icon, on_click=open_list)
     return ft.TextButton(content=short, icon=icon, tooltip=title, on_click=open_list)
 
 

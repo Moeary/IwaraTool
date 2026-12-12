@@ -212,12 +212,13 @@ class DetailStoreTests(unittest.TestCase):
 
         model = self.make().model("video", "v1")
         shell = self.shell
-        shell.state.layout = SimpleNamespace(width_class=layout.WIDTH_LARGE)
+        shell.state.layout = layout.LayoutState(1440, 900, "macos")
+        shell.state.language = "en"
         shell.search = SimpleNamespace(hanime_available=lambda: True)
         shell.caps = SimpleNamespace(downloads=True)
 
-        def toolbar():
-            buttons = page._actions(shell, model, mock.Mock()).controls
+        def toolbar(width=1060):
+            buttons = page._actions(shell, model, mock.Mock(), width=width).controls
             self.assertTrue(all(button.key for button in buttons))
             self.assertEqual(len(set(button.key for button in buttons)), len(buttons))
             return {c.icon: c for c in buttons}
@@ -226,6 +227,10 @@ class DetailStoreTests(unittest.TestCase):
         self.assertNotIn(AppIcon.SEARCH, loading)
         model._on_info(info(), "")
         loaded = toolbar()
+        narrow = toolbar(width=505)
+        self.assertNotIn(AppIcon.LINK, narrow)
+        self.assertEqual([item.icon for item in narrow[AppIcon.MORE].items],
+                         [AppIcon.SEARCH, AppIcon.BROWSER, AppIcon.LINK])
         with mock.patch.object(page, "_find") as search:
             loaded[AppIcon.SEARCH].on_click(None)
         search.assert_called_once_with(shell, "hanime1", "Ann", "videos")
