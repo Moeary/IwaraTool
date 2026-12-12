@@ -15,6 +15,7 @@ from ..html_dom import _parse_tree
 from ..rating import RATING_GENERAL, UI_RATING_KEY, normalize_rating
 from ..search.personal import CollectionPage
 from . import ROOT, HanimeError, disabled_message, enabled, invalid_link, native_id, watch_url
+from .network import connection_hint, page_proxies
 from .social import (
     LIST_ID, Actions, SignInRequired, account_name, collection, identity, playlists,
     next_page, require_identity, save_options, watch_form,
@@ -96,8 +97,7 @@ class Account:
                 raise _unavailable()
             headers.update({"Origin": ROOT, "X-CSRF-TOKEN": csrf, "X-Requested-With": "XMLHttpRequest",
                             "Accept": "application/json"})
-        proxy = app_config.api_proxy_url if app_config.api_proxy_enabled else ""
-        proxies = {"https": proxy} if proxy else {}
+        proxies = page_proxies(ROOT)
         try:
             # No redirects and no automatic POST retries, even for toggle-style actions.
             with self._http.request("GET" if data is None else "POST", ROOT + path, params=params, data=data,
@@ -135,7 +135,8 @@ class Account:
                 if isinstance(exc, requests.RequestException):
                     raise _LostReply() from None
                 raise _unconfirmed() from None
-            raise HanimeError(tr("Could not reach Hanime1.", "无法连接 Hanime1。", "Hanime1 に接続できません。")) from None
+            raise HanimeError(tr("Could not reach Hanime1.", "无法连接 Hanime1。", "Hanime1 に接続できません。")
+                              + " " + connection_hint()) from None
         finally:
             self._http.cookies.clear()
             if self._closed:

@@ -15,6 +15,7 @@ from ..site import is_iwara_url
 from . import (GENRES, ROOT, SORTS, HanimeError, disabled_message, enabled, invalid_link, is_site_url, key_from_url,
                media_url, native_id, pick_quality, watch_url)
 from .catalog import TagGroups, parse_tag_groups
+from .network import connection_hint, file_proxies, page_proxies
 from .parsing import Detail, parse_detail, parse_downloads, parse_search, parse_search_link
 
 _local = threading.local()
@@ -57,8 +58,7 @@ def _session(*, page: bool):
             net_policy.install(session, min_interval=lambda: max(0.2, app_config.request_min_interval_ms / 1000),
                                max_retries=lambda: min(2, app_config.request_max_retries))
         setattr(_local, name, session)
-    proxy = app_config.api_proxy_url if app_config.api_proxy_enabled else ""
-    session.proxies = {"http": proxy, "https": proxy} if page and proxy else {}
+    session.proxies = page_proxies(ROOT) if page else {}
     return session
 
 
@@ -77,7 +77,7 @@ def _page(path: str, params: dict) -> str:
         raise
     except Exception as exc:
         raise HanimeError(tr("Hanime1 request failed", "Hanime1 请求失败", "Hanime1 に接続できません") +
-                          f" ({type(exc).__name__})") from None
+                          f" ({type(exc).__name__}). " + connection_hint()) from None
 
 
 def _params(key: str) -> dict:
@@ -139,11 +139,11 @@ def fetch_media(key: str, url: str, *, video: bool, headers=None, proxies=None, 
         request_headers["Range"] = headers["Range"]
     try:
         response = _session(page=False).get(url, headers=request_headers, stream=True, timeout=timeout,
-                                            allow_redirects=False, proxies=proxies)
+                                            allow_redirects=False, proxies=file_proxies(url, proxies))
     except (HanimeError, net_policy.RequestCancelled):
         raise
     except Exception as exc:
-        raise HanimeError(f"Hanime1 ({type(exc).__name__})") from None
+        raise HanimeError(f"Hanime1 ({type(exc).__name__}). " + connection_hint()) from None
     mime = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
     expected = (mime.startswith("video/") or mime == "application/octet-stream") if video else mime.startswith("image/")
     if 300 <= response.status_code < 400 or (response.status_code in (200, 206) and not expected):
@@ -159,6 +159,4 @@ class CoverSession:
         self.key = key
 
     def get(self, url: str, **kwargs):
-        proxy = app_config.api_proxy_url if app_config.api_proxy_enabled else ""
-        return fetch_media(self.key, url, video=False, proxies={"http": proxy, "https": proxy} if proxy else None,
-                           timeout=kwargs.get("timeout", 30))
+        return fetch_media(self.key, url, video=False, proxies=page_proxies(url), timeout=kwargs.get("timeout", 30))
