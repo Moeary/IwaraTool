@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from functools import partial
 from dataclasses import dataclass
 
 import cloudscraper
@@ -9,6 +10,7 @@ import cloudscraper
 from ...config import app_config
 from ...i18n import tr
 from ...logging_setup import get_logger
+from .. import hanime1
 from .stream_proxy import StreamProxy, StreamSource
 
 logger = get_logger(__name__)
@@ -112,6 +114,13 @@ def offered_qualities(offered: list[tuple[str, str]], signed_in: bool) -> tuple[
 
 def resolve_file_url(api, video_id: str, quality: str) -> tuple[str, str, str, tuple[str, ...]]:
     """``(signed file url, resolved quality, title, offered qualities)`` or raise ``PreviewError``."""
+    if hanime1.native_id(video_id):
+        from ..hanime1.client import stream
+
+        try:
+            return stream(video_id, quality)
+        except hanime1.HanimeError as exc:
+            raise PreviewError(str(exc)) from exc
     info, error = api.get_video_info(video_id)
     if not info:
         raise PreviewError(error or tr("Video info is unavailable", "无法获取视频信息", "動画情報を取得できません"))
@@ -125,12 +134,18 @@ def resolve_file_url(api, video_id: str, quality: str) -> tuple[str, str, str, t
     return url, name, title, offered_qualities(offered, signed_in)
 
 
+def default_quality(video_id: str) -> str:
+    return hanime1.preferred_quality(streaming=True) if hanime1.native_id(video_id) else preview_quality()
+
+
 def open_stream(api, video_id: str, quality: str | None = None) -> PreviewStream:
     """Resolve ``video_id`` and expose it through the loopback proxy.
 
     ``quality`` is a pick from the player; ``None`` follows the setting.
     """
-    url, resolved, title, offered = resolve_file_url(api, video_id, quality or preview_quality())
+    if not quality:
+        quality = default_quality(video_id)
+    url, resolved, title, offered = resolve_file_url(api, video_id, quality)
 
     def refresh() -> str:
         try:
@@ -142,5 +157,11 @@ def open_stream(api, video_id: str, quality: str | None = None) -> PreviewStream
     def headers() -> dict[str, str]:
         return {"Authorization": f"Bearer {api.token}"} if getattr(api, "token", None) else {}
 
-    source = StreamSource(url, refresh=refresh, headers=headers, proxies=_download_proxies)
+    if hanime1.native_id(video_id):
+        from ..hanime1.client import fetch_media
+
+        source = StreamSource(url, refresh=refresh, proxies=_download_proxies,
+                              fetch=partial(fetch_media, video_id, video=True))
+    else:
+        source = StreamSource(url, refresh=refresh, headers=headers, proxies=_download_proxies)
     return PreviewStream(url=get_proxy().register(source), title=title, quality=str(resolved), qualities=offered)

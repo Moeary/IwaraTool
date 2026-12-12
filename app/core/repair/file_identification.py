@@ -22,7 +22,9 @@ from .matching import (
     repair_target_path,
 )
 from ..download.task_metadata import _dict_or_empty
+from ..download.media import video_metadata
 from .. import site as sites
+from ..nfo import file_video_keys
 
 
 _LOCAL_CHOICE = "_local_choice"  # marks an undecided local record put up against the search results
@@ -110,7 +112,13 @@ class RepairFileIdentificationMixin:
         local records when the match is undecided.
         """
 
-        labelled = extract_iwara_video_id(stem)
+        keys = file_video_keys(path)
+        if len(keys) > 1:
+            return "", "", None, [], tr(
+                "The filename or NFO lists conflicting IDs", "文件名或 NFO 中的作品编号互相冲突",
+                "ファイル名または NFO の動画 ID が一致しません",
+            ), repair_choices([(1.0, {"video_id": key}) for key in sorted(keys)])
+        labelled = next(iter(keys), "") or extract_iwara_video_id(stem)
         if labelled and looks_like_video_id(labelled):
             return labelled, "filename-id", None, [], "", []
 
@@ -184,7 +192,7 @@ class RepairFileIdentificationMixin:
                 # A title word can look like an id. Only a guess the API
                 # confirms is used; otherwise the next one, the local title
                 # match or a search follows.
-                guess_info, guess_error = api_call("get_video_info", guess)
+                guess_info, guess_error = video_metadata(guess, api_call)
                 if guess_info:
                     return guess, "filename-token", None, guess_info, "", "", []
                 error = guess_error or error
@@ -193,7 +201,7 @@ class RepairFileIdentificationMixin:
             if not video_id:
                 local_candidate = None
         if video_id:
-            video_info, error = api_call("get_video_info", video_id)
+            video_info, error = video_metadata(video_id, api_call)
         search_choices: list[dict[str, Any]] = []
         if not video_id:
             query = filename_search_text(path).strip()
@@ -226,7 +234,7 @@ class RepairFileIdentificationMixin:
                     video_id = str(local_candidate.get("video_id", "") or local_candidate.get("id", "")).strip()
                     source = "local-metadata" if local_candidate.get(_LOCAL_CHOICE) else "iwara-search"
                     if video_id:
-                        video_info, detail_error = api_call("get_video_info", video_id)
+                        video_info, detail_error = video_metadata(video_id, api_call)
                         error = detail_error or ""
             if not video_id and local_ambiguity:
                 return "", "", None, None, error, local_ambiguity, search_choices

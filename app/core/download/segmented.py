@@ -27,6 +27,7 @@ from ...logging_setup import get_logger
 from ...signal_bus import signal_bus
 from .integrity import BACKEND_SEGMENTED, parse_content_range, read_resume_meta, write_resume_meta
 from .speed_format import _fmt_bytes, _fmt_speed
+from .media import open_video
 
 logger = get_logger(__name__)
 
@@ -236,12 +237,8 @@ class SegmentedTransferMixin:
             while not segment.finished and not cancelled():
                 start = segment.start + segment.done
                 headers = {"Range": f"bytes={start}-{segment.end}"}
-                token = self._current_token()
-                if token:
-                    headers["Authorization"] = f"Bearer {token}"
                 try:
-                    with self.api.scraper.get(task.download_url, headers=headers, stream=True, timeout=60,
-                                              proxies=self._download_request_proxies()) as resp:
+                    with open_video(self, task, headers) as resp:
                         if resp.status_code == 200:
                             raise RangeIgnored("the server sent the whole file for a range request")
                         if resp.status_code != 206:

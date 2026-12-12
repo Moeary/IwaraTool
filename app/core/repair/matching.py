@@ -10,7 +10,7 @@ from difflib import SequenceMatcher
 from typing import Any
 from urllib.parse import urlparse
 
-from .. import site as sites
+from .. import hanime1, site as sites
 
 
 VIDEO_EXTENSIONS = frozenset(
@@ -106,6 +106,8 @@ def parse_manual_video_link(value: str) -> tuple[str, str]:
         return text, ""
     if "://" not in text:
         text = "https://" + text.lstrip("/")
+    if key := hanime1.key_from_url(text):
+        return key, ""
     try:
         parsed = urlparse(text)
         # ``hostname`` drops user info and the port, so a link such as
@@ -557,7 +559,9 @@ def format_repair_filename(
     ]
     name_stem, _template_ext = os.path.splitext(expanded_segments[-1])
     name = name_stem or str(metadata.get("video_id", "") or "video")
+    key = values["{id}"]
     name = _safe_filename(name)
+    name = hanime1.keyed_stem(name, key)
     if not name:
         name = str(metadata.get("video_id", "") or "video")
     filename = f"{name}{source_ext}"

@@ -12,6 +12,7 @@ from ...config import app_config
 from ...i18n import tr
 from ...signal_bus import signal_bus
 from ..models import TaskStatus
+from ..nfo import file_video_keys
 from .locations import (
     STORAGE_REMOTE,
     FileLocation,
@@ -61,6 +62,10 @@ class HistoryActionsMixin:
             return False, tr("History record does not exist", "历史记录不存在", "履歴が存在しません")
         if not path or not os.path.isfile(path):
             return False, tr("File does not exist", "文件不存在", "ファイルが存在しません")
+        keys = file_video_keys(path)
+        if keys and keys != {video_id}:
+            return False, tr("The filename or NFO identifies another video.", "文件名或 NFO 指向了其他作品。",
+                             "ファイル名または NFO が別の動画を示しています。")
         stem = os.path.splitext(path)[0]
         thumbnail = next((stem + ext for ext in (".jpg", ".jpeg", ".png", ".webp") if os.path.isfile(stem + ext)), "")
         old_thumbnail = str(record.get("thumbnail_path", "") or "")

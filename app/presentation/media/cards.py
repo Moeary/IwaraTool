@@ -59,14 +59,34 @@ def author_line(username: str, name: str = "") -> str:
     return name or tr("Unknown author", "未知作者", "作者不明")
 
 
+def _video_stats(video: SearchVideo) -> str:
+    if video.source_kind != "hanime1":
+        return stats_text(video.views, video.likes, video.published_at)
+    parts = []
+    if video.views:
+        count = _format_count(video.views)
+        parts.append(tr(f"{count} views", f"{count} 播放", f"{count} 再生"))
+    if video.approval_percent is not None:
+        ratio = f"{video.approval_percent}%"
+        parts.append(tr(f"{ratio} positive", f"好评 {ratio}", f"高評価 {ratio}"))
+    elif video.likes:
+        likes = _format_count(video.likes)
+        parts.append(tr(f"{likes} likes", f"{likes} 点赞", f"{likes} いいね"))
+    when = video.published_at[:10] or video.published_ago
+    if when:
+        parts.append(when)
+    return " · ".join(parts)
+
+
 def video_card(video: SearchVideo) -> CardView:
     image = video.source_kind == IWARA_IMAGE_SOURCE_KIND
     return CardView(
         key=f"video:{video.video_id}",
         kind=KIND_IMAGE if image else KIND_VIDEO,
         title=video.title or video.video_id,
-        subtitle=author_line(video.author_username, video.author_name),
-        meta=stats_text(video.views, video.likes, video.published_at),
+        subtitle=((video.author_name or video.author_username) if video.source_kind == "hanime1"
+                  else author_line(video.author_username, video.author_name)),
+        meta=_video_stats(video),
         duration=_format_duration(video.duration) if video.duration else "",
         cover_kind="video",
         cover_key=video.video_id,

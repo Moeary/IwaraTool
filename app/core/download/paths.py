@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 
 from ...config import DEFAULT_FILENAME_TEMPLATE, app_config
+from .. import hanime1
 from .task_metadata import extract_date_text
 
 
@@ -132,7 +133,14 @@ class DownloadPathMixin:
         parts = [self._sanitize_path_segment(part) for part in parts]
         if not parts[-1].lower().endswith(".mp4"):
             parts[-1] += ".mp4"
+        if hanime1.native_id(video_id):
+            parts[-1] = hanime1.keyed_stem(parts[-1][:-4], video_id) + ".mp4"
         parts = self._fit_output_path_to_windows_limit(parts)
+        if hanime1.native_id(video_id) and hanime1.filename_key(parts[-1][:-4]) != video_id:
+            # The Windows path limit can cut through a key in the middle of a long template.
+            budget = self._windows_path_length(parts[-1]) - 4
+            parts[-1] = hanime1.keyed_stem(safe(title or video_id), video_id, max_units=budget) + ".mp4"
+            parts[-1] = self._sanitize_path_segment(parts[-1])
         return os.path.join(*parts)
 
     @classmethod
@@ -158,6 +166,8 @@ class DownloadPathMixin:
             return name
 
         stem, extension = os.path.splitext(name)
+        if cls._windows_path_length(extension) > max_length - 14:
+            stem, extension = name, ""
         digest = hashlib.sha1(name.encode("utf-8")).hexdigest()[:10]
         marker = f"-{digest}-"
         available = max(

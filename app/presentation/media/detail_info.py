@@ -36,7 +36,7 @@ class GalleryFile:
 
 
 def page_url(kind: str, item_id: str, site: str | None = None) -> str:
-    return sites.web_url(kind, item_id, site)
+    return sites.video_url(item_id, site) if kind == "video" else sites.web_url(kind, item_id, site)
 
 
 def meta_text(video: SearchVideo, kind: str) -> str:
@@ -47,6 +47,8 @@ def meta_text(video: SearchVideo, kind: str) -> str:
         tr(f"{_format_count(video.likes)} likes", f"{_format_count(video.likes)} 喜欢", f"{_format_count(video.likes)} いいね"),
         tr(f"{_format_count(video.comments)} comments", f"{_format_count(video.comments)} 评论", f"{_format_count(video.comments)} コメント"),
     ]
+    if video.source_kind == "hanime1":
+        parts = ["Hanime1", *parts[:2]]  # comments are not loaded from this provider
     if kind == "video" and video.duration:
         parts.append(_format_duration(video.duration))
     if video.published_at:

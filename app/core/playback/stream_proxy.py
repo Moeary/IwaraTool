@@ -36,11 +36,13 @@ class StreamSource:
         refresh: Callable[[], str] | None = None,
         headers: Callable[[], dict[str, str]] | None = None,
         proxies: Callable[[], dict[str, str] | None] | None = None,
+        fetch: Callable | None = None,
     ):
         self.url = url
         self.refresh = refresh
         self.headers = headers or (lambda: {})
         self.proxies = proxies or (lambda: None)
+        self.fetch = fetch
         self._lock = threading.Lock()
 
     def renew(self, failed_url: str) -> str:
@@ -203,7 +205,10 @@ def _fetch(session, source: StreamSource, url: str, range_header: str | None, he
     # Upstream HEAD is often rejected by signed URLs; ask for one byte.
     if head_only and not range_header:
         headers["Range"] = "bytes=0-0"
-    response = session.get(url, headers=headers, stream=True, timeout=30, proxies=source.proxies())
+    if source.fetch:
+        response = source.fetch(url, headers=headers, timeout=30, proxies=source.proxies())
+    else:
+        response = session.get(url, headers=headers, stream=True, timeout=30, proxies=source.proxies())
     if head_only and not range_header and response.status_code == 206:
         # Report the full resource like a real HEAD would.
         total = str(response.headers.get("Content-Range", "")).rsplit("/", 1)[-1]

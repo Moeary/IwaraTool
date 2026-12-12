@@ -19,7 +19,8 @@ from ..download.task_metadata import (
     _subscription_download_block_from_error,
     _subscription_download_block_from_video_info,
 )
-from .. import site as sites
+from .. import hanime1, site as sites
+from ..download.media import download_quality, video_metadata
 
 
 class SubscriptionSubmissionMixin:
@@ -126,12 +127,16 @@ class SubscriptionSubmissionMixin:
         """Save one video's cover / NFO / history entry; counts go into ``result``."""
 
         source_url = str(fallback_by_id.get(video_id, {}).get("source_url", "") or sites.video_url(video_id))
-        video_info, err = self._api_call("get_video_info", video_id)
+        video_info, err = video_metadata(video_id, self._api_call)
         if not video_info:
+            if hanime1.native_id(video_id):
+                result["failed"] = int(result["failed"]) + 1
+                signal_bus.log_message.emit(err)
+                return
             self._record_metadata_fetch_failure(video_id, source_url, err, fallback_by_id, result)
             return
 
-        unavailable_reason = self._video_unavailable_reason(video_info)
+        unavailable_reason = "" if hanime1.native_id(video_id) else self._video_unavailable_reason(video_info)
         if unavailable_reason:
             self._record_unavailable_metadata(video_id, source_url, video_info, unavailable_reason, fallback_by_id, result)
             return
@@ -299,7 +304,7 @@ class SubscriptionSubmissionMixin:
         file_url = str(video_info.get("fileUrl", "") or "")
         file_id = str(file_info.get("id", "") or "")
         thumbnail_index = int(video_info.get("thumbnail", 0) or 0)
-        quality = str(app_config.preferred_quality or "metadata")
+        quality = str(download_quality(task_video_id) or "metadata")
         rule_payload = self._rule_payload_for_id(rule_id)
 
         task = DownloadTask(

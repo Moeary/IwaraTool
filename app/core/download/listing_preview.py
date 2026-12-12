@@ -7,6 +7,7 @@ import os
 from typing import Any
 
 from .locations import record_is_remote
+from .media import download_quality
 from ...config import app_config
 from ...i18n import tr
 from ..models import TaskStatus
@@ -17,7 +18,7 @@ from .task_metadata import (
     _dict_or_empty,
     _subscription_download_block_from_video_info,
 )
-from .. import site as sites
+from .. import hanime1, site as sites
 
 
 HAVE_FILE = "file"  # the video file is on disk
@@ -71,6 +72,9 @@ class ListingPreviewMixin:
 
         result, payload = self._preview_result(rule_id, kind="selection", label=label)
         videos = [v for v in videos if isinstance(v, dict) and str(v.get("id", "") or "").strip()]
+        if any(hanime1.native_id(v["id"]) for v in videos) and not hanime1.enabled():
+            result["error"] = hanime1.disabled_message()
+            return result
         if not videos:
             result["error"] = tr("Nothing to download in the selection.", "所选内容中没有可下载的作品。", "選択に保存できる動画がありません。")
             return result
@@ -280,7 +284,7 @@ class ListingPreviewMixin:
                 author=fields["author"],
                 username=fields["username"],
                 published_at=fields["published_at"],
-                quality=str(app_config.preferred_quality or ""),
+                quality=str(download_quality(fields["video_id"]) or ""),
                 likes=fields["likes"],
                 views=fields["views"],
                 comments=int(video.get("numComments", 0) or 0),

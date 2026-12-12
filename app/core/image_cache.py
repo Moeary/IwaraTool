@@ -29,7 +29,7 @@ def _log_failure(image_url: str, reason: str, exc_info: bool = False) -> None:
     if warn:
         logger.warning("Image from %s could not be cached: %s", host, reason, exc_info=exc_info)
     else:
-        logger.debug("Image fetch failed: %s (%s)", image_url, reason)
+        logger.debug("Image fetch failed: %s (%s)", host, reason)
 
 
 class SearchImageCache:
