@@ -9,7 +9,7 @@ from ....presentation.search import options
 from ....presentation.search import post_filter_text
 from ... import layout
 from ...components.field_clear import clear_suffix
-from ...components.search_history import history_menu
+from ...components.quick_search import quick_search_button
 from ...components.filter_sheet import open_filter_sheet
 from ...components.cover_size import PerRowMenu
 from ...icons import AppIcon, StateIcon
@@ -153,7 +153,7 @@ def QueryBar():
         value=state.keyword,
         hint_text=hint,
         tooltip=options.scope_hint(state.scope, state.source),
-        prefix_icon=history_menu(shell) if compact else AppIcon.SEARCH if wide else None,
+        prefix_icon=quick_search_button(shell) if compact else AppIcon.SEARCH if wide else None,
         dense=True,
         expand=True,
         on_change=lambda e: store.set_keyword(e.control.value or ""),
@@ -183,7 +183,7 @@ def QueryBar():
             *([_source_menu(shell)] if state.source != hanime1.SOURCE and _source_in_header(view) else []),
             field,
             search_button,
-            history_menu(shell),
+            quick_search_button(shell),
             *([_pager(shell)] if paged else []),
             *([] if size_in_options(view) and state.options_open else [PerRowMenu(view.body_width(), key="per-row")]),
             _options_toggle(shell),

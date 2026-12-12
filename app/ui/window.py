@@ -13,6 +13,7 @@ from ..presentation import preferences
 from ..presentation.media import card_size
 from . import layout, routes
 from .platform.capabilities import platform_override
+from .services.dialogs import dialog_open
 from .shortcuts import NAVIGATION, event_chord
 from .theme import apply_theme
 from .tokens import Size
@@ -243,6 +244,9 @@ class WindowActions:
         if self.key_capture is not None:
             self.key_capture(chord, str(event.key or ""))
             return
+        if dialog_open(self.page):
+            # Escape dismisses the dialog in Flutter. Do not also navigate the page behind it.
+            return
         if self.state.destination == routes.TOOLS and self.tools.handle_key(chord):
             return
         action = self.shortcuts.action_for(chord)
@@ -259,7 +263,12 @@ class WindowActions:
             if destination in self.visible_destinations():
                 self.navigator.switch(destination)
             return True
-        if action == "nav_back":
+        if action == "focus_search":
+            from .components.quick_search import open_quick_search
+
+            if not self._video_fullscreen:
+                open_quick_search(self)
+        elif action == "nav_back":
             self.back()
         elif action == "nav_next":
             self.cycle_destination(1)

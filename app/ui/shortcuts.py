@@ -26,7 +26,7 @@ NAVIGATION = {
     "open_settings": routes.SETTINGS,
 }
 HANDLED = frozenset((*NAVIGATION,
-    "nav_back", "nav_next", "nav_prev", "rating_cycle", "card_size_up", "card_size_down", "card_size_reset",
+    "focus_search", "nav_back", "nav_next", "nav_prev", "rating_cycle", "card_size_up", "card_size_down", "card_size_reset",
     "toggle_site", "toggle_theme", "toggle_fullscreen", "minimize_window", "close_window", "quit_app",
 ))
 

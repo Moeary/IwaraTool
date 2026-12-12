@@ -97,7 +97,7 @@ def _global_actions() -> tuple[ShortcutAction, ...]:
             "返回上一处（先关闭菜单或取消选择；鼠标侧键同样可用）",
             "戻る（先にメニューを閉じるか選択を解除。マウスの戻るボタンも使えます）",
         )),
-        A("focus_search", SCOPE_GLOBAL, "Ctrl+K", tr("Quick search (go to Search and type)", "快速搜索（跳到搜索页并输入）", "クイック検索（検索ページで入力）")),
+        A("focus_search", SCOPE_GLOBAL, "Ctrl+K", tr("Open quick search", "打开快捷搜索", "クイック検索を開く")),
         A("quick_download", SCOPE_GLOBAL, "Ctrl+Alt+V", tr("Paste the clipboard link and download it", "粘贴剪贴板链接并下载", "クリップボードのリンクを貼り付けて保存")),
         A("open_download_folder", SCOPE_GLOBAL, "Ctrl+Shift+O", tr("Open the download folder", "打开下载文件夹", "保存フォルダーを開く")),
         A("rating_cycle", SCOPE_GLOBAL, "Ctrl+Shift+R", tr("Cycle the content filter (All / SFW / NSFW)", "切换内容分级（全部 / SFW / NSFW）", "コンテンツ区分を切り替え（すべて/SFW/NSFW）")),
