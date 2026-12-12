@@ -1,0 +1,164 @@
+"""Hanime1 public pages and MP4 files. No Iwara cookies, tokens or API headers."""
+from __future__ import annotations
+
+import threading
+import time
+
+import cloudscraper
+
+from ...config import app_config
+from ...i18n import tr
+from .. import net_policy
+from ..html_dom import _Node, _parse_tree
+from ..search.models import SearchFilters, SearchPageResult
+from ..site import is_iwara_url
+from . import (GENRES, ROOT, SORTS, HanimeError, disabled_message, enabled, invalid_link, is_site_url, key_from_url,
+               media_url, native_id, pick_quality, watch_url)
+from .catalog import TagGroups, parse_tag_groups
+from .parsing import Detail, parse_detail, parse_downloads, parse_search, parse_search_link
+
+_local = threading.local()
+_catalog: tuple[float, TagGroups] = (0, ())
+_catalog_lock = threading.Lock()
+
+
+def _remember_tags(doc: _Node) -> TagGroups:
+    """Reuse the form already received with the results. Never cache the results or page HTML."""
+    global _catalog
+    groups = parse_tag_groups(doc)
+    if groups:
+        _catalog = (time.monotonic() + 3600, groups)
+    return groups
+
+
+def tag_groups() -> TagGroups:
+    if not enabled():
+        raise HanimeError(disabled_message())
+    with _catalog_lock:
+        expires, groups = _catalog
+        if expires > time.monotonic():
+            return groups
+        groups = _remember_tags(_parse_tree(_page("/search", {})))
+        if not groups:
+            raise HanimeError(tr("Could not read Hanime1 tags.", "未能读取 Hanime1 标签。",
+                                 "Hanime1 のタグを取得できませんでした。"))
+        return groups
+
+
+def _session(*, page: bool):
+    if not enabled():
+        raise HanimeError(disabled_message())
+    name = "pages" if page else "files"
+    session = getattr(_local, name, None)
+    if session is None:
+        session = cloudscraper.create_scraper(browser={"browser": "chrome", "platform": "windows", "mobile": False})
+        session.trust_env = False  # In particular, do not pick up credentials from .netrc.
+        if page:
+            net_policy.install(session, min_interval=lambda: max(0.2, app_config.request_min_interval_ms / 1000),
+                               max_retries=lambda: min(2, app_config.request_max_retries))
+        setattr(_local, name, session)
+    proxy = app_config.api_proxy_url if app_config.api_proxy_enabled else ""
+    session.proxies = {"http": proxy, "https": proxy} if page and proxy else {}
+    return session
+
+
+def _page(path: str, params: dict) -> str:
+    try:
+        with _session(page=True).get(ROOT + path, params=params, allow_redirects=False, timeout=(8, 25),
+                                     headers={"Referer": ROOT + "/", "Accept": "text/html,application/xhtml+xml"}) as r:
+            if r.status_code == 403 or r.headers.get("cf-mitigated") == "challenge":
+                raise HanimeError(tr("Hanime1 requires verification or refused access. Check the site in a browser.",
+                                     "Hanime1 要求验证或拒绝了访问，请用浏览器检查原站。",
+                                     "Hanime1 で認証が必要か、アクセスが拒否されました。ブラウザーで確認してください。"))
+            if r.status_code != 200:
+                raise HanimeError(f"Hanime1 HTTP {r.status_code}")
+            return r.content.decode("utf-8", "replace")
+    except (HanimeError, net_policy.RequestCancelled):
+        raise
+    except Exception as exc:
+        raise HanimeError(tr("Hanime1 request failed", "Hanime1 请求失败", "Hanime1 に接続できません") +
+                          f" ({type(exc).__name__})") from None
+
+
+def _params(key: str) -> dict:
+    value = native_id(key)
+    if not value:
+        raise HanimeError(invalid_link())
+    return {"v": value}
+
+
+def detail(key: str) -> Detail:
+    return parse_detail(_page("/watch", _params(key)), key)
+
+
+def search(filters: SearchFilters, page: int) -> SearchPageResult:
+    text = filters.keyword.strip()
+    if is_site_url(text):
+        key = key_from_url(text)
+        if key:
+            return SearchPageResult(scope="videos", videos=[detail(key).video], total=1, last_page=0, scanned_pages=1)
+        linked = parse_search_link(text)
+        if linked is None:
+            raise HanimeError(invalid_link())
+        filters, text = linked, linked.keyword
+    if is_iwara_url(text):
+        raise HanimeError(invalid_link())
+    params = {"page": page + 1, "sort": SORTS.get(filters.sort, SORTS["date"]), **filters.hanime.params()}
+    if text:
+        params["query"] = text
+    if filters.genre in GENRES:
+        params["genre"] = filters.genre
+    doc = _parse_tree(_page("/search", params))
+    result = parse_search(doc, page)
+    if time.monotonic() >= _catalog[0]:
+        _remember_tags(doc)
+    return result
+
+
+def download(key: str, preferred: str) -> tuple[str, str]:
+    return pick_quality(parse_downloads(_page("/download", _params(key))), preferred)
+
+
+def stream(key: str, quality: str) -> tuple[str, str, str, tuple[str, ...]]:
+    result = detail(key)
+    url, name = pick_quality(result.sources, quality)
+    return url, name, result.video.title, tuple(sorted(result.sources, key=int, reverse=True))
+
+
+def file_headers(key: str) -> dict[str, str]:
+    return {"Referer": watch_url(key) or ROOT + "/"}
+
+
+def fetch_media(key: str, url: str, *, video: bool, headers=None, proxies=None, timeout=60):
+    """A validated, non-redirecting request with only the Range and Referer headers."""
+    url = media_url(url, video=video)
+    if not url or not native_id(key):
+        raise HanimeError(invalid_link())
+    request_headers = file_headers(key)
+    if headers and "Range" in headers:
+        request_headers["Range"] = headers["Range"]
+    try:
+        response = _session(page=False).get(url, headers=request_headers, stream=True, timeout=timeout,
+                                            allow_redirects=False, proxies=proxies)
+    except (HanimeError, net_policy.RequestCancelled):
+        raise
+    except Exception as exc:
+        raise HanimeError(f"Hanime1 ({type(exc).__name__})") from None
+    mime = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+    expected = (mime.startswith("video/") or mime == "application/octet-stream") if video else mime.startswith("image/")
+    if 300 <= response.status_code < 400 or (response.status_code in (200, 206) and not expected):
+        response.close()
+        raise HanimeError(tr("Unexpected response from Hanime1", "Hanime1 文件响应异常", "Hanime1 の応答が不正です"))
+    return response
+
+
+class CoverSession:
+    """Adapter for the shared image cache, using the page proxy for artwork."""
+
+    def __init__(self, key: str):
+        self.key = key
+
+    def get(self, url: str, **kwargs):
+        proxy = app_config.api_proxy_url if app_config.api_proxy_enabled else ""
+        return fetch_media(self.key, url, video=False, proxies={"http": proxy, "https": proxy} if proxy else None,
+                           timeout=kwargs.get("timeout", 30))

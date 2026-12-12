@@ -6,7 +6,7 @@ PySide6 window always has, so pages of either interface follow along.
 from __future__ import annotations
 
 from ..config import app_config
-from ..core import site as sites
+from ..core import hanime1, site as sites
 from ..core.rating import RATING_ALL, RATINGS, UI_RATING_KEY, normalize_rating, rating_label  # noqa: F401
 from ..i18n import tr
 
@@ -25,6 +25,10 @@ def _bus():
 
 def current_rating() -> str:
     return normalize_rating(app_config.get_ui_value(UI_RATING_KEY, RATING_ALL))
+
+
+def can_browse_hanime() -> bool:
+    return hanime1.enabled() and current_rating() != "general"
 
 
 def set_rating(value: object) -> str:

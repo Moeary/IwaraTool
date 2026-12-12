@@ -23,6 +23,7 @@ from ..oreno3d.search_query import (
 )
 from ..rating import filter_by_rating
 from ...i18n import tr
+from .. import hanime1
 from .filtering import filter_videos, sort_videos
 from .models import SearchFilters, SearchPageResult, SearchScope, SearchVideo
 from .normalize import (
@@ -72,6 +73,13 @@ class _SearchRun:
 
     def run(self) -> SearchPageResult:
         try:
+            if self.source == hanime1.SOURCE:
+                if self.scope != "videos" or self.filters.rating == "general":
+                    raise hanime1.HanimeError(tr("Hanime1 only offers adult videos.", "Hanime1 仅提供成人分级视频。",
+                                                "Hanime1 は成人向け動画のみです。"))
+                from ..hanime1.client import search
+
+                return search(self.filters, self.page)
             if self.source == "oreno3d" and self.scope in {"videos", "tags"}:
                 return self._run_oreno3d_search()
             if self.scope == "authors":

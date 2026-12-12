@@ -6,7 +6,7 @@ import re
 from typing import Iterable
 from urllib.parse import parse_qs, urljoin, urlparse
 
-from .dom import _Node, _all, _attr, _classes, _clean_text, _direct_children, _first, _parse_tree
+from ..html_dom import _Node, _all, _attr, _classes, _clean_text, _direct_children, _first, _parse_tree
 from .models import Oreno3DDetail, Oreno3DEntity, Oreno3DListing
 
 

@@ -72,7 +72,7 @@ def resolve_queue_ids(
     errors: list[str] = []
     pending: list[SearchVideo] = []
     for video in videos:
-        if video.source_kind == "iwara":
+        if video.source_kind in ("iwara", "hanime1"):
             video_id = video.download_video_id or video.video_id
             if video_id:
                 ids.append(video_id)

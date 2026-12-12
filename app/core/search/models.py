@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Literal
 
-
+from ..hanime1.catalog import Refinements
 
 SearchScope = Literal["videos", "images", "authors", "tags", "playlists"]
 
@@ -67,6 +67,8 @@ class SearchFilters:
     date_from: date | None = None
     date_to: date | None = None
     page_size: int = 32
+    genre: str = ""  # Hanime1 category, independent of the Iwara tag dictionary
+    hanime: Refinements = field(default_factory=Refinements)
 
 
 @dataclass(slots=True)
@@ -96,6 +98,8 @@ class SearchVideo:
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
     width: int = 0
     height: int = 0
+    approval_percent: int | None = None  # a percentage must not be mistaken for a like count
+    published_ago: str = ""  # display only: never persist a relative date as the release date
 
 
 @dataclass(slots=True)

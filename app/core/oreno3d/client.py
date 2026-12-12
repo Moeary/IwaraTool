@@ -13,7 +13,7 @@ from requests.exceptions import ConnectionError, Timeout
 
 from ..net_policy import cancellable_sleep
 from .iwara_mapping import resolve_oreno3d_entity
-from .dom import _clean_text
+from ..html_dom import _clean_text
 from .models import Oreno3DDetail, Oreno3DListing
 from .page_parsing import BASE_URL, _ENTITY_PATHS, parse_detail_page, parse_listing_page
 

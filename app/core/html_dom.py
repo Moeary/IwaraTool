@@ -1,4 +1,4 @@
-"""A tiny HTML tree builder and the node queries the Oreno3D page parsers use."""
+"""Shared HTML tree builder for the Oreno3D and Hanime1 page readers."""
 
 from __future__ import annotations
 

@@ -7,7 +7,7 @@ from ...core.search.models import SearchAuthor, SearchPageResult, SearchPlaylist
 from ...i18n import tr
 
 SCOPES = ("videos", "images", "authors", "tags", "playlists")
-SOURCES = ("iwara", "oreno3d")
+SOURCES = ("iwara", "oreno3d", "hanime1")
 PROBLEM_WARNING = "warning"
 PROBLEM_ERROR = "error"
 

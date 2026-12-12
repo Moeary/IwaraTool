@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 from ..api.client import IwaraAPI
-from .. import site as sites
+from .. import hanime1, site as sites
 
 
 class SearchSupportMixin:
@@ -60,6 +60,13 @@ class SearchSupportMixin:
         api_client: IwaraAPI | None = None,
     ) -> str:
         """Cache one search card image using an isolated or shared API session."""
+
+        if hanime1.native_id(item_key) or hanime1.media_url(image_url):
+            from ..hanime1.client import CoverSession
+
+            if not hanime1.enabled() or not hanime1.media_url(image_url) or not hanime1.native_id(item_key):
+                return ""
+            return self.search_image_cache.get_or_fetch(kind, item_key, image_url, session=CoverSession(item_key))
 
         if api_client is None:
             with self._api_lock:
