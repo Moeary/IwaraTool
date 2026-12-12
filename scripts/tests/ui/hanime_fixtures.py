@@ -18,6 +18,7 @@ def video(key="hanime1-8", title="Test"):
 
 def shell():
     from app.ui.stores.app_state import AppState
+    from app.ui.stores.bookmarks import BookmarkStore
     from app.ui.stores.collection import HanimeFeeds
     from app.ui.stores.hanime import HanimeSession
 
@@ -26,6 +27,7 @@ def shell():
                             page=SimpleNamespace(web=False), caps=Capabilities("macos"),
                             downloads=SimpleNamespace(manager=client))
     owner.hanime_feeds = HanimeFeeds(owner, client)
+    owner.hanime_bookmarks = BookmarkStore(owner, client, "hanime1", None)
     owner.hanime_home = Mock()
     owner.hanime_account = HanimeSession(owner)
     return owner
