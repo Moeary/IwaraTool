@@ -4,15 +4,18 @@ from __future__ import annotations
 import importlib.util
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, PropertyMock, patch
 
 from app.config import app_config
 from app.core.hanime1.catalog import Refinements
+from app.core.search.post_filter import PostFilter
+from app.presentation.search.local_filters import local_filters
 from app.presentation.search.history_entries import (
     SEARCH_HISTORY_KEY,
     _decode_search_history,
     history_site,
     read_search_history,
+    search_history_label,
     without_searches,
 )
 
@@ -41,7 +44,7 @@ class RecentSearchTests(unittest.IsolatedAsyncioTestCase):
 
         self.make = SearchHistory
         self.data = {}
-        self.enterContext(patch.object(type(app_config), "search_history_limit", 20))
+        self.enterContext(patch.object(type(app_config), "search_history_limit", PropertyMock(return_value=20)))
         self.read = self.enterContext(patch.object(app_config, "get_ui_value", side_effect=self.data.get))
         self.write = self.enterContext(patch.object(app_config, "set_ui_value", side_effect=self.data.__setitem__))
 
@@ -76,6 +79,41 @@ class RecentSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.data)
         self.read.assert_not_called()
         self.write.assert_not_called()
+
+    async def test_same_keyword_with_different_local_filters_can_be_replayed_or_removed_separately(self):
+        from app.ui.stores.search import SearchStore
+
+        filters = PostFilter(min_likes=0, max_likes=100, min_views=8, max_views=900,
+                             min_duration_minutes=1.5, max_duration_minutes=4.0, min_like_ratio_percent=2.5,
+                             published_within_days=7, sort="duration_asc", orientation="landscape",
+                             exclude_tags=("skip", "omit"))
+        with patch.object(type(app_config), "search_default_source", "iwara"), \
+                patch("app.presentation.preferences.current_site", return_value="tv"):
+            store = SearchStore(SimpleNamespace(page=Mock(), state=SimpleNamespace(hanime=False)), Mock())
+            await store.history.record("tv", *args())
+            await store.history.record("tv", *args(), post_filter=filters)
+            filtered, plain = read_search_history()
+            self.assertIn("skip", search_history_label(filtered))
+            self.assertNotIn("skip", search_history_label(plain))
+            store.apply_history(filtered)
+            self.assertEqual(store.state.post_filter, filters)
+            store.apply_history(plain)
+            self.assertEqual(store.state.post_filter, PostFilter())
+            await store.history.remove("tv", filtered)
+            self.assertEqual(read_search_history(), [plain])
+
+    async def test_image_browsing_and_invalid_local_conditions(self):
+        state = SimpleNamespace(history=[])
+        recent = self.make(state, persistent=False)
+        await recent.record("ai", "", "iwara", "images", "likes", "", Refinements())
+        row, = state.history
+        self.assertEqual((row["scope"], row["site"]), ("images", "ai"))
+        for broken in ({"local_min_ratio": "NaN"}, {"local_min_minutes": "inf"},
+                       {"local_min_likes": "100", "local_max_likes": "1"},
+                       {"local_exclude_tags": [], "local_orientation": "no", "local_sort": "other"}):
+            self.assertEqual(local_filters(broken), PostFilter())
+        await recent.record("hanime1", *args("hanime1"), post_filter=PostFilter(min_likes=12))
+        self.assertFalse(local_filters(state.history[0]).is_active())
 
     async def test_persistence_failure_does_not_leave_the_page_loading(self):
         from app.core.search.models import SearchPageResult

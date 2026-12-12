@@ -12,6 +12,7 @@ from ...core.search.post_filter import PostFilter
 from ...presentation import preferences
 from ...presentation.search import options
 from ...presentation.search.history_entries import history_site
+from ...presentation.search.local_filters import local_filters
 from ...presentation.search.request import ResultSet
 
 
@@ -88,6 +89,34 @@ class SearchContext:
         """A host's auxiliary indexes stay with it when switching sites."""
         allowed = {source for source in providers.SEARCH_SOURCES if self.source_allowed(source)}
         return [item for item in self.state.history if item.get("source") in allowed and history_site(item) == self.site_key]
+
+    def apply_history(self, entry: dict[str, str]) -> None:
+        source = entry.get("source", self.state.source)
+        if not self.source_allowed(source):
+            return
+        self._switch_context(source)
+        self._suggest_serial += 1
+        self.state.suggestions = []
+        self._source_pinned = True
+        self._auto_routed = False
+        self.state.source = source
+        self.state.scope = entry.get("scope", "videos") if source != hanime1.SOURCE else "videos"
+        self.state.genre = entry["genre"] if source == hanime1.SOURCE and entry.get("genre") in hanime1.GENRES else ""
+        self.state.hanime = Refinements.from_history(entry) if source == hanime1.SOURCE else Refinements()
+        self.state.post_filter = local_filters(entry) if source != hanime1.SOURCE else PostFilter()
+        self.state.keyword = entry.get("keyword", "")
+        self.state.sort = entry.get("sort", "date")
+        self._fix_sort()
+        if link := self.link_target():
+            generation = self._generation
+
+            async def open_link():
+                if generation == self._generation and self.link_target() == link:
+                    await self.submit()
+
+            self.shell.page.run_task(open_link)
+            return
+        self.shell.page.run_task(self._auto_search, True, self._generation)
 
     def invalidate_results(self, provider: str) -> None:
         """Discard results for an old rating while preserving each host's draft."""

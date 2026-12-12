@@ -6,6 +6,8 @@ from contextlib import nullcontext
 
 from ...config import app_config
 from ...core import site as sites
+from ...core.hanime1.catalog import Refinements
+from ...core.search.post_filter import PostFilter
 from ...presentation.search.history_entries import (
     read_search_history,
     record_search,
@@ -25,13 +27,16 @@ class SearchHistory:
         if persistent:
             state.history = read_search_history()
 
-    async def record(self, site: str, *args) -> None:
+    async def record(self, site: str, keyword: str, source: str, scope: str, sort: str, genre: str,
+                     hanime: Refinements, *, post_filter: PostFilter = PostFilter()) -> None:
+        args = (keyword, source, scope, sort, genre, hanime)
+        extra = {"post_filter": post_filter} if post_filter.is_active() else {}
         async with self._lock:
             with sites.site_scope(site) if site in sites.SITES else nullcontext():
                 if self.persistent:
-                    self.state.history = await asyncio.to_thread(record_search, *args)
+                    self.state.history = await asyncio.to_thread(record_search, *args, **extra)
                 else:
-                    self.state.history = remember_query(self.state.history, self.limit, *args)
+                    self.state.history = remember_query(self.state.history, self.limit, *args, **extra)
 
     async def remove(self, site: str, entry: dict[str, str] | None) -> None:
         async with self._lock:

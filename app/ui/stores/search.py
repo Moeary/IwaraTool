@@ -184,31 +184,6 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         if self.state.sort not in keys:
             self.state.sort = keys[0]
 
-    def apply_history(self, entry: dict[str, str]) -> None:
-        source = entry.get("source", self.state.source)
-        if not self.source_allowed(source):
-            return
-        self._switch_context(source)
-        self._source_pinned = True
-        self._auto_routed = False
-        self.state.source = source
-        self.state.scope = entry.get("scope", "videos") if source != hanime1.SOURCE else "videos"
-        self.state.genre = entry["genre"] if source == hanime1.SOURCE and entry.get("genre") in hanime1.GENRES else ""
-        self.state.hanime = Refinements.from_history(entry) if source == hanime1.SOURCE else Refinements()
-        self.state.keyword = entry.get("keyword", "")
-        self.state.sort = entry.get("sort", "date")
-        self._fix_sort()
-        if link := self.link_target():
-            generation = self._generation
-
-            async def open_link():
-                if generation == self._generation and self.link_target() == link:
-                    await self.submit()
-
-            self.shell.page.run_task(open_link)
-            return
-        self.shell.page.run_task(self._auto_search, True, self._generation)
-
     # ── searching ────────────────────────────────────────────────────────────
 
     def _filters(self) -> SearchFilters:
@@ -270,7 +245,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         if record:
             try:
                 await self.history.record(self.site_key, state.keyword, state.source, state.scope,
-                                          state.sort, state.genre, state.hanime)
+                                          state.sort, state.genre, state.hanime, post_filter=state.post_filter)
             except Exception:
                 # A failed preference write should never block a search or leak its query into logs.
                 logger.warning("Could not update the list of recent searches")
