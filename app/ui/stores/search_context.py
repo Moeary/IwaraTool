@@ -1,0 +1,253 @@
+"""Per-site query state and navigation between independent result sets."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import flet as ft
+
+from ...core import hanime1, providers
+from ...core.hanime1.catalog import Refinements
+from ...core.search.models import SearchFilters
+from ...core.search.post_filter import PostFilter
+from ...presentation import preferences
+from ...presentation.search import options
+from ...presentation.search.history_entries import history_site, query_entry
+from ...presentation.search.local_filters import local_filters
+from ...presentation.search.presets import SearchPreset, savable_entry
+from ...presentation.search.request import ResultSet
+
+
+@ft.observable
+@dataclass
+class SearchState:
+    keyword: str = ""
+    source: str = options.SOURCE_IWARA
+    scope: str = "videos"
+    sort: str = "date"
+    genre: str = ""
+    hanime: Refinements = field(default_factory=Refinements)
+    loading: bool = False
+    status: str = ""
+    searched: bool = False
+    revision: int = 0  # results or their download states changed
+    selected: frozenset[str] = field(default_factory=frozenset)
+    selecting: bool = False
+    current_page: int = 0
+    last_page: int | None = None
+    has_next: bool = False
+    history: list[dict[str, str]] = field(default_factory=list)
+    post_filter: PostFilter = field(default_factory=PostFilter)
+    suggestions: list[tuple[str, str, str]] = field(default_factory=list)  # (tag key, label, tooltip)
+    options_open: bool = True  # scope / sort / filter row under the query bar
+
+
+@dataclass(frozen=True, slots=True)
+class ScopeDraft:
+    keyword: str
+    sort: str
+    post_filter: PostFilter = PostFilter()
+
+
+@dataclass
+class SearchSnapshot:
+    source: str
+    keyword: str
+    scope: str
+    sort: str
+    genre: str
+    hanime: Refinements
+    post_filter: PostFilter
+    request: tuple[SearchFilters, str, str] | None
+    results: ResultSet
+    starts: list[int]
+    scroll_id: int
+    options_open: bool
+    pinned: bool
+    auto_routed: bool
+
+
+class SearchContext:
+    def hanime_available(self) -> bool:
+        return preferences.can_browse_hanime(active=getattr(self.shell.state, "hanime", False))
+
+    def source_allowed(self, source: str) -> bool:
+        """History entries and implicit requests may only use registered, available sources."""
+        if source not in providers.SEARCH_SOURCES:
+            return False
+        if source == options.SOURCE_ORENO3D:
+            return options.oreno3d_available()
+        if source == hanime1.SOURCE:
+            return self.hanime_available()
+        return providers.for_provider(source, preferences.current_site()).enabled()
+
+    def switch_site(self, target: providers.BrowseSite) -> None:
+        if not target.enabled():
+            return
+        if self.site_key == target.key:
+            return
+        source = target.provider
+        if source == providers.IWARA:
+            saved = self._snapshots.get(target.key)
+            source = saved.source if saved else self.iwara_source
+            if source == options.SOURCE_ORENO3D and not options.oreno3d_available():
+                source = options.SOURCE_IWARA
+        self._switch_context(source, site_key=target.key)
+
+    def recent(self) -> list[dict[str, str]]:
+        """A host's auxiliary indexes stay with it when switching sites."""
+        allowed = {source for source in providers.SEARCH_SOURCES if self.source_allowed(source)}
+        return [item for item in self.state.history if item.get("source") in allowed and history_site(item) == self.site_key]
+
+    def saved_queries(self) -> tuple[SearchPreset, ...]:
+        allowed = {source for source in providers.SEARCH_SOURCES if self.source_allowed(source)}
+        return tuple(item for item in self.presets.items(self.site_key) if item.entry["source"] in allowed)
+
+    def current_query(self) -> dict[str, str] | None:
+        """Capture the controls exactly as shown, including edits made since the last request."""
+        state = self.state
+        if not self.source_allowed(state.source):
+            return None
+        entry = query_entry(self.site_key, state.keyword, state.source, state.scope, state.sort,
+                            state.genre, state.hanime, state.post_filter)
+        return savable_entry(self.site_key, entry)
+
+    def _change_scope(self, scope: str) -> None:
+        """Keep inputs independent without retaining one grid of cards for every scope."""
+        state = self.state
+        if scope not in options.supported_scopes(state.source):
+            scope = "videos"
+        if state.scope == scope:
+            return
+        self._drafts[self.site_key, state.scope] = ScopeDraft(state.keyword, state.sort, state.post_filter)
+        draft = self._drafts.pop((self.site_key, scope), None)
+        if draft is None:
+            # A plain keyword is a useful first suggestion across media types. A list of
+            # tags or a pasted link should never be submitted as text to another endpoint.
+            reuse = "tags" not in (state.scope, scope) and "://" not in state.keyword
+            draft = ScopeDraft(state.keyword if reuse else "", state.sort if reuse else "date")
+        state.scope = scope
+        state.keyword, state.sort, state.post_filter = draft.keyword, draft.sort, draft.post_filter
+        self._restart()
+        self._restore_results(None)
+
+    def set_scope(self, scope: str) -> None:
+        self._change_scope(scope)
+        self._fix_sort()
+        self._schedule_suggestions()
+        self.auto_search()
+
+    def keyword_route(self, text: str, scope: str) -> tuple[str | None, bool]:
+        """Use the same provider decision for a preview and a submitted query."""
+        return options.keyword_route(text, scope, self.state.source,
+                                     pinned=self._source_pinned, auto_routed=self._auto_routed)
+
+    def apply_history(self, entry: dict[str, str], *, pin_source: bool = True) -> None:
+        source = entry.get("source", self.state.source)
+        if not self.source_allowed(source):
+            return
+        self._switch_context(source)
+        self._suggest_serial += 1
+        self.state.suggestions = []
+        if pin_source:
+            self._source_pinned = True
+            self._auto_routed = False
+        self.state.source = source
+        self._change_scope(entry.get("scope", "videos"))
+        self.state.genre = entry["genre"] if source == hanime1.SOURCE and entry.get("genre") in hanime1.GENRES else ""
+        self.state.hanime = Refinements.from_history(entry) if source == hanime1.SOURCE else Refinements()
+        self.state.post_filter = local_filters(entry) if source != hanime1.SOURCE else PostFilter()
+        self.state.keyword = entry.get("keyword", "")
+        self.state.sort = entry.get("sort", "date")
+        self._fix_sort()
+        if link := self.link_target():
+            generation = self._generation
+
+            async def open_link():
+                if generation == self._generation and self.link_target() == link:
+                    await self.submit()
+
+            self.shell.page.run_task(open_link)
+            return
+        self.shell.page.run_task(self._auto_search, True, self._generation)
+
+    def invalidate_results(self, provider: str) -> None:
+        """Discard results for an old rating while preserving each host's draft."""
+        for saved in self._snapshots.values():
+            if providers.search_provider(saved.source) == provider:
+                saved.request = None
+                saved.results = ResultSet()
+                saved.starts = []
+
+    def _switch_context(self, source: str, *, site_key: str = "") -> bool:
+        """Switching a site restores only its own drafts, results, filters and scroll position."""
+        state = self.state
+        if not site_key:
+            site_key = providers.for_provider(providers.search_provider(source), preferences.current_site()).key
+        if site_key == self.site_key:
+            return False
+        self._restart()
+        self._suggest_serial += 1
+        self._snapshots[self.site_key] = SearchSnapshot(
+            state.source, state.keyword, state.scope, state.sort, state.genre, state.hanime, state.post_filter,
+            self._request if not state.loading and not self.notice_text() else None, self.results, self._page_starts,
+            self._scroll_id, state.options_open, self._source_pinned, self._auto_routed,
+        )
+        self.site_key = site_key
+        saved = self._snapshots.pop(site_key, None)
+        if providers.search_provider(state.source) == providers.IWARA:
+            self.iwara_source = state.source
+        state.source = source
+        state.keyword = saved.keyword if saved else ""
+        state.scope = saved.scope if saved else "videos"
+        state.sort = saved.sort if saved else "date"
+        state.genre = saved.genre if saved else ""
+        state.hanime = saved.hanime if saved else Refinements()
+        state.post_filter = saved.post_filter if saved else PostFilter()
+        state.options_open = saved.options_open if saved else True
+        self._source_pinned = saved.pinned if saved else False
+        self._auto_routed = saved.auto_routed if saved else False
+        self._restore_results(saved if saved and saved.source == source else None)
+        changed = getattr(self.shell, "browsing_changed", None)
+        if changed is not None:
+            changed(providers.search_provider(source))
+        if self.cards:
+            self.shell.page.run_task(self.refresh_statuses)
+        return state.searched
+
+    def _restore_results(self, saved: SearchSnapshot | None) -> None:
+        state = self.state
+        self._scroll_id = saved.scroll_id if saved else self._generation
+        self._request = saved.request if saved else None
+        self.results = saved.results if saved and self._request else ResultSet()
+        self._page_starts = saved.starts if saved and self._request else []
+        self.statuses.clear()
+        self.clear_selection()
+        self._rebuild_cards()
+        state.loading = False
+        state.suggestions = []
+        state.searched = self._request is not None
+        state.current_page = self.results.current_page
+        state.last_page = self.results.last_page
+        state.has_next = state.searched and self.results.next_page is not None
+        state.status = self.found_text() if state.searched else ""
+        state.revision += 1
+
+    def disable_hanime(self) -> None:
+        if self.state.source == hanime1.SOURCE:
+            self.switch_site(providers.for_provider(providers.IWARA, preferences.current_site()))
+        self._snapshots.pop(hanime1.SOURCE, None)
+
+    def set_source(self, source: str, *, auto: bool = True) -> None:
+        if not self.source_allowed(source):
+            return
+        if providers.search_provider(self.state.source) == providers.search_provider(source):
+            self._source_pinned = True
+            self._auto_routed = False
+        if self._switch_context(source):
+            return
+        self.state.source = source
+        self._change_scope(self.state.scope)
+        self._fix_sort()
+        self._schedule_suggestions()
+        if auto:
+            self.auto_search()

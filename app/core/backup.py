@@ -37,6 +37,7 @@ SENSITIVE_KEYS = (
     "password",
     "auth_token",
     "auth_token_saved_at",
+    "hanime1_remembered",
     "aria2_rpc_token",
 )
 _SENSITIVE_LINE = re.compile(

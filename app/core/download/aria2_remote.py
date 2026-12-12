@@ -17,6 +17,8 @@ from ...i18n import tr
 from ...logging_setup import get_logger
 from ...signal_bus import signal_bus
 from ..models import DownloadTask
+from .. import hanime1
+from .media import open_cover
 from .locations import (
     mapped_local_path,
     record_is_remote,
@@ -90,7 +92,7 @@ class Aria2RemoteMixin:
         if self._cancel_if_requested(task_id):
             return
 
-        options = self._aria2_options("", save_dir=save_dir, filename=filename)
+        options = self._aria2_options("", save_dir=save_dir, filename=filename, video_id=task.video_id)
         self._apply_aria2_global_speed_limit()
         gid, add_err = self._aria2_rpc_add_uri(task.download_url, options)
         if not gid:
@@ -161,6 +163,8 @@ class Aria2RemoteMixin:
                     "dir": save_dir, "out": filename, "auto-file-renaming": "false",
                     "allow-overwrite": "false", "max-tries": "3",
                 }
+                if hanime1.native_id(task.video_id):
+                    options["referer"] = hanime1.watch_url(task.video_id)
                 if app_config.download_proxy_enabled and app_config.download_proxy_url:
                     options["all-proxy"] = app_config.download_proxy_url
                 gid, err = self._aria2_rpc_add_uri(cover_url, options)
@@ -194,6 +198,8 @@ class Aria2RemoteMixin:
                 ))
 
     def _thumbnail_url(self, task: DownloadTask) -> str:
+        if hanime1.native_id(task.video_id):
+            return hanime1.media_url(task.thumbnail_url)
         host = self._thumbnail_host(task, require_video_file=False)
         if not host:
             return ""
@@ -212,7 +218,7 @@ class Aria2RemoteMixin:
         temp_path = f"{target}.download"
         resp = None
         try:
-            resp = self.api.scraper.get(cover_url, stream=True, timeout=60)
+            resp = open_cover(self, video_id, cover_url)
             if resp.status_code != 200:
                 return ""
             with open(temp_path, "wb") as fh:
@@ -223,7 +229,7 @@ class Aria2RemoteMixin:
                 os.replace(temp_path, target)
                 return target
         except Exception:
-            logger.warning("Cover cache download failed: %s", cover_url, exc_info=True)
+            logger.warning("Cover cache download failed: %s", video_id, exc_info=True)
         finally:
             if resp is not None:
                 try:

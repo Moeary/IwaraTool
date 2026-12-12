@@ -10,6 +10,7 @@ from ...i18n import tr
 from ...signal_bus import signal_bus
 from .integrity import BACKEND_ARIA2, BACKEND_NATIVE, partial_file_reusable, write_resume_meta
 from .speed_format import _fmt_bytes, _fmt_speed
+from .media import file_headers
 
 
 class Aria2DownloadMixin:
@@ -60,7 +61,7 @@ class Aria2DownloadMixin:
         with self._lock:
             self._aria2_jobs.add(task_id)  # before addUri: a GID may arrive after an idle-cancel
 
-        options = self._aria2_options(temp_path)
+        options = self._aria2_options(temp_path, video_id=task.video_id)
         self._apply_aria2_global_speed_limit()
 
         signal_bus.log_message.emit(
@@ -89,15 +90,13 @@ class Aria2DownloadMixin:
             return
         self._follow_aria2_download(task, task_id, gid, temp_path, final_path)
 
-    def _aria2_options(self, temp_path: str, *, save_dir: str = "", filename: str = "") -> dict[str, str | list[str]]:
+    def _aria2_options(self, temp_path: str, *, save_dir: str = "", filename: str = "",
+                       video_id: str = "") -> dict[str, str | list[str]]:
         """Options for ``aria2.addUri``; ``save_dir`` / ``filename`` name a path on a remote host."""
 
         save_dir = save_dir or os.path.dirname(temp_path)
         filename = filename or os.path.basename(temp_path)
-        headers: list[str] = []
-        token = self._current_token()
-        if token:
-            headers.append(f"Authorization: Bearer {token}")
+        headers = [f"{k}: {v}" for k, v in file_headers(self, video_id).items()]
 
         options: dict[str, str | list[str]] = {
             "dir": save_dir,

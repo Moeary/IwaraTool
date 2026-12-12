@@ -8,67 +8,53 @@ only results of the current generation are kept.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from contextlib import nullcontext
+from dataclasses import replace as replace_filters
 from typing import Any
 
-import flet as ft
-
 from ...config import app_config
+from ...core import hanime1, providers, site as sites
+from ...core.hanime1.catalog import Refinements
+from ...core.hanime1.parsing import parse_search_link
 from ...core.cancellation import CancelToken
 from ...core.rating import api_rating
-from ...core.search.limits import configured_resolution_concurrency, resolution_mode
-from ...core.remote.client import RemoteError
+from ...core.search.limits import resolution_mode
 from ...core.search.models import SearchFilters, SearchPageResult
 from ...core.search.post_filter import PostFilter, apply_post_filter
-from ...core.search.resolution import OrenoLinkResolver, apply_oreno_link
 from ...core.search.service import run_search
+from ...i18n import tr
 from ...logging_setup import get_logger
-from ...presentation import preferences
+from ...presentation import clipboard_links, preferences
 from ...presentation.media.cards import CardView, card_for
 from ...presentation.search import options, tag_completion
-from ...presentation.search.download_status import (
-    SearchDownloadStatus,
-    query_download_statuses,
-    statuses_from_states,
-)
-from ...presentation.search.history_entries import read_search_history, record_search
+from ...presentation.search.download_status import SearchDownloadStatus
 from ...presentation.search.request import PROBLEM_WARNING, ResultSet, page_size, request_problem
+from .oreno_links import OrenoLinks
+from .search_context import ScopeDraft, SearchContext, SearchSnapshot, SearchState
+from .search_history import SearchHistory
+from .search_presets import SearchPresets
+from .video_list import VideoListActions
 
 AUTO_SEARCH_NEEDS_KEYWORD = frozenset({"authors", "tags", "playlists"})
 
 logger = get_logger(__name__)
 
 
-@ft.observable
-@dataclass
-class SearchState:
-    keyword: str = ""
-    source: str = options.SOURCE_IWARA
-    scope: str = "videos"
-    sort: str = "date"
-    loading: bool = False
-    status: str = ""
-    searched: bool = False
-    revision: int = 0  # results or their download states changed
-    selected: frozenset[str] = field(default_factory=frozenset)
-    selecting: bool = False
-    current_page: int = 0
-    last_page: int | None = None
-    has_next: bool = False
-    history: list[dict[str, str]] = field(default_factory=list)
-    post_filter: PostFilter = field(default_factory=PostFilter)
-    suggestions: list[tuple[str, str, str]] = field(default_factory=list)  # (tag key, label, tooltip)
-    options_open: bool = True  # scope / sort / filter row under the query bar
-
-
-class SearchStore:
-    def __init__(self, shell, manager: Any):
+class SearchStore(SearchContext, OrenoLinks, VideoListActions):
+    def __init__(self, shell, manager: Any, *, provider: str = providers.IWARA, persistent: bool = True):
         self.shell = shell
         self.manager = manager
         default = str(app_config.search_default_source or options.SOURCE_ORENO3D)
-        if default == options.SOURCE_ORENO3D and not options.oreno3d_available():
+        if providers.search_provider(default) != providers.IWARA or not self.source_allowed(default):
             default = options.SOURCE_IWARA
-        self.state = SearchState(source=default, history=read_search_history())
+        self.iwara_source = default
+        if provider != providers.IWARA and self.source_allowed(provider):
+            default = provider
+        self.site_key = providers.for_provider(providers.search_provider(default), preferences.current_site()).key
+        self.state = SearchState(source=default)
+        self.history = SearchHistory(self.state, persistent=persistent)
+        self.presets = SearchPresets(persistent=persistent)
+        self._session_auto: bool | None = None
         self.results = ResultSet()
         self.items: dict[str, Any] = {}  # card key -> SearchVideo / SearchAuthor / SearchPlaylist
         self.cards: list[CardView] = []
@@ -76,24 +62,44 @@ class SearchStore:
         self._token = CancelToken()
         self._page_starts: list[int] = []  # where each earlier screen of the pager started
         self._generation = 0
+        self._scroll_id = 0
         self._request: tuple[SearchFilters, str, str] | None = None
         self._source_pinned = False
         self._auto_routed = False
-        self._bump_pending = False
+        self._bump_generation: int | None = None
         self._suggest_serial = 0
+        self._snapshots: dict[str, SearchSnapshot] = {}
+        self._drafts: dict[tuple[str, str], ScopeDraft] = {}
 
     # ── query controls ───────────────────────────────────────────────────────
 
     def set_keyword(self, text: str) -> None:
         self.state.keyword = str(text or "")
-        self._fix_sort()
+        if not self.link_target():
+            self._fix_sort()
         self._schedule_suggestions()
+
+    def link_target(self) -> clipboard_links.BrowseLink | None:
+        state = self.state
+        return clipboard_links.search_target(state.keyword, self.site_key, state.source, state.scope)
+
+    async def submit(self) -> None:
+        """Only the field's explicit submit can open a link or change sites."""
+        link = self.link_target()
+        if link is None:
+            await self.search()
+            return
+        # A detail replaces neither site's last results. The field should match
+        # those results again when Back returns from the video.
+        self.state.keyword = self._request[0].keyword if self._request else ""
+        self._fix_sort()
+        self.shell.open_link(link)
 
     # ── tag suggestions (the "tags" scope) ───────────────────────────────────
 
     def _schedule_suggestions(self) -> None:
         self._suggest_serial += 1
-        if self.state.scope != "tags" or not self.state.keyword.strip():
+        if self.state.scope != "tags" or not self.state.keyword.strip() or "://" in self.state.keyword:
             if self.state.suggestions:
                 self.state.suggestions = []
             return
@@ -121,27 +127,34 @@ class SearchStore:
         self._suggest_serial += 1
         self.state.suggestions = []
 
-    def set_source(self, source: str) -> None:
-        if source == options.SOURCE_ORENO3D and not options.oreno3d_available():
-            return
-        self._source_pinned = True
-        self._auto_routed = False
-        self.state.source = source
-        if self.state.scope not in options.supported_scopes(source):
-            self.state.scope = "videos"
-        self._fix_sort()
+    def set_genre(self, genre: str) -> None:
+        self.state.genre = genre if genre in hanime1.GENRES else ""
         self.auto_search()
 
-    def set_scope(self, scope: str) -> None:
-        self.state.scope = scope if scope in options.supported_scopes(self.state.source) else "videos"
-        self._fix_sort()
-        self._schedule_suggestions()
-        self.auto_search()
+    def search_for(self, source: str, keyword: str, scope: str = "videos") -> None:
+        """One explicit search from a post, without intermediate auto-searches."""
+        self.apply_history({"source": source, "keyword": keyword, "scope": scope})
+
+    def browse_hanime(self, *, keyword: str = "", genre: str = "", sort: str = "date",
+                      filters: Refinements = Refinements()) -> None:
+        """Commit all picks together. A category, a chart or a tag is itself a search."""
+        self.apply_history({"source": hanime1.SOURCE, "keyword": keyword, "genre": genre,
+                            "sort": sort, **filters.history()})
 
     def set_sort(self, sort: str) -> None:
         self.state.sort = sort
         self._fix_sort()
         self.auto_search()
+
+    @property
+    def auto_enabled(self) -> bool:
+        return app_config.search_auto_search_enabled if self._session_auto is None else self._session_auto
+
+    def set_auto(self, enabled: bool) -> None:
+        if self.history.persistent:
+            app_config.search_auto_search_enabled = enabled
+        else:
+            self._session_auto = enabled
 
     def auto_search(self) -> None:
         """Search at once, as the classic page does, when "auto search" is on (Settings → Search).
@@ -150,15 +163,16 @@ class SearchStore:
         tags and playlists wait for a keyword.  Empty-keyword searches stay out of
         the history.
         """
-        if not app_config.search_auto_search_enabled:
+        if not self.auto_enabled:
             return
         keyword = self.state.keyword.strip()
         if self.state.scope in AUTO_SEARCH_NEEDS_KEYWORD and not keyword:
             return
-        self.shell.page.run_task(self._auto_search, bool(keyword))
+        self.shell.page.run_task(self._auto_search, bool(keyword), self._generation)
 
-    async def _auto_search(self, record: bool) -> None:
-        await self.search(record=record)
+    async def _auto_search(self, record: bool, generation: int) -> None:
+        if generation == self._generation and not self.link_target():
+            await self.search(record=record)
 
     def sort_choices(self) -> list[tuple[str, str]]:
         return options.sort_choices(self.state.source, self.state.scope, self.state.keyword)
@@ -168,20 +182,14 @@ class SearchStore:
         if self.state.sort not in keys:
             self.state.sort = keys[0]
 
-    def apply_history(self, entry: dict[str, str]) -> None:
-        self._source_pinned = True
-        self.state.source = entry.get("source", self.state.source)
-        self.state.scope = entry.get("scope", "videos")
-        self.state.keyword = entry.get("keyword", "")
-        self.state.sort = entry.get("sort", "date")
-        self._fix_sort()
-        self.shell.page.run_task(self.search)
-
     # ── searching ────────────────────────────────────────────────────────────
 
     def _filters(self) -> SearchFilters:
         iwara = self.state.source == options.SOURCE_IWARA
         keyword = self.state.keyword.strip()
+        if self.state.source == hanime1.SOURCE:
+            return SearchFilters(keyword=keyword, sort=self.state.sort, genre=self.state.genre, hanime=self.state.hanime,
+                                 rating=api_rating(providers.BROWSE_SITES[hanime1.SOURCE].fixed_rating))
         rating = api_rating(preferences.current_rating()) if iwara else ""
         return SearchFilters(keyword=keyword, sort=self.state.sort, rating=rating, page_size=page_size(iwara, rating, keyword))
 
@@ -189,9 +197,34 @@ class SearchStore:
         from ..services.notify import notice
 
         state = self.state
-        target, self._auto_routed = options.keyword_route(
-            state.keyword, state.scope, state.source, pinned=self._source_pinned, auto_routed=self._auto_routed
-        )
+        if state.source == hanime1.SOURCE and not self.hanime_available():
+            self.disable_hanime()
+            return
+        if hanime1.is_site_url(state.keyword):
+            key = hanime1.key_from_url(state.keyword)
+            linked = parse_search_link(state.keyword)
+            if not (key or linked) or state.source != hanime1.SOURCE:
+                if not (key or linked):
+                    message = tr("Enter a Hanime1 video or search link.", "请输入 Hanime1 视频或搜索页链接。",
+                                 "Hanime1 の動画または検索ページのリンクを入力してください。")
+                elif not self.hanime_available():
+                    message = hanime1.disabled_message()
+                else:
+                    message = tr("Choose Hanime1 in the sidebar first.", "请先在侧栏的站点菜单切换到 Hanime1。",
+                                 "先にサイドバーのサイトメニューで Hanime1 を選択してください。")
+                notice(self.shell.page, "warning", message)
+                return
+            if linked:
+                state.keyword, state.genre, state.sort = linked.keyword, linked.genre, linked.sort
+                state.hanime, state.options_open = linked.hanime, True
+            else:
+                state.keyword = hanime1.watch_url(key)
+                state.genre, state.sort, state.hanime = "", "date", Refinements()
+        elif state.source == hanime1.SOURCE and sites.is_iwara_url(state.keyword):
+            notice(self.shell.page, "warning", tr("Choose Iwara in the sidebar first.", "请先在侧栏切换到 Iwara。",
+                                                  "先にサイドバーで Iwara を選択してください。"))
+            return
+        target, self._auto_routed = self.keyword_route(state.keyword, state.scope)
         if target:
             state.source = target
             self._fix_sort()
@@ -203,12 +236,27 @@ class SearchStore:
             level, message = problem
             notice(self.shell.page, "warning" if level == PROBLEM_WARNING else "error", message)
             return
+        self._start_request(filters, state.scope, state.source)
+        generation = self._generation
         if record:
-            state.history = await asyncio.to_thread(record_search, state.keyword, state.source, state.scope, state.sort)
-        self._request = (filters, state.scope, state.source)
+            try:
+                await self.history.record(self.site_key, state.keyword, state.source, state.scope,
+                                          state.sort, state.genre, state.hanime, post_filter=state.post_filter)
+            except Exception:
+                # A failed preference write should never block a search or leak its query into logs.
+                logger.warning("Could not update the list of recent searches")
+            if generation != self._generation:
+                return
+        await self._run_page(0, replace=True)
+
+    def _start_request(self, filters: SearchFilters, scope: str, source: str) -> None:
+        self._restart()
+        state = self.state
+        state.loading = True
+        state.status = options.searching_text()
+        self._request = (filters, scope, source)
         self._suggest_serial += 1
         state.suggestions = []
-        self._restart()
         self.results.clear()
         self.items.clear()
         self.cards = []
@@ -218,12 +266,26 @@ class SearchStore:
         state.searched = True
         state.revision += 1
         self._page_starts = []
-        await self._run_page(0, replace=True)
 
     async def rerun(self) -> None:
-        """The rating or site changed: read the same query again."""
-        if self._request is not None and self.state.source == options.SOURCE_IWARA:
-            await self.search(record=False)
+        """Reapply the rating to the last submitted query, leaving any newer draft alone."""
+        self.invalidate_results(providers.IWARA)
+        if self.state.source == hanime1.SOURCE and not self.hanime_available():
+            self.disable_hanime()
+        if providers.search_provider(self.state.source) != providers.IWARA:
+            if not options.oreno3d_available():
+                self.iwara_source = options.SOURCE_IWARA
+            return
+        if self.state.source == options.SOURCE_ORENO3D and not options.oreno3d_available():
+            self.state.source = self.iwara_source = options.SOURCE_IWARA
+            self._auto_routed = False
+            self._fix_sort()
+        if self._request is not None and self._request[2] == options.SOURCE_IWARA:
+            current, scope, source = self._request
+            rating = api_rating(preferences.current_rating())
+            filters = replace_filters(current, rating=rating, page_size=page_size(True, rating, current.keyword))
+            self._start_request(filters, scope, source)
+            await self._run_page(0, replace=True)
 
     def _restart(self) -> None:
         self._token.cancel("superseded")
@@ -240,7 +302,7 @@ class SearchStore:
     @property
     def scroll_key(self) -> str:
         """Names one set of results: back from a video's page, the grid returns to where it was."""
-        return f"search:{self._generation}"
+        return f"search:{self._scroll_id}"
 
     async def jump_to_page(self, number: int) -> None:
         """Pager: page ``number`` (1-based), typed by the user."""
@@ -288,14 +350,18 @@ class SearchStore:
         state.loading = True
         state.status = options.searching_text()
         try:
-            result: SearchPageResult = await asyncio.to_thread(
-                run_search, filters, scope, page, source=source, client=self.manager, should_stop=lambda: token.cancelled
-            )
+            # Pin the X-Site header for this worker even if the sidebar changes while it is queued.
+            with sites.site_scope(self.site_key) if self.site_key in sites.SITES else nullcontext():
+                result: SearchPageResult = await asyncio.to_thread(
+                    run_search, filters, scope, page, source=source, client=self.manager, should_stop=lambda: token.cancelled
+                )
         except Exception as exc:
             logger.exception("Search failed")
             result = SearchPageResult(scope=scope, error=str(exc))
         if generation != self._generation:
             return
+        if replace:
+            self._scroll_id = generation
         self.results.add(result, replace=replace)
         self._rebuild_cards()
         state.loading = False
@@ -311,7 +377,7 @@ class SearchStore:
         if result.error:
             notice(self.shell.page, "warning", result.error)
         self.shell.page.run_task(self.refresh_statuses)
-        if result.videos and resolution_mode() == "eager":
+        if source == options.SOURCE_ORENO3D and result.videos and resolution_mode() == "eager":
             self.shell.page.run_task(self._resolve_oreno, list(result.videos), generation, token)
 
     def notice_text(self) -> str:
@@ -341,7 +407,7 @@ class SearchStore:
         return self.state.scope == "authors" or bool(self.results.playlists)
 
     def post_filter_applies(self) -> bool:
-        return self.state.post_filter.is_active() and not self.grid_only()
+        return self.state.source != hanime1.SOURCE and self.state.post_filter.is_active() and not self.grid_only()
 
     def _visible_videos(self) -> list:
         if self.post_filter_applies():
@@ -368,144 +434,6 @@ class SearchStore:
                 self.items[card.key] = item
                 cards.append(card)
         self.cards = cards
-
-    # ── download states and Oreno3D links ────────────────────────────────────
-
-    async def refresh_statuses(self) -> None:
-        ids = [card.history_id for card in self.cards if card.history_id]
-        if not ids:
-            return
-        generation = self._generation
-        downloads = getattr(self.shell, "downloads", None)
-        backend = downloads.manager if downloads is not None else self.manager
-        try:
-            if getattr(backend, "remote", False):
-                # Connected to a NAS: what it downloaded, never this device's own records.
-                states = await asyncio.to_thread(backend.download_states, ids)
-                statuses = statuses_from_states(states, ids)
-            else:
-                statuses = await asyncio.to_thread(query_download_statuses, self.manager.history, ids)
-        except RemoteError as exc:
-            logger.info("The NAS did not say what it downloaded: %s", exc)
-            statuses = {}
-        except Exception:
-            logger.exception("Could not read download states for search results")
-            return
-        if generation == self._generation and statuses != self.statuses:
-            self.statuses = statuses
-            self.state.revision += 1
-
-    async def _resolve_oreno(self, videos: list, generation: int, token: CancelToken) -> None:
-        candidates = [v for v in videos if v.source_kind == "oreno3d" and not v.iwara_url and not v.download_video_id]
-        if not candidates:
-            return
-        loop = asyncio.get_running_loop()
-
-        def on_item(event: dict[str, Any]) -> None:
-            loop.call_soon_threadsafe(self._on_link, event, generation)
-
-        def on_progress(done: int, total: int) -> None:
-            loop.call_soon_threadsafe(self._on_resolve_progress, done, total, generation)
-
-        resolver = OrenoLinkResolver(
-            self.manager,
-            generation,
-            candidates,
-            concurrency=configured_resolution_concurrency(),
-            hydrate_metadata=True,
-            on_item=on_item,
-            on_progress=on_progress,
-            should_stop=lambda: token.cancelled,
-        )
-        try:
-            await asyncio.to_thread(resolver.run)
-        except Exception:
-            logger.exception("Resolving Oreno3D results failed")
-        if generation == self._generation:
-            self.state.status = self.found_text()
-            await self.refresh_statuses()
-
-    async def resolve_one(self, video) -> tuple[str, str]:
-        """Find one Oreno3D result on Iwara now (a click when results resolve on demand).
-
-        Returns ``(history_id, error)``: the Iwara ID to open, or why it could not be found.
-        """
-        events: list[dict[str, Any]] = []
-        resolver = OrenoLinkResolver(self.manager, self._generation, [video], concurrency=1, hydrate_metadata=True,
-                                     on_item=events.append)
-        try:
-            result = await asyncio.to_thread(resolver.run)
-        except Exception as exc:
-            logger.exception("Resolving an Oreno3D result failed")
-            return "", str(exc)
-        for event in events:
-            link = event.get("link")
-            if isinstance(link, dict):
-                apply_oreno_link(video, link)
-        self._rebuild_cards()
-        self.state.revision += 1
-        card = card_for(video)
-        history_id = card.history_id if card is not None else ""
-        errors = result.get("errors") or []
-        return history_id, "" if history_id else (str(errors[0]) if errors else "")
-
-    def _on_resolve_progress(self, done: int, total: int, generation: int) -> None:
-        if generation == self._generation and total and done < total:
-            self.state.status = options.resolving_ids_text(done, total)
-
-    def _on_link(self, event: dict[str, Any], generation: int) -> None:
-        if generation != self._generation:
-            return
-        # Looked up among all results, not the visible cards: an Oreno3D result whose stats are not known yet
-        # is hidden by a post filter (minimum likes …) until this link brings them.
-        video_id = str(event.get("video_id") or "")
-        video = next((v for v in self.results.videos if v.video_id == video_id), None) if video_id else None
-        link = event.get("link")
-        if video is None or not isinstance(link, dict) or not apply_oreno_link(video, link):
-            return
-        self._schedule_bump()
-
-    def _schedule_bump(self) -> None:
-        """Many links land at once: rebuild the cards at most every 200 ms."""
-        if self._bump_pending:
-            return
-        self._bump_pending = True
-
-        async def bump() -> None:
-            await asyncio.sleep(0.2)
-            self._bump_pending = False
-            self._rebuild_cards()
-            if self.post_filter_applies() and not self.state.loading:
-                self.state.status = self.found_text()
-            self.state.revision += 1
-
-        self.shell.page.run_task(bump)
-
-    # ── selection ────────────────────────────────────────────────────────────
-
-    def toggle(self, card: CardView) -> None:
-        if not card.selectable:
-            return
-        selected = set(self.state.selected)
-        selected.symmetric_difference_update({card.key})
-        self.state.selected = frozenset(selected)
-        self.state.selecting = bool(selected)
-
-    def select_all(self) -> None:
-        self.state.selected = frozenset(card.key for card in self.cards if card.selectable)
-        self.state.selecting = bool(self.state.selected)
-
-    def clear_selection(self) -> None:
-        self.state.selected = frozenset()
-        self.state.selecting = False
-
-    def selected_values(self) -> list[dict[str, Any]]:
-        values = []
-        for card in self.cards:
-            if card.key in self.state.selected:
-                kind = "playlist" if card.kind == "playlist" else "video"
-                values.append({"kind": kind, "key": card.key, "data": self.items[card.key]})
-        return values
 
     def close(self) -> None:
         self._token.cancel("closed")

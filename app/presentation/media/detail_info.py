@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...config import app_config
-from ...core import site as sites
+from ...core import hanime1, site as sites
 from ...core.rating import RATING_ALL, UI_RATING_KEY, filter_by_rating, is_adult, normalize_rating
 from ...core.search.models import SearchVideo
 from ...core.search.normalize import avatar_url
@@ -36,17 +36,22 @@ class GalleryFile:
 
 
 def page_url(kind: str, item_id: str, site: str | None = None) -> str:
-    return sites.web_url(kind, item_id, site)
+    return sites.video_url(item_id, site) if kind == "video" else sites.web_url(kind, item_id, site)
 
 
 def meta_text(video: SearchVideo, kind: str) -> str:
     """``1.2K views · 30 likes · 4 comments · 3:21 · 2026-01-02 · R-18``."""
 
-    parts = [
-        tr(f"{_format_count(video.views)} views", f"{_format_count(video.views)} 次播放", f"{_format_count(video.views)} 回再生"),
-        tr(f"{_format_count(video.likes)} likes", f"{_format_count(video.likes)} 喜欢", f"{_format_count(video.likes)} いいね"),
-        tr(f"{_format_count(video.comments)} comments", f"{_format_count(video.comments)} 评论", f"{_format_count(video.comments)} コメント"),
-    ]
+    hanime = video.source_kind == hanime1.SOURCE
+    parts = ["Hanime1"] if hanime else []
+    views = _format_count(video.views)
+    parts.append(tr(f"{views} views", f"{views} 次播放", f"{views} 回再生"))
+    if video.likes_known:
+        likes = _format_count(video.likes)
+        parts.append(tr(f"{likes} likes", f"{likes} 喜欢", f"{likes} いいね"))
+    if not hanime:
+        comments = _format_count(video.comments)
+        parts.append(tr(f"{comments} comments", f"{comments} 评论", f"{comments} コメント"))
     if kind == "video" and video.duration:
         parts.append(_format_duration(video.duration))
     if video.published_at:

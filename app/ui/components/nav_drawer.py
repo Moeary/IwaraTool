@@ -1,6 +1,6 @@
 """Phones and narrow windows: the desktop sidebar as a modal drawer beside the bottom bar.
 
-Laid out like the extended rail: "IwaraTool" and the content rating at the top,
+Laid out like the extended rail: "IwaraTool" and the site selector at the top,
 the five primary destinations, and pinned to the foot the same entries as the
 rail's foot (Tools and Settings; Rules and Settings on a phone, where Tools is
 desktop-only) above the account entry.  It opens from the menu button in the
@@ -18,7 +18,8 @@ from .. import routes
 from ..stores.app_state import use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
-from .navigation import account_entry, current_entry, nav_icon, rating_button
+from .navigation import account_entry, app_title, current_entry, nav_icon
+from .site_switcher import site_button
 
 MAX_WIDTH = Size.NAV_RAIL_EXTENDED + Space.XXL  # about the desktop's extended rail, a little roomier for touch
 EDGE = Space.LG  # width of the left-edge strip a swipe opens the drawer from
@@ -56,8 +57,10 @@ def drawer_content(shell) -> ft.Control:
     foot = [d for d in entries if d not in routes.PRIMARY]
     header = ft.Container(
         padding=ft.Padding.only(left=Space.SM, top=Space.SM, bottom=Space.SM),
-        content=ft.Row(spacing=Space.SM, controls=[ft.Text("IwaraTool", style=text_style(TYPE.subtitle)),
-                                                   rating_button(shell)]),
+        content=ft.Column(tight=True, spacing=Space.SM, controls=[
+            app_title(),
+            site_button(shell, width=drawer_width(shell.state.layout.width) - 2 * Space.MD - Space.SM),
+        ]),
     )
     return ft.Container(
         expand=True,

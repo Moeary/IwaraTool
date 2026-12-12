@@ -81,12 +81,13 @@ PYPROJECT = """\
 [project]
 name = "iwaratool"
 version = "{version}"
-description = "Iwara browser and downloader"
+description = "Iwara and Hanime1 video player and batch downloader"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "flet==1.1.3",
   "flet-video==1.1.3",
   "flet-permission-handler==1.1.3",
+  "flet-secure-storage==1.1.3",
   "requests>=2.32.5,<3",
   "cloudscraper>=1.2.71",
 ]
@@ -184,6 +185,7 @@ def stage(version: str, target: str = "") -> None:
     shutil.copy2(ROOT / "app" / "icon.ico", STAGE / "app" / "icon.ico")
     for package in APP_PACKAGES + (WEB_PACKAGES if target == "web" else ()):
         shutil.copytree(ROOT / "app" / package, STAGE / "app" / package, ignore=_ignore)
+    shutil.copy2(ROOT / "app/server/web/icons/icon-192.png", STAGE / "app/ui/logo.png")
     if target == "web":
         # The WebAssembly page's demo (app/browser/demo.py) answers from the README fixture.
         shutil.copy2(ROOT / "scripts" / "tools" / "demo_fixture.py", STAGE / "app" / "browser" / "demo_fixture.py")
@@ -259,6 +261,19 @@ def find_executable(target: str, out: Path) -> Path:
     if not binary.exists():
         raise SystemExit(f"no IwaraTool binary in {out}")
     return binary
+
+
+def add_macos_login(out: Path) -> None:
+    """Put WebKit login inside the app so users do not need a Swift toolchain."""
+    bundle = find_executable("macos", out).parents[2]
+    helper = bundle / "Contents/Helpers/HanimeSignIn"
+    helper.parent.mkdir(exist_ok=True)
+    source = ROOT / "scripts/tools/macos/HanimeSignIn.swift"
+    subprocess.run(["xcrun", "swiftc", "-O", str(source), "-o", str(helper)], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", str(helper)], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements,flags",
+                    str(bundle)], check=True)
+    subprocess.run(["codesign", "--verify", "--strict", str(bundle)], check=True)
 
 
 def verify_macos_architecture(out: Path) -> None:
@@ -509,6 +524,7 @@ def main() -> None:
             verify_apk_signature(out, args.require_signing)
     out = outs[0]
     if args.platform == "macos":
+        add_macos_login(out)
         verify_macos_architecture(out)
     if not args.no_smoke and args.platform in DESKTOP_TARGETS:
         smoke(find_executable(args.platform, out), out)

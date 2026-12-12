@@ -25,6 +25,8 @@ https://www.iwara.tv/videos?tags=2d&sort=likes
 https://api.iwara.tv/videos?tags=2d&sort=date
 ```
 
+Hanime1 を有効にすると、検索とダウンロードで動画リンク `https://hanime1.me/watch?v=<数字の ID>` を使えます。検索画面の「カテゴリーとタグ」で条件を組み合わせます。広い画面ではカテゴリーと並び順を直接選べます。サイトの `/search` リンクで検索条件を復元できます。
+
 `sort`：`date`、`trending`、`popularity`、`views`、`likes`。
 
 `tags` の詳細は [タグ索引](../iwara_tags.md) を参照してください。
@@ -62,6 +64,8 @@ https://api.iwara.tv/videos?tags=2d&sort=date
 pixi install
 pixi run start        # プログラムを実行
 pixi run demo         # オフラインデモ：架空のデータで、実データには触れません
+pixi run demo-guest   # ゲストで端末の保存とフォローを試す
+pixi run demo-dual    # 2 サイトの模擬アカウントと一時ライブラリ
 pixi run test         # テストを実行
 pixi run build        # このシステムのデスクトップ版を dist/ にパッケージ（macOS は --install でテスト版をインストール）
 pixi run apk          # Android APK をビルド（Android SDK が必要）
@@ -69,6 +73,20 @@ pixi run screenshots  # デモデータで各ウィンドウサイズのスク�
 pixi run i18n         # UI テキストを集計して翻訳を確認
 pixi run crawl        # タグデータを取得（docs/iwara_tags.md を更新）
 pixi task list        # すべてのタスクを表示
+```
+
+`pixi run demo-guest` はゲストとして Hanime1 を開きます。デモを終了すると保存とフォローの内容は消えます。
+
+macOS の `pixi run start` はプロジェクトのアイコン付き開発用クライアントを `build/dev-client/` に作成します。初回は少し時間がかかります。`pixi run demo-dual` は両サイトの模擬アカウントと一時データを使います。サイト切り替え、保存、購読、いいねの一覧を試せます。FFmpeg と libx264 が使える場合は、端末で生成した 12 秒のテスト動画の再生とダウンロードもできます。実際のログイン情報は不要です。
+
+macOS または Linux で最初のコマンドを実行すると、ゲストとして Hanime1 の端末のリストを開けます。残りのコマンドは模擬アカウントで順に Hanime1 のホーム、検索、購読と Iwara のいいねした動画を開きます。`demo-dual` でサイトを指定しない場合、購読関連の画面は Iwara で開きます。
+
+```sh
+pixi run demo-guest --route /subscriptions
+pixi run demo-dual --route /home
+pixi run demo-dual --route /search
+IWARATOOL_DEMO_SITE=hanime1 pixi run demo-dual --route /subscriptions
+pixi run demo-dual --route /subscriptions/likes
 ```
 
 `pixi run build` は `flet build` でこのシステム向けのデスクトップ版をパッケージします（`--platform apk` は Android。Android SDK が必要で、通常は CI でビルドします。`--platform web` は WebAssembly の静的ページを作り、`scripts/tools/web_smoke.py` でヘッドレス Chrome で起動を確認できます。[Web 版](./web_ja.md) を参照）。サーバー版は `pixi run web` で起動します。Android のリリースは 1 つの長期署名鍵で署名します。`FLET_ANDROID_SIGNING_KEY_STORE`（.jks のパス）、`FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD`、`FLET_ANDROID_SIGNING_KEY_ALIAS` を設定してビルドすると、スクリプトが APK の証明書を `scripts/tools/build.py` の `RELEASE_CERT_SHA256` と照合します。CI はリポジトリの secrets `ANDROID_KEYSTORE_BASE64`・`ANDROID_KEYSTORE_PASSWORD`・`ANDROID_KEY_ALIAS` を使い、タグでのリリース時に鍵がなければ失敗します。

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+from hashlib import sha256
 from typing import Any
+from urllib.parse import urlsplit
 
 from ...config import app_config
 from ...i18n import tr
@@ -18,8 +20,9 @@ from .task_metadata import (
     _subscription_download_block_from_error,
     _subscription_download_block_from_video_info,
 )
-from .. import site as sites
+from .. import hanime1, site as sites
 from .locations import STORAGE_REMOTE, join_remote_path, remote_mode_enabled
+from .media import download_quality
 
 
 logger = get_logger(__name__)
@@ -115,6 +118,21 @@ class ResolvingMixin:
         )
         self._touch_task_activity(task_id)
 
+        if hanime1.native_id(task.video_id):
+            from ..hanime1.client import detail
+
+            try:
+                result = detail(task.video_id)
+            except hanime1.HanimeError as exc:
+                self._fail_task(task_id, str(exc))
+                return None
+            if self._cancel_if_requested(task_id):
+                return None
+            task.url = result.video.source_url
+            task.thumbnail_url = result.video.thumbnail_url
+            self._touch_task_activity(task_id)
+            return result.metadata()
+
         # Ask the task's own site first; a wrong guess is corrected by the API.
         with sites.site_scope(sites.site_of_url(task.url)):
             video_info, err = self._api_call("get_video_info", task.video_id)
@@ -183,6 +201,7 @@ class ResolvingMixin:
             "raw_tags": video_info.get("tags", []),
         }
         with self._lock:
+            task.likes_known = video_info.get("numLikes", 0) is not None
             self._apply_task_metadata(
                 task,
                 title=title,
@@ -238,7 +257,7 @@ class ResolvingMixin:
         )
 
         # Pass quality preference and a logging callback; an upgrade always asks for the best.
-        pref_quality = "Source" if task.replace_path else app_config.preferred_quality
+        pref_quality = "Source" if task.replace_path else download_quality(task.video_id)
         signal_bus.log_message.emit(
             tr(
                 f"[Resolve] Preferred quality: {pref_quality}, fetching source list...",
@@ -254,12 +273,20 @@ class ResolvingMixin:
         if self._cancel_if_requested(task_id):
             return None
 
-        dl_url, quality, err2 = self._api_call(
-            "get_download_info",
-            video_info,
-            preferred_quality=pref_quality,
-            log_cb=_log,
-        )
+        if hanime1.native_id(task.video_id):
+            from ..hanime1.client import download
+
+            try:
+                dl_url, quality = download(task.video_id, pref_quality)
+                # Do not attach a partial file to a different rendition after a URL refresh.
+                task.file_id = task.video_id + "-" + sha256(urlsplit(dl_url).path.encode()).hexdigest()[:16]
+                err2 = ""
+            except hanime1.HanimeError as exc:
+                dl_url, quality, err2 = "", "", str(exc)
+        else:
+            dl_url, quality, err2 = self._api_call(
+                "get_download_info", video_info, preferred_quality=pref_quality, log_cb=_log,
+            )
         self._touch_task_activity(task_id)
         if self._cancel_if_requested(task_id):
             return None
@@ -281,7 +308,8 @@ class ResolvingMixin:
             )
             return None
 
-        self.subscriptions.update_item_download_state(task.video_id, "", "")
+        if not hanime1.native_id(task.video_id):
+            self.subscriptions.update_item_download_state(task.video_id, "", "")
 
         signal_bus.log_message.emit(
             tr(

@@ -10,7 +10,8 @@ from ...i18n import tr
 from ..models import TaskStatus, status_label
 from ..rules import rule_store
 from ..subscription.automation import matches_rule_video
-from .. import site as sites
+from .. import hanime1, site as sites
+from .media import video_metadata
 from .locations import record_is_remote, remote_mode_enabled
 
 
@@ -58,6 +59,10 @@ class DownloadDiagnosisMixin:
         raw = str(text or "").strip()
         if not raw:
             return "", tr("Enter a video link or ID first.", "请先输入视频链接或 ID。", "動画のリンクまたは ID を入力してください。")
+        if key := hanime1.key_from_url(raw):
+            return key, ""
+        if hanime1.is_site_url(raw):
+            return "", hanime1.invalid_link()
         parsed = self._parse_iwara_url(raw)
         if parsed is None:
             if "://" in raw or "/" in raw:
@@ -203,11 +208,20 @@ class DownloadDiagnosisMixin:
         return []
 
     def _diagnose_online(self, video_id: str, rule_id: str, result: dict[str, Any]) -> list[dict[str, str]]:
-        video_info, err = self._api_call("get_video_info", video_id)
+        video_info, err = video_metadata(video_id, self._api_call)
         if not video_info:
             return [_finding(BLOCK, tr(f"The site did not return the video: {err}", f"站点没有返回这个视频：{err}", f"サイトが動画を返しませんでした: {err}"))]
         result["title"] = str(video_info.get("title", "") or "") or result["title"]
-        unavailable = self._video_unavailable_reason(video_info)
+        if hanime1.native_id(video_id):
+            from ..hanime1.client import download
+
+            try:
+                download(video_id, hanime1.preferred_quality())
+            except hanime1.HanimeError as exc:
+                return [_finding(BLOCK, str(exc))]
+            unavailable = ""
+        else:
+            unavailable = self._video_unavailable_reason(video_info)
         if unavailable:
             return [_finding(BLOCK, unavailable)]
         rule_id = self._normalize_rule_id(rule_id)

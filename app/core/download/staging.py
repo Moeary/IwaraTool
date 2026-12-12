@@ -21,7 +21,7 @@ from ...signal_bus import signal_bus
 from ..models import DownloadTask, TaskStatus
 from ..rules import rule_store
 from .listing_preview import HAVE_FILE, HAVE_HISTORY, HAVE_QUEUED, HAVE_REMOTE
-from .. import site as sites
+from .. import hanime1, site as sites
 
 
 STAGE_READY = "ready"
@@ -85,6 +85,8 @@ class StagingMixin:
         if preview.get("error"):
             return {"error": str(preview["error"]), "staged": 0}
         items = list(preview.get("items") or [])
+        if any(hanime1.native_id(item.get("video_id")) for item in items) and not hanime1.enabled():
+            return {"error": hanime1.disabled_message(), "staged": 0}
         rule_id = str(preview.get("rule_id", "") or "")
         label = str(preview.get("label", "") or "") or tr("Videos", "作品", "動画")
         if direct_single and len(items) == 1 and stage_verdict(items[0])[0] == STAGE_READY:

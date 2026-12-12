@@ -294,7 +294,15 @@ class MiddlewareTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/info").status_code, 401)
         token = self.client.post("/api/v1/pair", json={"password": "pw", "device": "phone"}).json()["token"]
         headers = {protocol.TOKEN_HEADER: token}
-        self.assertTrue(self.client.get("/api/v1/info", headers=headers).json()["downloads"])
+        with mock.patch("app.core.hanime1.enabled", return_value=False):
+            info = self.client.get("/api/v1/info", headers=headers).json()
+            self.assertTrue(info["downloads"])
+            self.assertNotIn("hanime1", info)
+            self.assertEqual(info["library_sources"], ["tv", "ai"])
+        with mock.patch("app.core.hanime1.enabled", return_value=True):
+            info = self.client.get("/api/v1/info", headers=headers).json()
+            self.assertTrue(info["hanime1"])
+            self.assertEqual(info["library_sources"], ["tv", "ai", "hanime1"])
         task = DownloadTask(task_id="t1", url="u", video_id="v1", status=TaskStatus.DOWNLOADING, raw_json="{big}")
         fake = SimpleNamespace(get_tasks=lambda: [task], cancel_task=lambda task_id: task_id == "t1",
                                history=SimpleNamespace(get_record=lambda video_id: {"video_id": video_id}))
@@ -311,6 +319,128 @@ class MiddlewareTests(unittest.TestCase):
             refused = self.client.post("/api/v1/call", headers=headers, json={"method": "apply_config"})
             self.assertEqual(refused.status_code, 400)
         self.assertEqual(self.client.get(self.media.file_url(self.file), params={protocol.TOKEN_PARAM: token}).status_code, 200)
+
+    def test_hanime1_through_a_paired_nas_preview_and_confirmation(self):
+        from app.config import app_config
+        from app.core.download.manager import DownloadManager
+        from app.core.history import DownloadHistory
+        from app.core.remote import protocol
+        from app.core.rules import default_rule_payload
+
+        manager = DownloadManager()
+        self.addCleanup(manager.shutdown, wait=True)
+        manager.history = DownloadHistory(str(Path(self.folder.name) / "history.db"))
+        manager._try_activate = mock.Mock()  # no background downloads or site traffic
+        manager._rule_payload_for_id = mock.Mock(return_value=default_rule_payload())
+        manager._api_call = mock.Mock(side_effect=AssertionError("unexpected Iwara request"))
+        token = self.client.post("/api/v1/pair", json={"password": "pw", "device": "phone"}).json()["token"]
+
+        def call(method, *args):
+            answer = self.client.post("/api/v1/call", headers={protocol.TOKEN_HEADER: token},
+                                      json={"method": method, "args": list(args)})
+            self.assertEqual(answer.status_code, 200)
+            self.assertNotIn("error", answer.json())
+            return protocol.decode(answer.json()["result"])
+
+        key = "hanime1-42"
+        item = {"id": key, "title": "Sample", "source_url": "https://hanime1.me/watch?v=42"}
+        with mock.patch("app.server.api._manager", return_value=manager), \
+                mock.patch.object(type(app_config), "download_dir", self.folder.name), \
+                mock.patch("app.core.hanime1.enabled", return_value=True):
+            preview = call("preview_selection", [item], [])
+            self.assertEqual(call("stage_preview", preview)["staged"], 1)
+            self.assertEqual(call("confirm_staged")["queued"], 1)
+            task, = call("get_tasks")
+            self.assertEqual((task.video_id, task.url), (key, item["source_url"]))
+            self.assertIn(key, call("download_states", [key, "42"]))
+            self.assertNotIn("42", call("download_states", [key, "42"]))
+            manager._api_call.assert_not_called()
+
+    def test_multi_site_library_over_a_paired_connection(self):
+        """One local DB and one NAS DB. Exercise the real client, auth, RPC codec, import and media URLs."""
+        from app.config import app_config
+        from app.core.download.manager import DownloadManager
+        from app.core.history import DownloadHistory
+        from app.core.remote import library_import
+        from app.core.remote.client import RemoteClient, RemoteManager
+        from app.presentation.media import video_actions as va
+
+        root = Path(self.folder.name)
+        downloads = root / "nas"
+        downloads.mkdir()
+        local = DownloadHistory(str(root / "local.db"))
+        server = DownloadManager()
+        self.addCleanup(server.shutdown, wait=True)
+        server.history = DownloadHistory(str(root / "nas.db"))
+        server._api_call = mock.Mock(side_effect=AssertionError("unexpected Iwara request"))
+        self.enterContext(mock.patch("app.server.api._manager", return_value=server))
+        self.enterContext(mock.patch.object(type(app_config), "download_dir", str(downloads)))
+        enabled = self.enterContext(mock.patch("app.core.hanime1.enabled", return_value=True))
+        token = self.client.post("/api/v1/pair", json={"password": "pw", "device": "test"}).json()["token"]
+        http = self.client
+
+        class Session:
+            def __init__(self):
+                self.headers = {}
+
+            def get(self, url, **kwargs):
+                return http.get(url, headers=self.headers)
+
+            def post(self, url, json, **kwargs):
+                return http.post(url, json=json, headers=self.headers)
+
+        nas = RemoteManager(RemoteClient("http://testserver", token, session=Session()))
+        key = "hanime1-42"
+        files = {"42": "Same title.mp4", key: "Same title [hanime1-42].mp4", "ai001": "ai001.mp4"}
+        for i, (video_id, filename) in enumerate(files.items()):
+            (downloads / filename).write_bytes(bytes([i + 1]) * 64)
+            local.upsert_downloaded({
+                "video_id": video_id, "title": "Same title", "file_path": "/private/device/" + filename,
+                "source_url": ("https://hanime1.me/watch?v=42" if video_id == key else
+                               "https://www.iwara.ai/video/ai001" if i == 2 else "https://www.iwara.tv/video/42"),
+                "tags_json": '["Music"]' if video_id == key else '["Other"]',
+            })
+        local.set_watched([key], True)
+        records = library_import.local_records(local)
+        self.assertEqual(nas.download_states(list(files)), {})
+        enabled.return_value = False
+        self.assertEqual(library_import.send(nas, records),
+                         {"added": 2, "already": 0, "missing": 0, "unsupported": 1})
+        self.assertIsNone(nas.history.get_record(key))
+        self.assertEqual(nas.client.call("import_library", records)["unsupported"], 1)
+        enabled.return_value = True
+        self.assertEqual(library_import.send(nas, records), {"added": 1, "already": 2, "missing": 0})
+        self.assertEqual(library_import.send(nas, records), {"added": 0, "already": 3, "missing": 0})
+        received, states, tags, _ = nas.library_snapshot()
+        by_id = {rec["video_id"]: rec for rec in received}
+        self.assertEqual({k: r["source_site"] for k, r in by_id.items()}, {"42": "tv", key: "hanime1", "ai001": "ai"})
+        self.assertEqual(by_id[key]["native_id"], "42")
+        self.assertEqual(tags[key], ("Music",))
+        self.assertEqual(tags["42"], ("Other",))
+        self.assertEqual({k for k, r in by_id.items() if r["watched_at"]}, {key})
+        self.assertEqual(set(nas.download_states([key, "42"])), {key, "42"})
+        for i, (video_id, filename) in enumerate(files.items()):
+            self.assertEqual(by_id[video_id]["file_path"], str(downloads / filename))
+            self.assertEqual(states[video_id][1], "ok")
+            # The two processes share the file system in this test. A matching local path
+            # must never make a NAS action open a file from the client.
+            location = va.record_location(nas, video_id)
+            self.assertFalse(location.local_path)
+            actions = {a.id: a.value for a in va.video_actions(location, save_to_device=True)}
+            self.assertNotIn(va.OPEN_FOLDER, actions)
+            self.assertNotIn(va.COPY_PATH, actions)
+            self.assertEqual(actions[va.COPY_NAS_PATH], str(downloads / filename))
+            self.assertEqual(actions[va.SAVE_TO_DEVICE], str(downloads / filename))
+            response = self.client.get(actions[va.PLAY], headers={"Range": "bytes=0-3"})
+            self.assertEqual((response.status_code, response.content), (206, bytes([i + 1]) * 4))
+        self.assertEqual(nas.set_videos_watched([key], False), 1)
+        self.assertFalse(nas.history.get_record(key)["watched_at"])
+        self.assertTrue(local.get_record(key)["watched_at"])
+        self.assertEqual(nas.remove_history_records([key]), 1)
+        self.assertEqual(set(nas.download_states([key, "42"])), {"42"})
+        self.assertEqual(len(local.list_records()), 3)
+        self.assertTrue((downloads / files[key]).is_file())
+        server._api_call.assert_not_called()
 
     def test_each_device_can_be_removed_alone(self):
         from app.core.remote import protocol

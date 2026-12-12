@@ -8,7 +8,7 @@ from typing import Any
 from ...i18n import tr
 from ..api.client import IwaraAPI
 from ..download.task_metadata import _dict_or_empty, _iwara_image_url, _subscription_thumbnail_url
-from .. import site as sites
+from .. import hanime1, site as sites
 
 
 class SubscriptionMediaCacheMixin:
@@ -40,6 +40,15 @@ class SubscriptionMediaCacheMixin:
             )
             if reused:
                 return reused
+
+        if hanime1.native_id(video_id) or hanime1.media_url(thumbnail_url):
+            if not (hanime1.enabled() and hanime1.native_id(video_id) and hanime1.media_url(thumbnail_url)):
+                return ""
+            from ..hanime1.client import CoverSession
+
+            return self.subscription_image_cache.get_or_fetch(
+                "video", video_id, thumbnail_url, session=CoverSession(video_id), force=force,
+            ) or ""
 
         # Author/feed list endpoints frequently return only a video stub.  In
         # that case there is no file ID yet, so derive the Iwara image URL from

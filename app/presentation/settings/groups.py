@@ -7,8 +7,9 @@ name) resolve through ``ALIASES``.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+from ...core import hanime1
 from ...i18n import tr
 
 GROUP_KEY = "settings_group_v2"  # the group shown last
@@ -50,8 +51,8 @@ def groups() -> tuple[Group, ...]:
                  "保存先・データフォルダー・キャッシュ・バックアップとログ"),
               ("download_dir", "data_paths", "home_cache", "maintenance")),
         Group("search", tr("Search", "搜索", "検索"),
-              tr("Search engine, history, limits and the tag dictionary", "搜索方式、历史、数量上限与标签词典",
-                 "検索方式・履歴・上限・タグ辞書"),
+              tr("Search engine, quick search, history, limits and tags", "搜索方式、快捷搜索、历史、数量上限与标签词典",
+                 "検索方式・クイック検索・履歴・上限・タグ辞書"),
               ("search_engine", "search_history", "search_limit", "search_bridge")),
         Group("subscriptions", tr("Subscriptions", "订阅", "購読"),
               tr("Automatic refresh and subscribe prompts", "自动刷新与订阅提示", "自動更新と購読の確認"),
@@ -84,12 +85,14 @@ def shared_cards(group: Group) -> tuple[str, ...]:
     return tuple(card for key in group.cards for card in MERGED.get(key, (key,)))
 
 
-def card_titles() -> dict[str, tuple[str, ...]]:
+def card_titles(*, hanime: bool = False) -> dict[str, tuple[str, ...]]:
     """The titles each card of the new page shows (a merged card: each part's), for the settings search."""
+    from ..search.history_entries import management_label
+    from ..search.presets import quick_label, saved_label
     from .texts import stext
 
     about, feedback = about_texts(), feedback_texts()
-    return {
+    titles = {
         "look": (stext("appearance"), stext("font"), stext("interface_language")),
         "source": (stext("site"), about["rating_title"]),
         "home_layout": (stext("home_rows"),),
@@ -110,7 +113,7 @@ def card_titles() -> dict[str, tuple[str, ...]]:
         "home_cache": (stext("home_cache"),),
         "maintenance": (stext("backup_logs"),),
         "search_engine": (stext("search_engine"),),
-        "search_history": (stext("search_history"),),
+        "search_history": (stext("search_history"), quick_label(), saved_label(), management_label()),
         "search_limit": (stext("search_download_limit"),),
         "search_bridge": (stext("oreno3d_iwara_search_loading"),),
         "subscription_automation": (stext("subscription_automation"),),
@@ -122,14 +125,24 @@ def card_titles() -> dict[str, tuple[str, ...]]:
         "about": (about["title"], stext("github_release_updates")),
         "feedback": (feedback["title"],),
     }
+    if hanime1.available():
+        titles["source"] += ("Hanime1",)
+    titles["account"] += ("Hanime1" if hanime else "Iwara",)
+    if hanime:
+        titles["home_layout"] = (tr("Hanime1 home", "Hanime1 首页", "Hanime1 ホーム"),
+                                 tr("Category", "分类", "カテゴリー"), tr("Chart", "榜单", "ランキング"))
+        titles["home_layout"] += (stext("home_rows"), tr("Subscriptions", "订阅", "購読"))
+        for card in ("quality", "playback"):
+            titles[card] += ("Hanime1",)
+    return titles
 
 
-def search(query: str, shown: list[tuple[Group, str]]) -> list[tuple[Group, str]]:
+def search(query: str, shown: list[tuple[Group, str]], *, hanime: bool = False) -> list[tuple[Group, str]]:
     """The ``(group, card)`` pairs whose card title or group title holds every word of ``query``."""
     words = query.casefold().split()
     if not words:
         return []
-    titles = card_titles()
+    titles = card_titles(hanime=hanime)
     found = []
     for group, card in shown:
         text = " ".join((*titles.get(card, ()), group.title)).casefold()
@@ -157,14 +170,35 @@ def card_shown(key: str) -> bool:
     return key not in _HIDDEN_CARDS
 
 
-def visible(*, desktop: bool) -> tuple[Group, ...]:
+_IWARA_ONLY = {"subscription_automation", "subscription_prompt", "request_policy", "home_cache",
+               "search_engine", "search_bridge"}
+
+
+def _hanime_group(group: Group) -> Group:
+    summaries = {
+        "account": tr("Hanime1 sign-in and shared proxies",
+                      "Hanime1 登录与共用代理", "Hanime1 ログイン・共通プロキシ"),
+        "browsing": tr("Site, Hanime1 home rows and playback", "站点、Hanime1 首页栏目与播放",
+                       "サイト・Hanime1 ホームの行・再生"),
+        "search": tr("Quick search, history and limits", "快捷搜索、搜索历史与数量上限", "クイック検索・履歴・件数制限"),
+        "system": tr("Window, startup, FFmpeg and cover loading", "窗口与启动、FFmpeg 和封面加载",
+                     "ウィンドウ・起動・FFmpeg・カバー読み込み"),
+    }
+    return replace(group, summary=summaries.get(group.key, group.summary),
+                   cards=tuple(c for c in group.cards if c not in _IWARA_ONLY))
+
+
+def visible(*, desktop: bool, hanime: bool = False) -> tuple[Group, ...]:
     """Groups to list: desktop-only ones only on the desktop, and none whose cards are all hidden."""
-    return tuple(g for g in groups() if (desktop or not g.desktop_only) and any(map(card_shown, g.cards)))
+    all_groups = groups()
+    if hanime:
+        all_groups = tuple(_hanime_group(g) for g in all_groups)
+    return tuple(g for g in all_groups if (desktop or not g.desktop_only) and any(map(card_shown, g.cards)))
 
 
-def find(key: str, *, desktop: bool = True) -> Group | None:
+def find(key: str, *, desktop: bool = True, hanime: bool = False) -> Group | None:
     key = ALIASES.get(key, key)
-    return next((g for g in visible(desktop=desktop) if g.key == key), None)
+    return next((g for g in visible(desktop=desktop, hanime=hanime) if g.key == key), None)
 
 
 REPOSITORY_URL = "https://github.com/Moeary/IwaraTool"

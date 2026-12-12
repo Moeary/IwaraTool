@@ -10,6 +10,7 @@ from typing import Any, Callable, Iterable
 
 from ...config import app_config
 from ..models import DownloadTask, TaskStatus
+from .. import hanime1
 from .manager_state import AUTO_STALL_ORIGINS
 
 
@@ -49,6 +50,7 @@ _INT_FIELDS = {
 }
 _SIGNED_INT_FIELDS = {"priority"}
 _BOOL_FIELDS = {
+    "likes_known",
     "cancel_requested",
     "delete_temp_on_cancel",
     "remove_after_cancel",
@@ -128,6 +130,8 @@ class TaskQueueStore:
     @staticmethod
     def _task_to_payload(task: DownloadTask) -> dict[str, Any]:
         payload = {name: getattr(task, name) for name in _TASK_FIELDS}
+        if hanime1.native_id(task.video_id):
+            payload.update(download_url="", thumbnail_url="")  # short-lived, resolved again on restart
         payload["status"] = task.status.value
         return payload
 

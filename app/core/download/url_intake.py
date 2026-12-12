@@ -1,4 +1,4 @@
-"""Turn submitted Iwara URLs into tasks (or download-history marks)."""
+"""Turn submitted URLs into tasks (or download-history marks)."""
 
 from __future__ import annotations
 
@@ -8,11 +8,36 @@ from urllib.parse import parse_qs, urlparse
 from ...config import app_config
 from ...i18n import tr
 from ...signal_bus import signal_bus
-from .. import site as sites
+from .. import hanime1, site as sites
+
+
+def normalized_link(raw: str) -> str:
+    """Keep Iwara's bare IDs, but never submit a foreign link as an Iwara ID."""
+    url = raw.strip()
+    if url.lower().startswith(("hanime1.me/", "www.hanime1.me/")):
+        url = "https://" + url
+    if hanime1.is_site_url(url) or hanime1.native_id(url):
+        key = hanime1.key_from_url(url) or url
+        if not hanime1.native_id(key):
+            raise ValueError(hanime1.invalid_link())
+        if not hanime1.enabled():
+            raise ValueError(hanime1.disabled_message())
+        return hanime1.watch_url(key)
+    if ("://" in url or url.startswith("//")) and not sites.is_iwara_url(url):
+        raise ValueError(tr("Unsupported video link.", "暂不支持此视频链接。", "未対応の動画リンクです。"))
+    return url
+
+
+def _checked_link(raw: str) -> str:
+    try:
+        return normalized_link(raw)
+    except ValueError as exc:
+        signal_bus.log_message.emit(str(exc))
+        return ""
 
 
 class UrlIntakeMixin:
-    """Turn submitted Iwara URLs into tasks (or download-history marks)."""
+    """Turn submitted URLs into tasks (or download-history marks)."""
 
     def add_url(self, url: str, *, rule_id: str = ""):
         """Parse URL and enqueue tasks (runs in background thread)."""
@@ -24,8 +49,12 @@ class UrlIntakeMixin:
 
     @sites.scoped_to_link
     def _parse_and_enqueue(self, raw: str, rule_id: str = ""):
-        url = raw.strip()
+        url = _checked_link(raw)
         if not url:
+            return
+        key = hanime1.key_from_url(url)
+        if key:
+            self._enqueue_video_id(key, url, rule_id=rule_id)
             return
         signal_bus.log_message.emit(
             tr(f"Parsing input: {url}", f"解析输入：{url}", f"入力を解析中: {url}")
@@ -91,7 +120,7 @@ class UrlIntakeMixin:
 
     @sites.scoped_to_link
     def _parse_and_mark_downloaded(self, raw: str, rule_id: str = ""):
-        url = raw.strip()
+        url = _checked_link(raw)
         if not url:
             return
         signal_bus.log_message.emit(
@@ -118,6 +147,18 @@ class UrlIntakeMixin:
     def _items_to_mark(self, url: str) -> list[dict[str, Any]] | None:
         """Video records behind ``url``; None when the input cannot be resolved."""
 
+        url = _checked_link(url)
+        if not url:
+            return None
+        key = hanime1.key_from_url(url)
+        if key:
+            from ..hanime1.client import detail
+
+            try:
+                return [detail(key).metadata()]
+            except hanime1.HanimeError as exc:
+                signal_bus.log_message.emit(str(exc))
+                return None
         parsed = self._parse_iwara_url(url)
         items: list[dict[str, Any]] = []
         if parsed:

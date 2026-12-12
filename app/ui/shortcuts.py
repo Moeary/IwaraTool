@@ -10,12 +10,23 @@ Multi-chord sequences ("Ctrl+K, Ctrl+S") are not matched yet.
 from __future__ import annotations
 
 from ..presentation import shortcuts as catalog
+from . import routes
 
 # What ``Shell.run_action`` does; keep in step with it (scripts/tests/ui/test_shortcuts.py).
-NAVIGATION = ("nav_home", "nav_subscriptions", "nav_search", "nav_download", "nav_history", "nav_rules",
-              "nav_repair", "nav_tools", "nav_settings", "open_settings")
-HANDLED = frozenset(NAVIGATION + (
-    "nav_back", "nav_next", "nav_prev", "rating_cycle", "card_size_up", "card_size_down", "card_size_reset",
+NAVIGATION = {
+    "nav_home": routes.HOME,
+    "nav_subscriptions": routes.SUBSCRIPTIONS,
+    "nav_search": routes.SEARCH,
+    "nav_download": routes.DOWNLOADS,
+    "nav_history": routes.LIBRARY,
+    "nav_rules": routes.RULES,
+    "nav_repair": routes.REPAIR,
+    "nav_tools": routes.TOOLS,
+    "nav_settings": routes.SETTINGS,
+    "open_settings": routes.SETTINGS,
+}
+HANDLED = frozenset((*NAVIGATION,
+    "focus_search", "nav_back", "nav_next", "nav_prev", "rating_cycle", "card_size_up", "card_size_down", "card_size_reset",
     "toggle_site", "toggle_theme", "toggle_fullscreen", "minimize_window", "close_window", "quit_app",
 ))
 

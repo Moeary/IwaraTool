@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
 
+from . import hanime1
 from .folder_listing import FolderListing
 
 
@@ -79,10 +80,12 @@ def _add_identity_fields(root: ET.Element, task: Any, title: str, video_id: str)
     # movie metadata field.
     _add(root, "video_id", video_id)
     _add(root, "id", video_id)
-    _add(root, "uniqueid", video_id, {"type": "iwara", "default": "true"})
-    _add(root, "iwaraid", video_id)
-    _add(root, "source", "iwara")
-    _add(root, "source_url", getattr(task, "url", ""))
+    native = hanime1.native_id(video_id)
+    provider = hanime1.SOURCE if native else "iwara"
+    _add(root, "uniqueid", native or video_id, {"type": provider, "default": "true"})
+    _add(root, provider + "id", native or video_id)
+    _add(root, "source", provider)
+    _add(root, "source_url", hanime1.watch_url(video_id) or getattr(task, "url", ""))
     _add(root, "slug", getattr(task, "slug", ""))
     _add(root, "quality", getattr(task, "quality", ""))
 
@@ -143,9 +146,10 @@ def _add_runtime_and_stats(root: ET.Element, task: Any) -> None:
     _add(root, "likes", likes)
     _add(root, "views", views)
     _add(root, "comments", comments)
-    _add(root, "iwara_likes", likes)
-    _add(root, "iwara_views", views)
-    _add(root, "iwara_comments", comments)
+    if not hanime1.native_id(getattr(task, "video_id", "")):
+        _add(root, "iwara_likes", likes)
+        _add(root, "iwara_views", views)
+        _add(root, "iwara_comments", comments)
 
     # Preserve the source tag payload when it is available.  This is an
     # optional compatibility field; the repeated ``genre``/``tag`` nodes
@@ -251,6 +255,26 @@ class NfoInfo:
     people: tuple[str, ...] = ()  # <actor><name>, <director>, <studio>, <author>
     year: str = ""
     rating: str = ""
+    video_keys: tuple[str, ...] = ()  # explicit provider IDs only, never a generic movie database ID
+
+
+def _video_keys(root: ET.Element) -> tuple[str, ...]:
+    """Keep contradictory IDs so an import can refuse the file instead of choosing one."""
+    keys = set()
+    ids = [(node.get("type", "").lower(), node.text) for node in root.findall("uniqueid")]
+    for source in ("iwara", hanime1.SOURCE):
+        ids.extend((source, node.text) for node in root.findall(source + "id"))
+    for source, raw in ids:
+        value = (raw or "").strip()
+        if source == hanime1.SOURCE:
+            key = hanime1.PREFIX + value
+            if hanime1.native_id(key):
+                keys.add(key)
+        elif source == "iwara" and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value):
+            keys.add(value)
+    if key := hanime1.key_from_url(root.findtext("source_url") or ""):
+        keys.add(key)
+    return tuple(sorted(keys))
 
 
 def nfo_path_for(video_path: str, isfile: Callable[[str], bool] = os.path.isfile) -> str:
@@ -298,6 +322,7 @@ def parse_nfo_text(text: str) -> NfoInfo | None:
         people=_unique(people),
         year=first("year") or premiered[:4],
         rating=first("mpaa", "rating"),
+        video_keys=_video_keys(root),
     )
 
 
@@ -310,6 +335,18 @@ def read_nfo(path: str) -> NfoInfo | None:
     except OSError:
         return None
     return parse_nfo_text(data.decode("utf-8", errors="replace").lstrip("﻿"))
+
+
+def file_video_keys(path: str) -> set[str]:
+    """Identify this exact file. A folder-wide movie.nfo may describe another video."""
+    stem = os.path.splitext(path)[0]
+    keys = hanime1.filename_keys(os.path.basename(stem))
+    sidecar = stem + ".nfo"
+    if os.path.isfile(sidecar) and not os.path.islink(sidecar):
+        info = read_nfo(sidecar)
+        if info is not None:
+            keys.update(info.video_keys)
+    return keys
 
 
 _NFO_CACHE: dict[str, tuple[float, int, NfoInfo | None]] = {}

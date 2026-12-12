@@ -3,12 +3,29 @@ from __future__ import annotations
 
 import flet as ft
 
+from ...i18n import tr
+from ...presentation.formatting import _format_duration
 from ..icons import AppIcon
 from ..services.images import use_cached_image
 from ..services.media_urls import browser_src
-from ..stores.app_state import use_shell
-from ..theme import palette_for
-from ..tokens import Motion, Radius
+from ..stores.app_state import subscribe, use_shell
+from ..theme import palette_for, text_style
+from ..tokens import TYPE, Motion, Radius, Size, Space
+
+
+def _with_progress(content, point, palette, show_time: bool):
+    stamp = _format_duration(point.position_ms / 1000)
+    label = tr(f"Watched to {stamp}", f"已看至 {stamp}", f"{stamp} まで再生")
+    layers = [ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=content)]
+    if show_time:
+        layers.append(ft.Container(
+            left=Space.SM, bottom=Space.SM, padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XS),
+            border_radius=Radius.BADGE, bgcolor=palette.cover_scrim,
+            content=ft.Text(label, style=text_style(TYPE.meta, color=palette.on_cover_scrim))))
+    layers.append(ft.ProgressBar(
+        left=0, right=0, bottom=0, bar_height=Size.PROGRESS_BAR + 1, value=point.fraction,
+        bgcolor=palette.cover_scrim, color=palette.primary, semantics_label=label))
+    return ft.Stack(expand=True, controls=layers)
 
 
 @ft.component
@@ -21,6 +38,8 @@ def Cover(
     *,
     aspect: float = 16 / 9,
     round: bool = False,
+    progress_id: str = "",
+    show_time: bool = False,
     icon=AppIcon.VIDEO,
     radius: float = Radius.CHIP,
     fit: ft.BoxFit = ft.BoxFit.COVER,  # CONTAIN shows the whole picture (the library's cover viewer)
@@ -29,6 +48,7 @@ def Cover(
     from ...core.remote import connection
 
     shell = use_shell()
+    subscribe(shell.progress.state)
     # A NAS's library lists its thumbnails with signed addresses: those first (custom covers, and
     # covers whose post is gone), not a look on this device's disk for the NAS's path.
     nas = connection.media_url(local) if local else ""
@@ -69,6 +89,8 @@ def Cover(
         if path
         else ft.Icon(icon, color=palette.on_surface_variant)
     )
+    if point := shell.progress.get(progress_id):
+        content = _with_progress(content, point, palette, show_time)
     return ft.Container(
         width=width,
         height=height,

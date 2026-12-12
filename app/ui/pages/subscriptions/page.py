@@ -16,11 +16,12 @@ from ....presentation.media import card_size
 from ....presentation.media.cards import CardView
 from ... import layout, routes
 from ...components.cover_size import CoverSizeSlider
-from ...components.list_detail import ListDetail
 from ...components.cover import Cover
 from ...components.download_sheet import open_download_sheet
 from ...components.page_frame import PageFrame
+from ...components import bookmarks
 from ...components.status_badge import BadgeKind
+from ...components.selection_bar import SelectionBar
 from ...components.video_actions import VideoMenu
 from ...components.video_card import VideoCard, text_height
 from ...components.video_grid import VideoGrid
@@ -30,12 +31,10 @@ from ...stores.app_state import subscribe, use_shell
 from ...stores.subscriptions import SourceItems
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .overview import overview_actions, split_view
 
 SCOPE = "subscription"
 SHELF_CARD = 168
-LIST_PANE = 320  # the sources list's default width; the divider drags it
-LIST_PANE_RANGE = (240, 520)
-LIST_PANE_KEY = "flet_subscriptions_list_width"
 AVATAR = 44
 
 _BADGES = {
@@ -213,7 +212,7 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
     if source is None:
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER,
                             content=ft.ProgressRing() if store.state.loading or not store.state.loaded
-                            else ft.Text(sub_text.no_sources_text(), style=text_style(TYPE.body)))
+                            else ft.Text(sub_text.no_sources_text(signed_in=shell.state.logged_in), style=text_style(TYPE.body)))
 
     search = ft.TextField(
         value=state.query, hint_text=sub_text.title_search_placeholder(), prefix_icon=AppIcon.SEARCH, dense=True,
@@ -238,8 +237,11 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
         if not count:
             return
 
+        site, selected = shell.state.browse_site, state.selected
+
         async def confirmed(rule_id: str) -> None:
-            await store.download(model, rule_id=rule_id, only_new=only_new)
+            if site == shell.state.browse_site and selected == state.selected:
+                await store.download(model, rule_id=rule_id, only_new=only_new)
 
         open_download_sheet(shell, scope=SCOPE, title=sub_text.download_new_text(count) if only_new
                             else tr(f"Download ({count})", f"下载（{count}）", f"ダウンロード（{count}）"),
@@ -248,7 +250,8 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
     works = [
         ft.PopupMenuItem(content=sub_text.download_new_text(new_count), icon=AppIcon.NEW, disabled=new_count == 0,
                          on_click=lambda _e: queue(True)),
-        ft.PopupMenuItem(content=tr("Select all", "全选", "すべて選択"), icon=AppIcon.SELECT_ALL, on_click=lambda _e: model.select_all()),
+        *([] if state.selected else [ft.PopupMenuItem(content=tr("Select all", "全选", "すべて選択"),
+                                                      icon=AppIcon.SELECT_ALL, on_click=lambda _e: model.select_all())]),
         ft.PopupMenuItem(content=sub_text.mark_seen_text(), icon=AppIcon.CHECK,
                          on_click=lambda _e: shell.page.run_task(store.mark_seen, model)),
         ft.PopupMenuItem(content=sub_text.mark_moved_text(), icon=AppIcon.FOLDER, disabled=not state.selected,
@@ -257,13 +260,10 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
                          on_click=lambda _e: shell.page.run_task(store.restore_moved, model)),
     ]
     download = ft.FilledTonalButton(
-        content=(tr(f"Download selected ({download_count})", f"下载选中（{download_count}）", f"選択を保存（{download_count}）")
-                 if state.selected else tr(f"Download shown ({download_count})", f"下载当前（{download_count}）", f"表示中を保存（{download_count}）")),
+        content=tr(f"Download shown ({download_count})", f"下载当前（{download_count}）", f"表示中を保存（{download_count}）"),
         icon=AppIcon.DOWNLOAD, disabled=download_count == 0, on_click=lambda _e: queue(False),
         visible=shell.caps.downloads,
     )
-    clear = [ft.IconButton(icon=AppIcon.CLOSE, tooltip=tr("Clear selection", "取消选择", "選択を解除"),
-                           on_click=lambda _e: model.clear_selection())] if state.selected else []
     # One header row: who, how many, the download button and one menu (maintainer, 2026-11-26: fewer buttons).
     head = ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
         _avatar(source, AVATAR),
@@ -276,11 +276,15 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
             ft.Text(sub_text.source_stats_text(source), style=text_style(TYPE.meta, color=palette.on_surface_variant),
                     max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
         ]),
-        *([] if compact else [download]),
-        *clear,
+        *([] if compact or state.selected else [download]),
         _source_menu(shell, source, works),
     ])
-    head_controls: list[ft.Control] = [head, filters, *([download] if compact else [])]
+    head_controls: list[ft.Control] = [head, filters]
+    if state.selected:
+        head_controls.append(SelectionBar(model, SCOPE, width, on_download=lambda: queue(False),
+                                           can_download=download_count > 0))
+    elif compact:
+        head_controls.append(download)
     if state.loading and not model.cards:
         body: ft.Control = ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
     elif not model.cards:
@@ -307,8 +311,10 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
 def _toolbar(shell) -> ft.Control:
     store = shell.subscriptions
     state = store.state
+    hint = (tr("Search", "搜索订阅", "購読を検索") if shell.state.layout.content_width < 410
+            else sub_text.source_search_placeholder())
     return ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-        ft.TextField(value=state.query, hint_text=sub_text.source_search_placeholder(), prefix_icon=AppIcon.SEARCH,
+        ft.TextField(value=state.query, hint_text=hint, prefix_icon=AppIcon.SEARCH,
                      dense=True, expand=True, on_change=lambda e: store.set_query(e.control.value or "")),
         _choice_menu(sub_text.source_sort_choices(), state.sort, store.set_sort, AppIcon.SORT),
     ])
@@ -350,7 +356,7 @@ def _empty(shell) -> ft.Control:
     return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.Column(
         tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=Space.MD, controls=[
             ft.Icon(NavIcon.SUBSCRIPTIONS.rest, size=Size.ICON_LG * 2),
-            ft.Text(sub_text.no_sources_text(), style=text_style(TYPE.body), text_align=ft.TextAlign.CENTER),
+            ft.Text(sub_text.no_sources_text(signed_in=shell.state.logged_in), style=text_style(TYPE.body), text_align=ft.TextAlign.CENTER),
             ft.FilledButton(content=sub_text.add_title(), icon=AppIcon.ADD,
                             on_click=lambda _e: shell.page.run_task(_add, shell)),
         ]))
@@ -404,16 +410,12 @@ def SubscriptionsOverview():
     compact = view.width_class == layout.WIDTH_COMPACT
     ft.use_effect(lambda: shell.page.run_task(store.load), [])
 
-    menu = ft.PopupMenuButton(icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=[
-        ft.PopupMenuItem(content=sub_text.import_followed_text(), icon=AppIcon.AUTHORS,
-                         on_click=lambda _e: shell.page.run_task(store.import_followed)),
-        ft.PopupMenuItem(content=tr("Refresh all", "全部刷新", "すべて更新"), icon=AppIcon.REFRESH, disabled=state.refreshing,
-                         on_click=lambda _e: shell.page.run_task(store.refresh, None)),
-    ])
     add = (ft.IconButton(icon=AppIcon.ADD, tooltip=sub_text.add_title(), on_click=lambda _e: shell.page.run_task(_add, shell))
-           if compact else
+           if compact or view.body_width() < 690 else
            ft.FilledButton(content=sub_text.add_title(), icon=AppIcon.ADD, on_click=lambda _e: shell.page.run_task(_add, shell)))
-    title = routes.label(routes.SUBSCRIPTIONS)
+    title = (routes.short_label(routes.SUBSCRIPTIONS) if view.content_width < 570
+             else routes.label(routes.SUBSCRIPTIONS))
+    actions = overview_actions(shell, add)
     sources = store.visible_sources()
     progress = _progress(shell)
     top: list[ft.Control] = []
@@ -426,7 +428,7 @@ def SubscriptionsOverview():
         top.append(ft.Text(f"{sub_text.load_failed_text()} {state.error}", max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
                            style=text_style(TYPE.meta, color=palette_for(shell.page).danger.fg)))
     if not store.sources:
-        return PageFrame(title=title, body=ft.Column(expand=True, controls=[*top, _empty(shell)]), actions=[add, menu])
+        return PageFrame(title=title, body=ft.Column(expand=True, controls=[*top, _empty(shell)]), actions=actions)
 
     if view.two_pane:
         selected = state.selected_source
@@ -440,18 +442,16 @@ def SubscriptionsOverview():
 
         body: ft.Control = ft.Column(expand=True, spacing=Space.SM, controls=[
             *top,
-            ft.Container(expand=True, content=ListDetail(
-                left, pane, total_width=view.body_width(layout.MAX_WIDTH_GRID), store_key=LIST_PANE_KEY,
-                default=LIST_PANE, low=LIST_PANE_RANGE[0], high=LIST_PANE_RANGE[1], key="subscriptions")),
+            ft.Container(expand=True, content=split_view(view, left, pane)),
         ])
-        return PageFrame(title=title, body=body, actions=[add, menu], max_width=layout.MAX_WIDTH_GRID)
+        return PageFrame(title=title, body=body, actions=actions, max_width=layout.MAX_WIDTH_GRID)
 
     body = ft.Column(expand=True, spacing=Space.MD, controls=[
         *top, _toolbar(shell),
         ft.ListView(expand=True, spacing=Space.MD, padding=ft.Padding.only(bottom=Space.XL),
                     controls=[SourceCard(s, key=f"source:{s.get('id')}:{state.revision}") for s in sources]),
     ])
-    return PageFrame(title=title, body=body, actions=[add, menu])
+    return PageFrame(title=title, body=body, actions=actions)
 
 
 @ft.component
@@ -473,6 +473,18 @@ def SourcePage(source_id: int):
 def SubscriptionsPage(destination: str, path: str):
     shell = use_shell()
     route = routes.parse(path)
+    if shell.state.hanime:
+        from .hanime import HanimeSubscriptions
+
+        return HanimeSubscriptions(route.parts[0] if route.parts else "updates")
+    if route.parts == (bookmarks.SAVED,):
+        from .local import LocalLists
+
+        return LocalLists(bookmarks.SAVED, key=f"device:{shell.state.browse_site.key}")
+    if route.parts == ("likes",):
+        from ..collection import LikedVideos
+
+        return LikedVideos()
     if route.parts and route.parts[0].isdigit():
         source_id = int(route.parts[0])
         if shell.state.layout.two_pane:

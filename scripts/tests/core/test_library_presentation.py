@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from app.presentation.history import library as lib
+from app.presentation.history import library_text
 
 
 def state_of(record):
@@ -58,13 +59,35 @@ class LibraryRulesTests(unittest.TestCase):
         self.assertEqual(tuple(rows[0]), lib.HISTORY_CSV_FIELDS)
         self.assertTrue(rows[1][-1].endswith("/video/a"))
 
+    def test_registered_media_keys_determine_the_link_and_export_even_for_a_stale_url(self):
+        from unittest.mock import patch
+
+        from app.core import providers, site
+
+        keys = providers.MediaKeys(
+            "example-", lambda key: key[8:] if key.startswith("example-") else "",
+            lambda url: "", lambda url: False, lambda key: "https://example.invalid/view/" + key[8:],
+        )
+        added = providers.BrowseSite("other", "Other", "O", "other", media_keys=keys)
+        row = {"video_id": "example-7", "source_url": "https://www.iwara.tv/video/7"}
+        with patch.object(providers, "MEDIA_SITES", (*providers.MEDIA_SITES, added)), tempfile.TemporaryDirectory() as tmp:
+            url = "https://example.invalid/view/7"
+            self.assertEqual(site.video_url(row["video_id"]), url)
+            video = lib.record_video(row)
+            self.assertEqual((video.source_kind, video.source_url), ("other", url))
+            path = os.path.join(tmp, "library.csv")
+            lib.write_history_csv(path, [row])
+            with open(path, encoding="utf-8-sig") as handle:
+                record = next(csv.DictReader(handle))
+            self.assertEqual((record["source_site"], record["native_id"], record["source_url"]), ("other", "7", url))
+
     def test_record_card_prefers_the_local_thumbnail(self):
         card = lib.record_card({"video_id": "abc", "title": "T", "thumbnail_path": "/t.jpg"})
         self.assertEqual((card.key, card.history_id, card.cover_local), ("record:abc", "abc", "/t.jpg"))
         self.assertIn("2026-11-20", lib.record_line(RECORDS[0]))
 
     def test_remove_prompt_lists_at_most_five(self):
-        prompt = lib.remove_prompt([f"t{i}" for i in range(7)])
+        prompt = library_text.remove_prompt([f"t{i}" for i in range(7)])
         self.assertIn("t4", prompt)
         self.assertNotIn("t5", prompt)
 

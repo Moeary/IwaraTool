@@ -7,6 +7,7 @@ import re
 import time
 
 from ...config import app_config
+from .. import hanime1
 from ..rules import rule_store
 from .locations import record_is_remote, remote_mode_enabled
 from .manager_state import EXISTING_FILE_INDEX_TTL_SECONDS as _EXISTING_FILE_INDEX_TTL_SECONDS
@@ -67,7 +68,15 @@ class ExistingFilesMixin:
                         full = os.path.join(dirpath, name)
                         if not os.path.isfile(full) or os.path.getsize(full) <= 0:
                             continue
-                        for token in re.findall(r"[A-Za-z0-9_-]{8,}", os.path.splitext(name)[0]):
+                        stem = os.path.splitext(name)[0]
+                        keys = hanime1.filename_keys(stem)
+                        if keys:
+                            if len(keys) == 1:
+                                key = keys.pop()
+                                # Keep ambiguity distinct from "no ID", including for NAS imports.
+                                index[key] = "" if key in index else full
+                            continue
+                        for token in re.findall(r"[A-Za-z0-9_-]{8,}", stem):
                             index.setdefault(token.lower(), full)
             except Exception:
                 return {}

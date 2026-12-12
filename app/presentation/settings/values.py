@@ -13,6 +13,7 @@ from typing import Any
 
 from ...config import DEFAULT_PROXY_URL, app_config
 from ...core.download.policy import normalize_hhmm
+from ...core.providers import normalize_search_source
 from ...core.rules import BUILTIN_DEFAULT_RULE_ID
 from ...i18n import tr
 from .texts import stext
@@ -195,7 +196,6 @@ def login_failed_text(message: str) -> str:
 
 # ── search ───────────────────────────────────────────────────────────────────
 
-SEARCH_SOURCES = ("iwara", "oreno3d")
 SEARCH_LIMIT_RANGE = (1, 5000)
 SEARCH_HISTORY_RANGE = (1, 100)
 RESOLUTION_MODES = ("eager", "on_demand")
@@ -206,7 +206,7 @@ SEARCH_HISTORY_KEY = "search_history_v1"
 
 
 def set_search_source(source: str) -> bool:
-    source = source if source in SEARCH_SOURCES else "iwara"
+    source = normalize_search_source(source)
     if source == app_config.search_default_source:
         return False
     app_config.search_default_source = source

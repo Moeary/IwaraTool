@@ -7,16 +7,18 @@ from the account panel.
 """
 from __future__ import annotations
 
+from functools import lru_cache
+from importlib.resources import files
+
 import flet as ft
 
-from ...core.rating import RATINGS, rating_label
 from ...i18n import tr
 from ...presentation.downloads.task_statuses import badge_text
-from ...presentation.settings import groups
 from .. import layout, routes
 from ..icons import IconPair, NavIcon, SettingsIcon, StateIcon
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
+from .site_switcher import site_button
 
 DESTINATION_ICONS: dict[str, IconPair] = {
     routes.HOME: NavIcon.HOME,
@@ -88,10 +90,23 @@ def nav_icon(shell, destination: str, *, active: bool) -> ft.Control:
 def _select_handler(shell, items: tuple[str, ...]):
     def on_change(event: ft.Event) -> None:
         index = event.control.selected_index
-        if index is not None and 0 <= index < len(items):
-            shell.select_entry(items[index])
+        if index is None or not 0 <= index < len(items):
+            return
+        if items[index] == routes.SEARCH and shell.state.path == routes.route(routes.SEARCH):
+            # Still within reach on a phone when scrolling has hidden the search bar.
+            from .quick_search import open_quick_search
+
+            open_quick_search(shell)
+            return
+        shell.select_entry(items[index])
 
     return on_change
+
+
+def _search_hint(shell, destination):
+    if destination == routes.SEARCH and shell.state.path == routes.route(routes.SEARCH):
+        return tr("Open quick search", "打开快捷搜索", "クイック検索を開く")
+    return None
 
 
 def bar_items(shell) -> tuple[str, ...]:
@@ -111,11 +126,25 @@ def build_bar(shell) -> ft.NavigationBar:
             ft.NavigationBarDestination(
                 icon=nav_icon(shell, d, active=False),
                 selected_icon=nav_icon(shell, d, active=True),
-                label=routes.short_label(d),
+                label=routes.short_label(d), tooltip=_search_hint(shell, d),
             )
             for d in items
         ],
     )
+
+
+@lru_cache(maxsize=1)
+def _logo() -> bytes:
+    bundled = files("app.ui").joinpath("logo.png")
+    source = files("app").joinpath("server", "web", "icons", "icon-192.png")
+    return (bundled if bundled.is_file() else source).read_bytes()
+
+
+def app_title() -> ft.Control:
+    return ft.Row(tight=True, spacing=Space.SM, controls=[
+        ft.Image(src=_logo(), width=30, height=30, fit=ft.BoxFit.CONTAIN, exclude_from_semantics=True),
+        ft.Text("IwaraTool", style=text_style(TYPE.subtitle)),
+    ])
 
 
 def account_hint() -> str:
@@ -127,6 +156,8 @@ def account_avatar(shell, size: float) -> ft.Control:
     from .cover import Cover
 
     state = shell.state
+    if state.hanime:
+        return ft.Icon(NavIcon.ACCOUNT.pick(bool(state.hanime_name)), size=Size.ICON_NAV)
     if state.logged_in and not state.profile:
         shell.page.run_task(shell.load_profile)  # no-op once asked; shown when it lands
     profile = state.profile if state.logged_in else {}
@@ -138,8 +169,8 @@ def account_avatar(shell, size: float) -> ft.Control:
 
 def account_name(shell) -> str:
     state = shell.state
-    if not state.logged_in:
-        return tr("Not signed in", "未登录", "未ログイン")
+    if state.hanime or not state.logged_in:
+        return (state.hanime_name if state.hanime else "") or tr("Guest", "游客模式", "ゲスト")
     return state.profile.get("name") or tr("Signed in", "已登录", "ログイン済み")
 
 
@@ -159,6 +190,8 @@ def account_entry(shell, width: float | None = None, height: float | None = None
     palette = palette_for(shell.page)
     # Avatars at about the indicator's height (Cover makes a round picture 0.72 of the side given).
     avatar = account_avatar(shell, Size.NAV_INDICATOR_HEIGHT / 0.72)
+    signed_in = bool(shell.state.hanime_name) if shell.state.hanime else shell.state.logged_in
+    color = palette.primary if signed_in else palette.on_surface_variant
     return ft.Container(
         width=width,
         height=height,
@@ -169,7 +202,7 @@ def account_entry(shell, width: float | None = None, height: float | None = None
         content=ft.Row(spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
             ft.Container(width=Size.NAV_INDICATOR_WIDTH, height=Size.NAV_INDICATOR_HEIGHT, alignment=ft.Alignment.CENTER,
                          content=avatar),
-            ft.Text(account_name(shell), style=text_style(TYPE.label, color=palette.primary), expand=True, max_lines=1,
+            ft.Text(account_name(shell), style=text_style(TYPE.label, color=color), expand=True, max_lines=1,
                     overflow=ft.TextOverflow.ELLIPSIS),
         ]),
     )
@@ -206,30 +239,6 @@ def _foot_item(shell, destination: str, mode: str, *, selected: bool) -> ft.Cont
     )
 
 
-def rating_button(shell) -> ft.Control:
-    """The content rating at the top of the rail (All / SFW / NSFW); a menu switches it."""
-
-    palette = palette_for(shell.page)
-    rating = shell.state.rating
-    filtered = rating != RATINGS[0]
-    color = palette.on_primary_container if filtered else palette.on_surface_variant
-    return ft.PopupMenuButton(
-        tooltip=groups.about_texts()["rating_title"],
-        content=ft.Container(
-            padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XXS),
-            border_radius=Radius.FULL,
-            bgcolor=palette.primary_container if filtered else None,
-            border=None if filtered else ft.Border.all(1, palette.outline_variant),
-            content=ft.Row(tight=True, spacing=Space.XXS, controls=[
-                ft.Icon(SettingsIcon.RATING.pick(filtered), size=Size.ICON_SM, color=color),
-                ft.Text(rating_label(rating), style=text_style(TYPE.badge, color=color)),
-            ]),
-        ),
-        items=[ft.PopupMenuItem(content=rating_label(value), checked=value == rating,
-                                on_click=lambda _e, v=value: shell.set_rating(v)) for value in RATINGS],
-    )
-
-
 def build_rail(shell) -> ft.NavigationRail:
     state = shell.state.layout
     mode = state.nav_mode
@@ -239,22 +248,19 @@ def build_rail(shell) -> ft.NavigationRail:
     leading = None
     if extended:
         leading = ft.Container(
-            width=shell.state.layout.nav_width - 2 * Space.MD,
-            padding=ft.Padding.only(left=Space.SM, top=Space.SM, bottom=Space.SM),
-            content=ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                controls=[
-                    ft.Row(tight=True, spacing=Space.SM, controls=[
-                        ft.Text("IwaraTool", style=text_style(TYPE.subtitle)),
-                        rating_button(shell),
-                    ]),
+            width=state.nav_width - 2 * Space.MD,
+            padding=ft.Padding.symmetric(vertical=Space.XS),
+            content=ft.Column(tight=True, spacing=Space.XS, controls=[
+                ft.Row(alignment=ft.MainAxisAlignment.SPACE_BETWEEN, controls=[
+                    app_title(),
                     ft.IconButton(
                         icon=StateIcon.RAIL.active,
                         tooltip=tr("Collapse the sidebar", "收起侧栏", "サイドバーを折りたたむ"),
                         on_click=lambda _e: shell.toggle_rail(),
                     ),
-                ],
-            ),
+                ]),
+                site_button(shell, width=state.nav_width - 2 * Space.MD),
+            ]),
         )
     else:
         expand = ft.IconButton(
@@ -263,12 +269,12 @@ def build_rail(shell) -> ft.NavigationRail:
             on_click=lambda _e: shell.toggle_rail(),
         ) if state.width_class in (layout.WIDTH_LARGE, layout.WIDTH_XLARGE) else None
         leading = ft.Column(tight=True, spacing=Space.XS, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                            controls=[c for c in (expand, rating_button(shell)) if c is not None])
+                            controls=[c for c in (expand, site_button(shell, compact=True)) if c is not None])
     destinations = [
         ft.NavigationRailDestination(
             icon=nav_icon(shell, d, active=False),
             selected_icon=nav_icon(shell, d, active=True),
-            label=routes.label(d),
+            label=routes.label(d), tooltip=_search_hint(shell, d),
         )
         for d in items
     ]

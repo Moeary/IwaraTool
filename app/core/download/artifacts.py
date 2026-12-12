@@ -15,6 +15,8 @@ from ...i18n import tr
 from ...logging_setup import get_logger
 from ...signal_bus import signal_bus
 from ..models import DownloadTask
+from .. import hanime1
+from .media import open_cover
 from ..nfo import build_nfo_text, parse_tags as parse_nfo_tags
 
 logger = get_logger(__name__)
@@ -256,8 +258,23 @@ class DownloadArtifactsMixin:
                     pass
 
     def _download_thumbnail(self, task: DownloadTask, *, require_video_file: bool = True) -> bool:
-        host = self._thumbnail_host(task, require_video_file=require_video_file)
-        if not host:
+        if hanime1.native_id(task.video_id):
+            if not task.file_path or (require_video_file and not os.path.isfile(task.file_path)):
+                return False
+            thumb_url = hanime1.media_url(task.thumbnail_url)
+            if not thumb_url and hanime1.enabled() and not task.file_id:
+                # Repair and metadata-only tasks restore stable fields, never a signed address.
+                from ..hanime1.client import detail
+
+                try:
+                    thumb_url = detail(task.video_id).video.thumbnail_url
+                except hanime1.HanimeError:
+                    return False
+        else:
+            host = self._thumbnail_host(task, require_video_file=require_video_file)
+            index = max(0, int(task.thumbnail_index))
+            thumb_url = f"https://{host}/image/original/{task.file_id}/thumbnail-{index:02d}.jpg" if host else ""
+        if not thumb_url:
             return False
 
         thumbnail_path = os.path.splitext(task.file_path)[0] + ".jpg"
@@ -267,11 +284,9 @@ class DownloadArtifactsMixin:
             task.thumbnail_path = thumbnail_path
             return True
 
-        index = max(0, int(task.thumbnail_index))
-        thumb_url = f"https://{host}/image/original/{task.file_id}/thumbnail-{index:02d}.jpg"
         resp = None
         try:
-            resp = self.api.scraper.get(thumb_url, stream=True, timeout=60)
+            resp = open_cover(self, task.video_id, thumb_url)
             if resp.status_code != 200:
                 signal_bus.log_message.emit(
                     tr(

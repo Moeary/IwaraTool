@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 import flet as ft
 
+from ...core import hanime1, providers
 from ..layout import LayoutState
 from ..routes import HOME, route
 
@@ -21,11 +22,17 @@ class AppState:
     destination: str = HOME
     path: str = field(default_factory=lambda: route(HOME))
     can_back: bool = False
+    home_revision: int = 0
+    download_rules_revision: int = 0
+    download_marks_revision: int = 0
     language: str = "zh"
     theme_mode: str = "auto"
     rating: str = "all"
-    site: str = "tv"
+    site: str = "tv"  # last Iwara X-Site, also while browsing Hanime1
+    provider: str = providers.IWARA
+    hanime_name: str = ""
     logged_in: bool = False
+    iwara_login_epoch: int = 0
     active_downloads: int = 0
     staged_downloads: int = 0
     account_open: bool = False
@@ -34,6 +41,14 @@ class AppState:
     cover_size: int = 224  # the shared cover width (presentation/media/card_size.py)
     mini: dict = field(default_factory=dict)  # the video playing on in the corner: {video_id, title, site}
     nas: str = ""  # the IwaraTool server downloads go to (core/remote), "" when they stay here
+
+    @property
+    def browse_site(self) -> providers.BrowseSite:
+        return providers.for_provider(self.provider, self.site)
+
+    @property
+    def hanime(self) -> bool:
+        return self.provider == hanime1.SOURCE
 
 
 # Provides the ``Shell`` controller (state + actions) to every component below the root.

@@ -124,5 +124,9 @@ def run(main: Callable[[Any], Any], *, assets_dir: Path | None = None) -> None:
 
     if sys.platform.startswith("linux") and not is_packaged():
         os.environ.setdefault("FLET_DESKTOP_FLAVOR", "full")
+    if not is_packaged():
+        from . import dev_client
+
+        dev_client.prepare()
     prepare_working_directory()
     ft.run(main, assets_dir=str(assets_dir) if assets_dir else None)

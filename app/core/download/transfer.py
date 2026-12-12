@@ -23,6 +23,7 @@ from .integrity import (
     write_resume_meta,
 )
 from .locations import STORAGE_REMOTE
+from .media import open_video
 from .segmented import SegmentedTransferMixin, use_segments
 from .speed_format import _fmt_bytes, _fmt_speed
 
@@ -174,9 +175,6 @@ class TransferMixin(SegmentedTransferMixin):
         """GET the file, resuming from a partial temp file; returns ``(response, existing_size)``."""
 
         headers: dict[str, str] = {}
-        token = self._current_token()
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
 
         # Resume support: only from a partial file this downloader recorded for
         # the same file and quality.
@@ -197,13 +195,7 @@ class TransferMixin(SegmentedTransferMixin):
                     )
                 )
 
-        resp = self.api.scraper.get(
-            task.download_url,
-            headers=headers,
-            stream=True,
-            timeout=60,
-            proxies=self._download_request_proxies(),
-        )
+        resp = open_video(self, task, headers)
         return resp, existing_size
 
     def _discard_partial_or_raise(self, temp_path: str) -> None:

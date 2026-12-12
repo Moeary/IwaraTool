@@ -169,6 +169,11 @@ def is_iwara_url(url: str) -> bool:
         return False
 
 
+def is_post_id(key: str) -> bool:
+    """Iwara post IDs share one unprefixed namespace across the two hosts."""
+    return key.isascii() and key.isalnum()
+
+
 def site_of_item(item: Any, default: str | None = None) -> str:
     """The site of an API post / normalized record (``siteId``, ``site`` or its link)."""
 
@@ -176,7 +181,7 @@ def site_of_item(item: Any, default: str | None = None) -> str:
         site_id = str(item.get("siteId") or item.get("site_id") or "").strip()
         if site_id in _BY_SITE_ID:
             return _BY_SITE_ID[site_id]
-        explicit = str(item.get("site") or "").strip().lower()
+        explicit = str(item.get("source_site") or item.get("site") or "").strip().lower()
         if explicit in SITES:
             return explicit
         for key in ("source_url", "url", "page_url", "iwara_url"):
@@ -204,6 +209,12 @@ def web_url(kind: str, item_id: str, key: str | None = None) -> str:
 
 
 def video_url(video_id: str, key: str | None = None) -> str:
+    # Tasks and history retain the media ID even when the browsing site changes.
+    from .providers import media_site
+
+    owner = media_site(video_id)
+    if owner:
+        return owner.media_keys.watch_url(video_id)
     return web_url("video", video_id, key)
 
 

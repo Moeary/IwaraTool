@@ -16,13 +16,14 @@ import flet as ft
 
 from ...config import app_config
 from ...core.home.cache import owner_id, shared_cache
-from ...core.home.feed import HOME_PAGE_LIMIT, FeedSection, home_sections, load_specs
+from ...core.home.feed import HOME_PAGE_LIMIT, FeedSection, HomeSectionSpec, home_sections, load_specs, section_from_spec
 from ...core.home.loading import FeedResult, load_feed_page
 from ...core.search.models import SearchVideo
 from ...logging_setup import get_logger
 from ...presentation import preferences
 from ...presentation.home import section_feed as rules
 from ...presentation.media.cards import CardView, video_card
+from .video_list import refresh_marks
 
 logger = get_logger(__name__)
 
@@ -42,16 +43,23 @@ class RowState:
     age_tooltip: str = ""
     pending: bool = False
     selected: frozenset[str] = field(default_factory=frozenset)
+    revision: int = 0
 
 
-class HomeRow:
-    def __init__(self, store: "HomeStore", section: FeedSection):
+class RowControls:
+    """Selections, display and fold actions are independent of the provider."""
+
+    def __init__(self, store, section: FeedSection, feed: rules.RowPreferences):
         self.store = store
         self.section = section
-        self.feed = rules.SectionFeed(section, store.cache)
-        self.feed.set_rating(preferences.current_rating())
-        self.state = RowState(tab_id=self.feed.tab_id, collapsed=self.feed.collapsed)
+        self.feed = feed
+        self.state = RowState(tab_id=feed.tab_id, collapsed=feed.collapsed)
         self.videos: dict[str, SearchVideo] = {}
+        self.statuses: dict = {}
+        self._generation = 0
+
+    async def refresh_statuses(self) -> None:
+        await refresh_marks(self.store.shell, self.store.manager, (self,))
 
     # ── controls ─────────────────────────────────────────────────────────────
 
@@ -71,27 +79,49 @@ class HomeRow:
         if not folded:
             self.store.run(self.reload)
 
+    @property
+    def cards(self) -> list[CardView]:
+        return self.state.cards
+
+    @property
+    def items(self) -> dict[str, SearchVideo]:
+        return self.videos
+
+    def select_shown(self, cards: list[CardView]) -> None:
+        self.state.selected = frozenset(card.key for card in cards if card.selectable)
+
     def toggle(self, card: CardView) -> None:
         if not card.selectable:
             return
         selected = set(self.state.selected)
         selected.symmetric_difference_update({card.key})
         self.state.selected = frozenset(selected)
-        if not selected and self.feed.pending is not None:
+        if not selected and self.state.pending:
             self.apply_pending()
 
     def clear_selection(self) -> None:
         self.state.selected = frozenset()
-        if self.feed.pending is not None:
+        if self.state.pending:
             self.apply_pending()
 
     def shown_videos(self) -> list[SearchVideo]:
-        keys = self.state.selected or [card.key for card in self.state.cards]
-        return [self.videos[key] for key in keys if key in self.videos]
+        selected = self.state.selected
+        return [self.videos[c.key] for c in self.state.cards if c.key in self.videos and (not selected or c.key in selected)]
 
     def queueable(self) -> list[SearchVideo]:
         ids = set(rules.queueable_ids(self.shown_videos()))
         return [video for video in self.shown_videos() if video.video_id in ids]
+
+    def refresh_age(self) -> None:
+        if self.state.cards and not self.state.age_tooltip:
+            self.state.age = self.feed.age_text()
+
+
+class HomeRow(RowControls):
+    def __init__(self, store: "HomeStore", section: FeedSection):
+        feed = rules.SectionFeed(section, store.cache)
+        feed.set_rating(preferences.current_rating())
+        super().__init__(store, section, feed)
 
     # ── loading ──────────────────────────────────────────────────────────────
 
@@ -107,15 +137,20 @@ class HomeRow:
         self.videos = videos
         self.state.pending = False
         self.state.cards = cards
+        self.state.selected = self.state.selected.intersection(videos)
         self.state.message = "" if cards else rules.empty_text()
         self.state.age = self.feed.age_text()
 
     def _clear(self) -> None:
+        self._generation += 1
+        self.statuses = {}
         self.videos = {}
         self.state.cards = []
+        self.state.selected = frozenset()
+        self.state.pending = False
         self.feed.clear_shown()
 
-    async def reload(self, force: bool = False) -> None:
+    async def reload(self, force: bool = False, *, marks: bool = True) -> None:
         state = self.state
         state.retry = False
         plan = self.feed.plan_reload(force=force, logged_in=self.store.logged_in(), has_items=bool(state.cards))
@@ -134,6 +169,8 @@ class HomeRow:
             state.age = self.feed.age_text()
         if plan.fetch:
             await self._fetch(keep_cards=plan.keep_cards)
+        if marks and not state.collapsed and self.cards:
+            await self.refresh_statuses()
 
     async def _fetch(self, *, keep_cards: bool) -> None:
         token, tab, params = self.feed.begin_fetch()
@@ -182,40 +219,82 @@ class HomeRow:
         self.state.pending = False
         if rows is not None:
             self._show(rows, time.time(), self.feed.cache_key())
-
-    def refresh_age(self) -> None:
-        if self.state.cards and not self.state.age_tooltip:
-            self.state.age = self.feed.age_text()
+            self.store.run(self.refresh_statuses)
 
 
-class HomeStore:
+class HomeRows:
+    preview_lines = 2
+
     def __init__(self, shell, manager: Any):
         self.shell = shell
         self.manager = manager
-        self.cache = shared_cache()
-        self.rows: list[HomeRow] = []
+        self.rows: list[RowControls] = []
+        self._fallback: list[RowControls] = []
         self.revision = 0
         self.rebuild()
+
+    def sections(self) -> list[FeedSection]:
+        raise NotImplementedError
+
+    def sync_layout(self) -> None:
+        if self.sections() != [row.section for row in self.rows]:
+            self.rebuild()
+
+    def rebuild(self) -> None:
+        raise NotImplementedError
 
     def run(self, coroutine_fn, *args) -> None:
         self.shell.page.run_task(coroutine_fn, *args)
 
+    def row(self, section_id: str) -> RowControls | None:
+        return next((row for row in self.rows if row.section.id == section_id), None)
+
+    def logged_in(self) -> bool:
+        raise NotImplementedError
+
+    def visible_rows(self) -> list[RowControls]:
+        """Keep the configured order while hiding account feeds from guests."""
+        if self.logged_in():
+            return self.rows
+        return [row for row in self.rows if not row.feed.tab.needs_login] or self._fallback
+
+    async def refresh_statuses(self) -> None:
+        await refresh_marks(self.shell, self.manager, (row for row in self.visible_rows() if not row.state.collapsed))
+
+    async def reload_all(self, force: bool = False) -> None:
+        await asyncio.gather(*(row.reload(force, marks=False) for row in self.visible_rows()), return_exceptions=True)
+        await self.refresh_statuses()
+
+    def fold_all(self, folded: bool) -> None:
+        for row in self.visible_rows():
+            row.set_folded(folded)
+
+    def refresh_ages(self) -> None:
+        for row in self.visible_rows():
+            row.refresh_age()
+
+
+class HomeStore(HomeRows):
+    def __init__(self, shell, manager: Any):
+        self.cache = shared_cache()
+        super().__init__(shell, manager)
+
     def logged_in(self) -> bool:
         return bool(self.shell.state.logged_in)
 
+    def sections(self) -> list[FeedSection]:
+        return list(home_sections(load_specs()))
+
     def rebuild(self) -> None:
         """Rows from the saved layout (after Settings changed it)."""
-        self.rows = [HomeRow(self, section) for section in home_sections(load_specs())]
+        self.rows = [HomeRow(self, section) for section in self.sections()]
+        self._fallback = []
+        if all(row.feed.tab.needs_login for row in self.rows):
+            self._fallback.append(HomeRow(self, section_from_spec(HomeSectionSpec("hot_videos"))))
         self.revision += 1
 
-    def row(self, section_id: str) -> HomeRow | None:
-        return next((row for row in self.rows if row.section.id == section_id), None)
-
-    async def reload_all(self, force: bool = False) -> None:
-        await asyncio.gather(*(row.reload(force) for row in self.rows), return_exceptions=True)
-
     def set_rating(self, rating: str) -> None:
-        for row in self.rows:
+        for row in (*self.rows, *self._fallback):
             row.feed.set_rating(rating)
         self.run(self.reload_all)
 
@@ -236,16 +315,10 @@ class HomeStore:
             row.state.loading = row.state.busy = False
         if self.logged_in():
             self.cache.claim_account(owner_id(app_config.username))
+        else:
+            rows.extend(self._fallback)
         if rows:
             self.run(self._reload_rows, rows)
 
     async def _reload_rows(self, rows: list[HomeRow]) -> None:
         await asyncio.gather(*(row.reload() for row in rows), return_exceptions=True)
-
-    def fold_all(self, folded: bool) -> None:
-        for row in self.rows:
-            row.set_folded(folded)
-
-    def refresh_ages(self) -> None:
-        for row in self.rows:
-            row.refresh_age()

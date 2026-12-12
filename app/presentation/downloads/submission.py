@@ -18,6 +18,22 @@ def is_mark_only(payload: dict[str, Any]) -> bool:
     return bool(payload.get("mark_submitted_as_downloaded")) or not payload.get("download_video_file", True)
 
 
+def download_action(payload: dict[str, Any] | None, *, compact: bool = False) -> tuple[str, str]:
+    """Label the actual rule outcome, including a user-edited temporary rule."""
+    label = tr("Download", "下载", "ダウンロード")
+    if payload is None:
+        return label, ""
+    if is_mark_only(payload):
+        return (tr("Mark only", "仅标记", "記録のみ"),
+                tr("Mark as downloaded without saving the file.", "仅标记为已下载，不会保存视频文件。",
+                   "ファイルを保存せず、ダウンロード済みとして記録します。"))
+    if not payload.get("record_to_history", True):
+        return (tr("Temp", "暂存", "一時") if compact else tr("Temporary download", "临时下载", "一時ダウンロード"),
+                tr("Save the file without adding it to the library.", "保存文件，不加入资料库。",
+                   "ファイルを保存しますが、ライブラリには追加しません。"))
+    return label, tr("Download and add to the library.", "下载完成后加入资料库。", "ダウンロードしてライブラリに追加します。")
+
+
 def needs_listing_preview(manager: Any, urls: list[str]) -> bool:
     return len(urls) == 1 and bool(manager.listing_kind(urls[0]))
 

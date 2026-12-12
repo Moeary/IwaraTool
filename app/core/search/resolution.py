@@ -17,7 +17,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed
 from typing import Any
 
 from ...i18n import tr
-from .. import site as sites
+from .. import providers, site as sites
 from ..net_policy import cancellation_requested
 from .limits import DEFAULT_SEARCH_RESOLUTION_CONCURRENCY, resolution_concurrency
 from .models import SearchVideo
@@ -62,9 +62,9 @@ def resolve_queue_ids(
     concurrency: int = DEFAULT_SEARCH_RESOLUTION_CONCURRENCY,
     should_stop: Callable[[], bool] = cancellation_requested,
 ) -> dict[str, Any]:
-    """``{"ids", "skipped", "errors"}``: the Iwara IDs to queue for selected cards.
+    """``{"ids", "skipped", "errors"}``: the media IDs to queue for selected cards.
 
-    Iwara cards are taken as they are; Oreno3D cards are resolved in parallel.
+    Native cards already have a stable ID. Oreno3D links are resolved in parallel.
     """
 
     ids: list[str] = []
@@ -72,7 +72,7 @@ def resolve_queue_ids(
     errors: list[str] = []
     pending: list[SearchVideo] = []
     for video in videos:
-        if video.source_kind == "iwara":
+        if video.source_kind in providers.NATIVE_PROVIDERS:
             video_id = video.download_video_id or video.video_id
             if video_id:
                 ids.append(video_id)

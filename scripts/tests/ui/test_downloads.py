@@ -6,6 +6,7 @@ import asyncio
 import importlib.util
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from app.core.models import DownloadTask, TaskStatus
 from app.presentation.downloads.staging import batch_counts_text, confirmed_text
@@ -36,6 +37,18 @@ class FakeManager:
 
 
 class PresentationTests(unittest.TestCase):
+    def test_button_describes_what_the_rule_will_save_even_after_a_rule_is_edited(self):
+        from app.i18n import pinned_language
+        from app.presentation.downloads.submission import download_action
+
+        with pinned_language("zh"):
+            self.assertEqual(download_action(None), ("下载", ""))
+            self.assertIn("入资料库", download_action({"record_to_history": True})[1])
+            self.assertEqual(download_action({"record_to_history": False})[0], "临时下载")
+            self.assertEqual(download_action({"record_to_history": False}, compact=True)[0], "暂存")
+            self.assertEqual(download_action({"mark_submitted_as_downloaded": True, "record_to_history": False})[0], "仅标记")
+            self.assertEqual(download_action({"download_video_file": False})[0], "仅标记")
+
     def test_cover_url_uses_the_small_rendition_on_the_image_host(self):
         t = task("a", TaskStatus.DOWNLOADING, file_id="f1", file_url="https://files.iwara.tv/file/f1?x", thumbnail_index=3)
         self.assertEqual(task_cover_url(t), "https://i.iwara.tv/image/thumbnail/f1/thumbnail-03.jpg")
@@ -129,6 +142,28 @@ class DownloadServiceTests(unittest.TestCase):
         shell = SimpleNamespace(page=None, state=SimpleNamespace(destination="downloads"))
         self.service = DownloadService(shell, manager=self.manager)
         self.service._notice = lambda kind, title, content="", **_k: self.notices.append((kind, title))
+
+    def test_remote_download_label_and_page_rule_use_the_nas_even_when_local_rules_differ(self):
+        from app.i18n import pinned_language
+
+        remote = {"active": "server-default", "rules": [
+            {"id": "server-default", "payload": {"record_to_history": True}},
+            {"id": "server-only", "payload": {"record_to_history": False}},
+        ]}
+        self.service.manager = SimpleNamespace(remote=True, rules=lambda: remote)
+        self.service.shell.state.download_rules_revision = 0
+        with pinned_language("zh"), patch("app.ui.services.downloads.page_rule_choice", return_value="server-only"), \
+                patch("app.ui.services.downloads.page_rule_id", side_effect=AssertionError("read local rule")):
+            self.assertEqual(self.service.page_action("detail"), ("下载", ""))
+            asyncio.run(self.service.load_remote_rules())
+            self.assertEqual(self.service.shell.state.download_rules_revision, 1)
+            self.assertEqual(self.service.page_rule("detail"), "server-only")
+            self.assertEqual(self.service.page_action("detail")[0], "临时下载")
+            self.assertEqual(self.service.resolve_rule("does-not-exist"), "server-default")
+            self.service.manager = SimpleNamespace(remote=True, rules=Mock(side_effect=OSError))
+            asyncio.run(self.service.load_remote_rules())
+            self.assertFalse(self.service.remote_rules)
+            self.assertEqual(self.service.page_action("detail"), ("下载", ""))
 
     def test_task_controls_run_off_the_loop(self):
         import threading

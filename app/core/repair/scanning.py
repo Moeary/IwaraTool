@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from ...i18n import current_language, pin_language, pinned_language, tr
 from ..api.client import IwaraAPI
+from ..download.media import video_metadata
 from .candidate_index import RepairCandidateIndex
 from .matching import parse_manual_video_link, scan_video_files
 from .file_identification import RepairFileIdentificationMixin
@@ -135,7 +136,7 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
         if move_to_output and not output_root:
             output_root = os.path.dirname(current_path)
         item = self._repair_scan_item(current_path, record, output_root, move_to_output)
-        video_info, error = self._api_call("get_video_info", video_id)
+        video_info, error = video_metadata(video_id, self._api_call)
         resolved = self._fill_repair_item(
             item, current_path, video_id, "manual-id", video_info, error, record, None,
             filename_template=str(options.get("filename_template", "") or ""),
@@ -154,7 +155,7 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
             # Keep the cell empty so the same id can be entered again (after a
             # network fault or a new login); the detail names what was tried.
             resolved["video_id"] = ""
-            resolved["message"] = f"Iwara ID {video_id}: {resolved.get('message', '')}"
+            resolved["message"] = f"ID {video_id}: {resolved.get('message', '')}"
             if previous.get("status") == "ambiguous" and previous.get("choices"):
                 # A candidate that could not be fetched leaves the others to try.
                 resolved["status"] = "ambiguous"

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import importlib.util
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -119,6 +122,49 @@ class LibraryStoreTests(unittest.TestCase):
         self.assertNotIn("v0", store.state.selected)
         self.assertEqual(len(store.shown()), 5)
 
+    def test_source_filter_limits_counts_tags_selection_neighbours_and_csv(self):
+        store, manager, _ui = self.make()
+        manager.rows = [
+            {"video_id": "42", "title": "Sample", "author": "A"},
+            {"video_id": "AI", "title": "Sample", "author": "B", "source_url": "https://www.iwara.ai/video/AI"},
+            {"video_id": "hanime1-42", "title": "Sample", "author": "C", "watched_at": "yesterday"},
+            {"video_id": "hanime1-43", "title": "Sample", "author": "C"},
+        ]
+        manager.get_history_tags = lambda: {"42": ["Music"], "hanime1-42": ["MMD"], "hanime1-43": ["MMD"]}
+        with mock.patch("app.presentation.history.library.compute_record_state", return_value=("OK", "ok", "", True)):
+            asyncio.run(store.load())
+        self.assertEqual(store.site_counts, {"tv": 1, "ai": 1, "hanime1": 2})
+        self.assertEqual([k for k, text in store.source_choices()], ["", "tv", "ai", "hanime1"])
+        self.assertIn("Hanime1", store.card(store.by_id["hanime1-42"]).subtitle)
+        store.set_query("iwara.ai")
+        self.assertEqual([r["video_id"] for r in store.visible], ["AI"])
+        store.set_query("")
+        store.select_all()
+        store.focus("42")
+        store.toggle_tag("Music")
+        store.set_source_site("hanime1")
+        self.assertFalse(store.state.tags or store.state.selected or store.state.focused)
+        self.assertEqual(store.authors, [("C", 2)])
+        self.assertEqual(store.tag_list, [("MMD", 2)])
+        self.assertEqual(store.counts.unwatched, 1)
+        self.assertNotIn("Hanime1", store.card(store.by_id["hanime1-42"]).subtitle)
+        store.select_all()
+        self.assertEqual(store.state.selected, {"hanime1-42", "hanime1-43"})
+        first, second = [row["video_id"] for row in store.visible]
+        self.assertEqual((store.neighbour(first, 1), store.neighbour(second, 1)), (second, ""))
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / "library.csv"
+            self.assertEqual(asyncio.run(store.export(str(output))), 2)
+            with output.open(encoding="utf-8-sig") as file:
+                rows = list(csv.DictReader(file))
+            self.assertEqual({(r["source_site"], r["native_id"], r["source_url"]) for r in rows},
+                             {("hanime1", key, "https://hanime1.me/watch?v=" + key) for key in ("42", "43")})
+        store.switch_manager(FakeManager())
+        self.assertFalse(store.state.loaded or store.by_id or store.state.selected or store.visible)
+        asyncio.run(store.load())
+        self.assertEqual(store.site_counts, {"tv": 5})
+        self.assertFalse(store.state.source_site)
+
 
 @unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
 class LibraryBrowsingTests(unittest.TestCase):
@@ -215,6 +261,28 @@ class LibraryBrowsingTests(unittest.TestCase):
                 await asyncio.sleep(0.1)
             self.assertIsNone(store._reload_handle)
             self.assertEqual(store.by_id["v1"]["title"], "again")
+
+        asyncio.run(run())
+
+    def test_switching_backend_with_the_library_open_loads_new_records_without_another_visit(self):
+        async def run():
+            store, _manager, _ui = self.make()
+            store.set_active(True)
+            await store.load()
+            store.select_all()
+            store.request_reload()
+            delayed = store._reload_handle
+            nas = FakeManager()
+            nas.rows = [{"video_id": "hanime1-42", "title": "NAS only"}]
+            tasks = []
+            store.shell.page.run_task = lambda fn: tasks.append(asyncio.create_task(fn()))
+            store.switch_manager(nas)
+            self.assertTrue(delayed.cancelled())
+            self.assertFalse(store.by_id or store.state.selected or store.visible)
+            self.assertEqual(len(tasks), 1)
+            await tasks[0]
+            self.assertEqual(set(store.by_id), {"hanime1-42"})
+            self.assertEqual(store.site_counts, {"hanime1": 1})
 
         asyncio.run(run())
 

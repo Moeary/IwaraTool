@@ -200,6 +200,105 @@ class LibraryImportTests(unittest.TestCase):
         self.assertEqual(seen, [(50, 120), (100, 120), (120, 120)])
         self.assertEqual(client.call.call_args_list[0].args[0], "import_library")
 
+    def test_older_nas_receives_only_iwara_rows_without_private_paths(self):
+        from app.core.remote import library_import
+
+        self.enterContext(mock.patch("app.core.hanime1.enabled", return_value=True))
+        client = mock.Mock()
+        client.info.return_value = {"downloads": True}
+        client.call.return_value = {"added": 1}
+        rows = [{"video_id": "42", "file_path": "/devices/A/clip.mp4", "thumbnail_path": "/devices/A/clip.jpg"},
+                {"video_id": "hanime1-42", "title": "private", "file_path": "/devices/B/clip.mp4"},
+                {"video_id": "45", "source_site": "hanime1", "source_url": "https://hanime1.me/watch?v=46"}]
+        counts = library_import.send(mock.Mock(client=client), rows)
+        self.assertEqual((counts["added"], counts["unsupported"], counts["conflicts"]), (1, 1, 1))
+        client.call.assert_called_once()
+        sent, = client.call.call_args.args[1]
+        self.assertEqual((sent["file_path"], sent["video_id"], sent["source_site"]), ("clip.mp4", "42", "tv"))
+        self.assertNotIn("/devices/", str(sent))
+        self.assertEqual(rows[0]["file_path"], "/devices/A/clip.mp4")
+
+    def test_optional_sites_need_an_explicit_list_with_exact_names(self):
+        from app.core.remote import library_import
+
+        remote = mock.Mock()
+        wanted = {"tv", "ai", "hanime1", "unknown"}
+        with mock.patch("app.core.hanime1.enabled", return_value=True):
+            for info in ({}, {"library_sources": "hanime1"}, {"library_sources": {"hanime1": False}},
+                         {"library_sources": ["other-hanime1"]}):
+                remote.client.info.return_value = info
+                self.assertEqual(library_import.supported_sites(remote, wanted), {"tv", "ai"})
+            remote.client.info.return_value = {"library_sources": ["tv", "ai", "hanime1", "unknown"]}
+            self.assertEqual(library_import.supported_sites(remote, wanted), {"tv", "ai", "hanime1"})
+        remote.client.info.reset_mock()
+        self.assertEqual(library_import.supported_sites(remote, ["tv", "ai"]), {"tv", "ai"})
+        remote.client.info.assert_not_called()
+
+    def test_a_disabled_client_never_sends_hanime_metadata_to_a_capable_nas(self):
+        from app.core.remote import library_import
+
+        remote = mock.Mock()
+        remote.client.info.return_value = {"library_sources": ["tv", "ai", "hanime1"]}
+        with mock.patch("app.core.hanime1.enabled", return_value=False):
+            counts = library_import.send(remote, [{"video_id": "hanime1-42", "title": "Private title"}])
+        self.assertEqual(counts["unsupported"], 1)
+        remote.client.call.assert_not_called()
+        remote.client.info.assert_not_called()
+
+    def test_renamed_video_requires_a_matching_named_sidecar_and_rejects_contradictions(self):
+        from app.config import AppConfig
+        from app.core.remote import library_import
+
+        def sidecar(name, value):
+            with open(os.path.join(self.root, name + ".nfo"), "w", encoding="utf-8") as f:
+                f.write(f'<movie><uniqueid type="hanime1">{value}</uniqueid></movie>')
+
+        renamed = self.file("renamed.mp4")
+        sidecar("movie", 42)
+        row = {"video_id": "hanime1-42", "file_path": "renamed.mp4"}
+        with mock.patch.object(AppConfig, "download_dir", self.root), \
+                mock.patch("app.core.hanime1.enabled", return_value=True):
+            self.assertEqual(library_import.merge(self.manager, [row])["conflicts"], 1)
+            sidecar("renamed", 42)
+            other = {"video_id": "42", "file_path": "renamed.mp4"}
+            self.assertEqual(library_import.merge(self.manager, [other])["conflicts"], 1)
+            self.assertEqual(library_import.merge(self.manager, [row])["added"], 1)
+            self.assertEqual(self.history.get_record("hanime1-42")["file_path"], renamed)
+            self.index["hanime1-43"] = self.file("name_hanime1-43.mp4")
+            sidecar("name_hanime1-43", 44)
+            self.assertEqual(library_import.merge(self.manager, [{"video_id": "hanime1-43"}])["conflicts"], 1)
+
+    def test_filename_site_and_existing_path_claims_are_checked_before_import(self):
+        from app.config import AppConfig
+        from app.core.remote import library_import
+
+        self.file("plain.mp4")
+        self.file("hanime1-43.mp4")
+        self.file("hanime1-44_hanime1-45.mp4")
+        claimed = self.file("already used.mp4")
+        self.history.upsert_downloaded({"video_id": "other", "file_path": claimed})
+        rows = [{"video_id": "42", "source_site": "hanime1", "file_path": "plain.mp4"},
+                {"video_id": "43", "source_site": "tv", "file_path": "hanime1-43.mp4"},
+                {"video_id": "44", "file_path": "hanime1-44_hanime1-45.mp4"},
+                {"video_id": "45", "file_path": "already used.mp4"},
+                {"video_id": "hanime1-46", "native_id": "42"},
+                {"video_id": "other", "source_site": "ai", "watched_at": "later"}]
+        with mock.patch.object(AppConfig, "download_dir", self.root), \
+                mock.patch("app.core.hanime1.enabled", return_value=True):
+            result = library_import.merge(self.manager, rows)
+            self.assertEqual((result["added"], result["conflicts"]), (0, len(rows)))
+            self.assertFalse(self.history.get_record("other")["watched_at"])
+            self.file("author", "clip_HANIME1-42.mp4")
+            self.index["hanime1-42"] = ""
+            duplicate = {"video_id": "42", "source_site": "hanime1", "file_path": "clip_HANIME1-42.mp4"}
+            self.assertEqual(library_import.merge(self.manager, [duplicate])["conflicts"], 1)
+            self.index.clear()
+            result = library_import.merge(self.manager, [duplicate, duplicate])
+            self.assertEqual(result, {"added": 1, "already": 1, "missing": 0})
+            imported = self.history.get_record("hanime1-42")
+            self.assertEqual((imported["native_id"], imported["source_url"]), ("42", "https://hanime1.me/watch?v=42"))
+            self.assertIsNone(self.history.get_record("42"))
+
 
 
 class NasDownloadStateTests(unittest.TestCase):

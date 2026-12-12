@@ -18,7 +18,7 @@ import sys
 import time
 
 from ...presentation import click_actions
-from ...presentation.media.cards import KIND_AUTHOR, KIND_IMAGE, KIND_PLAYLIST, CardView
+from ...presentation.media.cards import KIND_AUTHOR, KIND_IMAGE, KIND_PLAYLIST, KIND_VIDEO, CardView
 from .. import layout
 from ..icons import AppIcon, StateIcon
 from ..theme import palette_for, text_style
@@ -76,6 +76,7 @@ def VideoCard(
     palette = palette_for(page)
     overlays: list[ft.Control] = [
         Cover(card.cover_kind, card.cover_key, card.cover_url, width, card.cover_local,
+              progress_id=card.history_id if card.kind == KIND_VIDEO else "",
               round=card.round_cover, icon=_cover_icon(card.kind), radius=Radius.CARD),
     ]
     if card.duration:

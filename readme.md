@@ -26,7 +26,9 @@
 
 [简体中文](./docs/readme/readme_zh.md) | [日本語](./docs/readme/readme_ja.md)
 
-Say goodbye to tedious command-line tools! An Iwara batch downloader with a modern interface for Windows, macOS, Linux and Android, which also runs on a NAS with Docker for use in a browser, so anyone can download all of a creator's videos with one click.
+IwaraTool is a video player and batch downloader for **Iwara** and **Hanime1** (optional, 18+). Watch public videos without signing in, save a search, or send downloads to a NAS. It runs on Windows, macOS, Linux and Android, with a Docker server for browser access.
+
+**[New in v1.5.0](./docs/releases/v1.5.0.md)** · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
 
 ## Preview
 
@@ -36,11 +38,12 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 
 ## What you can do
 
-- **Download in bulk**: paste creator, playlist, search or video links on the Downloads page and download everything in one go. Unfinished tasks pick up again the next time you open the app, and large files download over several connections and resume part by part.
-- **Search and browse**: search Iwara and Oreno3D, get tag suggestions in Chinese, English and Japanese, and build a Home page of your own rows (your subscriptions, hot lists, any tag or keyword). Videos you already have are marked. The search bar keeps the source, history, page jump and videos per row in one line and slides away while you scroll; back from a video, the results are where you left them.
-- **Watch before you download**: click a cover to open its page with the built-in player, likes, the author, tags, related posts and comments. The player switches quality while playing (Source when signed in, otherwise 540p), resumes where you stopped, remembers your speed, skips back and forward and saves screenshots. Leave the page while it plays and the video goes on in a corner window; it can also keep playing while the window is minimized.
-- **iwara.tv and iwara.ai**: switch the site you browse with Ctrl+Shift+S; both share one account, and pasted links and subscriptions always use their own site.
-- **Follow creators**: subscribe to authors and playlists, see new videos at a glance, and download only what's new.
+- **Switch sites** from the sidebar or phone menu. The app starts on iwara.tv. It shares one account across iwara.tv and iwara.ai. Choose **Site → Hanime1 · 18+** to enable the experimental site. Switching back restores your Iwara content filter.
+- **Browse as a guest** and bookmark videos on your device. Find them in **Subscriptions → Local saves**. On Hanime1 you can also follow creators locally. On Iwara, sign in to see **Subscriptions → Liked videos**.
+- **Customize Home** with subscriptions and popular videos. Add tags or keywords on Iwara, or choose new uploads, releases and rankings on Hanime1. Search Iwara or Oreno3D with multilingual tag suggestions, or combine categories and tags on Hanime1.
+- **Reuse a search** with the starred magnifier, `Ctrl+K` or `⌘K`. Give a combination of filters a name and run it again with a different keyword. Each site has its own saved searches and history.
+- **Watch and resume** in the built-in player. Covers show progress. Change quality or speed, take screenshots and keep watching in the mini player as you browse. On Iwara, sign in for source quality when available.
+- **Download in bulk** by selecting videos or pasting [supported links](./docs/guide/reference_en.md) into Downloads. Iwara supports author and playlist subscriptions. You can download just the new items. Interrupted downloads resume, and the library can filter local or NAS records by site.
 - **A library that plays**: every downloaded video in a table, list or cover view with filters, NFO tags, previous / next and autoplay; deletions can be undone. Videos saved in a low quality can be downloaded again in a better one, replacing the old file only when a better quality arrives, and a Temporary files page keeps the copies downloaded just for watching.
 - **Download only what you want**: rules filter by likes, views, date, tags and title keywords, and each page can remember its own rule.
 - **Name files your way**: pick a naming preset or edit the template, insert fields from a menu and see the resulting file name live.
@@ -54,9 +57,9 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 ## Quick Start
 
 1. Download the latest version from [Releases](https://github.com/Moeary/IwaraTool/releases) and run it. (Which file to pick, the macOS first-launch prompt and proxy setup: see [Installation and First Steps](./docs/guide/install_en.md).)
-2. Sign in from the account entry at the foot of the sidebar if you want private videos or the authors you follow.
-3. Paste a link on `Downloads` and click Download; a sheet shows what will be queued and with which rule.
-4. Use `Subscriptions` to follow authors or playlists and download what's new; downloaded videos appear in `Library`.
+2. Start on Iwara or choose **Site → Hanime1 · 18+**. On a phone, open the menu at the top left. Sign in only when you need account features.
+3. Open a cover to play a video. Use the bookmark to save it for later or choose **Download** for an offline copy.
+4. For a batch, select multiple videos or paste links into **Downloads**. Review the queue and download rules, then find completed videos in **Library**.
 
 More: [Installation](./docs/guide/install_en.md) · [Usage Guide](./docs/guide/usage_en.md) · [Reference (supported links, naming placeholders, build from source)](./docs/guide/reference_en.md) · [Local Data and Caches](./docs/guide/data_en.md) · [NAS and Web: Docker server, connecting apps, WebAssembly demo](./docs/guide/web_en.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
 

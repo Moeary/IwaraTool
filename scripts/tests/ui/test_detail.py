@@ -179,6 +179,85 @@ class DetailStoreTests(unittest.TestCase):
         shown.assert_called_once()
         self.assertEqual(self.manager.likes, [])
 
+    def test_liked_preview_is_preserved_until_detail_knows_and_unlike_updates_list(self):
+        from app.core.search.normalize import normalize_video
+
+        store = self.make()
+        model = store.model("video", "v1")
+        self.shell.likes = SimpleNamespace(key=("likes", model.site, "all", 0), changed=mock.Mock())
+        self.manager.info.pop("liked")
+        load = model._load_iwara
+
+        async def delayed_load():
+            self.assertTrue(model.state.liked and model.state.loading)
+            await model.toggle_like()
+            self.assertFalse(self.manager.likes)
+            await load()
+
+        with mock.patch.object(model, "_load_iwara", delayed_load):
+            asyncio.run(model.start(normalize_video(info(liked=True))))
+        self.assertTrue(model.state.liked)
+        asyncio.run(model.toggle_like())
+        self.assertFalse(model.state.liked)
+        self.shell.likes.changed.assert_called_once_with("v1", removed=True)
+        self.assertEqual(model.state.video.likes, 9)
+        model.discard()
+        asyncio.run(model.toggle_like())
+        self.assertEqual(self.manager.likes, [("video", "v1", False)])
+
+    def test_tag_search_opens_results_and_back_returns_to_the_actual_caller(self):
+        from app.ui import routes
+        from app.ui.navigation import ShellNavigator
+        from app.ui.pages.detail.page import _find
+
+        nav = ShellNavigator(lambda *_: None)
+        nav.switch(routes.SEARCH)
+        nav.open("/detail/video/old")
+        nav.switch(routes.HOME)
+        nav.open("/detail/video/current")
+        owner = SimpleNamespace(search=mock.Mock(), open=nav.open)
+        _find(owner, "iwara", "dance", "tags")
+        owner.search.search_for.assert_called_once_with("iwara", "dance", "tags")
+        self.assertEqual(nav.path, "/search")
+        self.assertTrue(nav.back())
+        self.assertEqual(nav.path, "/detail/video/current")
+
+    def test_creator_insert_and_playback_keep_the_link_controls_identifiable(self):
+        from app.ui import layout
+        from app.ui.icons import AppIcon
+        from app.ui.pages.detail import page
+
+        model = self.make().model("video", "v1")
+        shell = self.shell
+        shell.state.layout = layout.LayoutState(1440, 900, "macos")
+        shell.state.language = "en"
+        shell.search = SimpleNamespace(hanime_available=lambda: True)
+        shell.caps = SimpleNamespace(downloads=True)
+
+        def toolbar(width=1060):
+            buttons = page._actions(shell, model, mock.Mock(), width=width).controls
+            self.assertTrue(all(button.key for button in buttons))
+            self.assertEqual(len(set(button.key for button in buttons)), len(buttons))
+            return {c.icon: c for c in buttons}
+
+        loading = toolbar()
+        self.assertNotIn(AppIcon.SEARCH, loading)
+        model._on_info(info(), "")
+        loaded = toolbar()
+        narrow = toolbar(width=505)
+        self.assertNotIn(AppIcon.LINK, narrow)
+        self.assertEqual([item.icon for item in narrow[AppIcon.MORE].items],
+                         [AppIcon.SEARCH, AppIcon.BROWSER, AppIcon.LINK])
+        with mock.patch.object(page, "_find") as search:
+            loaded[AppIcon.SEARCH].on_click(None)
+        search.assert_called_once_with(shell, "hanime1", "Ann", "videos")
+        model.state.playing = True
+        playing = toolbar()
+        self.assertNotIn(AppIcon.PLAY, playing)
+        for icon in (AppIcon.LINK, AppIcon.BROWSER, AppIcon.DOWNLOAD):
+            self.assertEqual(loading[icon].key, loaded[icon].key)
+            self.assertEqual(loaded[icon].key, playing[icon].key)
+
     def test_like_updates_count(self):
         store = self.make()
         model = store.model("video", "v1")

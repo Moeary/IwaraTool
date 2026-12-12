@@ -5,15 +5,17 @@ accepts which order live here, the widgets only show them.
 """
 from __future__ import annotations
 
-from ...core import site as sites
+from ...core import hanime1, providers, site as sites
 from ...core.search.query_params import playlist_reference, profile_reference
 from ...i18n import tr
 
-SOURCE_IWARA = "iwara"
-SOURCE_ORENO3D = "oreno3d"
+SOURCE_IWARA = providers.IWARA
+SOURCE_ORENO3D = providers.ORENO3D
 
 
 def source_label(source: str, *, short: bool = False) -> str:
+    if source == hanime1.SOURCE:
+        return "Hanime1" if short else "Hanime1 (18+)"
     if source == SOURCE_ORENO3D:
         return "Oreno3D" if short else tr("Oreno3D online search", "Oreno3D 在线搜索", "Oreno3Dオンライン検索")
     return "Iwara" if short else tr("Iwara live API", "Iwara 实时 API", "IwaraライブAPI")
@@ -42,6 +44,8 @@ def scope_items() -> list[tuple[str, str]]:
 
 def supported_scopes(source: str) -> set[str]:
     """Scopes the online source can answer."""
+    if source == hanime1.SOURCE:
+        return {"videos"}
     if source == SOURCE_ORENO3D:
         return {"videos", "tags"}
     return {"videos", "images", "authors", "tags", "playlists"}
@@ -56,6 +60,17 @@ def sort_choices(source: str, scope: str, keyword: str) -> list[tuple[str, str]]
     relevance = (tr("Relevance", "相关度", "関連度"), "relevance")
     views = (tr("Most viewed", "播放最多", "再生数順"), "views")
     likes = (tr("Most liked", "点赞最多", "いいね順"), "likes")
+    if source == hanime1.SOURCE:
+        return [
+            (tr("Latest uploads", "最新上传", "新規投稿"), "date"),
+            (tr("New releases", "最新发行", "新作"), "release"),
+            (tr("Today", "日榜", "デイリー"), "daily"),
+            (tr("This week", "周榜", "週間"), "weekly"),
+            (tr("This month", "月榜", "月間"), "monthly"), views,
+            (tr("Top rated", "好评比例", "高評価率"), "ratio"),
+            (tr("Longest", "时长最长", "再生時間順"), "duration"),
+            (tr("Watching now", "大家在看", "視聴中の動画"), "watching"),
+        ]
     if iwara and scope in {"images", "videos"} and keyword:
         return [newest, relevance, views, likes]  # native /search for videos and images
     if iwara and (
@@ -87,6 +102,10 @@ def keyword_placeholder(scope: str) -> str:
 def scope_hint(scope: str, source: str) -> str:
     """What the keyword box does for ``scope`` (a tooltip or a line under it)."""
 
+    if source == hanime1.SOURCE:
+        return tr("Enter a keyword, creator or Hanime1 video or search link. Leave blank to browse.",
+                  "输入关键词、作者，或粘贴 Hanime1 视频、搜索页链接。留空可直接浏览。",
+                  "キーワード、作者名、Hanime1 の動画・検索リンクで検索します。空欄で一覧を表示します。")
     if scope == "authors":
         return tr(
             "Searches Iwara users by name. Use @username or a profile URL to open one exact account.",
@@ -165,6 +184,8 @@ def keyword_route(keyword: str, scope: str, source: str, *, pinned: bool, auto_r
     from ...config import app_config
     from .keyword_language import is_chinese_keyword
 
+    if source == hanime1.SOURCE:
+        return None, False
     if pinned or not oreno3d_available() or scope != "videos":
         return None, auto_routed
     chinese = bool(app_config.search_chinese_via_oreno3d) and is_chinese_keyword(keyword)
@@ -172,6 +193,8 @@ def keyword_route(keyword: str, scope: str, source: str, *, pinned: bool, auto_r
         return SOURCE_ORENO3D, True
     if not chinese and auto_routed:
         default = str(app_config.search_default_source or SOURCE_ORENO3D)
+        if default == hanime1.SOURCE:
+            default = SOURCE_IWARA  # the automatic switch only ever started at Iwara
         return (default if default != source else None), False
     return None, auto_routed
 

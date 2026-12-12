@@ -9,18 +9,21 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 import flet as ft
 
 from ...config import app_config
+from ...core.media_identity import SOURCE_SITES, record_site, site_label
 from ...core.nfo import NfoInfo
 from ...logging_setup import get_logger
 from ...presentation.history import library as lib
 from ...presentation.history import snapshot
 from ...presentation.media.cards import CardView
 from ..services.images import SUBSCRIPTION
+from .library_actions import LibraryActions
 from .temporary import TemporaryCopies
 
 logger = get_logger(__name__)
@@ -28,7 +31,6 @@ logger = get_logger(__name__)
 PAGE_ROWS = 200  # rows built at a time; scrolling near the end adds the next batch
 RELOAD_DELAY = 1.0  # seconds a history change waits, so a burst of changes is read once
 RELOAD_DELAY_MAX = 30.0  # a slow disk waits as long as its last read took, up to this
-UNDO_SECONDS = 6.0
 _VIEW_KEY = "history_view_mode_v1"  # same keys as the old page (separate data folders)
 _SCOPE_KEY = "history_scope_v1"
 _AUTHOR_SORT_KEY = "history_author_sort_v1"
@@ -51,6 +53,7 @@ class LibraryState:
     query: str = ""
     search_field: int = 0
     state_filter: int = lib.STATE_ALL
+    source_site: str = ""  # independent of both the browsing site and the local / NAS backend
     scope: str = lib.SCOPE_ALL
     author: str = ""
     author_sort: str = lib.AUTHOR_SORT_COUNT
@@ -69,7 +72,7 @@ class LibraryState:
     sheet: str = ""  # the filter sheet: "" closed, "all" (phones: every filter) or "tags"
 
 
-class LibraryStore:
+class LibraryStore(LibraryActions):
     def __init__(self, shell, manager: Any):
         self.shell = shell
         self.manager = manager
@@ -81,12 +84,15 @@ class LibraryStore:
             autoplay=app_config.get_ui_flag(_AUTOPLAY_KEY, True),
         )
         self.records: list[dict[str, Any]] = []
+        self.source_records: list[dict[str, Any]] = []
+        self.site_counts: Counter[str] = Counter()
+        self.show_site = False
         self.by_id: dict[str, dict[str, Any]] = {}
         self.states: dict[str, tuple[str, str, str, bool]] = {}
         self.visible: list[dict[str, Any]] = []
         self.counts = lib.LibraryCounts()
         self.authors: list[tuple[str, int]] = []
-        self.tags: dict[str, tuple[str, ...]] = {}  # per record: NFO tags, then the saved Iwara ones
+        self.tags: dict[str, tuple[str, ...]] = {}  # NFO tags followed by the original site's tags
         self.nfo: dict[str, NfoInfo] = {}
         self.tag_list: list[tuple[str, int]] = []
         self._cards: dict[str, CardView] = {}
@@ -230,23 +236,53 @@ class LibraryStore:
         self.tags, self.nfo = tags, infos
         self._cards = {video_id: card for video_id, card in self._cards.items()
                        if video_id in self.by_id and old.get(video_id) is self.by_id[video_id]}
-        self._rebuild_authors()
-        self._rebuild_tags()
+        self._rebuild_sources()
         state.loading = False
         state.loaded = True
         if state.focused and state.focused not in self.by_id:
             state.focused = ""
         self.apply(keep_limit=True)  # a re-read keeps the rows already scrolled into view
 
+    def _rebuild_sources(self) -> None:
+        self.site_counts = Counter(record_site(record) for record in self.records)
+        chosen = self.state.source_site
+        show_site = not chosen and any(site != "tv" for site in self.site_counts)
+        if self.show_site != show_site:
+            self._cards.clear()
+            self.show_site = show_site
+        self.source_records = ([r for r in self.records if record_site(r) == chosen] if chosen else self.records)
+        self._rebuild_authors()
+        self._rebuild_tags()
+
+    def source_choices(self) -> list[tuple[str, str]]:
+        from ...i18n import tr
+
+        choices = [("", tr("All sites", "全部站点", "すべてのサイト"))]
+        return choices + [(key, f"{site_label(key)} · {self.site_counts[key]}") for key in SOURCE_SITES
+                          if self.site_counts[key] or self.state.source_site == key]
+
+    def set_source_site(self, site: str) -> None:
+        if site == self.state.source_site or (site and site not in SOURCE_SITES):
+            return
+        self.state.source_site = site
+        self.clear_selection()
+        self.state.focused = self.state.playing = self.state.viewer = ""
+        self.state.author = ""
+        self.state.tags = frozenset()
+        self._play_order = []
+        self._rebuild_sources()
+        self.apply()
+
     def _rebuild_authors(self) -> None:
         from ...i18n import current_language
 
-        self.authors = lib.sort_authors(lib.author_counts(self.records), self.state.author_sort, language=current_language())
+        self.authors = lib.sort_authors(lib.author_counts(self.source_records), self.state.author_sort,
+                                        language=current_language())
         if self.state.author and self.state.author not in dict(self.authors):
             self.state.author = ""
 
     def _rebuild_tags(self) -> None:
-        self.tag_list = lib.tag_counts(self.records, self.tags_of)
+        self.tag_list = lib.tag_counts(self.source_records, self.tags_of)
         known = {tag.casefold() for tag, _count in self.tag_list}
         if any(tag.casefold() not in known for tag in self.state.tags):
             self.state.tags = frozenset(tag for tag in self.state.tags if tag.casefold() in known)
@@ -257,7 +293,7 @@ class LibraryStore:
     def apply(self, *, keep_limit: bool = False) -> None:
         state = self.state
         visible, self.counts = lib.filter_records(
-            self.records, state_of=self.state_of, query=state.query, field=state.search_field,
+            self.source_records, state_of=self.state_of, query=state.query, field=state.search_field,
             state_filter=state.state_filter, scope=state.scope, author=state.author,
             tags=state.tags, tags_of=self.tags_of,
         )
@@ -280,14 +316,18 @@ class LibraryStore:
         if card is None:
             # Records rarely keep a cover URL: as in Classic, the subscription cover cache
             # looks the work up by id, and its copy is reused next time.
-            card = self._cards[video_id] = replace(lib.record_card(record), cover_kind=SUBSCRIPTION, cover_key=video_id)
+            original = lib.record_card(record)
+            author = original.subtitle
+            if self.show_site:
+                author = f"{site_label(record_site(record))} · {author}"
+            card = self._cards[video_id] = replace(original, cover_kind=SUBSCRIPTION, cover_key=video_id, subtitle=author)
         return card
 
     @property
     def filtered(self) -> bool:
         state = self.state
         return (bool(state.query.strip()) or state.state_filter != lib.STATE_ALL or state.scope != lib.SCOPE_ALL
-                or bool(state.tags))
+                or bool(state.tags) or bool(state.source_site))
 
     # ── filters ──────────────────────────────────────────────────────────────
 
@@ -405,124 +445,28 @@ class LibraryStore:
     def view_cover(self, video_id: str) -> None:
         self.state.viewer = video_id
 
-    # ── managing records ─────────────────────────────────────────────────────
-
-    async def edit_details(self, video_id: str, fields: dict[str, str]) -> bool:
-        return bool(await asyncio.to_thread(self.manager.update_history_details, video_id, fields))
-
-    async def relocate(self, video_id: str, path: str) -> tuple[bool, str]:
-        ok, message = await asyncio.to_thread(self.manager.relocate_history_file, video_id, path)
-        return bool(ok), str(message or "")
-
-    async def set_watched(self, video_ids: list[str], watched: bool) -> int:
-        return int(await asyncio.to_thread(self.manager.set_videos_watched, list(video_ids), watched) or 0)
-
-    # ── removing (undoable) ──────────────────────────────────────────────────
-
-    def remove(self, video_ids: list[str]) -> None:
-        from ..services.notify import notice
-
-        ids = [i for i in dict.fromkeys(video_ids) if i in self.by_id]
-        if not ids:
-            return
-        self.flush()  # an earlier removal is final once a new one starts
-        self._pending_manager = self.manager  # deleted from this library even if the backend changes meanwhile
-        for video_id in ids:
-            self._pending[video_id] = self.by_id.pop(video_id)
-        self.records = [r for r in self.records if str(r.get("video_id", "") or "") not in self._pending]
-        if self.state.focused in self._pending:
-            self.state.focused = ""
-        self._rebuild_authors()
-        self.apply()
-        title, content = lib.removed_notice(len(ids))
-        notice(self.shell.page, "success", title, content, action=lib.undo_text(), on_action=self.undo,
-               duration_ms=int(UNDO_SECONDS * 1000))
-        self._pending_handle = asyncio.get_running_loop().call_later(UNDO_SECONDS + 0.5, self._commit_later)
-
-    def undo(self) -> None:
-        if self._pending_handle is not None:
-            self._pending_handle.cancel()
-            self._pending_handle = None
-        restored, self._pending = self._pending, {}
-        made_in, self._pending_manager = self._pending_manager, None
-        if not restored or (made_in is not None and made_in is not self.manager):
-            return  # removed from the library shown before a switch: nothing was deleted, nothing to show
-        self.records.extend(restored.values())
-        self.by_id.update(restored)
-        self._rebuild_authors()
-        self.apply()
-
-    def _take_pending(self) -> tuple[list[str], Any]:
-        if self._pending_handle is not None:
-            self._pending_handle.cancel()
-            self._pending_handle = None
-        ids, self._pending = list(self._pending), {}
-        manager, self._pending_manager = self._pending_manager or self.manager, None
-        return ids, manager
-
-    def _commit_later(self) -> None:
-        self._pending_handle = None
-        ids, manager = self._take_pending()
-        if ids:
-            self.shell.page.run_task(asyncio.to_thread, manager.remove_history_records, ids)
-
-    def flush(self) -> None:
-        """Delete what is waiting for undo now (a new removal, or the window closing)."""
-        ids, manager = self._take_pending()
-        if ids:
-            try:
-                manager.remove_history_records(ids)
-            except Exception:
-                logger.exception("Removing history records failed")
-
-    async def commit_pending(self, timeout: float | None = None) -> bool:
-        """Delete what waits for Undo now, off the loop (before leaving a NAS, whose token then stops
-        working); False when it failed or did not finish within ``timeout`` seconds."""
-        if self._pending_manager is not None and self._pending_manager is not self.manager:
-            return True  # made in another library: its own Undo timer still runs
-        ids, manager = self._take_pending()
-        if not ids:
-            return True
-        try:
-            await asyncio.wait_for(asyncio.to_thread(manager.remove_history_records, ids), timeout)
-        except Exception:
-            logger.warning("Removing %d history records did not finish", len(ids), exc_info=True)
-            return False
-        return True
-
     def switch_manager(self, manager: Any) -> None:
         """Downloads moved to or from a NAS: this store reads the new library.  Removals still waiting
         for Undo keep their timer and go to the library they were made in (``_pending_manager``)."""
+        if manager is self.manager:
+            return
         self._generation += 1  # a read of the old library still running is dropped when it returns
+        if self._reload_handle is not None:
+            self._reload_handle.cancel()
+            self._reload_handle = None
         if self._load_future is not None:
             self._load_again = True  # ...and the running load reads the new one right after
         self.manager = manager
         self.temporary.manager = manager
+        # A slow NAS read must never leave the previous device's rows or selections actionable.
+        self.records, self.by_id, self.states, self.tags, self.nfo = [], {}, {}, {}, {}
+        self._cards.clear()
+        self.state.loaded = False
+        self.state.source_site = ""
+        self.state.focused = self.state.playing = self.state.viewer = ""
+        self._play_order = []
+        self._rebuild_sources()
+        self.apply()
         self.stale = True
-
-    # ── other actions ────────────────────────────────────────────────────────
-
-    async def clean_moved(self, video_ids: list[str] | None = None) -> dict[str, Any]:
-        """Selected moved records, or (``None``) every moved record via the download-folder sync."""
-        self.state.busy = True
-        try:
-            if video_ids is None:
-                result = await asyncio.to_thread(self.manager.sync_history_with_download_folder)
-            else:
-                result = {"removed": await asyncio.to_thread(self.manager.remove_history_records, video_ids)}
-        finally:
-            self.state.busy = False
-        self.clear_selection()
-        await self.load()
-        return result or {}
-
-    async def rename(self, video_id: str, new_name: str) -> tuple[bool, str]:
-        ok, message = await asyncio.to_thread(self.manager.rename_history_file, video_id, new_name)
-        if ok:
-            await self.load()
-        return bool(ok), str(message or "")
-
-    async def export(self, path: str) -> int:
-        records = list(self.visible)
-        await asyncio.to_thread(lib.write_history_csv, path, records)
-        return len(records)
+        if self.active:
+            self._refresh()

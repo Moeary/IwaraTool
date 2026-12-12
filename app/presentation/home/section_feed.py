@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any
 
 from ...config import app_config
 from ...core.home.cache import DEFAULT_CACHE_MINUTES, HOME_CACHE_MINUTES_KEY, HomeFeedCache, cache_key, rows_signature
@@ -74,18 +73,13 @@ class ResultOutcome:
     error: str = ""
 
 
-class SectionFeed:
-    def __init__(self, section: FeedSection, cache: HomeFeedCache):
+class RowPreferences:
+    """Tab and fold preferences shared by Home, regardless of how a row loads its cards."""
+
+    def __init__(self, section: FeedSection):
         self.section = section
-        self.cache = cache
-        self.rating = RATING_ALL
-        self.token = 0
-        self.fetch_key = ""
+        self.saved_at = 0.0
         self.shown_key = ""
-        self.shown_signature: tuple[str, ...] | None = None
-        self.saved_at = 0.0  # epoch seconds of the data on screen
-        self.last_attempt = 0.0  # monotonic, throttles failed background checks
-        self.pending: FeedResult | None = None
         saved = str(app_config.get_ui_value(self._tab_key, "") or "")
         self.tab_id = section.tab(saved).id
         self.collapsed = str(app_config.get_ui_value(self._collapsed_key, "0")) in {"1", "true", "True"}
@@ -116,6 +110,27 @@ class SectionFeed:
     def set_collapsed(self, collapsed: bool) -> None:
         self.collapsed = bool(collapsed)
         app_config.set_ui_value(self._collapsed_key, "1" if self.collapsed else "0")
+
+    def age_text(self) -> str:
+        if not self.saved_at:
+            return ""
+        text = format_age(time.time() - self.saved_at)
+        return tr(f"Updated {text}", f"更新于{text}", f"{text}に更新")
+
+    def more_text(self) -> str:
+        return tr("More in Search ›", "在搜索页查看更多 ›", "検索ページで見る ›") if self.tab.opens_in_search else tr("More ›", "查看更多 ›", "もっと見る ›")
+
+
+class SectionFeed(RowPreferences):
+    def __init__(self, section: FeedSection, cache: HomeFeedCache):
+        super().__init__(section)
+        self.cache = cache
+        self.rating = RATING_ALL
+        self.token = 0
+        self.fetch_key = ""
+        self.shown_signature: tuple[str, ...] | None = None
+        self.last_attempt = 0.0  # monotonic, throttles failed background checks
+        self.pending: FeedResult | None = None
 
     def set_rating(self, rating: str) -> None:
         self.rating = normalize_rating(rating)
@@ -203,16 +218,6 @@ class SectionFeed:
         pending, self.pending = self.pending, None
         return pending.rows if pending is not None else None
 
-    # ── words ────────────────────────────────────────────────────────────────
-
-    def age_text(self) -> str:
-        if not self.saved_at:
-            return ""
-        text = format_age(time.time() - self.saved_at)
-        return tr(f"Updated {text}", f"更新于{text}", f"{text}に更新")
-
-    def more_text(self) -> str:
-        return tr("More in Search ›", "在搜索页查看更多 ›", "検索ページで見る ›") if self.tab.opens_in_search else tr("More ›", "查看更多 ›", "もっと見る ›")
 
 
 def login_prompt() -> str:

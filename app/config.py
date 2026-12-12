@@ -97,7 +97,11 @@ class AppConfig:
         "search_limit_count": 100,
         "search_history_limit": 20,
         "search_auto_search_enabled": True,
-        "search_default_source": "iwara",  # iwara / oreno3d
+        "search_default_source": "iwara",  # iwara / oreno3d / hanime1
+        "hanime1_enabled": False,
+        "hanime1_remembered": False,  # only the opt-in flag; the OS owns the session
+        "hanime1_download_quality": "Source",
+        "hanime1_preview_quality": "Source",
         "search_chinese_via_oreno3d": True,
         "media_click_action": "select",  # select / detail / play / none
         "media_double_click_action": "detail",
@@ -454,19 +458,24 @@ class AppConfig:
 
     search_auto_search_enabled = _Setting()
 
-    SEARCH_SOURCES = ("iwara", "oreno3d")
+    hanime1_enabled = _Setting()
+    hanime1_remembered = _Setting()
+    hanime1_download_quality = _Setting()
+    hanime1_preview_quality = _Setting()
 
     @property
     def search_default_source(self) -> str:
         """The search engine the Search page starts on."""
 
-        value = str(self._get("search_default_source") or "").strip().casefold()
-        return value if value in self.SEARCH_SOURCES else "iwara"
+        from .core.providers import normalize_search_source
+
+        return normalize_search_source(self._get("search_default_source"))
 
     @search_default_source.setter
     def search_default_source(self, v: str):
-        value = str(v or "").strip().casefold()
-        self._set("search_default_source", value if value in self.SEARCH_SOURCES else "iwara")
+        from .core.providers import normalize_search_source
+
+        self._set("search_default_source", normalize_search_source(v))
 
     # Video keyword searches written in Chinese go to Oreno3D, whose index
     # carries Chinese titles and tags; Iwara's own search rarely matches them.

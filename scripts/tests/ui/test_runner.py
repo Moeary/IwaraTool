@@ -2,14 +2,65 @@
 
 from __future__ import annotations
 
+import os
+import plistlib
 import re
 import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
 
-from app.ui import runner
+from app.ui import dev_client, runner
 from app.ui.runner import absolutize_path_variables, foreign_client_folder, prepare_environment
+
+
+class DevelopmentIdentityTests(unittest.TestCase):
+    def test_packaged_and_explicit_view_clients_keep_their_identity(self):
+        for env in ({"FLET_PLATFORM": "windows"}, {"FLET_VIEW_PATH": "/chosen"}):
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(dev_client.sys, "platform", "win32"):
+                dev_client.prepare()
+                self.assertEqual(dict(os.environ), env)
+
+    def test_windows_uses_project_icon_and_honours_explicit_app_id(self):
+        with mock.patch.dict(os.environ, {"FLET_APP_USER_MODEL_ID": "custom"}, clear=True), \
+                mock.patch.object(dev_client.sys, "platform", "win32"):
+            dev_client.prepare()
+            self.assertEqual(os.environ["FLET_APP_USER_MODEL_ID"], "custom")
+            icon = Path(os.environ["FLET_APP_RELAUNCH_ICON"])
+            self.assertEqual(icon.name, "icon.ico")
+            self.assertTrue(icon.is_file())
+
+    def test_macos_icon_is_cached_per_revision_without_editing_shared_flet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "Flet.app"
+            cache = Path(tmp) / "dev"
+            info = source / "Contents/Info.plist"
+            icon = Path(tmp) / "logo.png"
+            icon.write_bytes(b"first")
+            (source / "Contents/MacOS").mkdir(parents=True)
+            (source / "Contents/Resources").mkdir()
+            (source / "Contents/MacOS/flet").write_bytes(b"client")
+            original = dict(CFBundleIdentifier="flet", CFBundleIconName="AppIcon", CFBundleExecutable="flet")
+            info.write_bytes(plistlib.dumps(original))
+
+            def make_icon(src, dest, _work):
+                dest.write_bytes(src.read_bytes())
+
+            # Exercise copytree (a clone can be unavailable on another filesystem).
+            with mock.patch.object(dev_client.subprocess, "run", return_value=mock.Mock(returncode=1)), \
+                    mock.patch.object(dev_client, "_mac_icon", side_effect=make_icon) as compile_icon:
+                first = dev_client._mac_client(source, icon, cache)
+                self.assertEqual(first, dev_client._mac_client(source, icon, cache))
+                compile_icon.assert_called_once()
+                contents = next(first.glob("*.app")) / "Contents"
+                meta = plistlib.loads((contents / "Info.plist").read_bytes())
+                self.assertNotIn("CFBundleIconName", meta)
+                self.assertEqual(meta["CFBundleIdentifier"], "io.github.moeary.iwaratool.dev")
+                self.assertEqual((contents / "Resources" / meta["CFBundleIconFile"]).read_bytes(), b"first")
+                icon.write_bytes(b"second")
+                self.assertNotEqual(first, dev_client._mac_client(source, icon, cache))
+                self.assertEqual(plistlib.loads(info.read_bytes()), original)
+                self.assertFalse(list((source / "Contents/Resources").iterdir()))
 
 
 class ForeignClientTests(unittest.TestCase):

@@ -121,7 +121,10 @@ def empty_source_text() -> str:
     return tr("No videos yet — refresh this source.", "还没有视频，刷新一下订阅源吧。", "動画はまだありません。更新してください。")
 
 
-def no_sources_text() -> str:
+def no_sources_text(*, signed_in: bool = True) -> str:
+    if not signed_in:
+        return tr("Add an author or playlist to see new videos here.",
+                  "添加作者或播放列表，就能在这里查看更新。", "作者やプレイリストを追加すると、ここで新着を確認できます。")
     return tr(
         "No subscriptions yet. Add an author or playlist, or import the authors you follow.",
         "还没有订阅。添加作者或播放列表，或导入已关注的作者。",

@@ -31,6 +31,7 @@ PRIMARY = (HOME, SUBSCRIPTIONS, SEARCH, DOWNLOADS, LIBRARY)
 SECONDARY = (RULES, REPAIR, TOOLS, SETTINGS)
 DESKTOP_ONLY = frozenset({REPAIR, TOOLS})
 DESTINATIONS = PRIMARY + SECONDARY
+BROWSING = (HOME, SUBSCRIPTIONS, SEARCH)
 # One "Tools" entry on the desktop: rules first, repair second, then the upload tools (maintainer, 2026-11-26).
 TOOL_GROUP = (RULES, REPAIR, TOOLS)
 FOOT = (TOOLS, SETTINGS)  # the rail's foot on the desktop
@@ -63,6 +64,7 @@ _STARTUP = {
     "home": HOME,
     "subscriptions": SUBSCRIPTIONS,
     "search": SEARCH,
+    "categories": SEARCH,
     "download": DOWNLOADS,
     "downloads": DOWNLOADS,
     "history": LIBRARY,
@@ -141,6 +143,11 @@ def parse(path: str, *, fallback: str = HOME) -> Route:
     """``/library/123`` → ``Route("library", ("123",))``; unknown roots fall back."""
 
     parts = tuple(part for part in str(path or "").split("?", 1)[0].split("/") if part)
+    if parts[:1] == ("categories",):
+        return Route(SEARCH)
+    if parts[:2] == (HOME, "mine"):
+        tab = parts[2] if len(parts) > 2 else "saves"
+        return Route(SUBSCRIPTIONS, (tab,) if tab in ("saves", "playlists") else ())
     if not parts or parts[0] not in (*DESTINATIONS, DETAIL, AUTHOR):
         return Route(fallback)
     return Route(parts[0], parts[1:])

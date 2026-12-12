@@ -72,6 +72,28 @@ class ShellNavigator:
 
     # ── moves ────────────────────────────────────────────────────────────────
 
+    def reset_browsing(self) -> None:
+        """Keep shared pages, including the library record beneath a site-specific overlay."""
+        def overlay(path: str) -> bool:
+            return routes.parse(path).destination in (routes.DETAIL, routes.AUTHOR)
+
+        stacks = self.history.stacks()
+        for name, page in self.destinations.items():
+            if name in routes.BROWSING:
+                page.path = routes.route(name)
+                stacks.pop(page, None)
+                continue
+            steps = [s for s in stacks.get(page, ())
+                     if s.page.name not in routes.BROWSING and s.state and not overlay(s.state[0])]
+            if overlay(page.path):
+                if steps and steps[-1].page is page:
+                    page.nav_restore(steps.pop().state)
+                else:
+                    page.path = routes.route(name)
+            stacks[page] = steps
+        self.history.replace(stacks)
+        self._changed()
+
     def switch(self, name: str) -> None:
         """Rail / bottom bar / Ctrl+1…: show a destination as the user left it."""
 

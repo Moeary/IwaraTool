@@ -7,73 +7,53 @@ download queries) runs with ``asyncio.to_thread``.
 """
 from __future__ import annotations
 
-from collections.abc import Callable  # noqa: F401 - annotations
-
 import asyncio
-from dataclasses import replace
+from collections.abc import Callable  # noqa: F401 - annotations
 
 import flet as ft
 
 from ..config import app_config
-from ..core import account
+from ..core import account, hanime1, providers
 from ..core.download.manager import download_manager
-from ..core.remote import connection as nas
 from ..core.playback import video_player
+from ..core.remote import connection as nas
 from ..i18n import current_language, tr
 from ..logging_setup import get_logger
 from ..presentation import clipboard_links, preferences
+from ..presentation.downloads.task_statuses import badge_counts
 from ..presentation.media import card_size
 from ..presentation.updates import apk_for, release_offer
-from ..presentation.downloads.task_statuses import badge_counts
 from . import layout, routes
+from .browsing import BrowsingActions, startup_site
 from .navigation import ShellNavigator
-from .services.system_notices import SystemNotices
-from .platform.capabilities import MOBILE_PLATFORMS, Capabilities, capabilities, current_host, platform_override
+from .platform.capabilities import MOBILE_PLATFORMS, Capabilities, capabilities, current_host
 from .services.dialogs import confirm
 from .services.downloads import DownloadService
 from .services.events import EventBridge
 from .services.images import ImageService
-from .shortcuts import ShortcutMap, event_chord
+from .services.system_notices import SystemNotices
+from .shortcuts import ShortcutMap
 from .stores.app_state import AppState
+from .stores.bookmarks import BookmarkStores
+from .stores.collection import CollectionStore, HanimeFeeds
 from .stores.detail import DetailStore
+from .stores.hanime import HanimeSession
+from .stores.hanime_home import HanimeHomeStore
+from .stores.home import HomeStore
 from .stores.library import LibraryStore
+from .stores.playback_progress import PlaybackProgress
 from .stores.repair import RepairStore
 from .stores.rules import RulesStore
-from .stores.tools import ToolsStore
-from .stores.subscriptions import SubscriptionStore
-from .stores.home import HomeStore
 from .stores.search import SearchStore
+from .stores.subscriptions import SubscriptionStore
 from .stores.tasks import TaskStore
-from .theme import apply_theme
-from .tokens import Size
+from .stores.tools import ToolsStore
+from .window import WindowActions, platform_name
 
 logger = get_logger(__name__)
 
-RAIL_EXTENDED_KEY = "flet_rail_extended"
-RAIL_WIDTH_KEY = "flet_rail_width"
-RESIZE_SETTLE = 0.016  # one frame: dragging the window edge does not rebuild on every pixel
-FULLSCREEN_EXIT_SETTLE = 0.6  # leaving a fullscreen video: the turn back to portrait reports its size meanwhile
 
-_NAV_SHORTCUTS = {
-    "nav_home": routes.HOME,
-    "nav_subscriptions": routes.SUBSCRIPTIONS,
-    "nav_search": routes.SEARCH,
-    "nav_download": routes.DOWNLOADS,
-    "nav_history": routes.LIBRARY,
-    "nav_rules": routes.RULES,
-    "nav_repair": routes.REPAIR,
-    "nav_tools": routes.TOOLS,
-    "nav_settings": routes.SETTINGS,
-    "open_settings": routes.SETTINGS,
-}
-
-
-def platform_name(page: ft.Page) -> str:
-    """The page's platform, or the one ``--platform`` asks a desktop run to behave as."""
-    return platform_override() or str(page.platform.value if page.platform else "macos").lower()
-
-
-class Shell:
+class Shell(BrowsingActions, WindowActions):
     def __init__(self, page: ft.Page, *, start: str | None = None, theme_override: str = ""):
         self.page = page
         self.loop = asyncio.get_running_loop()
@@ -83,14 +63,16 @@ class Shell:
         first = start or routes.startup_destination(app_config.startup_page, desktop=desktop)
         if not routes.allowed(first, desktop=desktop):
             first = routes.HOME  # --route /repair on a phone
+        selected = startup_site()
         self.state = AppState(
             layout=self._layout(page.width or 1280, page.height or 800),
             destination=first,
             path=routes.route(first),
             language=current_language(),
             theme_mode=theme_override or preferences.normalize_theme_mode(app_config.theme_mode),
-            rating=preferences.current_rating(),
+            rating=selected.fixed_rating or preferences.current_rating(),
             site=preferences.current_site(),
+            provider=selected.provider,
             logged_in=account.is_logged_in(download_manager),
             cover_size=card_size.saved_card_width(),
             nas=nas.backend().url if nas.backend() else "",
@@ -111,8 +93,17 @@ class Shell:
         self.downloads = DownloadService(self, downloads_manager)
         self.tasks = TaskStore(downloads_manager)
         self.images = ImageService(download_manager)
-        self.search = SearchStore(self, download_manager)
+        persistent = self.caps.native and not page.web
+        self.search = SearchStore(self, download_manager, provider=selected.provider, persistent=persistent)
+        self.likes = CollectionStore(self, download_manager)
+        self.hanime_feeds = HanimeFeeds(self, download_manager)
+        local_path = app_config.history_db_path if persistent else None
+        self.bookmarks = BookmarkStores(self, download_manager, local_path)
+        self.progress = PlaybackProgress(persistent=persistent)
+        self.hanime_account = HanimeSession(self)
         self.home = HomeStore(self, download_manager)
+        self.hanime_home = HanimeHomeStore(self, download_manager)
+        self.homes = {providers.IWARA: self.home, hanime1.SOURCE: self.hanime_home}
         self.details = DetailStore(self, download_manager)
         self.subscriptions = SubscriptionStore(self, download_manager)
         self.library = LibraryStore(self, downloads_manager)
@@ -134,134 +125,6 @@ class Shell:
         self._pending_size: tuple[float, float] | None = None
         self._video_fullscreen = False  # the layout holds still meanwhile (see set_video_fullscreen)
         self._video_fullscreen_ended = float("-inf")
-
-    # ── layout ───────────────────────────────────────────────────────────────
-
-    def _layout(self, width: float, height: float) -> layout.LayoutState:
-        extended = app_config.get_ui_flag(RAIL_EXTENDED_KEY, True)
-        try:
-            dragged = float(app_config.get_ui_value(RAIL_WIDTH_KEY, 0) or 0)
-        except (TypeError, ValueError):
-            dragged = 0.0
-        padding = self.page.media.padding
-        insets = layout.Insets(padding.left, padding.top, padding.right, padding.bottom)
-        return layout.LayoutState(width, height, platform_name(self.page), safe_insets=insets,
-                                  rail_extended_preference=extended,
-                                  rail_width_preference=layout.clamp_rail_width(dragged) if dragged else 0)
-
-    def on_resize(self, event: ft.PageResizeEvent) -> None:
-        self._pending_size = (event.width, event.height)
-        self._schedule_layout()
-
-    def on_media_change(self, _event) -> None:
-        if self._pending_size is None:
-            current = self.state.layout
-            self._pending_size = (current.width, current.height)
-        self._schedule_layout()
-
-    def _schedule_layout(self) -> None:
-        if self._resize_handle is None:
-            self._resize_handle = self.loop.call_later(RESIZE_SETTLE, self._apply_size)
-
-    def _apply_size(self) -> None:
-        self._resize_handle = None
-        if self._pending_size is None or self._video_fullscreen:
-            return
-        width, height = self._pending_size
-        self._pending_size = None
-        current = self.state.layout
-        updated = self._layout(width, height)
-        if current != updated:
-            self.state.layout = updated
-            self._sync_notice_frame()
-
-    # ── the mini player (components/mini_player.py) ─────────────────────────
-
-    def start_mini(self, video_id: str, title: str, site: str) -> None:
-        """Keep a video playing in the corner after its page was left."""
-        if video_id:
-            self.state.mini = {"video_id": video_id, "title": title, "site": site}
-
-    def stop_mini(self, *, forget: bool = True) -> None:
-        mini = self.state.mini
-        if not mini:
-            return
-        if forget:
-            self.handoff_positions.pop(mini.get("video_id", ""), None)
-            self.handoff_quality.pop(mini.get("video_id", ""), None)
-        self.state.mini = {}
-
-    def expand_mini(self) -> None:
-        """Back to the mini player's video page, playing on from where it is."""
-        mini = self.state.mini
-        if not mini:
-            return
-        video_id = mini["video_id"]
-        self.stop_mini(forget=False)  # its last reported position waits in handoff_positions
-        self.details.model("video", video_id).state.playing = True
-        self.open(routes.route(routes.DETAIL, "video", video_id))
-
-    def set_video_fullscreen(self, on: bool) -> None:
-        """A video entered or left fullscreen.
-
-        Fullscreen turns a phone to landscape and hides the system bars; a new
-        layout for that size would rebuild the page under the player, which
-        drops the video out of fullscreen.  The size is applied on the way out.
-        """
-        if on == self._video_fullscreen:
-            return
-        self._video_fullscreen = on
-        if on:
-            if self._resize_handle is not None:
-                self._resize_handle.cancel()
-                self._resize_handle = None
-        else:
-            self._video_fullscreen_ended = self.loop.time()
-            if self._pending_size is not None:
-                # The size seen so far may still be the fullscreen one: give the turn
-                # back and the system bars time to report the size after the exit.
-                if self._resize_handle is not None:
-                    self._resize_handle.cancel()
-                self._resize_handle = self.loop.call_later(FULLSCREEN_EXIT_SETTLE, self._apply_size)
-        if self.caps.mobile:
-            self.page.run_task(self._allow_orientations, on)
-
-    async def _allow_orientations(self, landscape: bool) -> None:
-        orientations = [ft.DeviceOrientation.LANDSCAPE_LEFT, ft.DeviceOrientation.LANDSCAPE_RIGHT] if landscape else []
-        try:
-            await self.page.set_allowed_device_orientations(orientations)
-        except Exception:
-            logger.debug("Could not change the allowed orientations", exc_info=True)
-
-    def _sync_notice_frame(self) -> None:
-        from .services.notify import set_frame
-
-        state = self.state.layout
-        set_frame(self.page, width=state.width, bottom_inset=Size.NAV_BAR if state.nav_mode == layout.NAV_BAR else 0)
-
-    def drag_rail(self, dx: float) -> None:
-        """The rail's edge moved: wider shows the wide rail at that width, narrow the labelled rail."""
-        state = self.state.layout
-        reach = (self._rail_reach if self._rail_reach is not None else state.nav_width) + dx
-        self._rail_reach = reach
-        if reach < layout.RAIL_COLLAPSE_BELOW:
-            changed = replace(state, rail_extended_preference=False)
-        else:
-            changed = replace(state, rail_extended_preference=True, rail_width_preference=layout.clamp_rail_width(reach))
-        if changed != state:
-            self.state.layout = changed
-
-    def end_rail_drag(self) -> None:
-        self._rail_reach = None
-        state = self.state.layout
-        app_config.set_ui_value(RAIL_EXTENDED_KEY, state.rail_extended_preference)
-        if state.rail_width_preference:
-            app_config.set_ui_value(RAIL_WIDTH_KEY, int(state.rail_width_preference))
-
-    def toggle_rail(self) -> None:
-        extended = not self.state.layout.rail_extended_preference
-        app_config.set_ui_value(RAIL_EXTENDED_KEY, extended)
-        self.state.layout = self._layout(self.state.layout.width, self.state.layout.height)
 
     # ── navigation ───────────────────────────────────────────────────────────
 
@@ -348,83 +211,7 @@ class Shell:
         return self.state.layout.nav_mode == layout.NAV_BAR and self.state.destination not in routes.PRIMARY
 
     def visible_destinations(self) -> tuple[str, ...]:
-        return routes.available(routes.DESTINATIONS, desktop=self.state.layout.is_desktop)
-
-    # ── global preferences (each also announced on signal_bus) ──────────────
-
-    def set_rating(self, rating: str) -> None:
-        self.state.rating = preferences.set_rating(rating)
-
-    def cycle_rating(self) -> None:
-        self.state.rating = preferences.cycle_rating()
-
-    def set_site(self, key: str) -> None:
-        preferences.set_site(key)
-        self.state.site = preferences.current_site()
-
-    def toggle_site(self) -> None:
-        from ..core import site as sites
-
-        self.set_site(sites.other(self.state.site))
-
-    def set_language(self, language: str) -> None:
-        preferences.set_language(language)  # language_changed re-themes and re-renders
-
-    def set_theme_mode(self, mode: str) -> None:
-        self.theme_override = ""
-        self.state.theme_mode = preferences.set_theme_mode(mode)
-        self.apply_theme()
-
-    def set_cover_size(self, width: float, *, save: bool = True) -> None:
-        """Every grid follows one cover width; a slider drag saves only when released."""
-        width = card_size.clamp_card_width(round(width))
-        self.state.cover_size = width
-        if save:
-            card_size.save_card_width(width)
-
-    def toggle_theme(self) -> None:
-        from .theme import resolve_mode
-
-        self.set_theme_mode("light" if resolve_mode(self.page) == "dark" else "dark")
-
-    def apply_theme(self) -> None:
-        apply_theme(
-            self.page,
-            theme_mode=self.state.theme_mode,
-            language=self.state.language,
-            user_font=str(app_config.ui_font_family or ""),
-        )
-        self.sync_window_brightness()
-        self.page.update()
-
-    def sync_window_brightness(self) -> None:
-        """The native title bar and window frame follow the app's theme, not only the system's.
-
-        Without this the macOS title bar (and the Windows caption) stays light in
-        the app's dark mode and the other way round.  ``auto`` follows the
-        system, so it is set again when the system switches.
-        """
-        if not self.caps.window:
-            return
-        from .theme import resolve_mode
-
-        self.page.window.brightness = ft.Brightness.DARK if resolve_mode(self.page) == "dark" else ft.Brightness.LIGHT
-
-    def _on_platform_brightness(self, _e=None) -> None:
-        self.sync_window_brightness()
-        self.page.update()
-
-    def open_account(self) -> None:
-        self.state.account_open = True
-
-    def close_account(self) -> None:
-        self.state.account_open = False
-
-    def open_drawer(self) -> None:
-        self.state.drawer_open = True
-
-    def close_drawer(self) -> None:
-        self.state.drawer_open = False
+        return routes.available(routes.PRIMARY + routes.SECONDARY, desktop=self.state.layout.is_desktop)
 
     # ── events from the core ─────────────────────────────────────────────────
 
@@ -432,6 +219,7 @@ class Shell:
         self.page.on_platform_brightness_change = self._on_platform_brightness
         self.events.on("language_changed", self._on_language)
         self.events.on("font_changed", lambda: self.apply_theme())
+        self.events.on("home_layout_changed", self._on_home_layout_changed)
         self.events.on("content_rating_changed", self._on_rating_changed)
         self.events.on("site_changed", self._on_site_changed)
         self.events.on("history_changed", self._on_history_changed, coalesce=lambda *_a: "history")
@@ -453,6 +241,7 @@ class Shell:
         for name in ("task_added", "tasks_added", "task_status_changed", "task_removed", "tasks_removed", "staging_changed"):
             self.events.on(name, self._schedule_badges, coalesce=lambda *_args: "badges")
         self.tasks.attach(self)
+        self.page.run_task(self.progress.prepare)
         self.page.run_task(self._watch_remote)
 
     @property
@@ -479,7 +268,13 @@ class Shell:
         """What is downloaded or queued, read again where pages mark it (search results, subscriptions):
         from the NAS while connected, from this device otherwise.  ``everywhere=False`` (a NAS download
         finished) leaves subscriptions alone unless they show: their pages read them again when opened."""
+        self.state.download_marks_revision += 1
         await self.search.refresh_statuses()
+        await self.likes.refresh_statuses()
+        await self.homes[self.state.provider].refresh_statuses()
+        if self.state.hanime:
+            await self.hanime_feeds.refresh_statuses()
+        await self.bookmarks.current.refresh_statuses()
         shown = everywhere or self.state.destination == routes.SUBSCRIPTIONS
         if shown and self.subscriptions.state.loaded:
             await self.subscriptions.load()
@@ -520,6 +315,10 @@ class Shell:
         self.bridge.close()
         self.images.close()
         self.search.close()
+        self.hanime_home.close()
+        self.likes.clear()
+        self.hanime_account.close()
+        self.bookmarks.close()
         self.details.close()
         self.repair.close()
         self.notices.close()
@@ -563,12 +362,10 @@ class Shell:
             logger.debug("Device ABIs unknown", exc_info=True)
             return []
 
-    def _on_rating_changed(self, _rating: str) -> None:
-        self.state.rating = preferences.current_rating()
-        self.page.run_task(self.search.rerun)
-        self.home.set_rating(self.state.rating)
-
     def _on_login_changed(self, logged_in: bool) -> None:
+        self.state.iwara_login_epoch += 1
+        self.likes.clear()
+        self.details.clear_site(hanime=False)
         self.state.logged_in = bool(logged_in)
         self.state.profile = {}
         self._profile_asked = False
@@ -581,22 +378,24 @@ class Shell:
         if not self.state.logged_in or self.state.profile or self._profile_asked:
             return
         self._profile_asked = True  # one try per sign-in (the panel asks on every render until then)
+        epoch = self.state.iwara_login_epoch
         try:
             profile = await asyncio.to_thread(account.current_profile, self.manager)
         except Exception:
             logger.debug("Reading the account profile failed", exc_info=True)
             return
-        if profile and self.state.logged_in:
+        if profile and self.state.logged_in and epoch == self.state.iwara_login_epoch:
             self.state.profile = profile
 
-    def _on_site_changed(self, _key: str) -> None:
-        self.state.site = preferences.current_site()
-        self.page.run_task(self.search.rerun)
-        self.page.run_task(self.home.reload_all)  # the rows' cache keys include the site
-        self._reload_subscriptions()
-
     def _on_history_changed(self, *_args) -> None:
+        self.state.download_marks_revision += 1
         self.page.run_task(self.search.refresh_statuses)
+        self.page.run_task(self.homes[self.state.provider].refresh_statuses)
+        if self.state.hanime:
+            self.page.run_task(self.hanime_feeds.refresh_statuses)
+        else:
+            self.page.run_task(self.likes.refresh_statuses)
+        self.page.run_task(self.bookmarks.current.refresh_statuses)
         self.library.request_reload()
 
     def _on_task_finished(self, _task_id: str = "", status: str = "", *_args) -> None:
@@ -611,7 +410,13 @@ class Shell:
         self.page.run_task(self.notices.show, str(title or ""), str(message or ""))
         self._reload_subscriptions()
 
+    def _on_home_layout_changed(self) -> None:
+        for store in self.homes.values():
+            store.sync_layout()
+        self.state.home_revision += 1
+
     def _on_language(self, _code: str) -> None:
+        self._on_home_layout_changed()
         self.state.language = current_language()
         self.apply_theme()
 
@@ -637,7 +442,7 @@ class Shell:
         return capabilities(self.state.layout)
 
     async def offer_copied_link(self) -> None:
-        """Phones, back in the foreground: offer a newly copied Iwara link (no share intents in Flet)."""
+        """Only keep the canonical work link for de-duplication, never the raw clipboard."""
         if not self.caps.mobile:
             return
         try:
@@ -645,18 +450,18 @@ class Shell:
         except Exception:
             logger.debug("Clipboard unavailable", exc_info=True)
             return
-        if not text or text == self._offered_clipboard:
-            return
-        self._offered_clipboard = text  # offer each copy once
-        link = clipboard_links.copied_link(text)
+        link = clipboard_links.copied_link(text, rating=self.state.rating)
         if link is None:
+            self._offered_clipboard = ""
             return
-        target = (routes.route(routes.AUTHOR, link.key) if link.kind == "profile"
-                  else routes.route(routes.DETAIL, link.kind, link.key))
+        if self._offered_clipboard == link.url:
+            return
+        self._offered_clipboard = link.url
         from .services.notify import notice
 
         notice(self.page, "info", clipboard_links.offer_title(link), link.url,
-               action=clipboard_links.open_label(), on_action=lambda: self.open(target), duration_ms=8000)
+               action=clipboard_links.open_label(), on_action=lambda: self.open_link(link, from_clipboard=True),
+               duration_ms=8000)
 
     async def _keep_awake(self, wanted: bool) -> None:
         """Phones: the app is suspended when the screen sleeps, so keep it on while downloads run (8.2)."""
@@ -672,72 +477,9 @@ class Shell:
             logger.debug("Wakelock unavailable", exc_info=True)
 
     async def restore_login(self) -> None:
+        if self.state.hanime:
+            self.page.run_task(self.hanime_account.restore)
         try:
             await asyncio.to_thread(account.restore_login, download_manager)
         except Exception:
             logger.exception("Signing in at start-up failed")
-
-    # ── keyboard ─────────────────────────────────────────────────────────────
-
-    async def on_keyboard(self, event: ft.KeyboardEvent) -> None:
-        if not self.state.layout.is_desktop:
-            return
-        chord = event_chord(event.key, shift=event.shift, ctrl=event.ctrl, alt=event.alt, meta=event.meta)
-        # Flutter's player also receives Escape. Its exit event can arrive before the key event.
-        if chord == "Esc" and (self._video_fullscreen
-                               or self.loop.time() - self._video_fullscreen_ended < FULLSCREEN_EXIT_SETTLE):
-            return
-        if self.key_capture is not None:
-            self.key_capture(chord, str(event.key or ""))
-            return
-        if self.state.destination == routes.TOOLS and self.tools.handle_key(chord):
-            return
-        action = self.shortcuts.action_for(chord)
-        if chord == "Alt+Left":
-            action = action or "nav_back"
-        if action:
-            await self.run_action(action)
-
-    async def run_action(self, action: str) -> bool:
-        """Global shortcut actions; page actions are handled by the pages (later phases)."""
-
-        if action in _NAV_SHORTCUTS:
-            destination = _NAV_SHORTCUTS[action]
-            if destination in self.visible_destinations():
-                self.navigator.switch(destination)
-            return True
-        if action == "nav_back":
-            self.back()
-        elif action == "nav_next":
-            self.cycle_destination(1)
-        elif action == "nav_prev":
-            self.cycle_destination(-1)
-        elif action == "rating_cycle":
-            self.cycle_rating()
-        elif action in ("card_size_up", "card_size_down"):
-            self.set_cover_size(card_size.stepped_card_width(self.state.cover_size, 1 if action == "card_size_up" else -1))
-        elif action == "card_size_reset":
-            self.set_cover_size(card_size.CARD_WIDTH_DEFAULT)
-        elif action == "toggle_site":
-            self.toggle_site()
-        elif action == "toggle_theme":
-            self.toggle_theme()
-        elif action == "toggle_fullscreen":
-            self.page.window.full_screen = not self.page.window.full_screen
-            self.page.update()
-        elif action == "minimize_window":
-            from .lifecycle import hiding_window, pause_unless_background
-
-            hiding_window()
-            self.page.run_task(pause_unless_background)  # macOS reports no MINIMIZE for the app's own request
-            self.page.window.minimized = True
-            self.page.update()
-        elif action in ("close_window", "quit_app"):
-            from .lifecycle import desktop_window, shutdown
-
-            if not desktop_window(self.page):
-                return False  # a browser tab: the server's services serve every tab and paired device
-            await shutdown(self.page)
-        else:
-            return False
-        return True

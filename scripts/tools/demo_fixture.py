@@ -53,6 +53,8 @@ TAGS = ["dance", "mmd", "original", "music", "loop", "4k", "60fps", "animation",
 VIDEO_BYTES = 48 * 1024 * 1024  # each fake video file
 STREAM_BYTES_PER_SECOND = 6 * 1024 * 1024
 LOG: list[str] = []  # every URL asked for (handy when the app learns a new endpoint)
+LIKES: dict[str, bool] = {}
+DUAL = None  # optional in-memory site installed only by the developer's dual-site demo
 
 
 # ── made-up catalogue ───────────────────────────────────────────────────────
@@ -100,10 +102,10 @@ def video(index: int, site: str = "iwara") -> dict:
         "updatedAt": created.isoformat().replace("+00:00", "Z"),
         "user": _user(index),
         "tags": [{"id": TAGS[index % len(TAGS)]}, {"id": TAGS[(index + 3) % len(TAGS)]}, {"id": TAGS[(index + 5) % len(TAGS)]}],
-        "file": {"id": f"file-{vid}", "duration": rng.randint(60, 300), "type": "video"},
+        "file": {"id": f"file-{vid}", "duration": 12 if DUAL and DUAL.ffmpeg else rng.randint(60, 300), "type": "video"},
         "fileUrl": f"https://files.iwara.tv/file/file-{vid}?expires=9999999999&hash=demo",
         "thumbnail": rng.randint(0, 11),
-        "liked": False,
+        "liked": LIKES.get(vid, bool(os.environ.get("IWARATOOL_DEMO_LOGIN") and index % 3)),
         "private": False,
     }
 
@@ -147,6 +149,8 @@ def api_answer(method: str, url: str, headers) -> tuple[int, object]:
     site = _site_id(headers)
     count = 24 if site == "iwara_ai" else 64
     videos = [video(i, site) for i in range(count)]
+    if path == "/favorites/videos":
+        return 200, _page([{"video": v} for v in videos if v["liked"]], query)
     if path == "/videos":
         sort = (query.get("sort") or ["date"])[0]
         ordered = videos if sort == "date" else sorted(videos, key=lambda v: -v["numViews"])
@@ -176,6 +180,9 @@ def api_answer(method: str, url: str, headers) -> tuple[int, object]:
     if path.startswith("/video/") or path.startswith("/image/"):
         parts = path.split("/")
         item_id = parts[2]
+        if parts[3:] == ["like"] and method in ("POST", "DELETE"):
+            LIKES[item_id] = method == "POST"
+            return 200, {}
         if len(parts) > 3 and parts[3] == "comments":
             return 200, _comments(item_id, query)
         if path.startswith("/image/"):
@@ -336,7 +343,12 @@ class FakeAdapter(BaseAdapter):
         status, headers, body = 200, {}, b""
         raw = None
         api = host.startswith("api.") or host.startswith("apiq.")
-        if "/image/" in urlparse(url).path and not api:
+        if DUAL and host == "hanime1.me":
+            status, headers, body = DUAL.respond(request)
+        elif (DUAL and host in ("demo.hembed.com", "demo-cdn.iwara.tv")
+              and urlparse(url).path.endswith(".mp4")):
+            status, headers, body = DUAL.media(request)
+        elif "/image/" in urlparse(url).path and not api:
             avatar = "/avatar/" in url or "avatar-" in url
             body = artwork(urlparse(url).path, avatar=avatar)
             headers["Content-Type"] = "image/png" if avatar else "image/jpeg"
@@ -453,6 +465,11 @@ def install(language: str = "en", theme: str = "light") -> Path:
         "max_concurrent": 3,
     }.items():
         setattr(app_config, key, value)
+    if os.environ.get("IWARATOOL_DEMO_DUAL") == "1":
+        import demo_dual
+
+        global DUAL
+        DUAL = demo_dual.install()
     return root
 
 
@@ -461,29 +478,9 @@ def seed(root: Path, *, refresh: bool = True):
 
     from app.core.download.manager import download_manager
 
-    downloads = root / "Downloads"
-    for index in range(30, 52):
-        post = video(index)
-        author = post["user"]["username"]
-        folder = downloads / author
-        folder.mkdir(parents=True, exist_ok=True)
-        file_path = folder / f"{post['createdAt'][:10]}_{post['title']}_{post['id']}.mp4"
-        file_path.write_bytes(b"\0" * 1024)
-        thumb = folder / f"{file_path.stem}.jpg"
-        thumb.write_bytes(artwork(f"/image/original/file-{post['id']}/thumbnail.jpg"))
-        if index % 2 == 0:  # an NFO beside every other copy: the library reads its tags, people and plot
-            genres = "".join(f"<genre>{tag['id']}</genre>" for tag in post["tags"]) + "<tag>favorite</tag>"
-            (folder / f"{file_path.stem}.nfo").write_text(
-                f"<movie><title>{post['title']}</title><plot>A demo description of {post['title']}.</plot>"
-                f"{genres}<director>{author}</director></movie>", encoding="utf-8")
-        download_manager.history.upsert_downloaded({
-            "video_id": post["id"], "title": post["title"], "author": author,
-            "published_at": post["createdAt"], "likes": post["numLikes"], "views": post["numViews"],
-            "duration": post["file"]["duration"], "comments": post["numComments"], "rating": "general",
-            "tags_json": json.dumps([tag["id"] for tag in post["tags"]]), "raw_json": json.dumps(post),
-            "source_url": f"https://www.iwara.tv/video/{post['id']}", "file_path": str(file_path),
-            "thumbnail_path": str(thumb), "quality": "540" if index % 5 == 0 else "Source",  # some can be upgraded
-        })
+    import demo_library
+
+    demo_library.write_records(download_manager.history, root / "Downloads")
     for username, name in AUTHORS[:6]:
         download_manager.add_author_subscription(username, title=name, remote_id=f"user-{username}")
     if refresh:

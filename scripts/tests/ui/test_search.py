@@ -89,7 +89,7 @@ class SearchStoreTests(unittest.TestCase):
         async def body():
             store, page = self.make()
             with mock.patch("app.ui.stores.search.run_search", side_effect=self.pages), \
-                 mock.patch("app.ui.stores.search.record_search", return_value=[]):
+                 mock.patch("app.ui.stores.search_history.record_search", return_value=[]):
                 await store.search()
                 self.assertEqual(len(store.cards), 4)
                 self.assertTrue(store.state.has_next)
@@ -114,7 +114,7 @@ class SearchStoreTests(unittest.TestCase):
                 return SearchPageResult(scope=scope, videos=videos(0, 1))
 
             with mock.patch("app.ui.stores.search.run_search", side_effect=record), \
-                 mock.patch("app.ui.stores.search.record_search", return_value=[]) as recorded:
+                 mock.patch("app.ui.stores.search_history.record_search", return_value=[]) as recorded:
                 store.auto_search()  # opening the page
                 await asyncio.gather(*page.tasks)
                 store.set_sort("likes")
@@ -145,7 +145,7 @@ class SearchStoreTests(unittest.TestCase):
                 return SearchPageResult(scope="videos", videos=videos(0, 2))
 
             with mock.patch("app.ui.stores.search.run_search", side_effect=asks), \
-                 mock.patch("app.ui.stores.search.record_search", return_value=[]):
+                 mock.patch("app.ui.stores.search_history.record_search", return_value=[]):
                 await store.search()
             return store, answers
 
@@ -162,7 +162,7 @@ class SearchStoreTests(unittest.TestCase):
                 calls.append(filters.keyword)
                 return SearchPageResult(scope="videos", videos=videos(0 if filters.keyword == "old" else 10, 2))
 
-            with mock.patch("app.ui.stores.search.record_search", return_value=[]), \
+            with mock.patch("app.ui.stores.search_history.record_search", return_value=[]), \
                  mock.patch("app.ui.stores.search.run_search", side_effect=slow):
                 store.state.keyword = "old"
                 first = asyncio.ensure_future(store.search())

@@ -22,20 +22,29 @@ async def play(shell, route: str) -> None:
     parsed = routes.parse(route or "/")
     destination = parsed.destination
     if os.environ.get("IWARATOOL_DEMO_LOGIN"):
+        from app.config import app_config
         from app.core.search.normalize import avatar_url
 
+        shell.manager.api.restore_refresh_token("demo-refresh-token")
         user = {"id": "user-demo", "username": "demo_user", "name": "Demo User",
                 "avatar": {"id": "avatar-demo_user", "name": "avatar.png", "mime": "image/png"}}
+        app_config.username = user["username"]
+        app_config.auth_enabled = True
         shell.state.logged_in = True  # the made-up account (avatar, name) for the rail, drawer and panel
         shell.state.profile = {"id": user["id"], "name": user["name"], "username": user["username"],
                                "avatar_url": avatar_url(user)}
+        if os.environ.get("IWARATOOL_DEMO_DUAL") == "1":
+            import demo_dual
+
+            await shell.hanime_account.sign_in(demo_dual.SESSION, False)
     if destination == routes.DETAIL and os.environ.get("IWARATOOL_DEMO_PLAY"):
-        # Play a local clip as the "downloaded copy" (the demo CDN serves no video).
         from app.core.playback import video_player
 
         clip = os.environ["IWARATOOL_DEMO_PLAY"]
-        clip = clip if video_player.is_url(clip) else os.path.abspath(clip)  # a NAS http URL stays a URL
-        video_player.downloaded_copy = lambda *_args, **_kwargs: clip
+        if not (demo_fixture.DUAL and clip == "stream"):
+            # Show a local clip as the downloaded copy. The dual demo also has an offline stream.
+            clip = clip if video_player.is_url(clip) else os.path.abspath(clip)
+            video_player.downloaded_copy = lambda *_args, **_kwargs: clip
         model = shell.details.model(*parsed.parts[:2])
         for _ in range(50):
             if model.can_play:
@@ -45,7 +54,8 @@ async def play(shell, route: str) -> None:
         return
     if destination == routes.SEARCH:
         store = shell.search
-        store.set_source("iwara")
+        if not demo_fixture.DUAL:
+            store.set_source("iwara")
         if os.environ.get("IWARATOOL_DEMO_KEYWORD"):
             store.set_keyword(os.environ["IWARATOOL_DEMO_KEYWORD"])
         await store.search(record=False)
@@ -56,17 +66,22 @@ async def play(shell, route: str) -> None:
             card = store.cards[0]
             menu = VideoMenu(shell, scope="search", item_for=lambda c: store.items.get(c.key), on_select=store.toggle)
             actions = await menu.actions(card, touch=True)
-            open_action_sheet(shell.page, card.title, actions, lambda action: None)
+            open_action_sheet(shell.page, card.title, actions, lambda action: shell.page.run_task(menu.run, card, action))
+    elif destination == routes.SUBSCRIPTIONS and shell.state.hanime:
+        return  # Leave the selected guest or account list alone.
     elif destination in (routes.SUBSCRIPTIONS, routes.LIBRARY, routes.AUTHOR) and demo_fixture.ROOT:
         # Library records and six author subscriptions filled by a (fake) refresh.
         await asyncio.to_thread(demo_fixture.seed, demo_fixture.ROOT)
         await shell.subscriptions.load()
         await shell.subscriptions.reload_items()
         step = os.environ.get("IWARATOOL_DEMO_STEP", "")
-        if destination == routes.LIBRARY and step:
-            # viewer: the full-size cover; tags: a tag chosen; play: IWARATOOL_DEMO_PLAY in the record's player.
+        if destination == routes.LIBRARY:
+            # The page may have read an empty library before the demo files were ready.
             store = shell.library
             await store.load()
+            if not step:
+                return
+            # viewer: the full-size cover; tags: a tag chosen; play: IWARATOOL_DEMO_PLAY in the record's player.
             video_id = parsed.parts[0] if parsed.parts else (store.visible[0]["video_id"] if store.visible else "")
             if step == "tags" and store.tag_list:
                 store.toggle_tag(store.tag_list[0][0])

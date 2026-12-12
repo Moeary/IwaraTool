@@ -14,7 +14,7 @@ from typing import Any
 
 import flet as ft
 
-from ...core import site as sites
+from ...core import hanime1, site as sites
 from ...core.home.feed import MODE_AUTHOR, MODE_BROWSE
 from ...core.home.loading import call_with_client, load_comments, load_detail, load_feed_page
 from ...core.playback import video_player
@@ -22,6 +22,7 @@ from ...core.rating import api_rating, filter_by_rating
 from ...core.search.models import SearchVideo
 from ...core.search.normalize import normalize_image, normalize_video
 from ...logging_setup import get_logger
+from ...presentation import preferences
 from ...presentation.media import comments as comment_text
 from ...presentation.media import detail_info
 from ...presentation.media.cards import CardView, video_card
@@ -66,6 +67,7 @@ class DetailModel:
         self.store = store
         self.kind = "image" if kind == "image" else "video"
         self.item_id = str(item_id)
+        self.is_hanime = self.kind == "video" and bool(hanime1.native_id(self.item_id))
         self.site = sites.current_site()
         self.info: dict[str, Any] = {}
         self.related: dict[str, SearchVideo] = {}
@@ -73,6 +75,8 @@ class DetailModel:
         self._recent_request: tuple | None = None
         self.state = DetailViewState()
         self.started = False
+        self._request: asyncio.Task | None = None
+        self._discarded = False
 
     # ── what the page shows ──────────────────────────────────────────────────
 
@@ -100,6 +104,8 @@ class DetailModel:
         return detail_info.meta_text(self.state.video, self.kind) if self.state.video else ""
 
     def tags(self) -> list[tuple[str, str]]:
+        if self.is_hanime:
+            return detail_info.tag_chips(self.info.get("tags"))
         return detail_info.tag_chips(self.info.get("tags"), getattr(self.store.manager, "tag_dictionary", None))
 
     def gallery(self) -> list[detail_info.GalleryFile]:
@@ -119,16 +125,39 @@ class DetailModel:
 
     # ── loading ──────────────────────────────────────────────────────────────
 
+    def _can_read_hanime(self) -> bool:
+        return preferences.can_browse_hanime(active=getattr(self.store.shell.state, "hanime", False))
+
     async def start(self, preview: SearchVideo | None = None) -> None:
+        if self._discarded or self.store.closed or (self.is_hanime and not self._can_read_hanime()):
+            return
+        # The first resize can unmount a phone's detail body while the request is
+        # running. The cached model owns that work and the next body joins it.
+        if self._request is not None and not self._request.done():
+            await asyncio.shield(self._request)
+            return
         if self.started:
             return
         self.started = True
         if preview is not None:
             self.state.video = preview
+            if not self.is_hanime:
+                self.site = sites.site_of_item(preview, self.site)
+                self.state.liked = bool(preview.raw.get("liked"))
+        self._request = asyncio.create_task(self._load_hanime() if self.is_hanime else self._load_iwara())
+        await asyncio.shield(self._request)
+
+    def discard(self) -> None:
+        self._discarded = True
+        if self._request is not None and not self._request.done():
+            self._request.cancel()
+
+    async def _load_iwara(self) -> None:
         loop = asyncio.get_running_loop()
 
         def deliver(fn, *args):
-            loop.call_soon_threadsafe(fn, *args)
+            if not self._discarded:
+                loop.call_soon_threadsafe(fn, *args)
 
         def work():
             with sites.site_scope(self.site):
@@ -138,7 +167,7 @@ class DetailModel:
                     on_related=lambda videos: deliver(self._on_related, videos),
                     on_comments=lambda rows, total, error: deliver(self._on_comments, rows, total, error),
                     comments_limit=COMMENTS_PREVIEW_LIMIT,
-                    should_stop=lambda: self.store.closed,
+                    should_stop=lambda: self.store.closed or self._discarded,
                 )
 
         self.state.comments_loading = True
@@ -149,6 +178,35 @@ class DetailModel:
             self._on_info(None, str(exc))
         self.state.loading = False
         self.state.comments_loading = False
+
+    async def _load_hanime(self) -> None:
+        """One public page supplies the details, site playlist and related cards."""
+        from ...core.hanime1.client import detail
+
+        state = self.state
+        state.loading = True
+        try:
+            result = await asyncio.to_thread(detail, self.item_id)
+        except Exception as exc:
+            self._on_info(None, str(exc))
+            return
+        if self.store.closed or not self._can_read_hanime():
+            self.started = False
+            state.loading = False
+            return
+        state.video = result.video
+        self.info = result.metadata()
+        if result.sources:
+            self.info["file"]["height"] = max(map(int, result.sources))
+        state.author = detail_info.author_of(self.info)
+        videos = result.series
+        state.recent = [video_card(v) for v in videos]
+        self.recent = {card.key: video for card, video in zip(state.recent, videos)}
+        listed = {v.video_id for v in videos}
+        self._on_related([v for v in result.related if v.video_id not in listed])
+        state.loading = False
+        state.error = ""
+        state.revision += 1
 
     def _on_info(self, info: dict | None, error: str) -> None:
         state = self.state
@@ -165,13 +223,15 @@ class DetailModel:
             if state.video is not None and not video.thumbnail_url:
                 video.thumbnail_url = state.video.thumbnail_url
             state.video = video
-        state.liked = bool(info.get("liked"))
+        state.liked = bool(info.get("liked", state.liked))
         state.author = detail_info.author_of(info, video)
         state.error = ""
         state.revision += 1
 
     def _on_related(self, videos: list[SearchVideo]) -> None:
-        videos = detail_info.rated_related([v for v in videos if isinstance(v, SearchVideo)])
+        videos = [v for v in videos if isinstance(v, SearchVideo)]
+        if not self.is_hanime:
+            videos = detail_info.rated_related(videos)
         self.related = {}
         cards = []
         for video in videos:
@@ -183,7 +243,7 @@ class DetailModel:
 
     async def load_recent(self, rating: str) -> None:
         author = self.state.author
-        if author is None:
+        if author is None or self.is_hanime:
             return
         request = (self.site, author.username, author.user_id, rating)
         if request == self._recent_request:
@@ -230,13 +290,15 @@ class DetailModel:
         state.comments_loading = False
 
     async def open_comments(self) -> None:
+        if self.is_hanime:
+            return
         self.state.comments_open = True
         if self.state.comment_page is None:
             await self.load_comment_page(0)
 
     async def load_comment_page(self, page: int) -> None:
         state = self.state
-        if page < 0 or state.comment_page_loading:
+        if self.is_hanime or page < 0 or state.comment_page_loading:
             return
         state.comment_page_loading = True
         state.comment_page_error = ""
@@ -254,7 +316,7 @@ class DetailModel:
     async def load_replies(self, comment_id: str, page: int = 0) -> None:
         state = self.state
         current = state.replies.get(comment_id)
-        if page < 0 or comment_id in state.replies_loading or (current is not None and current.number == page):
+        if self.is_hanime or page < 0 or comment_id in state.replies_loading or (current is not None and current.number == page):
             return
         state.replies_loading = state.replies_loading | {comment_id}
         try:
@@ -279,7 +341,8 @@ class DetailModel:
         from ..services.notify import notice
 
         state = self.state
-        if state.like_busy or state.video is None:
+        if (self.is_hanime or self._discarded or self.store.closed or state.loading
+                or state.error or state.like_busy or state.video is None):
             return
         page = self.store.shell.page
         if not self.store.shell.state.logged_in:
@@ -287,19 +350,30 @@ class DetailModel:
             return
         wanted = not state.liked
         kind, item_id = self.kind, self.item_id
+        shell = self.store.shell
+        epoch = getattr(shell.state, "iwara_login_epoch", 0)
         state.like_busy = True
 
         def work():
             with sites.site_scope(self.site):
                 return call_with_client(self.store.manager, lambda client: client.set_liked(kind, item_id, wanted))
 
-        result, error = await asyncio.to_thread(work)
-        state.like_busy = False
+        try:
+            result, error = await asyncio.to_thread(work)
+        finally:
+            state.like_busy = False
+        if (self.store.closed or epoch != getattr(shell.state, "iwara_login_epoch", 0)
+                or not shell.state.logged_in):
+            return
         ok, message = result if isinstance(result, tuple) and len(result) == 2 else (False, error)
         if not ok:
             notice(page, "error", detail_info.like_failed_title(), str(message or error))
             return
         state.liked = wanted
+        self.info["liked"] = wanted
+        if (self.kind == "video" and (likes := getattr(shell, "likes", None))
+                and likes.key[:2] == ("likes", self.site)):
+            likes.changed(item_id, removed=not wanted)
         if state.video is not None:
             state.video.likes = max(0, state.video.likes + (1 if wanted else -1))
         state.revision += 1
@@ -320,7 +394,8 @@ class DetailStore:
             model = self._models[key] = DetailModel(self, *key)
         self._models.move_to_end(key)
         while len(self._models) > KEEP_POSTS:
-            self._models.popitem(last=False)
+            _, evicted = self._models.popitem(last=False)
+            evicted.discard()
         return model
 
     def remember(self, video: SearchVideo | None, key: str = "") -> None:
@@ -330,5 +405,16 @@ class DetailStore:
             if len(self.previews) > 200:
                 self.previews.pop(next(iter(self.previews)))
 
+    def clear_site(self, *, hanime: bool) -> None:
+        """An account change must not retain the previous user's liked flag or private previews."""
+        for key, model in list(self._models.items()):
+            if model.is_hanime == hanime:
+                self._models.pop(key).discard()
+        for key in list(self.previews):
+            if bool(hanime1.native_id(key)) == hanime:
+                self.previews.pop(key)
+
     def close(self) -> None:
         self.closed = True
+        for model in self._models.values():
+            model.discard()

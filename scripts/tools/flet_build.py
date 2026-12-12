@@ -16,6 +16,7 @@ from flet_cli.commands.build import Command
 
 _DART = Path(__file__).with_name("player_gestures.dart")
 _ANDROID_DART = Path(__file__).with_name("player_android.dart")
+_LOGIN_DART = Path(__file__).with_name("hanime_login.dart")
 _KOTLIN = Path(__file__).with_name("android")
 _FLET_ACTIVITY = "class MainActivity : FlutterFragmentActivity()"
 _PIP_ATTRIBUTE = 'android:supportsPictureInPicture="true"'
@@ -134,7 +135,30 @@ def install_android_playback(android: Path) -> None:
     if _PIP_ATTRIBUTE not in manifest:
         manifest = _replace_once(manifest, 'android:name=".MainActivity"',
                                  f'android:name=".MainActivity"\n            {_PIP_ATTRIBUTE}', "Flet Android manifest")
-        manifest_path.write_text(manifest, encoding="utf-8")
+    if 'android:name=".HanimeSignInActivity"' not in manifest:
+        manifest = _replace_once(manifest, "</application>", """<activity
+            android:name=".HanimeSignInActivity"
+            android:process=":hanime_login"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize" />
+    </application>""", "Flet Android manifest")
+    manifest_path.write_text(manifest, encoding="utf-8")
+
+
+def wire_android_login(flutter: Path) -> None:
+    """Register the app's private login service after Flet generates the APK's extension list."""
+    generated = flutter / "lib/flet_generated.dart"
+    shutil.copyfile(_LOGIN_DART, generated.with_name(_LOGIN_DART.name))
+    content = generated.read_text(encoding="utf-8")
+    if "HanimeLoginExtension()," in content:
+        return
+    anchor = "import 'package:flet/flet.dart';"
+    content = _replace_once(content, anchor, anchor + "\nimport 'hanime_login.dart';", "Flet extension imports")
+    extensions = "List<FletExtension> extensions = ["
+    content = _replace_once(content, extensions, extensions + "\n  HanimeLoginExtension(),", "Flet extension list")
+    generated.write_text(content, encoding="utf-8")
 
 
 class IwaraBuild(Command):
@@ -149,6 +173,7 @@ class IwaraBuild(Command):
         super().copy_android_resources()
         if self.package_platform == "Android":
             install_android_playback(self.flutter_dir / "android")
+            wire_android_login(self.flutter_dir)
 
 
 if __name__ == "__main__":

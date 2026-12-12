@@ -22,6 +22,9 @@ from collections.abc import Callable
 from typing import Any
 
 from ...logging_setup import get_logger
+from .. import providers, site as sites
+from ..media_identity import normalize_record, record_site
+from ..nfo import file_video_keys
 
 logger = get_logger(__name__)
 
@@ -32,7 +35,7 @@ IMPORT_PAUSE_SECONDS = 600.0  # one import's batches share its folder scan while
 
 # The current import's view of the download folder, shared by its batches (``merge``); each
 # import (``send``) has its own ID, so importing again after copying more files scans afresh.
-_scan_lock = threading.Lock()
+_merge_lock = threading.Lock()
 _scan: list[dict[str, Any]] = [{"id": "", "root": "", "at": 0.0, "by_id": None, "by_name": None}]
 
 
@@ -41,14 +44,40 @@ def local_records(history) -> list[dict[str, Any]]:
     return history.list_records(include_raw=True)
 
 
+def supported_sites(manager, requested) -> set[str]:
+    """Older servers import Iwara records. Each additional site needs explicit support at both ends."""
+    wanted = set(requested)
+    supported = wanted.intersection(sites.SITES)
+    optional = {key for key in wanted - supported if key in providers.BROWSE_SITES
+                and providers.BROWSE_SITES[key].enabled()}
+    if optional:
+        advertised = manager.client.info().get("library_sources")
+        if isinstance(advertised, (list, tuple)):
+            supported.update(key for key in optional if key in advertised)
+    return supported
+
+
 def send(manager, records: list[dict[str, Any]], progress: Callable[[int, int], None] | None = None) -> dict[str, int]:
     """Hand ``records`` to the NAS behind ``manager`` (a ``RemoteManager``); the summed counts of ``merge``."""
     total = {"added": 0, "already": 0, "missing": 0}
+    supported = supported_sites(manager, (record_site(row) for row in records))
     import_id = secrets.token_hex(8)
     for start in range(0, len(records), BATCH):
-        answer = manager.client.call("import_library", records[start:start + BATCH], import_id) or {}
-        for key in total:
-            total[key] += int(answer.get(key, 0) or 0)
+        batch = []
+        for row in records[start:start + BATCH]:
+            record = normalize_record(row)
+            if not record:
+                total["conflicts"] = total.get("conflicts", 0) + 1
+            elif record["source_site"] not in supported:
+                total["unsupported"] = total.get("unsupported", 0) + 1
+            else:
+                # Only the basename is needed to locate the NAS copy. Keep private device paths here.
+                batch.append({**record, "file_path": _file_name(record), "remote_path": "", "thumbnail_path": ""})
+        if batch:
+            answer = manager.client.call("import_library", batch, import_id) or {}
+            for key in ("added", "already", "missing", "conflicts", "unsupported"):
+                if answer.get(key):
+                    total[key] = total.get(key, 0) + int(answer[key])
         if progress is not None:
             progress(min(start + BATCH, len(records)), len(records))
     return total
@@ -85,48 +114,89 @@ def merge(manager, records: list[dict[str, Any]], import_id: str = "") -> dict[s
     ``{"added", "already", "missing"}``: records added, videos already in the
     library, records whose file is not here.
     """
+    # Two paired devices must not both claim a path between the lookup and the commit.
+    with _merge_lock:
+        return _merge(manager, records, import_id)
+
+
+def _merge(manager, records: list[dict[str, Any]], import_id: str) -> dict[str, int]:
     from ...config import app_config
 
-    rows = [r for r in records or [] if isinstance(r, dict) and str(r.get("video_id", "") or "").strip()]
+    totals = {"added": 0, "already": 0, "missing": 0}
+    rows = []
+    for raw in records or []:
+        if not isinstance(raw, dict) or not raw.get("video_id"):
+            continue
+        record = normalize_record(raw)
+        if not record:
+            totals["conflicts"] = totals.get("conflicts", 0) + 1
+        elif not providers.BROWSE_SITES[record["source_site"]].enabled():
+            totals["unsupported"] = totals.get("unsupported", 0) + 1
+        else:
+            rows.append(record)
     if not rows:
-        return {"added": 0, "already": 0, "missing": 0}
+        return totals
     root = os.path.abspath(str(app_config.download_dir or ""))
     existing = manager.history.get_records([str(r["video_id"]).strip() for r in rows])
-    with _scan_lock:
-        now = time.monotonic()
-        scan = _scan[0]
-        if not import_id or scan["id"] != import_id or scan["root"] != root or now - scan["at"] > IMPORT_PAUSE_SECONDS:
-            # A new import: files copied a moment ago count.  Its later batches reuse this scan.
-            with manager._existing_file_index_lock:
-                manager._existing_file_index_built_at = 0
-            scan = _scan[0] = {"id": import_id, "root": root, "at": now,
-                               "by_id": manager._get_existing_file_index(), "by_name": None}
-        scan["at"] = now
-        by_id = scan["by_id"]
-        by_name: dict[str, str] | None = scan["by_name"]
+    now = time.monotonic()
+    scan = _scan[0]
+    if not import_id or scan["id"] != import_id or scan["root"] != root or now - scan["at"] > IMPORT_PAUSE_SECONDS:
+        # A new import: files copied a moment ago count. Its later batches reuse this scan.
+        with manager._existing_file_index_lock:
+            manager._existing_file_index_built_at = 0
+        scan = _scan[0] = {"id": import_id, "root": root, "at": now,
+                           "by_id": manager._get_existing_file_index(), "by_name": None,
+                           "claimed": manager.history.recorded_file_paths()}
+    scan["at"] = now
+    by_id = scan["by_id"]
+    by_name: dict[str, str] | None = scan["by_name"]
+    root_real = os.path.normcase(os.path.realpath(root))
+    claimed: set[str] = set()
     already, missing = 0, 0
     to_import: list[dict[str, Any]] = []
     for record in rows:
         video_id = str(record["video_id"]).strip()
         if video_id in existing:
+            if record_site(existing[video_id]) != record["source_site"]:
+                totals["conflicts"] = totals.get("conflicts", 0) + 1
+                continue
             already += 1
             if record.get("watched_at"):
                 to_import.append(record)  # the history keeps the NAS's row and takes only the date
             continue
-        path = by_id.get(video_id.lower(), "")
-        if not path:
+        path = by_id.get(video_id.lower())
+        if path == "":
+            totals["conflicts"] = totals.get("conflicts", 0) + 1
+            continue
+        if path is None:
             name = _file_name(record)
             if name:
                 if by_name is None:
                     by_name = _files_by_name(root, manager._temporary_output_dirs(root)) if os.path.isdir(root) else {}
-                    with _scan_lock:
-                        scan["by_name"] = by_name  # this import's scan (a newer import has its own)
+                    scan["by_name"] = by_name
                 path = by_name.get(name, "")
-        if not path or not os.path.isfile(path):
+        if not path or not os.path.isfile(path) or not os.path.getsize(path):
             missing += 1
             continue
+        # A bare basename cannot prove a Hanime1 ID. Never give a marked file to an Iwara row,
+        # even when the incoming record has the same name, or reuse a file already in the library.
+        real = os.path.normcase(os.path.realpath(path))
+        if (real in claimed or real in scan["claimed"]
+                or not real.startswith(root_real.rstrip(os.sep) + os.sep)):
+            totals["conflicts"] = totals.get("conflicts", 0) + 1
+            continue
+        keys = file_video_keys(path)
+        if os.path.islink(path):
+            keys.update(file_video_keys(os.path.realpath(path)))
+        if (keys or providers.BROWSE_SITES[record["source_site"]].media_keys) and keys != {video_id}:
+            totals["conflicts"] = totals.get("conflicts", 0) + 1
+            continue
+        claimed.add(real)
+        existing[video_id] = record
         to_import.append({**record, "video_id": video_id, "file_path": os.path.abspath(path),
                           "thumbnail_path": _thumbnail(path), "storage": "local", "remote_path": ""})
     added = manager.history.import_records(to_import) if to_import else 0
+    scan["claimed"].update(claimed)
     logger.info("Library import: %d added, %d already here, %d without a file", added, already, missing)
-    return {"added": added, "already": already, "missing": missing}
+    totals.update(added=added, already=already, missing=missing)
+    return totals

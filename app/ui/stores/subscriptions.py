@@ -79,11 +79,15 @@ class SourceItems:
         self.store = store
         self.source_id = source_id
         self.state = ItemsState()
-        self.items: list[dict[str, Any]] = []
+        self._records: list[dict[str, Any]] = []
         self.visible: list[dict[str, Any]] = []
         self.cards: list[CardView] = []
         self.videos: dict[str, SearchVideo] = {}
         self.states: dict[str, str] = {}  # card key -> item_state
+
+    @property
+    def items(self) -> dict[str, SearchVideo]:
+        return self.videos
 
     @property
     def source(self) -> dict[str, Any]:
@@ -96,13 +100,13 @@ class SourceItems:
         except Exception:
             logger.exception("Reading subscription items failed")
             items = []
-        self.items = list(items or [])
+        self._records = list(items or [])
         self.state.loading = False
         self._rebuild()
 
     def _rebuild(self) -> None:
         state = self.state
-        self.visible = sort_items(filter_items(self.items, state.mode, state.query), state.sort)
+        self.visible = sort_items(filter_items(self._records, state.mode, state.query), state.sort)
         source = self.source
         author = sub_text.source_title(source) if sub_text.source_is_author(source) else ""
         cards, videos, states = [], {}, {}

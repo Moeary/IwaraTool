@@ -43,12 +43,20 @@ class HandledTests(unittest.TestCase):
     def test_handled_actions_exist_and_the_shell_runs_them(self):
         import inspect
 
-        from app.ui import shell
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from app.ui import routes, shell
         from app.ui.shortcuts import HANDLED, NAVIGATION
 
         ids = {a.id for a in catalog.all_actions()}
         self.assertLessEqual(HANDLED, ids)
-        self.assertEqual(set(shell._NAV_SHORTCUTS), set(NAVIGATION))
+        self.assertEqual(set(NAVIGATION.values()), set(routes.DESTINATIONS))
+        owner = SimpleNamespace(navigator=Mock(), visible_destinations=lambda: routes.DESTINATIONS)
+        for action, destination in NAVIGATION.items():
+            self.assertTrue(asyncio.run(shell.Shell.run_action(owner, action)))
+            owner.navigator.switch.assert_called_with(destination)
         source = inspect.getsource(shell.Shell.run_action)
         for action in HANDLED - set(NAVIGATION):
             self.assertIn(f'"{action}"', source, action)

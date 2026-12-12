@@ -12,9 +12,10 @@ menu on desktop, an action sheet on phones) and runs them by ``id``.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
-from ...core.download.locations import FileLocation, resolve_record_location
+from ...core import hanime1
+from ...core.download.locations import FileLocation, record_is_remote, resolve_record_location
 from ...i18n import tr
 
 DETAIL = "detail"
@@ -27,6 +28,10 @@ SAVE_TO_DEVICE = "save_to_device"  # server mode: the browser downloads the serv
 NAS_FOLDER = "nas_folder"
 COPY_NAS_PATH = "copy_nas_path"
 DOWNLOAD = "download"
+WATCH_LATER = "watch_later"
+REMOVE_LATER = "remove_later"
+BOOKMARK = "bookmark"
+UNBOOKMARK = "unbookmark"
 OPEN_BROWSER = "open_browser"
 COPY_LINK = "copy_link"
 AUTHOR_PAGE = "author_page"
@@ -50,11 +55,11 @@ def record_location(manager, video_id: str) -> FileLocation:
         return FileLocation()
     try:
         record = manager.history.get_record(video_id)
-        location = resolve_record_location(record)
-        if record and getattr(manager, "remote", False) and not location.playable_target:
-            # On an IwaraTool server (core/remote): played through its /media address.
-            location = replace(location, stream_url=manager.downloaded_media(video_id))
-        return location
+        if record and getattr(manager, "remote", False) and not record_is_remote(record):
+            # A server's absolute path may happen to exist on the client as a different file.
+            return FileLocation(file_path=str(record.get("file_path") or ""),
+                                stream_url=manager.downloaded_media(video_id))
+        return resolve_record_location(record)
     except Exception:
         return FileLocation()
 
@@ -149,6 +154,9 @@ def upgrade_notice(summary: dict) -> tuple[str, str, str]:
         parts.append(tr(f"{busy} already in the queue", f"{busy} 个已在下载队列中", f"{busy} 件はキューにあります"))
     if missing:
         parts.append(tr(f"{missing} without a local file", f"{missing} 个没有本地文件", f"{missing} 件はローカルファイルなし"))
+    if disabled := int(summary.get("disabled", 0) or 0):
+        parts.append(tr(f"Hanime1 is disabled, {disabled} skipped", f"Hanime1 未启用，已跳过 {disabled} 个",
+                        f"Hanime1 が無効のため {disabled} 件をスキップしました"))
     content = "；".join(parts) if parts else tr(
         "The old file is replaced only when a higher quality arrives.",
         "只有拿到更高画质时才会替换原文件，否则保留原文件。",
@@ -178,11 +186,13 @@ def video_actions(
     detail: bool = True,
     can_stream: bool = True,
     download: bool = True,
+    download_text: str = "",
     author: str = "",
     select: bool = False,
     open_folder: bool = True,
     external_default: bool | None = None,
     save_to_device: bool = False,
+    save_action: VideoAction | None = None,
 ) -> list[VideoAction]:
     """The entries for one video, in menu order (``group`` marks the separators).
 
@@ -210,17 +220,26 @@ def video_actions(
         if open_folder:
             actions.append(VideoAction(NAS_FOLDER, open_folder_label(remote=True), GROUP_PLAY))
         actions.append(VideoAction(COPY_NAS_PATH, copy_path_label(remote=True), GROUP_PLAY, location.remote_path))
-    elif save_to_device and location.file_path and location.stream_url:
-        # A file on the IwaraTool server downloads go to (core/remote): saved through its signed link.
-        actions.append(VideoAction(SAVE_TO_DEVICE, save_to_device_label(), GROUP_PLAY, location.file_path))
+    elif location.file_path and location.stream_url:
+        # Save via a signed URL, but only ever copy the server's file path.
+        if save_to_device:
+            actions.append(VideoAction(SAVE_TO_DEVICE, save_to_device_label(), GROUP_PLAY, location.file_path))
+        actions.append(VideoAction(COPY_NAS_PATH, copy_path_label(remote=True), GROUP_PLAY, location.file_path))
     if download:
-        actions.append(VideoAction(DOWNLOAD, download_label(), GROUP_DOWNLOAD))
+        actions.append(VideoAction(DOWNLOAD, download_text or download_label(), GROUP_DOWNLOAD))
+    if save_action is not None:
+        actions.append(save_action)
     url = str(url or "").strip()
     if url:
         actions.append(VideoAction(OPEN_BROWSER, open_browser_label(), GROUP_LINK, url))
         actions.append(VideoAction(COPY_LINK, copy_link_label(), GROUP_LINK, url))
     if author:
-        actions.append(VideoAction(AUTHOR_PAGE, author_page_label(), GROUP_AUTHOR, author))
+        if hanime1.key_from_url(url):
+            if hanime1.enabled():
+                label = tr("Find this creator on Hanime1", "在 Hanime1 搜索此作者", "Hanime1 でこの作者を検索")
+                actions.append(VideoAction(AUTHOR_PAGE, label, GROUP_AUTHOR, author))
+        else:
+            actions.append(VideoAction(AUTHOR_PAGE, author_page_label(), GROUP_AUTHOR, author))
     if select:
         actions.append(VideoAction(SELECT, select_label(), GROUP_PAGE))
     return actions

@@ -1,0 +1,103 @@
+"""Browsing sites and their capabilities. Only Iwara hosts belong in the X-Site table."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+from . import hanime1, site
+from .rating import RATING_ECCHI
+
+IWARA = "iwara"
+ORENO3D = "oreno3d"  # auxiliary search engine for the Iwara provider
+
+
+@dataclass(frozen=True)
+class MediaKeys:
+    """Mapping between portable media keys, native IDs and watch links."""
+
+    prefix: str
+    native_id: Callable[[str], str]
+    key_from_url: Callable[[str], str]
+    is_site_url: Callable[[str], bool]
+    watch_url: Callable[[str], str]
+    cover_url: Callable[[str], str] | None = None
+
+
+@dataclass(frozen=True)
+class BrowseSite:
+    key: str
+    label: str
+    short: str
+    provider: str
+    fixed_rating: str = ""
+    opt_in: str = ""
+    available: Callable[[], bool] | None = None
+    active: Callable[[], bool] | None = None
+    media_keys: MediaKeys | None = None
+
+    def supported(self) -> bool:
+        return self.available is None or self.available()
+
+    def enabled(self) -> bool:
+        return self.supported() and (self.active is None or self.active())
+
+    def activate(self) -> None:
+        from ..config import app_config
+
+        if self.opt_in and self.supported() and not getattr(app_config, self.opt_in):
+            setattr(app_config, self.opt_in, True)
+
+
+# Keep insertion order for the site menu, keyboard shortcut and library filters.
+BROWSE_SITES = {
+    **{key: BrowseSite(key, item.label, key.upper(), IWARA) for key, item in site.SITES.items()},
+    hanime1.SOURCE: BrowseSite(
+        hanime1.SOURCE, "Hanime1", "H1", hanime1.SOURCE, fixed_rating=RATING_ECCHI,
+        opt_in="hanime1_enabled", available=lambda: hanime1.available(), active=lambda: hanime1.enabled(),
+        media_keys=MediaKeys(hanime1.PREFIX, hanime1.native_id, hanime1.key_from_url,
+                             hanime1.is_site_url, hanime1.watch_url, hanime1.media_url),
+    ),
+}
+
+
+# A provider is a native source. A third-party index also belongs to that provider,
+# but has no separate account, library namespace or destination in the site menu.
+MEDIA_SITES = tuple(item for item in BROWSE_SITES.values() if item.media_keys is not None)
+NATIVE_PROVIDERS = tuple(dict.fromkeys(item.provider for item in BROWSE_SITES.values()))
+_INDEXES = {IWARA: (ORENO3D,)}
+SEARCH_SOURCES = tuple(source for provider in NATIVE_PROVIDERS
+                       for source in (provider, *_INDEXES.get(provider, ())))
+
+
+def media_site(video_id: str) -> BrowseSite | None:
+    """A namespaced media key identifies its site. Shared Iwara IDs need the record's host."""
+    return next((item for item in MEDIA_SITES if item.media_keys.native_id(video_id)), None)
+
+
+def normalize_search_source(value: object) -> str:
+    source = str(value or "").strip().casefold()
+    return source if source in SEARCH_SOURCES else IWARA
+
+
+def multiple_providers() -> bool:
+    return len({item.provider for item in choices(enabled_only=True)}) > 1
+
+
+def for_provider(provider: str, iwara_site: str) -> BrowseSite:
+    """Search engines such as Oreno3D share the selected Iwara host."""
+    current = BROWSE_SITES[site.normalize(iwara_site)]
+    if provider == current.provider:
+        return current
+    return next((item for item in BROWSE_SITES.values() if item.provider == provider), current)
+
+
+def search_provider(source: str) -> str:
+    item = BROWSE_SITES.get(source)
+    if item:
+        return item.provider
+    return source if source in NATIVE_PROVIDERS else IWARA
+
+
+def choices(*, enabled_only: bool = False) -> tuple[BrowseSite, ...]:
+    return tuple(item for item in BROWSE_SITES.values()
+                 if (item.enabled() if enabled_only else item.supported()))

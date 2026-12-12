@@ -10,6 +10,14 @@ from ..theme import palette_for, text_style
 from ..tokens import TYPE, Size, Space
 
 
+def dialog_open(page: ft.Page) -> bool:
+    """Flet routes both show_dialog and use_dialog through this stack, including snack bars."""
+    stack = getattr(getattr(page, "_dialogs", None), "controls", ())
+    return isinstance(stack, (list, tuple)) and any(
+        dialog.open and not isinstance(dialog, ft.SnackBar) for dialog in stack
+    )
+
+
 def _cancel_label() -> str:
     return tr("Cancel", "取消", "キャンセル")
 

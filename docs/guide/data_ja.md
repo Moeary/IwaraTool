@@ -8,9 +8,10 @@ macOS の実行時データは `~/Library/Application Support/IwaraTool/` に保
 
 | パス | 用途 |
 | --- | --- |
-| `data/config.ini` | Token、UI、並列数、ダウンロード動作の設定 |
+| `data/config.ini` | Token、UI、検索履歴、保存した検索、並列数、ダウンロード動作の設定 |
 | `data/tasks.json` | 復元可能な待機中、実行中、失敗、中断タスクの状態 |
-| `data/history.db` | ダウンロード履歴、購読元、購読動画、更新状態 |
+| `data/history.db` | ダウンロード履歴、購読元、購読動画、更新状態、サイト別の端末の保存とフォロー |
+| `data/playback_positions.json` | 内蔵プレイヤーの直近 300 件までの再生位置。再生開始から 10 秒未満または残り 15 秒以内の場合は記録しません。 |
 | `data/rules.json` | 名前付きダウンロードルール（フィルター、カバー、NFO 設定を含む） |
 | `data/logs/` | ローテーションログ（`iwaratool.log`、1 MB × 最大 4 ファイル） |
 | `data/updates/` | ワンクリック更新で取得した新版（検証後にのみ適用） |

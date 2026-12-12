@@ -55,11 +55,24 @@ class HomeStoreTests(unittest.TestCase):
         from app.ui.stores.home import HomeStore
 
         shell = SimpleNamespace(page=_Page(), state=SimpleNamespace(logged_in=logged_in))
-        return HomeStore(shell, manager=object())
+        manager = SimpleNamespace(history=SimpleNamespace(get_records=mock.Mock(return_value={})))
+        return HomeStore(shell, manager)
 
     def test_rows_follow_the_saved_layout(self):
         store = self.make()
         self.assertEqual([row.section.id for row in store.rows], ["subscriptions", "hot_videos", "hot_images"])
+
+    def test_layout_update_is_applied_in_the_current_window_without_restarting(self):
+        from app.core.home.feed import load_specs, save_specs
+
+        store = self.make()
+        before = store.revision
+        store.sync_layout()
+        self.assertEqual(store.revision, before)
+        save_specs(list(reversed(load_specs())))
+        store.sync_layout()
+        self.assertEqual(store.revision, before + 1)
+        self.assertEqual([row.section.id for row in store.rows], ["hot_images", "hot_videos", "subscriptions"])
 
     def test_account_row_asks_to_sign_in(self):
         store = self.make(logged_in=False)
@@ -68,6 +81,27 @@ class HomeStoreTests(unittest.TestCase):
         self.assertTrue(row.state.login_required)
         self.assertTrue(row.state.message)
         self.assertEqual(row.state.cards, [])
+
+    def test_guest_browses_public_rows_without_overwriting_the_signed_in_layout(self):
+        from app.core.home.feed import load_specs, save_specs
+
+        store = self.make()
+        self.assertEqual([r.section.id for r in store.visible_rows()], ["hot_videos", "hot_images"])
+        save_specs([load_specs()[0]])
+        store.sync_layout()
+        saved = load_specs()
+        private, = store.rows
+        fallback, = store.visible_rows()
+        self.assertTrue(private.feed.tab.needs_login)
+        self.assertEqual(fallback.section.id, "hot_videos")
+        with mock.patch("app.ui.stores.home.load_feed_page", return_value=feed_result(1)) as load:
+            asyncio.run(store.reload_all())
+            load.assert_called_once()
+            self.assertTrue(fallback.state.cards)
+            self.assertFalse(private.state.cards)
+        store.shell.state.logged_in = True
+        self.assertEqual(store.visible_rows(), [private])
+        self.assertEqual(load_specs(), saved)
 
     def test_cache_miss_fetches_and_shows_cards(self):
         store = self.make()
@@ -116,8 +150,13 @@ class HomeStoreTests(unittest.TestCase):
             asyncio.run(row.reload(force=True))
         self.assertTrue(row.state.pending)
         self.assertEqual(row.state.cards[0].key, "video:v0")
-        row.clear_selection()
+        async def finish():
+            row.clear_selection()
+            await asyncio.gather(*store.shell.page.tasks)
+
+        asyncio.run(finish())
         self.assertFalse(row.state.pending)
+        self.assertEqual(set(row.statuses), {"n0", "n1", "n2"})
         self.assertEqual(row.state.cards[0].key, "video:n0")
 
     def test_folding_is_remembered(self):
@@ -127,6 +166,45 @@ class HomeStoreTests(unittest.TestCase):
         self.assertTrue(row.state.collapsed)
         self.assertTrue(self.make().row("hot_images").state.collapsed)
 
+    def test_refresh_reads_visible_iwara_rows_from_one_backend_and_rejects_late_replies(self):
+        from threading import Event
+        from app.presentation.search.download_status import SearchDownloadStatus as Mark
+
+        store = self.make(logged_in=True)
+        first, second = store.row("subscriptions"), store.row("hot_videos")
+        first._show(rows("v", 2), 1, "one")
+        second._show(rows("v", 3), 1, "two")
+        started, release = Event(), Event()
+
+        def delayed(ids):
+            started.set()
+            release.wait(3)
+            return {"v0": {"status": "downloaded"}}
+
+        async def check():
+            remote = SimpleNamespace(remote=True, download_states=mock.Mock(return_value={"v1": {"status": "moved"}}))
+            store.shell.downloads = SimpleNamespace(manager=remote)
+            await store.refresh_statuses()
+            remote.download_states.assert_called_once_with(["v0", "v1", "v2"])
+            self.assertEqual(first.statuses["v1"], Mark.MOVED)
+            self.assertEqual(second.statuses["v1"], Mark.MOVED)
+            self.assertNotIn("v2", first.statuses)
+            store.manager.history.get_records.assert_not_called()
+            remote.download_states.side_effect = delayed
+            task = asyncio.create_task(store.refresh_statuses())
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 2))
+                store.shell.downloads.manager = store.manager
+                await store.refresh_statuses()
+            finally:
+                release.set()
+                await task
+            self.assertEqual(first.statuses["v0"], Mark.NOT_DOWNLOADED)
+            self.assertEqual(second.statuses["v1"], Mark.NOT_DOWNLOADED)
+            store.manager.history.get_records.assert_called_once_with(["v0", "v1", "v2"])
+
+        asyncio.run(check())
+
     def test_queueable_uses_selection_first(self):
         store = self.make()
         row = store.row("hot_videos")
@@ -135,6 +213,17 @@ class HomeStoreTests(unittest.TestCase):
         self.assertEqual(len(row.queueable()), 3)
         row.toggle(row.state.cards[1])
         self.assertEqual([video.video_id for video in row.queueable()], ["v1"])
+
+    def test_select_all_only_uses_visible_cards_and_keeps_grid_order(self):
+        store = self.make()
+        row = store.row("hot_videos")
+        with mock.patch("app.ui.stores.home.load_feed_page", side_effect=lambda *a, **k: feed_result(k["token"])):
+            asyncio.run(row.reload())
+        row.select_shown(row.cards[:2])
+        self.assertEqual([v.video_id for v in row.queueable()], ["v0", "v1"])
+        self.assertNotIn(row.cards[2].key, row.state.selected)
+        row._clear()
+        self.assertFalse(row.state.selected or row.cards)
 
     def test_another_account_never_sees_the_old_subscriptions(self):
         store = self.make(logged_in=True)
