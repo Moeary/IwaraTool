@@ -11,6 +11,7 @@ from ...core.search.personal import iwara_likes
 from ...i18n import tr
 from .. import layout, routes
 from ..components.cover_size import PerRowMenu
+from ..components.download_badges import card_badges
 from ..components.field_clear import clear_suffix
 from ..components.page_frame import PageFrame
 from ..components.selection_bar import SelectionBar
@@ -20,7 +21,6 @@ from ..icons import AppIcon, StateIcon
 from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Space
-from .search.results import card_badges
 
 
 def likes_title() -> str:

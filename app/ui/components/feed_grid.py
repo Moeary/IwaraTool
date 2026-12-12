@@ -10,17 +10,22 @@ import asyncio
 
 import flet as ft
 
+from ...core import site as sites
 from ...core.home.feed import BROWSE_PAGE_LIMIT, FeedSection
 from ...core.home.loading import load_feed_page
+from ...core.search.personal import CollectionError, CollectionPage
 from ...i18n import tr
 from ...presentation.home import section_feed as rules
-from ...presentation.media.cards import CardView, video_card
+from ...presentation.media.cards import CardView
 from .. import routes
 from ..icons import AppIcon
-from ..stores.app_state import use_shell
+from ..stores.app_state import subscribe, use_shell
+from ..stores.collection import CollectionStore
 from ..theme import text_style
 from ..tokens import TYPE, Space
+from .download_badges import card_badges
 from .download_sheet import open_download_sheet
+from .selection_bar import SelectionBar
 from .video_actions import VideoMenu
 from .video_grid import VideoGrid
 
@@ -34,76 +39,78 @@ def open_post(shell, card: CardView, videos: dict) -> None:
 @ft.component
 def FeedGrid(section: FeedSection, tab_id: str, rating: str, scope: str, on_scroll=None):
     shell = use_shell()
-    cards, set_cards = ft.use_state(list)
-    videos, set_videos = ft.use_state(dict)
-    selected, set_selected = ft.use_state(frozenset)
-    paging, set_paging = ft.use_state(lambda: {"page": -1, "more": True, "loading": False, "error": ""})
+    store, _ = ft.use_state(lambda: CollectionStore(shell, shell.home.manager))
+    state = store.state
+    subscribe(state)
+    subscribe(shell.tasks.index)
     tab = section.tab(tab_id)
+    site = shell.state.site
+    key = (section.id, tab.id, tab.value, rating, site)
 
-    async def load(page: int) -> None:
-        if paging["loading"] and page:
-            return
-        set_paging({**paging, "loading": True})
-        result = await asyncio.to_thread(
-            load_feed_page, shell.home.manager, tab.kind, tab.request_params(rating), page, BROWSE_PAGE_LIMIT,
-            mode=tab.mode, value=tab.value, rating=rating,
-        )
-        merged, found = (list(cards), dict(videos)) if page else ([], {})
-        for item in result.items:
-            card = video_card(item)
-            if card.key not in found:
-                found[card.key] = item
-                merged.append(card)
-        set_cards(merged)
-        set_videos(found)
-        if not page:
-            set_selected(frozenset())
-        set_paging({"page": page, "more": result.has_more, "loading": False, "error": result.error})
+    async def fetch(page: int) -> CollectionPage:
+        with sites.site_scope(site):
+            result = await asyncio.to_thread(
+                load_feed_page, shell.home.manager, tab.kind, tab.request_params(rating), page, BROWSE_PAGE_LIMIT,
+                mode=tab.mode, value=tab.value, rating=rating,
+            )
+        if result.error:
+            raise CollectionError(tr("Could not load posts.", "作品加载失败。", "作品を読み込めませんでした。"))
+        return CollectionPage(result.items, page + 1 if result.has_more else None)
 
-    # From page 0 again for another site too: page N of iwara.ai must not be appended to iwara.tv's list.
-    ft.use_effect(lambda: shell.page.run_task(load, 0), [section.id, tab.id, tab.value, rating, shell.state.site])
+    def mount():
+        shell.page.run_task(store.visit, key, fetch)
+        return store.clear
 
-    def toggle(card: CardView) -> None:
-        if card.selectable:
-            set_selected(frozenset(set(selected) ^ {card.key}))
+    ft.use_effect(mount, list(key))
+
+    def more(_e=None):
+        shell.page.run_task(store.load, state.loaded)
+
+    if store.key != key or not store.cards and state.loading:
+        return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
+
+    selected = state.selected
+    candidates = [v for k, v in store.items.items() if not selected or k in selected]
+    ids = set(rules.queueable_ids(candidates))
+    chosen = [v for v in candidates if v.video_id in ids]
 
     def queue() -> None:
-        chosen = [videos[key] for key in (selected or [c.key for c in cards]) if key in videos]
-        ids = set(rules.queueable_ids(chosen))
-        chosen = [video for video in chosen if video.video_id in ids]
         if not chosen:
             return
 
         async def confirmed(rule_id: str) -> None:
-            await shell.downloads.stage_videos(chosen, rule_id=rule_id, label=section.title)
-            set_selected(frozenset())
+            if store.key != key or selected != state.selected:
+                return
+            result = await shell.downloads.stage_videos(chosen, rule_id=rule_id, label=section.title)
+            if (result.get("staged") or result.get("direct")) and selected == state.selected:
+                store.clear_selection()
 
         open_download_sheet(shell, scope=scope, title=rules.queue_text(len(selected), len(chosen)), summary=section.title,
                             on_confirm=confirmed)
 
-    if not cards:
-        busy = paging["loading"] or paging["page"] < 0
-        return ft.Container(
-            expand=True, alignment=ft.Alignment.CENTER,
-            content=ft.ProgressRing() if busy else ft.Text(paging["error"] or rules.empty_text(), style=text_style(TYPE.body)),
-        )
     bar: list[ft.Control] = []
-    if tab.kind == "video" and shell.caps.downloads:
-        count = len(rules.queueable_ids([videos[k] for k in (selected or [c.key for c in cards]) if k in videos]))
-        bar.append(ft.Row(spacing=Space.SM, controls=[
-            ft.FilledTonalButton(content=rules.queue_text(len(selected), count), icon=AppIcon.DOWNLOAD,
-                                 disabled=count == 0, on_click=lambda _e: queue()),
-            *([ft.TextButton(content=tr("Clear selection", "取消选择", "選択を解除"), icon=AppIcon.CLOSE,
-                             on_click=lambda _e: set_selected(frozenset()))] if selected else []),
+    if tab.kind == "video" and store.cards:
+        count = len(chosen)
+        if state.selected:
+            bar.append(SelectionBar(store, scope, on_download=queue, can_download=bool(count)))
+        elif shell.caps.downloads:
+            bar.append(ft.Row(controls=[ft.FilledTonalButton(
+                content=rules.queue_text(0, count), icon=AppIcon.DOWNLOAD, disabled=count == 0, on_click=lambda _e: queue())]))
+    if state.error:
+        bar.append(ft.Row(controls=[
+            ft.Text(state.error, style=text_style(TYPE.body), expand=True),
+            ft.TextButton(content=rules.retry_text(), icon=AppIcon.REFRESH, on_click=more),
         ]))
+    if not store.cards:
+        empty = (ft.TextButton(content=tr("Load more", "加载更多", "もっと見る"), on_click=more)
+                 if store.next_page is not None else ft.Text(rules.empty_text(), style=text_style(TYPE.body)))
+        return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=bar[0] if bar else empty)
     grid = VideoGrid(
-        cards,
-        selected=selected,
-        selecting=bool(selected),
-        on_open=lambda c: open_post(shell, c, videos),
-        on_toggle=toggle,
-        menu=VideoMenu(shell, scope=scope, item_for=lambda c: videos.get(c.key), on_select=toggle),
-        on_end_reached=(lambda: shell.page.run_task(load, paging["page"] + 1)) if paging["more"] else None,
-        on_scroll=on_scroll,
+        store.cards, selected=state.selected, selecting=state.selecting,
+        badges=card_badges(shell, store.cards, store.statuses),
+        on_open=lambda c: open_post(shell, c, store.items), on_toggle=store.toggle,
+        menu=VideoMenu(shell, scope=scope, item_for=lambda c: store.items.get(c.key), on_select=store.toggle),
+        on_end_reached=more if store.next_page is not None and not state.error and not state.loading else None,
+        on_scroll=on_scroll, scroll_key=store.scroll_key,
     )
     return ft.Column(expand=True, spacing=Space.SM, controls=[*bar, grid])

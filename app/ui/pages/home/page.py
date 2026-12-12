@@ -14,6 +14,7 @@ from ....presentation.home import hanime as hanime_layout
 from ....presentation.home import section_feed as rules
 from ....presentation.media.cards import CardView
 from ... import layout, routes
+from ...components.download_badges import card_badges
 from ...components.download_sheet import open_download_sheet
 from ...components.feed_grid import FeedGrid
 from ...components.cover_size import CoverSizeSlider
@@ -25,7 +26,6 @@ from ...components.video_grid import cover_size_for
 from ...icons import AppIcon, StateIcon
 from ...stores.app_state import subscribe, use_shell
 from ...stores.home import RowControls
-from ..search.results import card_badges
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 
