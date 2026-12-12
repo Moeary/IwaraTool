@@ -107,7 +107,7 @@ class DownloadTests(unittest.TestCase):
         self.assertNotIn("signature=", json.dumps(protocol.encode(task)))
         store = TaskQueueStore(str(self.root / "tasks.json"))
         store.save([task])
-        self.assertNotIn("signature=", Path(store.path).read_text())
+        self.assertNotIn("signature=", Path(store.path).read_text(encoding="utf-8"))
         restored, = store.load()
         self.assertEqual((restored.video_id, restored.url, restored.download_url), (KEY, URL, ""))
         self.assertEqual(mgr._aria2_options("temp", video_id=KEY)["header"], ["Referer: " + URL])
