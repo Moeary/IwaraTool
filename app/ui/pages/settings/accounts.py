@@ -36,7 +36,7 @@ def HanimeAccountCard():
     if session.signed_in:
         rows += [
             ft.Text(shell.state.hanime_name, style=text_style(TYPE.body), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-            hint(page, tr("Signed in on this device", "已在此设备保持登录", "この端末でログイン状態を保持中")
+            hint(page, tr("Session saved on this device", "登录会话已保存在此设备", "この端末にセッションを保存済み")
                  if session.state.remembered else tr("This session only", "仅本次登录", "今回のみログイン")),
         ]
     elif session.state.busy:

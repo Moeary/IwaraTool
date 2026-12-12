@@ -1,4 +1,4 @@
-"""Common sign-in sheet for the account panel, detail actions, private feeds and settings."""
+"""Optional account access, plus actions specific to signed-in viewers."""
 from __future__ import annotations
 
 import asyncio
@@ -23,9 +23,9 @@ def sign_in_label() -> str:
 
 
 def sign_in_help() -> str:
-    return tr("Sign in to save videos, manage playlists and follow creators.",
-              "登录后可收藏视频、管理播放清单，查看关注作者的更新。",
-              "ログインすると動画の保存、再生リストの管理、フォロー中の作者の新着確認ができます。")
+    return tr("Guests can watch, download, save and follow locally. Sign in for Hanime1 subscriptions, Watch later and playlists.",
+              "游客可播放、下载、收藏和关注。需要原站的订阅动态、稍后观看和播放清单时再登录。",
+              "ゲストでも再生、ダウンロード、保存、フォローができます。サイトの購読、後で見る、再生リストを使う場合のみログインしてください。")
 
 
 def transport_help() -> str:
@@ -115,21 +115,24 @@ def open_login(shell) -> None:
     task = None
     epoch = session.state.epoch
     helper = ft.Text(tr(
-        "Sign in on hanime1.me. Finish verification there, then choose Done. IwaraTool never needs your password.",
-        "在 hanime1.me 登录并完成验证，再点「完成登录」。密码只在原站输入。",
-        "hanime1.me でログインと認証を済ませて「完了」を押してください。パスワードはサイトだけで入力します。"),
+        "Sign in on hanime1.me and choose Done. For Google, sign in using your browser and choose Import session.",
+        "在 hanime1.me 通过验证后点「完成登录」。使用 Google 时，请在浏览器登录后选择「导入会话」。",
+        "hanime1.me で認証して「完了」を押してください。Google の場合はブラウザーでログインして「セッション取り込み」を選びます。"),
         style=text_style(TYPE.body), visible=native)
-    field = ft.TextField(label="hanime1_session / Cookie", password=True, enable_suggestions=False, autocorrect=False)
+    field = ft.TextField(label="hanime1_session / Cookie" if session.can_remember else "hanime1_session",
+                         password=True, enable_suggestions=False, autocorrect=False)
     keep = ft.Checkbox(value=False, visible=session.can_remember, label=tr(
-        "Stay signed in on this device", "在此设备保持登录", "この端末でログイン状態を保持"))
+        "Save this session on this device", "在此设备保存登录会话", "この端末にセッションを保存"))
     advanced = ft.Column(visible=manual, tight=True, spacing=Space.SM, controls=[
-        ft.Text(tr("Sign in on hanime1.me in your browser. From the developer tools, copy the hanime1_session "
-                   "cookie value, or a whole Cookie header; only Hanime1 login cookies are kept. Treat it as a password.",
-                   "先在浏览器登录 hanime1.me，在开发者工具中复制 hanime1_session 的值，或整段 Cookie 请求头"
-                   "（只保留 Hanime1 的登录 Cookie）。它等同登录凭据，请勿分享。",
-                   "ブラウザーで hanime1.me にログインし、開発者ツールから hanime1_session の値か Cookie ヘッダー全体を"
-                   "貼り付けてください（Hanime1 のログイン Cookie だけを保持します）。共有しないでください。"),
-                style=text_style(TYPE.body)),
+        ft.Text(tr("Sign in to hanime1.me in your browser. Paste your hanime1_session value from developer tools. "
+                   "Keep it private, just like a password.",
+                   "在浏览器登录 hanime1.me，再从开发者工具复制 hanime1_session 的值并粘贴到下方。它等同于密码，请勿分享。",
+                   "ブラウザーで hanime1.me にログインし、開発者ツールで hanime1_session の値をコピーして貼り付けます。"
+                   "パスワードと同様に他人と共有しないでください。"), style=text_style(TYPE.body)),
+        ft.Text(tr("A Hanime1 Cookie header also works. Only login cookies are retained.",
+                   "也可粘贴 Hanime1 的 Cookie 请求头，仅保留登录所需的 Cookie。",
+                   "Hanime1 の Cookie ヘッダーも使えます。ログイン用の Cookie だけを保持します。"),
+                visible=session.can_remember, style=text_style(TYPE.meta, color=palette.on_surface_variant)),
         ft.TextButton(content=tr("Open Hanime1", "打开原站登录页", "サイトでログイン"), icon=AppIcon.OPEN_IN_NEW,
                       on_click=lambda _e: page.run_task(ft.UrlLauncher().launch_url, ROOT + "/login")),
         field,
@@ -137,18 +140,25 @@ def open_login(shell) -> None:
     status = ft.Text(session.state.error, visible=bool(session.state.error), style=text_style(TYPE.meta, color=palette.danger.fg))
     progress = ft.ProgressBar(visible=False)
     submit = ft.FilledButton(icon=AppIcon.LOGIN)
-    switch = ft.TextButton(visible=native)
+    switch = ft.SegmentedButton(
+        selected=["window" if native else "import"], show_selected_icon=False, expand=True,
+        style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=Space.XS)),
+        segments=[
+            ft.Segment(value="window", label=tr("Site login", "原站登录", "サイトでログイン")),
+            ft.Segment(value="import", label=tr("Import session", "导入会话", "セッション取り込み")),
+        ])
     cancel = ft.TextButton(content=tr("Cancel", "取消", "キャンセル"))
 
     def labels():
-        submit.content = (tr("Sign in", "登录", "ログイン") if manual else
+        submit.content = (tr("Verify and sign in", "验证并登录", "確認してログイン") if manual else
                           tr("Open sign-in window", "打开登录窗口", "ログイン画面を開く"))
-        switch.content = (tr("Use sign-in window", "使用登录窗口", "ログイン画面を使う") if manual else
-                          tr("Enter session manually", "手动填写会话", "セッションを手動入力"))
 
-    def toggle(_e):
+    def toggle(e):
         nonlocal manual
-        manual = not manual
+        target = next(iter(e.control.selected or ()), "")
+        if task or target not in ("window", "import") or not native or manual == (target == "import"):
+            return
+        manual = target == "import"
         advanced.visible, helper.visible = manual, not manual
         status.visible = False
         field.value = ""
@@ -193,7 +203,7 @@ def open_login(shell) -> None:
             status.value = session.state.error
             status.visible = True
         except Exception:
-            status.value = tr("Could not open sign-in. Try manual entry.", "无法打开登录窗口，可改用手动填写会话。",
+            status.value = tr("Could not open sign-in. Try importing a session.", "无法打开登录窗口，可改用「导入会话」。",
                               "ログイン画面を開けません。手動入力をお試しください。")
             status.visible = True
         finally:
@@ -202,19 +212,19 @@ def open_login(shell) -> None:
                 busy(False)
 
     labels()
-    switch.on_click = toggle
+    switch.on_change = toggle
     cancel.on_click = close
     submit.on_click = field.on_submit = login
     dialog = ft.AlertDialog(
         modal=True, scrollable=True, title=ft.Text(sign_in_label(), style=text_style(TYPE.section_title_compact)),
         content=ft.Container(width=Size.DIALOG_MAX_WIDTH, content=ft.Column(
             tight=True, spacing=Space.SM, controls=[
-                helper, advanced,
+                ft.Row(visible=native, controls=[switch]), helper, advanced,
                 ft.Text(tr("Your session is sent to this IwaraTool server and held in memory for this tab only.",
                            "会话将发送到当前 IwaraTool 服务器，仅保留在此标签页的服务端内存中。",
                            "セッションはこのサーバーに送られ、このタブのメモリー内だけで保持されます。"),
                         visible=shell.caps.server, style=text_style(TYPE.meta, color=palette.on_surface_variant)),
-                keep, switch, status, progress,
+                keep, status, progress,
             ])),
         actions=[cancel, submit], on_dismiss=dismiss)
     page.show_dialog(dialog)
@@ -222,8 +232,8 @@ def open_login(shell) -> None:
 
 async def sign_out(shell) -> None:
     if await confirm(shell.page, tr("Sign out of Hanime1?", "退出 Hanime1？", "Hanime1 からログアウトしますか？"),
-                     tr("Remove this login from the app. Iwara and your downloads are unaffected.",
-                        "将从应用中移除这次登录。Iwara 登录和已有下载会保留。",
-                        "アプリからログイン情報を削除します。Iwara とダウンロードには影響しません。"),
+                     tr("Remove this login from the app. Local lists, downloads and your Iwara login will stay.",
+                        "将从应用中移除这次登录。本地列表、已有下载和 Iwara 登录会保留。",
+                        "ログイン情報を削除します。ローカルのリスト、ダウンロード、Iwara のログインは保持されます。"),
                      confirm_label=tr("Sign out", "退出登录", "ログアウト")):
         await shell.hanime_account.sign_out()

@@ -95,9 +95,9 @@ final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         if action.targetFrame?.isMainFrame != false, let url = action.request.url,
            (trusted(url) && url.path == "/auth/google") || url.host == "accounts.google.com" {
             hint.stringValue = text(
-                "Use email and password here. For Google, sign in in your browser and choose Enter session manually in the app.",
-                "此窗口请用邮箱和密码。使用 Google 时，请在浏览器登录后回应用选「手动填写会话」。",
-                "ここではメールアドレスとパスワードを使用してください。Google の場合はブラウザーでログインし、アプリで「セッションを手動入力」を選んでください。")
+                "For Google, sign in using your browser and choose Import session in the app.",
+                "此窗口请用邮箱和密码。使用 Google 时，请在浏览器登录后回应用选「导入会话」。",
+                "ここではメールアドレスとパスワードを使用してください。Google の場合はブラウザーでログインし、アプリで「セッション取り込み」を選んでください。")
             decisionHandler(.cancel)
             return
         }

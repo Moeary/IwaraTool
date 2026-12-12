@@ -113,9 +113,9 @@ class HanimeSignInActivity : Activity() {
                 val url = request.url
                 if ((trusted(url) && url.path?.trimEnd('/') == "/auth/google") || url.host == "accounts.google.com") {
                     hint.text = text(
-                        "Use email and password here. For Google, use your browser and enter the session manually.",
-                        "此处请用邮箱和密码。使用 Google 时，请在浏览器登录后回应用选「手动填写会话」。",
-                        "ここではメールアドレスとパスワードを使用してください。Google の場合はブラウザーでログインし、アプリで「セッションを手動入力」を選んでください。"
+                        "For Google, sign in using your browser and choose Import session in the app.",
+                        "此处请用邮箱和密码。使用 Google 时，请在浏览器登录后回应用选「导入会话」。",
+                        "ここではメールアドレスとパスワードを使用してください。Google の場合はブラウザーでログインし、アプリで「セッション取り込み」を選んでください。"
                     )
                     return true
                 }

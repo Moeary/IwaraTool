@@ -173,16 +173,22 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         window.side_effect = ["", "session-test"]
         ui.sign_in_actions(self.shell)[0].on_click(None)
         dialog = dialogs[-1]
-        helper, advanced, _, keep, toggle, status, progress = dialog.content.content.controls
+        modes, helper, advanced, _, keep, status, progress = dialog.content.content.controls
+        toggle = modes.controls[0]
         self.assertTrue(helper.visible)
         self.assertFalse(advanced.visible or keep.value)
         await dialog.actions[-1].on_click(None)
         self.assertTrue(dialog.open)
         self.assertFalse(progress.visible or self.session.signed_in)
-        toggle.on_click(None)
+        toggle.on_change(SimpleNamespace(control=SimpleNamespace(selected=["import"])))
         self.assertTrue(advanced.visible)
         field = advanced.controls[-1]
         self.assertTrue(field.password)
+        field.value = "private-test"
+        toggle.on_change(SimpleNamespace(control=SimpleNamespace(selected=["window"])))
+        self.assertTrue(helper.visible)
+        self.assertFalse(field.value or advanced.visible)
+        toggle.on_change(SimpleNamespace(control=SimpleNamespace(selected=["import"])))
         field.value = "Cookie: wrong; other=private"
         await field.on_submit(None)
         self.assertFalse(field.value or self.session.signed_in)
@@ -199,6 +205,41 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.session.signed_in)
         self.vault.set.assert_not_called()
         self.assertEqual(window.await_count, 2)
+
+    async def test_browser_session_import_is_explicit_and_never_saved_by_server_mode(self):
+        import flet as ft
+        from app.ui.components import hanime_account as ui
+
+        owner = self.shell
+        owner.caps = Capabilities("linux", "server")
+        owner.page.web = True
+        owner.page.url = "https://example.invalid"
+        owner.close_account = Mock()
+        dialogs = []
+
+        def show(dialog):
+            dialog.open = True
+            dialogs.append(dialog)
+
+        owner.page.show_dialog = show
+        self.enterContext(patch.object(ft.AlertDialog, "update"))
+        self.enterContext(patch.object(ui, "notice"))
+        self.enterContext(patch.object(ui, "palette_for"))
+        open_window = self.enterContext(patch.object(ui.hanime_login, "open_window", new_callable=AsyncMock))
+        ui.open_login(owner)
+        dialog, = dialogs
+        modes, helper, advanced, warning, keep, *_ = dialog.content.content.controls
+        self.assertFalse(modes.visible or keep.visible or helper.visible)
+        self.assertTrue(advanced.visible and warning.visible)
+        field = advanced.controls[-1]
+        self.assertTrue(field.password)
+        self.assertFalse(field.value or self.session.signed_in)
+        field.value = "simulated-session"
+        await field.on_submit(None)
+        self.assertFalse(field.value or dialog.open)
+        self.assertTrue(self.session.signed_in)
+        open_window.assert_not_called()
+        self.vault.set.assert_not_called()
 
     async def test_menu_shortcut_saves_and_removes_with_undo_only_for_original_user(self):
         from app.core.download.locations import FileLocation
