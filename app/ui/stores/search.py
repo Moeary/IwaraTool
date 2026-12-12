@@ -224,9 +224,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             notice(self.shell.page, "warning", tr("Choose Iwara in the sidebar first.", "请先在侧栏切换到 Iwara。",
                                                   "先にサイドバーで Iwara を選択してください。"))
             return
-        target, self._auto_routed = options.keyword_route(
-            state.keyword, state.scope, state.source, pinned=self._source_pinned, auto_routed=self._auto_routed
-        )
+        target, self._auto_routed = self.keyword_route(state.keyword, state.scope)
         if target:
             state.source = target
             self._fix_sort()

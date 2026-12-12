@@ -158,7 +158,7 @@ class _QuickSearch:
             self.refresh()
             return
         self.close()
-        show_results(self.shell, entry)
+        show_results(self.shell, entry, pin_source=recent or saved is not None)
 
     def clear(self, _e):
         self.field.value = ""
@@ -185,7 +185,8 @@ class _QuickSearch:
             self.rows.controls.append(ft.Text(tr(
                 "Enter a supported link or a keyword.", "请输入支持的链接或关键词。", "対応するリンクかキーワードを入力してください。")))
         else:
-            source = source_label(entry["source"], short=True)
+            target, _ = self.store.keyword_route(text, "videos")
+            source = source_label(target or entry["source"], short=True)
             title = tr(f"Search videos for “{text}”", f"搜索视频「{text}」", f"「{text}」の動画を検索")
             self.results.add(title, source, AppIcon.SEARCH, lambda _e: self.run(entry))
 

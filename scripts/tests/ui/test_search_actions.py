@@ -100,3 +100,36 @@ class QuickActionTests(SearchDialogCase):
         self.assertEqual(len(self.store.recent()), 1)
         self.assertEqual(rows.controls[-1].controls[-1].icon, AppIcon.SAVE_SEARCH)
         self.search.assert_not_called()
+
+    async def test_free_queries_honor_automatic_engine_routing_but_saved_queries_keep_their_source(self):
+        from app.config import app_config
+        from app.presentation.search.history_entries import query_entry
+
+        self.enterContext(patch.object(type(app_config), "search_chinese_via_oreno3d", True))
+        self.enterContext(patch("app.presentation.search.options.oreno3d_available", return_value=True))
+        self.enterContext(patch("app.ui.services.notify.notice"))
+        await self.store.presets.save("tv", "Iwara only", query_entry("tv", "海边", "iwara", "videos", "date"))
+        for text, expected in (("天空", "oreno3d"), ("Sky", "iwara"), ("Iwara only", "iwara")):
+            _, listener, rows = self.popup()
+            self.type_text(listener.content, text)
+            if text == "天空":
+                self.assertEqual(rows.controls[0].controls[0].tooltip, "Oreno3D")
+            listener.content.on_submit(None)
+            await self.drain()
+            self.assertEqual(self.search.call_args.kwargs["source"], expected)
+        self.assertEqual(self.search.call_args.args[0].keyword, "海边")
+        self.assertEqual(self.search.call_count, 3)
+
+    async def test_manual_source_and_sites_without_the_index_never_silently_reroute(self):
+        from app.config import app_config
+
+        self.enterContext(patch.object(type(app_config), "search_chinese_via_oreno3d", True))
+        for available in (False, True):
+            with patch("app.presentation.search.options.oreno3d_available", return_value=available):
+                if available:
+                    self.store.set_source("iwara", auto=False)
+                _, listener, _ = self.popup()
+                self.type_text(listener.content, "演出")
+                listener.content.on_submit(None)
+                await self.drain()
+                self.assertEqual(self.search.call_args.kwargs["source"], "iwara")

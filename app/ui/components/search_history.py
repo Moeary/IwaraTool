@@ -18,14 +18,14 @@ from .search_presets import edit_preset, save_label
 from .search_rows import entry_title, search_dialog, search_row
 
 
-def show_results(shell, entry) -> None:
+def show_results(shell, entry, *, pin_source: bool = True) -> None:
     from .. import routes
 
     link = search_target(entry.get("keyword", ""), shell.search.site_key, entry["source"], entry.get("scope", "videos"))
     if link:
         shell.open_link(link)
         return
-    shell.search.apply_history(entry)
+    shell.search.apply_history(entry, pin_source=pin_source)
     shell.search.set_options_open(True)
     shell.open(routes.route(routes.SEARCH))
 

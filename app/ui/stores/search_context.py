@@ -136,15 +136,21 @@ class SearchContext:
         self._schedule_suggestions()
         self.auto_search()
 
-    def apply_history(self, entry: dict[str, str]) -> None:
+    def keyword_route(self, text: str, scope: str) -> tuple[str | None, bool]:
+        """Use the same provider decision for a preview and a submitted query."""
+        return options.keyword_route(text, scope, self.state.source,
+                                     pinned=self._source_pinned, auto_routed=self._auto_routed)
+
+    def apply_history(self, entry: dict[str, str], *, pin_source: bool = True) -> None:
         source = entry.get("source", self.state.source)
         if not self.source_allowed(source):
             return
         self._switch_context(source)
         self._suggest_serial += 1
         self.state.suggestions = []
-        self._source_pinned = True
-        self._auto_routed = False
+        if pin_source:
+            self._source_pinned = True
+            self._auto_routed = False
         self.state.source = source
         self._change_scope(entry.get("scope", "videos"))
         self.state.genre = entry["genre"] if source == hanime1.SOURCE and entry.get("genre") in hanime1.GENRES else ""
