@@ -195,7 +195,7 @@ def login_failed_text(message: str) -> str:
 
 # ── search ───────────────────────────────────────────────────────────────────
 
-SEARCH_SOURCES = ("iwara", "oreno3d")
+SEARCH_SOURCES = app_config.SEARCH_SOURCES
 SEARCH_LIMIT_RANGE = (1, 5000)
 SEARCH_HISTORY_RANGE = (1, 100)
 RESOLUTION_MODES = ("eager", "on_demand")

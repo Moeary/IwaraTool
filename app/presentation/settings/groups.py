@@ -7,8 +7,9 @@ name) resolve through ``ALIASES``.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+from ...core import hanime1
 from ...i18n import tr
 
 GROUP_KEY = "settings_group_v2"  # the group shown last
@@ -84,12 +85,12 @@ def shared_cards(group: Group) -> tuple[str, ...]:
     return tuple(card for key in group.cards for card in MERGED.get(key, (key,)))
 
 
-def card_titles() -> dict[str, tuple[str, ...]]:
+def card_titles(*, hanime: bool = False) -> dict[str, tuple[str, ...]]:
     """The titles each card of the new page shows (a merged card: each part's), for the settings search."""
     from .texts import stext
 
     about, feedback = about_texts(), feedback_texts()
-    return {
+    titles = {
         "look": (stext("appearance"), stext("font"), stext("interface_language")),
         "source": (stext("site"), about["rating_title"]),
         "home_layout": (stext("home_rows"),),
@@ -122,14 +123,24 @@ def card_titles() -> dict[str, tuple[str, ...]]:
         "about": (about["title"], stext("github_release_updates")),
         "feedback": (feedback["title"],),
     }
+    if hanime1.available():
+        titles["source"] += ("Hanime1",)
+    titles["account"] += ("Hanime1" if hanime else "Iwara",)
+    if hanime:
+        titles["home_layout"] = (tr("Hanime1 home", "Hanime1 首页", "Hanime1 ホーム"),
+                                 tr("Category", "分类", "カテゴリー"), tr("Chart", "榜单", "ランキング"))
+        titles["account"] += (tr("Saved", "收藏", "保存"), tr("Following", "订阅", "購読"))
+        for card in ("quality", "playback"):
+            titles[card] += ("Hanime1",)
+    return titles
 
 
-def search(query: str, shown: list[tuple[Group, str]]) -> list[tuple[Group, str]]:
+def search(query: str, shown: list[tuple[Group, str]], *, hanime: bool = False) -> list[tuple[Group, str]]:
     """The ``(group, card)`` pairs whose card title or group title holds every word of ``query``."""
     words = query.casefold().split()
     if not words:
         return []
-    titles = card_titles()
+    titles = card_titles(hanime=hanime)
     found = []
     for group, card in shown:
         text = " ".join((*titles.get(card, ()), group.title)).casefold()
@@ -157,14 +168,35 @@ def card_shown(key: str) -> bool:
     return key not in _HIDDEN_CARDS
 
 
-def visible(*, desktop: bool) -> tuple[Group, ...]:
+_IWARA_ONLY = {"subscription_automation", "subscription_prompt", "request_policy", "home_cache",
+               "search_engine", "search_bridge"}
+
+
+def _hanime_group(group: Group) -> Group:
+    summaries = {
+        "account": tr("Hanime1 sign-in, saved videos, subscriptions and shared proxies",
+                      "Hanime1 登录、收藏、订阅与共用代理", "Hanime1 ログイン・保存・購読・共通プロキシ"),
+        "browsing": tr("Site, Hanime1 charts, categories and playback", "站点、Hanime1 榜单、分类与播放",
+                       "サイト・Hanime1 ランキング・カテゴリー・再生"),
+        "search": tr("Search history and limits", "搜索历史与数量上限", "検索履歴と件数制限"),
+        "system": tr("Window, startup, FFmpeg and cover loading", "窗口与启动、FFmpeg 和封面加载",
+                     "ウィンドウ・起動・FFmpeg・カバー読み込み"),
+    }
+    return replace(group, summary=summaries.get(group.key, group.summary),
+                   cards=tuple(c for c in group.cards if c not in _IWARA_ONLY))
+
+
+def visible(*, desktop: bool, hanime: bool = False) -> tuple[Group, ...]:
     """Groups to list: desktop-only ones only on the desktop, and none whose cards are all hidden."""
-    return tuple(g for g in groups() if (desktop or not g.desktop_only) and any(map(card_shown, g.cards)))
+    all_groups = groups()
+    if hanime:
+        all_groups = tuple(_hanime_group(g) for g in all_groups)
+    return tuple(g for g in all_groups if (desktop or not g.desktop_only) and any(map(card_shown, g.cards)))
 
 
-def find(key: str, *, desktop: bool = True) -> Group | None:
+def find(key: str, *, desktop: bool = True, hanime: bool = False) -> Group | None:
     key = ALIASES.get(key, key)
-    return next((g for g in visible(desktop=desktop) if g.key == key), None)
+    return next((g for g in visible(desktop=desktop, hanime=hanime) if g.key == key), None)
 
 
 REPOSITORY_URL = "https://github.com/Moeary/IwaraTool"

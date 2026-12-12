@@ -13,12 +13,12 @@ from pathlib import Path
 import flet as ft
 
 from ....config import app_config
-from ....core import account, backup, login_items
-from ....core import site as sites
+from ....core import account, backup, hanime1, login_items
 from ....core.home.cache import DEFAULT_CACHE_MINUTES, HOME_CACHE_MINUTES_KEY, shared_cache
 from ....core.home.feed import default_specs, load_specs, save_specs
 from ....core.playback import preview_stream, video_player
 from ....core.rating import RATINGS, rating_label
+from ...components.site_switcher import site_button
 from ....core.rules import rule_store
 from ....i18n import tr
 from ....version import __version__
@@ -32,6 +32,7 @@ from ....presentation.settings import groups, values as sv
 from ....presentation.settings.texts import stext
 from ... import layout, routes
 from ...icons import AppIcon
+from ...components import hanime_account
 from ...services.classic_import import import_classic
 from ...shortcuts import HANDLED
 from ...services.save_file import save_made_file
@@ -39,7 +40,7 @@ from ...services.dialogs import confirm
 from ...platform import tray
 from ...platform.storage import notification_access
 from ...services.notify import notice
-from ...stores.app_state import use_shell
+from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Size, Space
 from .rows import buttons, card, dropdown, hint, number_field, row, switch_row, text_field, use_refresh
@@ -49,6 +50,16 @@ logger = get_logger(__name__)
 
 def _compact(shell) -> bool:
     return shell.state.layout.width_class == layout.WIDTH_COMPACT
+
+
+def _shared_title(title: str) -> str:
+    if not hanime1.enabled():
+        return title
+    return title + " · " + tr("Both sites", "两站共用", "両サイト共通")
+
+
+def _iwara_title(title: str) -> str:
+    return f"Iwara · {title}" if hanime1.enabled() else title
 
 
 def _signal(name: str, *args) -> None:
@@ -129,7 +140,7 @@ def LookCard():
         sv.set_font_family(value)
         refresh()
 
-    return card(page, "", [
+    return card(page, _shared_title(stext("appearance")) if hanime1.enabled() else "", [
         row(page, stext("theme"), dropdown(shell.state.theme_mode, themes, shell.set_theme_mode, width=200),
             help=stext("light_and_dark_modes_share_one"), compact=compact),
         ft.Divider(height=1),
@@ -149,17 +160,41 @@ def ContentSourceCard():
     """Which site and which rating: what every list shows."""
     shell = use_shell()
     page = shell.page
-    texts = groups.about_texts()
-    compact = _compact(shell)
-    site_options = [(key, sites.SITES[key].label) for key in (sites.SITE_TV, sites.SITE_AI)]
-    rating_options = [(value, rating_label(value)) for value in RATINGS]
-    return card(page, "", [
-        row(page, stext("site"), dropdown(shell.state.site, site_options, shell.set_site, width=200),
-            help=stext("the_site_home_search_and_subscriptions"), compact=compact),
-        ft.Divider(height=1),
-        row(page, texts["rating_title"], dropdown(shell.state.rating, rating_options, shell.set_rating, width=200),
-            help=texts["rating_help"], compact=compact),
-    ])
+    _tick, refresh = use_refresh()
+
+    async def enable(value: bool) -> None:
+        session = shell.hanime_account
+        if not value:
+            if (session.signed_in or session.saved_login) and not await confirm(
+                page, tr("Disable Hanime1?", "关闭 Hanime1？", "Hanime1 を無効にしますか？"),
+                tr("This also signs you out of Hanime1 on this device. Downloads are kept.",
+                   "将退出本机 Hanime1 登录。已下载的文件会保留。",
+                   "この端末で Hanime1 からログアウトします。ダウンロード済みのファイルは残ります。"),
+                confirm_label=tr("Disable and sign out", "关闭并退出", "無効にしてログアウト"),
+            ):
+                refresh()
+                return
+            await session.sign_out()
+            app_config.hanime1_enabled = False
+            shell.disable_hanime()
+            if app_config.search_default_source == hanime1.SOURCE:
+                sv.set_search_source("iwara")
+        else:
+            app_config.hanime1_enabled = True
+        refresh()
+
+    controls = [row(page, stext("site"), site_button(shell, width=200), compact=_compact(shell),
+                    help=tr("Accounts and quality are site-specific. Both sites share appearance, proxies, folders and NAS.",
+                            "账号与画质跟随当前站点。外观、代理、下载目录和 NAS 两站共用。",
+                            "アカウントと画質はサイト別です。外観・プロキシ・保存先・NAS は共通です。"))]
+    if hanime1.available():
+        controls.append(switch_row(
+            page, tr("Enable Hanime1 (18+)", "启用 Hanime1（18+）", "Hanime1 を有効にする（18+）"),
+            hanime1.enabled(), lambda value: page.run_task(enable, value),
+            help=tr("Adults only. Unavailable in SFW. Switch sites in the sidebar.",
+                    "仅限成年人，SFW 模式下不可用。可在侧栏切换站点。",
+                    "成人向けです。SFW では利用できません。サイドバーから切り替えます。")))
+    return card(page, "", controls)
 
 
 @ft.component
@@ -227,6 +262,8 @@ def BrowserStorageCard():
 def HomeLayoutCard():
     shell = use_shell()
     page = shell.page
+    if shell.state.hanime:
+        return HanimeHomeCard()
     shown = [spec.display_title() for spec in load_specs() if spec.enabled]
 
     async def reset() -> None:
@@ -242,6 +279,31 @@ def HomeLayoutCard():
             ft.OutlinedButton(content=stext("reset_to_default"), on_click=lambda _e: page.run_task(reset)),
         ),
     ], description=stext("rows_can_be_the_newest_uploads"))
+
+
+@ft.component
+def HanimeHomeCard():
+    from ....presentation.search.hanime import genre_label
+    from ....presentation.search.options import sort_choices
+
+    shell = use_shell()
+    page = shell.page
+    _tick, refresh = use_refresh()
+    chart, genre = hanime1.home_defaults()
+    charts = [(key, label) for label, key in sort_choices(hanime1.SOURCE, "videos", "") if key in hanime1.CHARTS]
+    genres = [(g, genre_label(g)) for g in ("", *hanime1.GENRES)]
+
+    def save(key, value):
+        app_config.set_ui_value(key, value)
+        shell.hanime_home.show_chart(*hanime1.home_defaults())
+        refresh()
+
+    return card(page, tr("Hanime1 home", "Hanime1 首页", "Hanime1 ホーム"), [
+        row(page, tr("Default chart", "默认榜单", "既定のランキング"),
+            dropdown(chart, charts, lambda value: save("hanime1_home_chart", value), width=200), compact=_compact(shell)),
+        row(page, tr("Default category", "默认分类", "既定のカテゴリー"),
+            dropdown(genre, genres, lambda value: save("hanime1_home_genre", value), width=200), compact=_compact(shell)),
+    ])
 
 
 @ft.component
@@ -274,10 +336,8 @@ def HomeCacheCard():
 def SiteCard():
     shell = use_shell()
     page = shell.page
-    options = [(key, sites.SITES[key].label) for key in (sites.SITE_TV, sites.SITE_AI)]
     return card(page, stext("site"), [
-        row(page, stext("site"), dropdown(shell.state.site, options, shell.set_site, width=200),
-            help=stext("the_site_home_search_and_subscriptions"), compact=_compact(shell)),
+        row(page, stext("site"), site_button(shell, width=200), compact=_compact(shell)),
     ])
 
 
@@ -286,6 +346,8 @@ def RatingCard():
     shell = use_shell()
     page = shell.page
     texts = groups.about_texts()
+    if shell.state.hanime:
+        return card(page, texts["rating_title"], [hint(page, "Hanime1 · 18+")])
     options = [(value, rating_label(value)) for value in RATINGS]
     return card(page, texts["rating_title"], [
         row(page, texts["rating_title"], dropdown(shell.state.rating, options, shell.set_rating, width=200),
@@ -394,6 +456,41 @@ def FeedbackCard():
 
 @ft.component
 def AccountCard():
+    if use_shell().state.hanime:
+        return HanimeAccountCard()
+    return IwaraAccountCard()
+
+
+@ft.component
+def HanimeAccountCard():
+    shell = use_shell()
+    page, session = shell.page, shell.hanime_account
+    subscribe(session.state)
+    rows = []
+    if session.signed_in:
+        rows += [
+            ft.Text(shell.state.hanime_name, style=text_style(TYPE.body), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+            hint(page, tr("Signed in on this device", "已在此设备保持登录", "この端末でログイン状態を保持中")
+                 if session.state.remembered else tr("This session only", "仅本次登录", "今回のみログイン")),
+            buttons(*hanime_account.mine_buttons(shell)),
+        ]
+    elif session.state.busy:
+        rows.append(ft.ProgressBar())
+    elif not session.allowed:
+        rows.append(hint(page, hanime_account.transport_help()))
+    else:
+        rows += [hint(page, session.state.error, danger=True) if session.state.error else None,
+                 hint(page, hanime_account.sign_in_help()), buttons(*hanime_account.sign_in_actions(shell))]
+    if not session.state.busy and (session.signed_in or session.saved_login or session.state.cleanup_pending):
+        text = stext("logout") if session.signed_in else tr(
+            "Forget saved login", "移除已保存的登录", "保存したログイン情報を削除")
+        rows.append(buttons(ft.TextButton(content=text, icon=AppIcon.LOGOUT,
+                                          on_click=lambda _e: page.run_task(hanime_account.sign_out, shell))))
+    return card(page, tr("Hanime1 account", "Hanime1 账号", "Hanime1 アカウント"), rows)
+
+
+@ft.component
+def IwaraAccountCard():
     shell = use_shell()
     page = shell.page
     _tick, refresh = use_refresh()
@@ -454,7 +551,7 @@ def AccountCard():
                 buttons(ft.FilledButton(content=stext("login"), icon=AppIcon.LOGIN, disabled=busy,
                                         on_click=lambda _e: page.run_task(login))),
             ]
-    return card(page, stext("account_login"), rows)
+    return card(page, tr("Iwara account", "Iwara 账号", "Iwara アカウント"), rows)
 
 
 @ft.component
@@ -480,8 +577,14 @@ def ProxyCard():
         return ft.TextField(value=value, dense=True, hint_text="http://127.0.0.1:7890", disabled=not enabled,
                             on_change=lambda e: setter(e.control.value or ""), on_submit=apply)
 
-    return card(page, stext("proxy"), [
-        switch_row(page, stext("login_parsing_proxy"), api_on, set_api_on, help=stext("api_proxy_is_used_for_login")),
+    api_help = (tr("Used for Hanime1 pages, session checks and subscriptions. The sign-in window uses the "
+                   "system network. Without this proxy the app connects directly or through a system tunnel.",
+                   "用于 Hanime1 页面、会话验证和订阅请求。原站登录窗口使用系统网络。关闭后，应用会直连或经系统隧道访问。",
+                   "Hanime1 のページ・セッション確認・購読に使用します。ログイン画面はシステムのネットワークを使用します。"
+                   "オフの場合は直接またはシステムトンネルで接続します。")
+                if shell.state.hanime else stext("api_proxy_is_used_for_login"))
+    return card(page, _shared_title(stext("proxy")), [
+        switch_row(page, stext("login_parsing_proxy"), api_on, set_api_on, help=api_help),
         url(api_url, set_api_url, api_on),
         switch_row(page, stext("video_download_proxy"), dl_on, set_dl_on, help=stext("only_affects_large_file_downloads_and")),
         url(dl_url, set_dl_url, dl_on),
@@ -568,29 +671,26 @@ def NasCard():
     async def import_library(_e=None) -> None:
         from ....core.download.manager import download_manager
         from ....core.remote import library_import
+        from .library_import import choose_records
 
+        manager = nas.active()
+        if manager is None or backend is None or backend != nas.backend():
+            return
         records = await asyncio.to_thread(library_import.local_records, download_manager.history)
         if not records:
             notice(page, "info", tr("Nothing to import", "没有可导入的记录", "取り込む記録がありません"),
                    tr("This device's library is empty.", "本机资料库是空的。", "この端末のライブラリは空です。"))
             return
-        count = len(records)
-        if not await confirm(page, tr("Import this device's library", "导入本机资料库", "この端末のライブラリを取り込む"),
-                             tr(f"First copy the video files into the NAS's download folder (keep their names). The NAS then "
-                                f"adds the records of the {count} videos it finds there — titles, authors, tags, dates and "
-                                "\"watched\" — and will not download them again. Records whose files are not on the NAS are "
-                                "left out; you can import again after copying more.",
-                                f"请先把视频文件拷到 NAS 的下载目录（保持文件名）。NAS 会在其中查找本机 {count} 条记录对应的文件，"
-                                "找到的就补上标题、作者、标签、日期与“已看”，以后也不会重复下载。找不到文件的记录会跳过，"
-                                "拷入更多文件后可以再导入一次。",
-                                f"先に動画ファイルを NAS の保存先へコピーしてください（ファイル名はそのまま）。NAS はこの端末の "
-                                f"{count} 件の記録に対応するファイルを探し、見つかったものにタイトル・作者・タグ・日付・視聴済みを加え、"
-                                "再ダウンロードもしなくなります。ファイルのない記録は飛ばします。コピーを追加したら再度取り込めます。"),
-                             confirm_label=tr("Import", "导入", "取り込む")):
-            return
         set_busy(True)
         try:
-            found = await asyncio.to_thread(library_import.send, nas.active(), records)
+            records = await choose_records(page, manager, backend.name or backend.url, records)
+            if not records:
+                return
+            if manager is not nas.active():
+                notice(page, "warning", tr("The NAS changed. Import cancelled.", "NAS 连接已变更，已取消导入。",
+                                           "NAS の接続先が変わったため、取り込みを中止しました。"))
+                return
+            found = await asyncio.to_thread(library_import.send, manager, records)
         except RemoteError as exc:
             notice(page, "error", tr("Import failed", "导入失败", "取り込みに失敗しました"), str(exc))
             return
@@ -598,12 +698,22 @@ def NasCard():
             set_busy(False)
         shell.library.request_reload()
         added, already, missing = found["added"], found["already"], found["missing"]
-        notice(page, "success" if added else "info", tr("Library imported", "资料库已导入", "ライブラリを取り込みました"),
-               tr(f"{added} added, {already} already on the NAS, {missing} without a file on the NAS.",
-                  f"新增 {added} 条，NAS 上已有 {already} 条，{missing} 条在 NAS 上找不到文件。",
-                  f"追加 {added} 件、NAS に既存 {already} 件、NAS にファイルがない {missing} 件。"))
+        skipped, conflicts = found.get("unsupported", 0), found.get("conflicts", 0)
+        message = tr(f"{added} added, {already} already on the NAS, {missing} without a file on the NAS.",
+                     f"新增 {added} 条，NAS 上已有 {already} 条，{missing} 条在 NAS 上找不到文件。",
+                     f"追加 {added} 件、NAS に既存 {already} 件、NAS にファイルがない {missing} 件。")
+        if skipped:
+            message += tr(f" Skipped {skipped} Hanime1 records. Update the NAS and enable Hanime1 on both devices.",
+                          f"跳过了 {skipped} 条 Hanime1 记录，请升级 NAS 端并在两端启用 Hanime1。",
+                          f"Hanime1 の {skipped} 件を除外しました。NAS を更新し、両方で Hanime1 を有効にしてください。")
+        if conflicts:
+            message += tr(f" Skipped {conflicts} conflicting files. Keep the site and ID in the filename.",
+                          f"跳过了 {conflicts} 条无法确认归属的记录，请检查文件名中的站点和编号。",
+                          f"一致しない {conflicts} 件を除外しました。ファイル名のサイト名と ID を確認してください。")
+        level = "warning" if skipped or conflicts else "success" if added else "info"
+        notice(page, level, tr("Library imported", "资料库已导入", "ライブラリを取り込みました"), message)
 
-    title = tr("IwaraTool on a NAS", "NAS 上的 IwaraTool", "NAS の IwaraTool")
+    title = _shared_title(tr("IwaraTool on a NAS", "NAS 上的 IwaraTool", "NAS の IwaraTool"))
     if backend is not None:
         shown = backend.name or backend.url
         return card(page, title, [
@@ -764,7 +874,7 @@ def DownloadDirCard():
         _signal("log_message", log)
         notice(page, "success" if ok else "warning", title, content)
 
-    return card(page, stext("download_directory"), [
+    return card(page, _shared_title(stext("download_directory")), [
         ft.Row(controls=[text_field(folder, set_folder, error=error, key=f"dir:{tick}")]),
         buttons(
             ft.OutlinedButton(content=stext("browse"), icon=AppIcon.FOLDER, on_click=lambda _e: page.run_task(browse)),
@@ -776,16 +886,28 @@ def DownloadDirCard():
     ], description=stext("video_files_are_saved_here_and"))
 
 
+def _hanime_quality(shell, *, streaming: bool, refresh) -> ft.Control:
+    key = "hanime1_preview_quality" if streaming else "hanime1_download_quality"
+    label = stext("streaming_quality" if streaming else "preferred_quality")
+    choices = [("Source", tr("Highest available", "站点最高画质", "利用可能な最高画質")),
+               *((v, f"{v}p") for v in hanime1.QUALITY_CAPS)]
+    return row(shell.page, f"Hanime1 · {label}",
+               dropdown(hanime1.preferred_quality(streaming=streaming), choices,
+                        lambda v: (setattr(app_config, key, v), refresh()), width=200), compact=_compact(shell))
+
+
 @ft.component
 def QualityCard():
     shell = use_shell()
     page = shell.page
     _tick, refresh = use_refresh()
-    return card(page, stext("preferred_quality"), [
-        row(page, stext("preferred_quality"),
-            dropdown(app_config.preferred_quality, sv.quality_choices(), lambda v: (sv.set_quality(v), refresh()), width=200),
-            help=stext("if_preferred_quality_is_unavailable_fallback"), compact=_compact(shell)),
-    ])
+    if shell.state.hanime:
+        choice = _hanime_quality(shell, streaming=False, refresh=refresh)
+    else:
+        choice = row(page, _iwara_title(stext("preferred_quality")),
+                     dropdown(app_config.preferred_quality, sv.quality_choices(), lambda v: (sv.set_quality(v), refresh()), width=200),
+                     help=stext("if_preferred_quality_is_unavailable_fallback"), compact=_compact(shell))
+    return card(page, stext("preferred_quality"), [choice])
 
 
 @ft.component
@@ -978,18 +1100,20 @@ def SearchEngineCard():
     page = shell.page
     _tick, refresh = use_refresh()
     options = [("iwara", stext("iwara_live_api")), ("oreno3d", stext("oreno3d_online_search"))]
+    default_iwara = app_config.search_default_source if app_config.search_default_source != hanime1.SOURCE else "iwara"
 
     def chinese(value: bool) -> None:
         app_config.search_chinese_via_oreno3d = value
         refresh()
 
-    return card(page, stext("search_engine"), [
-        row(page, stext("main_search_engine"), dropdown(app_config.search_default_source, options,
+    controls = [
+        row(page, "Iwara · " + stext("main_search_engine"), dropdown(default_iwara, options,
                                                         lambda v: (sv.set_search_source(v), refresh()), width=220),
             compact=_compact(shell)),
         switch_row(page, stext("search_chinese_keywords_with_oreno3d"), bool(app_config.search_chinese_via_oreno3d), chinese,
                    help=stext("iwara_s_own_search_rarely_matches")),
-    ])
+    ]
+    return card(page, stext("search_engine"), controls)
 
 
 @ft.component
@@ -1141,9 +1265,9 @@ def CoverPerformanceCard():
             compact=_compact(shell)),
         row(page, stext("subscription_refresh_concurrency"), dropdown(
             str(sv.refresh_workers()), numbers(*sv.REFRESH_WORKERS_RANGE), lambda v: (sv.set_refresh_workers(v), refresh()),
-            width=120), compact=_compact(shell)),
+            width=120), compact=_compact(shell)) if not shell.state.hanime else None,
         switch_row(page, stext("incremental_account_subscription_refresh"), sv.incremental_refresh(),
-                   lambda v: (sv.set_incremental_refresh(v), refresh())),
+                   lambda v: (sv.set_incremental_refresh(v), refresh())) if not shell.state.hanime else None,
     ])
 
 
@@ -1298,11 +1422,16 @@ def PlaybackCard():
             ]),
             hint(page, stext("file_is_replaced_by_the_video")),
         ]
+    if shell.state.hanime:
+        rows.append(_hanime_quality(shell, streaming=True, refresh=refresh))
+    else:
+        rows += [
+            row(page, _iwara_title(stext("streaming_quality")), dropdown(
+                preview_stream.preview_quality(), sv.quality_choices(streaming=True, logged_in=shell.state.logged_in),
+                lambda v: put("preview_quality", v)), compact=_compact(shell)),
+            hint(page, stext("source_quality_needs_an_account")),
+        ]
     rows += [
-        row(page, stext("streaming_quality"), dropdown(
-            preview_stream.preview_quality(), sv.quality_choices(streaming=True, logged_in=shell.state.logged_in),
-            lambda v: put("preview_quality", v)), compact=_compact(shell)),
-        hint(page, stext("source_quality_needs_an_account")),
         switch_row(page, stext("resume_where_playback_stopped"), app_config.playback_resume_enabled,
                    lambda v: put("playback_resume_enabled", v)),
         switch_row(page, stext("mini_player_on_leaving"), app_config.playback_mini_player_enabled,

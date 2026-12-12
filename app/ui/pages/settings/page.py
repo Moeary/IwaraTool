@@ -19,6 +19,7 @@ from ...components.field_clear import clear_suffix
 from ...components.list_detail import ListDetail
 from ...components.navigation import SETTINGS_GROUP_ICONS as ICONS
 from ...components.page_frame import PageFrame
+from ...components.site_switcher import site_button
 from ...icons import AppIcon
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
@@ -47,7 +48,7 @@ def GroupCards(key: str, width: float):
     shell = use_shell()
     subscribe(shell.state)  # connecting to a NAS (state.nas) changes which download cards show
     desktop = shell.state.layout.is_desktop
-    group = groups.find(key, desktop=desktop) or groups.groups()[0]
+    group = groups.find(key, desktop=desktop, hanime=shell.state.hanime) or groups.groups()[0]
     controls = [CARDS[name](key=f"card:{name}")
                 for name in cards_of(group, desktop=desktop, remote=shell.remote, server=shell.caps.server) if name in CARDS]
     # Two columns when the pane is wide enough, so the right half is not left empty.
@@ -61,9 +62,9 @@ def SearchResults(query: str, width: float):
     subscribe(shell.state)
     desktop = shell.state.layout.is_desktop
     palette = palette_for(shell.page)
-    shown = [(g, c) for g in groups.visible(desktop=desktop)
+    shown = [(g, c) for g in groups.visible(desktop=desktop, hanime=shell.state.hanime)
              for c in cards_of(g, desktop=desktop, remote=shell.remote, server=shell.caps.server) if c in CARDS]
-    found = groups.search(query, shown)
+    found = groups.search(query, shown, hanime=shell.state.hanime)
     if not found:
         return ft.Container(padding=ft.Padding.only(top=Space.LG), content=ft.Text(
             tr(f"No settings match “{query.strip()}”.", f"没有与“{query.strip()}”匹配的设置。",
@@ -109,7 +110,7 @@ def GroupList(selected: str, on_pick):
             ]),
         )
 
-    every = groups.visible(desktop=shell.state.layout.is_desktop)
+    every = groups.visible(desktop=shell.state.layout.is_desktop, hanime=shell.state.hanime)
     # "About" sits apart at the foot of the list.
     return ft.Column(expand=True, spacing=Space.XXS, controls=[
         ft.ListView(expand=True, spacing=Space.XXS, controls=[item(g) for g in every if g.key != "about"]),
@@ -123,7 +124,8 @@ def SettingsPage(destination: str, path: str):
     shell = use_shell()
     route = routes.parse(path)
     parts = list(route.parts)
-    if parts[:2] == ["home", "rows"]:
+    hanime = shell.state.hanime
+    if not hanime and parts[:2] == ["home", "rows"]:
         return HomeRowsPage(key="home-rows")
     view = shell.state.layout
     desktop = view.is_desktop
@@ -131,7 +133,11 @@ def SettingsPage(destination: str, path: str):
         lambda: str(app_config.get_ui_value(groups.GROUP_KEY, "appearance") or "appearance"))
     query, set_query = ft.use_state("")
     searching = bool(query.strip())
-    asked = groups.find(parts[0], desktop=desktop) if parts else None
+    asked = groups.find(parts[0], desktop=desktop, hanime=hanime) if parts else None
+    if hanime and parts[:1] == ["subscriptions"]:
+        asked = groups.find("account", desktop=desktop, hanime=True)
+    # On phones the site selector normally lives a drawer away.
+    actions = [site_button(shell, compact=view.content_width < 400, width=176)] if not view.two_pane else []
 
     def pick(key: str) -> None:
         set_query("")  # a group picked from the list replaces the search results
@@ -147,13 +153,20 @@ def SettingsPage(destination: str, path: str):
         if asked is None:
             found = (SearchResults(query, view.body_width(layout.MAX_WIDTH_FORM), key="settings-results") if searching
                      else GroupList("", pick))
-            return PageFrame(title=routes.label(routes.SETTINGS), max_width=layout.MAX_WIDTH_FORM,
+            return PageFrame(title=routes.label(routes.SETTINGS), actions=actions, max_width=layout.MAX_WIDTH_FORM,
                              body=ft.Column(expand=True, spacing=Space.MD,
                                             horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=[
                                  search_field(query, set_query), ft.Container(expand=True, content=found)]))
-        return PageFrame(title=asked.title, body=GroupCards(asked.key, view.body_width(layout.MAX_WIDTH_FORM),
-                                                            key=f"cards:{asked.key}"), max_width=layout.MAX_WIDTH_FORM)
-    current = asked or groups.find(remembered, desktop=desktop) or groups.groups()[0]
+        title = asked.title
+        switcher = []
+        if view.nav_mode == layout.NAV_BAR and asked.key in {"account", "downloads", "search", "subscriptions"}:
+            switcher = [site_button(shell, compact=True)]
+            if asked.key == "account" and view.content_width < 480:
+                title = tr("Account", "账号与网络", "アカウント")
+        return PageFrame(title=title, actions=switcher, max_width=layout.MAX_WIDTH_FORM,
+                         body=GroupCards(asked.key, view.body_width(layout.MAX_WIDTH_FORM),
+                                         key=f"cards:{asked.key}"))
+    current = asked or groups.find(remembered, desktop=desktop, hanime=hanime) or groups.groups()[0]
     palette = palette_for(shell.page)
 
     def detail(width: float) -> ft.Control:
