@@ -12,6 +12,17 @@ class CopiedLinkTests(unittest.TestCase):
         self.assertEqual(copied_link("https://iwara.tv/image/xyz789/t").kind, "image")
         self.assertEqual(copied_link("https://www.iwara.tv/profile/someone/videos").key, "someone")
 
+    def test_playlist_links_are_explicit_only_and_keep_their_own_host(self):
+        from app.presentation.clipboard_links import browse_link, copied_link
+
+        raw = "https://iwara.ai/playlist/abc-12_A?tracking=ignore#part"
+        link = browse_link(raw)
+        self.assertEqual((link.site, link.kind, link.url), ("ai", "playlist", "https://www.iwara.ai/playlist/abc-12_A"))
+        self.assertIsNone(copied_link(raw))
+        for text in ("https://iwara.tv/playlist/abc%2Fdef", "https://iwara.ai/playlist/../extra",
+                     "https://other.invalid/playlist/test", "https://iwara.tv/playlist/a/extra"):
+            self.assertIsNone(browse_link(text))
+
     def test_other_text_is_ignored(self):
         from app.presentation.clipboard_links import copied_link
 

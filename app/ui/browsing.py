@@ -109,6 +109,10 @@ class BrowsingActions:
                                       filters=filters.hanime)
             self.search.set_options_open(True)
             self.open(routes.route(routes.SEARCH))
+        elif link.kind == "playlist":
+            self.search.search_for(providers.IWARA, link.url, "playlists")
+            self.search.set_options_open(True)
+            self.open(routes.route(routes.SEARCH))
         elif link.kind == "profile":
             self.open(routes.route(routes.AUTHOR, link.key))
         else:

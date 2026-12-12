@@ -6,6 +6,7 @@ switch to IwaraTool, and it offers to open it.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
@@ -16,12 +17,13 @@ from ..i18n import tr
 from .downloads.submitted_urls import split_submitted_urls
 from .preferences import current_rating
 
-KINDS = {"video": "video", "videos": "video", "image": "image", "images": "image", "profile": "profile"}
+KINDS = {"video": "video", "videos": "video", "image": "image", "images": "image", "profile": "profile",
+         "playlist": "playlist"}
 
 
 @dataclass(frozen=True)
 class BrowseLink:
-    kind: str  # video / image / profile / search
+    kind: str  # video / image / profile / playlist / search
     key: str
     url: str
     site: str
@@ -54,16 +56,28 @@ def browse_link(text: str) -> BrowseLink | None:
     kind, key = KINDS[parts[0].lower()], unquote(parts[1])
     if not key or key in (".", "..") or not key.isprintable() or any(c in key for c in "/\\?#%"):
         return None
-    if kind != "profile" and not sites.is_post_id(key):
+    if kind == "playlist":
+        if len(parts) != 2 or not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+            return None
+    elif kind != "profile" and not sites.is_post_id(key):
         return None
     return BrowseLink(kind, key, sites.web_url(kind, key, site), site)
+
+
+def search_target(text: str, site: str, source: str, scope: str) -> BrowseLink | None:
+    """Once inside a playlist, its canonical URL is the query, not a link to open again."""
+    link = browse_link(text)
+    if (link and link.kind == "playlist" and link.site == site and link.url == text
+            and source == providers.IWARA and scope == "playlists"):
+        return None
+    return link
 
 
 def copied_link(text: str, *, rating: str = "") -> BrowseLink | None:
     """The first supported work or profile link in ``text``."""
     for url in split_submitted_urls(text):
         link = browse_link(url)
-        if not link or link.kind == "search":
+        if not link or link.kind in {"search", "playlist"}:
             continue
         if providers.BROWSE_SITES[link.site].fixed_rating and (rating or current_rating()) == "general":
             continue

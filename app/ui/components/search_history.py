@@ -4,7 +4,7 @@ from __future__ import annotations
 import flet as ft
 
 from ...i18n import tr
-from ...presentation.clipboard_links import browse_link
+from ...presentation.clipboard_links import search_target
 from ...presentation.search.history_entries import query_key, search_history_label
 from ...presentation.search.presets import matches, savable_entry
 from ..icons import AppIcon
@@ -24,7 +24,7 @@ def management_label() -> str:
 def show_results(shell, entry) -> None:
     from .. import routes
 
-    link = browse_link(entry.get("keyword", ""))
+    link = search_target(entry.get("keyword", ""), shell.search.site_key, entry["source"], entry.get("scope", "videos"))
     if link:
         shell.open_link(link)
         return

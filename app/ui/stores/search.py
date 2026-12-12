@@ -79,7 +79,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._schedule_suggestions()
 
     def link_target(self) -> clipboard_links.BrowseLink | None:
-        return clipboard_links.browse_link(self.state.keyword)
+        state = self.state
+        return clipboard_links.search_target(state.keyword, self.site_key, state.source, state.scope)
 
     async def submit(self) -> None:
         """Only the field's explicit submit can open a link or change sites."""

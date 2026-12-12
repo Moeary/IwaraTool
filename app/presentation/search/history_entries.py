@@ -7,6 +7,7 @@ import json
 from ...core import hanime1, providers, site as sites
 from ...core.hanime1.catalog import Refinements
 from ...core.search.post_filter import PostFilter
+from ..clipboard_links import browse_link
 from .local_filters import filter_fields, filter_summary, local_filters
 
 
@@ -31,6 +32,9 @@ def normalize_entry(value: object) -> dict[str, str] | None:
         entry["source"] = "oreno3d"
     if entry["source"] == providers.IWARA and str(value.get("site", "")) in sites.SITES:
         entry["site"] = str(value["site"])
+    if entry["source"] == providers.IWARA and entry["scope"] == "playlists" and "://" in entry["keyword"]:
+        if (link := browse_link(entry["keyword"])) and link.kind == "playlist":
+            entry["keyword"], entry["site"] = link.url, link.site
     if entry["source"] == hanime1.SOURCE:
         entry["scope"] = "videos"
         if isinstance(value.get("genre"), str) and value["genre"] in hanime1.GENRES:

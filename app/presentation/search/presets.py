@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from ...core import hanime1, providers
 from ...core.hanime1.parsing import parse_search_link
 from ...i18n import tr
+from ..clipboard_links import browse_link
 from . import options
 from .hanime import match_tag
 from .history_entries import history_site, normalize_entry, query_entry, query_key, search_history_label
@@ -59,10 +60,15 @@ def savable_entry(site: str, entry: object) -> dict[str, str] | None:
     keyword = entry.get("keyword", "").strip()
     if "://" in keyword:
         # A shared results URL is a set of editable conditions. Work links are one-time actions.
-        filters = parse_search_link(keyword) if source == hanime1.SOURCE else None
-        if not filters:
+        if source == hanime1.SOURCE and (filters := parse_search_link(keyword)):
+            entry = query_entry(site, filters.keyword, source, scope, filters.sort, filters.genre, filters.hanime)
+        elif (link := browse_link(keyword)) and link.kind == "playlist" and link.site == site:
+            if source == providers.IWARA and scope == "playlists":
+                entry = dict(entry, keyword=link.url)
+            else:
+                return query_entry(site, link.url, providers.IWARA, "playlists", "date")
+        else:
             return None
-        entry = query_entry(site, filters.keyword, source, scope, filters.sort, filters.genre, filters.hanime)
     item = normalize_entry(entry)
     if item is None or item["sort"] not in {k for _, k in options.sort_choices(source, scope, item["keyword"])}:
         return None
@@ -98,6 +104,8 @@ def encode_presets(items: tuple[SearchPreset, ...]) -> str:
 
 def suggested_name(entry: dict[str, str]) -> str:
     title = entry.get("keyword") or search_history_label(entry).rsplit(" · ", 1)[0]
+    if (link := browse_link(title)) and link.kind == "playlist":
+        title = tr(f"Playlist {link.key}", f"播放列表 {link.key}", f"プレイリスト {link.key}")
     return title[:NAME_LIMIT].strip()
 
 

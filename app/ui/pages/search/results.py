@@ -84,9 +84,7 @@ def Results(on_scroll=None):
         if card.kind == KIND_AUTHOR:
             shell.open(routes.route(routes.AUTHOR, getattr(item, "username", "") or card.cover_key))
         elif card.kind == KIND_PLAYLIST:
-            store.set_scope("playlists")
-            store.set_keyword(getattr(item, "source_url", "") or card.cover_key)
-            shell.page.run_task(store.search)
+            store.search_for(options.SOURCE_IWARA, getattr(item, "source_url", "") or card.cover_key, "playlists")
         elif card.history_id:
             shell.details.remember(item, card.history_id)
             kind = "image" if card.kind == KIND_IMAGE else "video"
