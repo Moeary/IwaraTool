@@ -268,3 +268,35 @@ class QuickSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(field.value, "air 9")
         self.assertEqual(len(matches.controls), 19)
         self.assertFalse(self.tasks)
+
+    async def test_temporary_keyword_keeps_filters_and_can_return_to_the_picker_without_running(self):
+        await self.store.presets.save("tv", "Photos", self.entry)
+        header, listener, rows = self.popup()
+        field = listener.content
+        self.type_text(field, "Pho")
+
+        async def change_keyword():
+            menu = next(row.controls[-1] for row in rows.controls
+                        if isinstance(row, ft.Row) and isinstance(row.controls[-1], ft.PopupMenuButton))
+            action = next(item for item in menu.items if item.key == "reuse-filters")
+            with patch.object(ft.TextField, "focus", new_callable=AsyncMock) as focus:
+                await action.on_click(None)
+                focus.assert_awaited_once()
+
+        await change_keyword()
+        self.assertEqual(field.value, "clouds")
+        self.assertIsNotNone(field.selection)
+        self.type_text(field, "test")
+        self.assertIsNone(field.selection)
+        self.assertFalse(self.tasks)
+        header.controls[0].on_click(None)
+        self.assertEqual(field.value, "Pho")
+        await change_keyword()
+        self.type_text(field, "Ocean")
+        field.on_submit(None)
+        await self.drain()
+        self.search.assert_called_once()
+        filters, scope, _ = self.search.call_args.args
+        self.assertEqual((filters.keyword, scope, filters.sort), ("Ocean", "images", "likes"))
+        self.assertEqual(self.store.state.post_filter.min_views, 12)
+        self.assertEqual(self.store.saved_queries()[0].entry["keyword"], "clouds")

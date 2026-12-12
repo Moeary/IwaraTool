@@ -135,3 +135,17 @@ class PresetTests(unittest.IsolatedAsyncioTestCase):
         store.switch_site(providers.BROWSE_SITES["tv"])
         self.assertEqual(store.saved_queries()[0].entry, self.tv)
         shell.page.run_task.assert_not_called()
+
+    def test_temporary_keyword_validates_the_scope_and_displays_the_available_order(self):
+        chart = SearchPreset("Chart", self.chart)
+        changed, issue = chart.with_keyword("  Sea ")
+        self.assertFalse(issue)
+        self.assertEqual(changed, dict(self.chart, keyword="Sea"))
+        self.assertEqual(chart.entry["keyword"], "")
+        self.assertIsNone(chart.with_keyword("https://iwara.tv/video/A1")[0])
+        trend = SearchPreset("Trending", query_entry("tv", "", "iwara", "images", "trending"))
+        self.assertEqual(trend.with_keyword("Blue")[0]["sort"], "date")
+        self.assertEqual(trend.entry["sort"], "trending")
+        author = SearchPreset("Artist", query_entry("tv", "Artist", "iwara", "authors", "relevance"))
+        self.assertIsNone(author.with_keyword("  ")[0])
+        self.assertEqual(author.with_keyword("New artist")[0]["sort"], "relevance")

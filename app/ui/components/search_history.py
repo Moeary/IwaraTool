@@ -11,37 +11,14 @@ from ..icons import AppIcon
 from ..services.dialogs import confirm
 from ..services.notify import notice
 from ..theme import palette_for, text_style
-from ..tokens import TYPE, Radius, Size, Space
+from ..tokens import TYPE, Size, Space
 from .field_clear import clear_suffix
 from .search_presets import edit_preset, save_label
+from .search_rows import entry_title, search_row
 
 
 def management_label() -> str:
     return tr("Manage search history", "管理搜索记录", "検索履歴の管理")
-
-
-def search_row(palette, title, summary, action, *, key=None, icon=None, trailing=None, highlighted=False):
-    """Keep the row action separate from its touch targets for saving or editing."""
-    detail = summary.removeprefix(title + " · ")
-    colors = palette.on_primary_container if highlighted else palette.on_surface_variant
-    lines = [ft.Text(title, style=text_style(TYPE.label), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)]
-    if detail and detail != title:
-        lines.append(ft.Text(detail, style=text_style(TYPE.meta, color=colors),
-                             max_lines=2, overflow=ft.TextOverflow.ELLIPSIS))
-    return ft.Row(key=key, spacing=0, controls=[
-        ft.Container(
-            expand=True, ink=True, padding=Space.SM, border_radius=Radius.CONTROL, tooltip=summary,
-            bgcolor=palette.primary_container if highlighted else None, on_click=action,
-            content=ft.Row(spacing=Space.SM, controls=[
-                *([ft.Icon(icon, size=Size.ICON, color=colors)] if icon else []),
-                ft.Column(expand=True, spacing=Space.XXS, controls=lines),
-            ])),
-        *(trailing or []),
-    ])
-
-
-def entry_title(entry, label):
-    return entry.get("keyword") or label.partition(" · ")[0]
 
 
 def show_results(shell, entry) -> None:

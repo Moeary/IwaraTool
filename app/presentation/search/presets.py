@@ -10,6 +10,7 @@ from ...i18n import tr
 from . import options
 from .hanime import match_tag
 from .history_entries import history_site, normalize_entry, query_entry, query_key, search_history_label
+from .request import request_problem
 
 NAME_LIMIT = 64
 
@@ -18,6 +19,20 @@ NAME_LIMIT = 64
 class SearchPreset:
     name: str
     entry: dict[str, str]
+
+    def with_keyword(self, text: str) -> tuple[dict[str, str] | None, str]:
+        """An ad hoc variant, without changing the saved query or silently opening a link."""
+        keyword = text.strip()
+        if "://" in keyword:
+            return None, tr("Enter a keyword instead of a link.", "换词搜索只接受关键词。", "リンクではなくキーワードを入力してください。")
+        source, scope = self.entry["source"], self.entry["scope"]
+        if problem := request_problem(scope, source, keyword):
+            return None, problem[1]
+        variant = dict(self.entry, keyword=keyword)
+        orders = [key for _, key in options.sort_choices(source, scope, keyword)]
+        if variant["sort"] not in orders:
+            variant["sort"] = orders[0]
+        return variant, ""
 
 
 def clean_name(value: object) -> str:
