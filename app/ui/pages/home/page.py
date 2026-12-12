@@ -14,7 +14,6 @@ from ....presentation.home import hanime as hanime_layout
 from ....presentation.home import section_feed as rules
 from ....presentation.media.cards import CardView
 from ... import layout, routes
-from ...components import hanime_account
 from ...components.download_sheet import open_download_sheet
 from ...components.feed_grid import FeedGrid
 from ...components.cover_size import CoverSizeSlider
@@ -184,20 +183,12 @@ def HomeRowView(row: RowControls):
     view = shell.state.layout
     compact = view.width_class == layout.WIDTH_COMPACT
     if state.login_required and not state.collapsed:
-        hanime = shell.state.hanime
-        label = hanime_account.sign_in_label() if hanime else rules.login_button_text()
-
-        def sign_in(_e):
-            if hanime and shell.hanime_account.allowed:
-                hanime_account.open_login(shell)
-            else:
-                shell.open_account()
-
+        label = rules.login_button_text()
         return ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
             ft.Text(_title(row, compact), style=text_style(TYPE.section_title_compact), expand=True,
                     max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, tooltip=state.message),
             ft.TextButton(content=tr("Sign in", "登录", "ログイン") if compact else label, icon=AppIcon.LOGIN,
-                          tooltip=label, disabled=hanime and shell.hanime_account.state.busy, on_click=sign_in),
+                          tooltip=label, on_click=lambda _e: shell.open_account()),
         ])
     header = _header(shell, row, compact)
     if state.collapsed:
@@ -266,7 +257,7 @@ def HomeFeed():
         expand=True,
         spacing=Space.XL if not compact else Space.LG,
         padding=ft.Padding.only(bottom=Space.XL),
-        controls=[HomeRowView(row, key=row.section.id) for row in store.rows],
+        controls=[HomeRowView(row, key=row.section.id) for row in store.visible_rows()],
     )
     customize = ft.IconButton(icon=AppIcon.TUNE, tooltip=tr("Customize Home", "自定义首页", "ホームをカスタマイズ"),
                               key="customize-home", on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "home", "rows")))

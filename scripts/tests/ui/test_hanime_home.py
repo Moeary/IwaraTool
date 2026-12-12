@@ -66,11 +66,30 @@ class HanimeHomeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.call_count, 4)
         self.assertEqual(self.session.call.await_count, 2)
 
+    async def test_guest_gets_public_videos_even_with_only_the_private_row_enabled(self):
+        from app.presentation.home import hanime as layout
+
+        with patch.object(layout, "load_specs", return_value=[layout.RowSpec("only", layout.UPDATES)]):
+            self.store.rebuild()
+        private, = self.store.rows
+        self.session.signed_in = False
+        fallback, = self.store.visible_rows()
+        await self.store.reload_all()
+        self.session.call.assert_not_awaited()
+        self.assertTrue(fallback.cards)
+        self.assertFalse(self.values)
+        self.session.signed_in = True
+        self.assertEqual(self.store.visible_rows(), [private])
+        self.store.close()
+        self.assertFalse(fallback.cards)
+
     async def test_signed_out_and_failed_private_request_do_not_break_public_rows(self):
         self.session.signed_in = False
         await self.store.reload_all()
         self.session.call.assert_not_awaited()
-        self.assertTrue(self.private.state.login_required and self.latest.cards and self.ranks.cards)
+        self.assertEqual(self.store.visible_rows(), [self.latest, self.ranks])
+        self.assertFalse(self.private.state.login_required)
+        self.assertTrue(self.latest.cards and self.ranks.cards)
         self.session.signed_in = True
         self.session.call.side_effect = hanime1.HanimeError("Offline")
         await self.store.reload_all()

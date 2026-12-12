@@ -18,7 +18,7 @@ from ..theme import text_style
 from ..tokens import TYPE, Size, Space
 from .cover import Cover
 from .hanime_account import open_login
-from .navigation import DESTINATION_ICONS, current_entry, overflow_items
+from .navigation import DESTINATION_ICONS, account_name, current_entry, overflow_items
 from .site_switcher import site_button
 
 
@@ -65,6 +65,7 @@ def panel_content(shell, *, closable: bool = False) -> ft.Control:
     name = profile.get("name") or (tr("Signed in", "已登录", "ログイン済み") if logged_in else tr("Not signed in", "未登录", "未ログイン"))
     handle = f"@{profile['username']}" if profile.get("username") else tr("Iwara account", "Iwara 账号", "Iwara アカウント")
     if state.hanime:
+        name = account_name(shell)
         handle = tr("Hanime1 account", "Hanime1 账号", "Hanime1 アカウント")
 
     def manage(_e):

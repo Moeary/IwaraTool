@@ -157,7 +157,7 @@ def account_avatar(shell, size: float) -> ft.Control:
 def account_name(shell) -> str:
     state = shell.state
     if state.hanime:
-        return state.hanime_name or tr("Sign in to Hanime1", "登录 Hanime1", "Hanime1 にログイン")
+        return state.hanime_name or tr("Guest", "游客模式", "ゲスト")
     if not state.logged_in:
         return tr("Not signed in", "未登录", "未ログイン")
     return state.profile.get("name") or tr("Signed in", "已登录", "ログイン済み")
@@ -179,6 +179,7 @@ def account_entry(shell, width: float | None = None, height: float | None = None
     palette = palette_for(shell.page)
     # Avatars at about the indicator's height (Cover makes a round picture 0.72 of the side given).
     avatar = account_avatar(shell, Size.NAV_INDICATOR_HEIGHT / 0.72)
+    color = palette.on_surface_variant if shell.state.hanime and not shell.state.hanime_name else palette.primary
     return ft.Container(
         width=width,
         height=height,
@@ -189,7 +190,7 @@ def account_entry(shell, width: float | None = None, height: float | None = None
         content=ft.Row(spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
             ft.Container(width=Size.NAV_INDICATOR_WIDTH, height=Size.NAV_INDICATOR_HEIGHT, alignment=ft.Alignment.CENTER,
                          content=avatar),
-            ft.Text(account_name(shell), style=text_style(TYPE.label, color=palette.primary), expand=True, max_lines=1,
+            ft.Text(account_name(shell), style=text_style(TYPE.label, color=color), expand=True, max_lines=1,
                     overflow=ft.TextOverflow.ELLIPSIS),
         ]),
     )

@@ -98,11 +98,7 @@ class HanimeRow(RowControls, VideoListActions):
             return
         if tab.needs_login and not (session.signed_in and session.allowed):
             self.reset()
-            state.login_required = True
-            state.message = tr("Sign in to see new videos from creators you follow.",
-                               "登录后查看关注作者的更新。", "ログインしてフォロー中の作者の新着を表示します。")
             return
-        state.login_required = False
         if state.collapsed or self._fetching:
             return
         if not force and self.feed.saved_at and time.time() - self.feed.saved_at < self.store.ttl:
@@ -162,6 +158,7 @@ class HanimeHomeStore(HomeRows):
 
     def __init__(self, shell, manager):
         self.slots = asyncio.Semaphore(3)
+        self._fallback: list[HanimeRow] = []
         super().__init__(shell, manager)
 
     def sections(self) -> list[FeedSection]:
@@ -170,7 +167,18 @@ class HanimeHomeStore(HomeRows):
     def rebuild(self) -> None:
         self.close()
         self.rows = [HanimeRow(self, section) for section in self.sections()]
+        self._fallback = []
+        if all(row.feed.tab.needs_login for row in self.rows):
+            # The saved layout may contain only the private feed. Don't rewrite it on sign-out.
+            latest = layout.RowSpec("guest.latest", layout.LATEST)
+            self._fallback.append(HanimeRow(self, latest.section()))
         self.revision += 1
+
+    def visible_rows(self) -> list[HanimeRow]:
+        session = self.shell.hanime_account
+        if session.signed_in and session.allowed:
+            return self.rows
+        return [row for row in self.rows if not row.feed.tab.needs_login] or self._fallback
 
     def clear_private(self) -> None:
         for row in self.rows:
@@ -178,12 +186,12 @@ class HanimeHomeStore(HomeRows):
                 row.reset()
 
     def pause(self) -> None:
-        for row in self.rows:
+        for row in (*self.rows, *self._fallback):
             row.cancel()
 
     def close(self) -> None:
-        for row in self.rows:
+        for row in (*self.rows, *self._fallback):
             row.reset()
 
     async def refresh_statuses(self) -> None:
-        await asyncio.gather(*(row.refresh_statuses() for row in self.rows if row.cards))
+        await asyncio.gather(*(row.refresh_statuses() for row in self.visible_rows() if row.cards))

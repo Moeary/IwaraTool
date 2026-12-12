@@ -224,15 +224,18 @@ class HomeRows:
     def row(self, section_id: str) -> RowControls | None:
         return next((row for row in self.rows if row.section.id == section_id), None)
 
+    def visible_rows(self) -> list[RowControls]:
+        return self.rows
+
     async def reload_all(self, force: bool = False) -> None:
-        await asyncio.gather(*(row.reload(force) for row in self.rows), return_exceptions=True)
+        await asyncio.gather(*(row.reload(force) for row in self.visible_rows()), return_exceptions=True)
 
     def fold_all(self, folded: bool) -> None:
-        for row in self.rows:
+        for row in self.visible_rows():
             row.set_folded(folded)
 
     def refresh_ages(self) -> None:
-        for row in self.rows:
+        for row in self.visible_rows():
             row.refresh_age()
 
 
