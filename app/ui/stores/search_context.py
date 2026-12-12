@@ -1,4 +1,4 @@
-"""Per-provider query state and navigation between independent result sets."""
+"""Per-site query state and navigation between independent result sets."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -40,6 +40,7 @@ class SearchState:
 
 @dataclass
 class SavedSearch:
+    source: str
     keyword: str
     scope: str
     sort: str
@@ -72,12 +73,15 @@ class SearchContext:
     def switch_site(self, target: providers.BrowseSite) -> None:
         if not target.enabled():
             return
+        if self.site_key == target.key:
+            return
         source = target.provider
         if source == providers.IWARA:
-            source = self.iwara_source
+            saved = self._saved.get(target.key)
+            source = saved.source if saved else self.iwara_source
             if source == options.SOURCE_ORENO3D and not options.oreno3d_available():
                 source = options.SOURCE_IWARA
-        self._switch_context(source)
+        self._switch_context(source, site_key=target.key)
 
     def recent(self) -> list[dict[str, str]]:
         """Auxiliary indexes share their provider's menu, never another provider's."""
@@ -87,26 +91,29 @@ class SearchContext:
         return [item for item in self.state.history if item.get("source") in allowed]
 
     def invalidate_results(self, provider: str) -> None:
-        """Changing a site's host or rating invalidates its results, not the draft."""
-        for source, saved in self._saved.items():
-            if providers.search_provider(source) == provider:
+        """Discard results for an old rating while preserving each host's draft."""
+        for saved in self._saved.values():
+            if providers.search_provider(saved.source) == provider:
                 saved.request = None
                 saved.results = ResultSet()
                 saved.starts = []
 
-    def _switch_context(self, source: str) -> bool:
-        """Keep provider searches separate. Switching sites never submits the other site's query."""
+    def _switch_context(self, source: str, *, site_key: str = "") -> bool:
+        """Switching a site restores only its own drafts, results, filters and scroll position."""
         state = self.state
-        if providers.search_provider(source) == providers.search_provider(state.source):
+        if not site_key:
+            site_key = providers.for_provider(providers.search_provider(source), preferences.current_site()).key
+        if site_key == self.site_key:
             return False
         self._restart()
         self._suggest_serial += 1
-        self._saved[state.source] = SavedSearch(
-            state.keyword, state.scope, state.sort, state.genre, state.hanime, state.post_filter,
+        self._saved[self.site_key] = SavedSearch(
+            state.source, state.keyword, state.scope, state.sort, state.genre, state.hanime, state.post_filter,
             self._request if not state.loading and not self.notice_text() else None, self.results, self._page_starts,
             self._scroll_id, state.options_open, self._source_pinned, self._auto_routed,
         )
-        saved = self._saved.pop(source, None)
+        self.site_key = site_key
+        saved = self._saved.pop(site_key, None)
         if providers.search_provider(state.source) == providers.IWARA:
             self.iwara_source = state.source
         state.source = source
@@ -120,7 +127,7 @@ class SearchContext:
         self._source_pinned = saved.pinned if saved else False
         self._auto_routed = saved.auto_routed if saved else False
         self._scroll_id = saved.scroll_id if saved else self._generation
-        self._request = saved.request if saved else None
+        self._request = saved.request if saved and saved.source == source else None
         self.results = saved.results if saved and self._request else ResultSet()
         self._page_starts = saved.starts if saved and self._request else []
         self.statuses.clear()
@@ -143,7 +150,7 @@ class SearchContext:
 
     def disable_hanime(self) -> None:
         if self.state.source == hanime1.SOURCE:
-            self._switch_context(self.iwara_source)
+            self.switch_site(providers.for_provider(providers.IWARA, preferences.current_site()))
         self._saved.pop(hanime1.SOURCE, None)
 
     def set_source(self, source: str, *, auto: bool = True) -> None:

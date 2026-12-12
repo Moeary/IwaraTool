@@ -37,7 +37,8 @@ class BrowsingActions:
     def _on_site_changed(self, _key: str) -> None:
         self.state.site = preferences.current_site()
         self.likes.clear()
-        self.page.run_task(self.search.rerun)
+        if not self.state.hanime:
+            self.search.switch_site(self.state.browse_site)
         self.page.run_task(self.home.reload_all)
         self._reload_subscriptions()
 
@@ -79,8 +80,7 @@ class BrowsingActions:
         if target.provider == providers.IWARA:
             preferences.set_site(key)
             self.state.site = preferences.current_site()
-        if self.state.provider != target.provider:
-            self.search.switch_site(target)
+        self.search.switch_site(target)
         self.state.drawer_open = self.state.account_open = False
 
     def open_link(self, link: clipboard_links.BrowseLink, *, from_clipboard: bool = False) -> None:

@@ -8,6 +8,8 @@ only results of the current generation are kept.
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
+from dataclasses import replace as replace_filters
 from typing import Any
 
 from ...config import app_config
@@ -47,6 +49,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self.iwara_source = default
         if provider != providers.IWARA and self.source_allowed(provider):
             default = provider
+        self.site_key = providers.for_provider(providers.search_provider(default), preferences.current_site()).key
         self.state = SearchState(source=default, history=read_search_history())
         self.results = ResultSet()
         self.items: dict[str, Any] = {}  # card key -> SearchVideo / SearchAuthor / SearchPlaylist
@@ -183,8 +186,14 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self.state.keyword = entry.get("keyword", "")
         self.state.sort = entry.get("sort", "date")
         self._fix_sort()
-        if self.link_target():
-            self.shell.page.run_task(self.submit)
+        if link := self.link_target():
+            generation = self._generation
+
+            async def open_link():
+                if generation == self._generation and self.link_target() == link:
+                    await self.submit()
+
+            self.shell.page.run_task(open_link)
             return
         self.shell.page.run_task(self._auto_search, True, self._generation)
 
@@ -244,15 +253,21 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             level, message = problem
             notice(self.shell.page, "warning" if level == PROBLEM_WARNING else "error", message)
             return
-        self._restart()
+        self._start_request(filters, state.scope, state.source)
         generation = self._generation
-        state.loading = True
         if record:
             state.history = await asyncio.to_thread(record_search, state.keyword, state.source, state.scope,
                                                     state.sort, state.genre, state.hanime)
             if generation != self._generation:
                 return
-        self._request = (filters, state.scope, state.source)
+        await self._run_page(0, replace=True)
+
+    def _start_request(self, filters: SearchFilters, scope: str, source: str) -> None:
+        self._restart()
+        state = self.state
+        state.loading = True
+        state.status = options.searching_text()
+        self._request = (filters, scope, source)
         self._suggest_serial += 1
         state.suggestions = []
         self.results.clear()
@@ -264,14 +279,13 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         state.searched = True
         state.revision += 1
         self._page_starts = []
-        await self._run_page(0, replace=True)
 
     async def rerun(self) -> None:
-        """The rating or site changed: read the same query again."""
+        """Reapply the rating to the last submitted query, leaving any newer draft alone."""
+        self.invalidate_results(providers.IWARA)
         if self.state.source == hanime1.SOURCE and not self.hanime_available():
             self.disable_hanime()
         if providers.search_provider(self.state.source) != providers.IWARA:
-            self.invalidate_results(providers.IWARA)
             if not options.oreno3d_available():
                 self.iwara_source = options.SOURCE_IWARA
             return
@@ -279,8 +293,12 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             self.state.source = self.iwara_source = options.SOURCE_IWARA
             self._auto_routed = False
             self._fix_sort()
-        if self._request is not None and self.state.source == options.SOURCE_IWARA and not self.link_target():
-            await self.search(record=False)
+        if self._request is not None and self._request[2] == options.SOURCE_IWARA:
+            current, scope, source = self._request
+            rating = api_rating(preferences.current_rating())
+            filters = replace_filters(current, rating=rating, page_size=page_size(True, rating, current.keyword))
+            self._start_request(filters, scope, source)
+            await self._run_page(0, replace=True)
 
     def _restart(self) -> None:
         self._token.cancel("superseded")
@@ -345,9 +363,11 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         state.loading = True
         state.status = options.searching_text()
         try:
-            result: SearchPageResult = await asyncio.to_thread(
-                run_search, filters, scope, page, source=source, client=self.manager, should_stop=lambda: token.cancelled
-            )
+            # Pin the X-Site header for this worker even if the sidebar changes while it is queued.
+            with sites.site_scope(self.site_key) if self.site_key in sites.SITES else nullcontext():
+                result: SearchPageResult = await asyncio.to_thread(
+                    run_search, filters, scope, page, source=source, client=self.manager, should_stop=lambda: token.cancelled
+                )
         except Exception as exc:
             logger.exception("Search failed")
             result = SearchPageResult(scope=scope, error=str(exc))

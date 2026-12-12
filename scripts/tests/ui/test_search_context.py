@@ -20,6 +20,7 @@ class SearchContextTests(unittest.IsolatedAsyncioTestCase):
 
         self.enterContext(patch.multiple(type(app_config), hanime1_enabled=True, search_default_source="iwara",
                                          search_auto_search_enabled=False))
+        self.site = self.enterContext(patch("app.presentation.preferences.current_site", return_value="tv"))
         self.rating = self.enterContext(patch("app.presentation.preferences.current_rating", return_value="all"))
         self.enterContext(patch("app.presentation.search.options.oreno3d_available", return_value=True))
         self.shell = SimpleNamespace(page=Mock(), state=SimpleNamespace(hanime=False, logged_in=False))
@@ -111,6 +112,55 @@ class SearchContextTests(unittest.IsolatedAsyncioTestCase):
             store.switch_site(providers.BROWSE_SITES["tv"])
             self.assertEqual(store.state.keyword, "keep me")
             self.assertFalse(store.cards or store.state.searched)
+
+    async def test_iwara_hosts_keep_separate_pages_drafts_and_ratings(self):
+        from app.core import site
+
+        def results(params, scope, page, **_kw):
+            key = site.current_site() + str(page)
+            return SearchPageResult(scope, videos=[SearchVideo(key, params.keyword)], current_page=page,
+                                    next_page=page + 1, last_page=3)
+
+        store = self.store
+        with patch("app.ui.stores.search.run_search", side_effect=results) as run:
+            store.set_keyword("TV")
+            await store.search(record=False)
+            await store.next_page()
+            self.assertEqual(store.state.current_page, 1)
+            tv_key = store.scroll_key
+            store.set_keyword("TV draft")
+            self.site.return_value = "ai"
+            store.switch_site(providers.BROWSE_SITES["ai"])
+            self.assertFalse(store.state.keyword or store.state.searched or store.cards)
+            store.set_keyword("AI")
+            await store.search(record=False)
+            self.assertEqual(store.cards[0].history_id, "ai0")
+            store.set_keyword("AI draft")
+            self.site.return_value = "tv"
+            store.switch_site(providers.BROWSE_SITES["tv"])
+            self.assertEqual((store.state.keyword, store.scroll_key), ("TV draft", tv_key))
+            self.assertEqual((store.state.current_page, store.cards[0].history_id), (1, "tv1"))
+            self.assertEqual(run.call_count, 3)
+            self.rating.return_value = "general"
+            await store.rerun()
+            query = run.call_args.args[0]
+            self.assertEqual((query.keyword, query.rating), ("TV", "general"))
+            self.assertEqual(store.state.keyword, "TV draft")
+            store.switch_site(providers.BROWSE_SITES["ai"])
+            self.assertFalse(store.cards or store.state.searched)
+            self.assertEqual(store.state.keyword, "AI draft")
+
+    async def test_pending_link_history_cannot_submit_a_new_draft_after_switch(self):
+        store = self.store
+        self.shell.open_link = Mock()
+        store.apply_history({"source": "iwara", "keyword": "https://www.iwara.tv/video/abc"})
+        pending, = self.shell.page.run_task.call_args.args
+        store.switch_site(providers.BROWSE_SITES[hanime1.SOURCE])
+        store.set_keyword("draft")
+        with patch("app.ui.stores.search.run_search") as run:
+            await pending()
+        run.assert_not_called()
+        self.shell.open_link.assert_not_called()
 
     def test_unregistered_sources_cannot_enter_the_history_menu_or_change_the_source(self):
         store = self.store
