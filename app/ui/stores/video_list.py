@@ -12,32 +12,50 @@ from ...presentation.search.download_status import query_download_statuses, stat
 logger = get_logger(__name__)
 
 
+async def refresh_marks(shell, manager, grids) -> None:
+    """Read a page of shelves in one batch, even if the same post occurs in several."""
+    pending = []
+    ticket = object()
+    for grid in grids:
+        ids = [card.history_id for card in grid.cards if card.history_id]
+        grid._mark_request = ticket
+        if ids:
+            pending.append((grid, grid.cards, grid._generation, ids))
+        elif grid.statuses:
+            grid.statuses.clear()
+            grid.state.revision += 1
+    if not pending:
+        return
+    ids = list(dict.fromkeys(key for _, _, _, keys in pending for key in keys))
+    downloads = getattr(shell, "downloads", None)
+    backend = downloads.manager if downloads is not None else manager
+    try:
+        if getattr(backend, "remote", False):
+            # Connected to a NAS: what it downloaded, never this device's own records.
+            states = await asyncio.to_thread(backend.download_states, ids)
+            statuses = statuses_from_states(states, ids)
+        else:
+            statuses = await asyncio.to_thread(query_download_statuses, manager.history, ids)
+    except RemoteError as exc:
+        logger.info("The NAS did not say what it downloaded: %s", exc)
+        statuses = {}
+    except Exception:
+        logger.exception("Could not read download states for video cards")
+        statuses = {}
+    if downloads is not None and backend is not downloads.manager:
+        return
+    for grid, cards, generation, keys in pending:
+        if grid._mark_request is not ticket or grid.cards is not cards or grid._generation != generation:
+            continue
+        found = {key: statuses[key] for key in keys if key in statuses}
+        if found != grid.statuses:
+            grid.statuses = found
+            grid.state.revision += 1
+
+
 class VideoListActions:
     async def refresh_statuses(self) -> None:
-        ids = [card.history_id for card in self.cards if card.history_id]
-        if not ids:
-            return
-        generation = self._generation
-        downloads = getattr(self.shell, "downloads", None)
-        backend = downloads.manager if downloads is not None else self.manager
-        try:
-            if getattr(backend, "remote", False):
-                # Connected to a NAS: what it downloaded, never this device's own records.
-                states = await asyncio.to_thread(backend.download_states, ids)
-                statuses = statuses_from_states(states, ids)
-            else:
-                statuses = await asyncio.to_thread(query_download_statuses, self.manager.history, ids)
-        except RemoteError as exc:
-            logger.info("The NAS did not say what it downloaded: %s", exc)
-            statuses = {}
-        except Exception:
-            logger.exception("Could not read download states for video cards")
-            return
-        if downloads is not None and backend is not downloads.manager:
-            return  # The user disconnected or switched NAS while the request was in flight.
-        if generation == self._generation and statuses != self.statuses:
-            self.statuses = statuses
-            self.state.revision += 1
+        await refresh_marks(self.shell, self.manager, (self,))
 
     def toggle(self, card: CardView) -> None:
         if not card.selectable:

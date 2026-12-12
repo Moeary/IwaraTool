@@ -23,6 +23,7 @@ from ...logging_setup import get_logger
 from ...presentation import preferences
 from ...presentation.home import section_feed as rules
 from ...presentation.media.cards import CardView, video_card
+from .video_list import refresh_marks
 
 logger = get_logger(__name__)
 
@@ -55,6 +56,10 @@ class RowControls:
         self.state = RowState(tab_id=feed.tab_id, collapsed=feed.collapsed)
         self.videos: dict[str, SearchVideo] = {}
         self.statuses: dict = {}
+        self._generation = 0
+
+    async def refresh_statuses(self) -> None:
+        await refresh_marks(self.store.shell, self.store.manager, (self,))
 
     # ── controls ─────────────────────────────────────────────────────────────
 
@@ -137,13 +142,15 @@ class HomeRow(RowControls):
         self.state.age = self.feed.age_text()
 
     def _clear(self) -> None:
+        self._generation += 1
+        self.statuses = {}
         self.videos = {}
         self.state.cards = []
         self.state.selected = frozenset()
         self.state.pending = False
         self.feed.clear_shown()
 
-    async def reload(self, force: bool = False) -> None:
+    async def reload(self, force: bool = False, *, marks: bool = True) -> None:
         state = self.state
         state.retry = False
         plan = self.feed.plan_reload(force=force, logged_in=self.store.logged_in(), has_items=bool(state.cards))
@@ -162,6 +169,8 @@ class HomeRow(RowControls):
             state.age = self.feed.age_text()
         if plan.fetch:
             await self._fetch(keep_cards=plan.keep_cards)
+        if marks and not state.collapsed and self.cards:
+            await self.refresh_statuses()
 
     async def _fetch(self, *, keep_cards: bool) -> None:
         token, tab, params = self.feed.begin_fetch()
@@ -210,6 +219,7 @@ class HomeRow(RowControls):
         self.state.pending = False
         if rows is not None:
             self._show(rows, time.time(), self.feed.cache_key())
+            self.store.run(self.refresh_statuses)
 
 
 class HomeRows:
@@ -248,8 +258,12 @@ class HomeRows:
             return self.rows
         return [row for row in self.rows if not row.feed.tab.needs_login] or self._fallback
 
+    async def refresh_statuses(self) -> None:
+        await refresh_marks(self.shell, self.manager, (row for row in self.visible_rows() if not row.state.collapsed))
+
     async def reload_all(self, force: bool = False) -> None:
-        await asyncio.gather(*(row.reload(force) for row in self.visible_rows()), return_exceptions=True)
+        await asyncio.gather(*(row.reload(force, marks=False) for row in self.visible_rows()), return_exceptions=True)
+        await self.refresh_statuses()
 
     def fold_all(self, folded: bool) -> None:
         for row in self.visible_rows():

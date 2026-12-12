@@ -268,10 +268,11 @@ class Shell(BrowsingActions, WindowActions):
         """What is downloaded or queued, read again where pages mark it (search results, subscriptions):
         from the NAS while connected, from this device otherwise.  ``everywhere=False`` (a NAS download
         finished) leaves subscriptions alone unless they show: their pages read them again when opened."""
+        self.state.download_marks_revision += 1
         await self.search.refresh_statuses()
         await self.likes.refresh_statuses()
+        await self.homes[self.state.provider].refresh_statuses()
         if self.state.hanime:
-            await self.hanime_home.refresh_statuses()
             await self.hanime_feeds.refresh_statuses()
         await self.bookmarks.current.refresh_statuses()
         shown = everywhere or self.state.destination == routes.SUBSCRIPTIONS
@@ -387,9 +388,10 @@ class Shell(BrowsingActions, WindowActions):
             self.state.profile = profile
 
     def _on_history_changed(self, *_args) -> None:
+        self.state.download_marks_revision += 1
         self.page.run_task(self.search.refresh_statuses)
+        self.page.run_task(self.homes[self.state.provider].refresh_statuses)
         if self.state.hanime:
-            self.page.run_task(self.hanime_home.refresh_statuses)
             self.page.run_task(self.hanime_feeds.refresh_statuses)
         else:
             self.page.run_task(self.likes.refresh_statuses)

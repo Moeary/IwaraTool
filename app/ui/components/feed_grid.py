@@ -61,7 +61,12 @@ def FeedGrid(section: FeedSection, tab_id: str, rating: str, scope: str, on_scro
         shell.page.run_task(store.visit, key, fetch)
         return store.clear
 
+    def refresh_marks():
+        if store.key == key and state.loaded:
+            shell.page.run_task(store.refresh_statuses)
+
     ft.use_effect(mount, list(key))
+    ft.use_effect(refresh_marks, [shell.state.download_marks_revision])
 
     def more(_e=None):
         shell.page.run_task(store.load, state.loaded)

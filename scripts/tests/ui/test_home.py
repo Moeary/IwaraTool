@@ -55,7 +55,8 @@ class HomeStoreTests(unittest.TestCase):
         from app.ui.stores.home import HomeStore
 
         shell = SimpleNamespace(page=_Page(), state=SimpleNamespace(logged_in=logged_in))
-        return HomeStore(shell, manager=object())
+        manager = SimpleNamespace(history=SimpleNamespace(get_records=mock.Mock(return_value={})))
+        return HomeStore(shell, manager)
 
     def test_rows_follow_the_saved_layout(self):
         store = self.make()
@@ -149,8 +150,13 @@ class HomeStoreTests(unittest.TestCase):
             asyncio.run(row.reload(force=True))
         self.assertTrue(row.state.pending)
         self.assertEqual(row.state.cards[0].key, "video:v0")
-        row.clear_selection()
+        async def finish():
+            row.clear_selection()
+            await asyncio.gather(*store.shell.page.tasks)
+
+        asyncio.run(finish())
         self.assertFalse(row.state.pending)
+        self.assertEqual(set(row.statuses), {"n0", "n1", "n2"})
         self.assertEqual(row.state.cards[0].key, "video:n0")
 
     def test_folding_is_remembered(self):
@@ -159,6 +165,45 @@ class HomeStoreTests(unittest.TestCase):
         row.set_folded(True)
         self.assertTrue(row.state.collapsed)
         self.assertTrue(self.make().row("hot_images").state.collapsed)
+
+    def test_refresh_reads_visible_iwara_rows_from_one_backend_and_rejects_late_replies(self):
+        from threading import Event
+        from app.presentation.search.download_status import SearchDownloadStatus as Mark
+
+        store = self.make(logged_in=True)
+        first, second = store.row("subscriptions"), store.row("hot_videos")
+        first._show(rows("v", 2), 1, "one")
+        second._show(rows("v", 3), 1, "two")
+        started, release = Event(), Event()
+
+        def delayed(ids):
+            started.set()
+            release.wait(3)
+            return {"v0": {"status": "downloaded"}}
+
+        async def check():
+            remote = SimpleNamespace(remote=True, download_states=mock.Mock(return_value={"v1": {"status": "moved"}}))
+            store.shell.downloads = SimpleNamespace(manager=remote)
+            await store.refresh_statuses()
+            remote.download_states.assert_called_once_with(["v0", "v1", "v2"])
+            self.assertEqual(first.statuses["v1"], Mark.MOVED)
+            self.assertEqual(second.statuses["v1"], Mark.MOVED)
+            self.assertNotIn("v2", first.statuses)
+            store.manager.history.get_records.assert_not_called()
+            remote.download_states.side_effect = delayed
+            task = asyncio.create_task(store.refresh_statuses())
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 2))
+                store.shell.downloads.manager = store.manager
+                await store.refresh_statuses()
+            finally:
+                release.set()
+                await task
+            self.assertEqual(first.statuses["v0"], Mark.NOT_DOWNLOADED)
+            self.assertEqual(second.statuses["v1"], Mark.NOT_DOWNLOADED)
+            store.manager.history.get_records.assert_called_once_with(["v0", "v1", "v2"])
+
+        asyncio.run(check())
 
     def test_queueable_uses_selection_first(self):
         store = self.make()

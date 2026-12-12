@@ -15,17 +15,14 @@ from ...presentation.home import hanime as layout
 from ...presentation.home import section_feed as rules
 from ...presentation.media.cards import video_card
 from .home import HomeRows, RowControls
-from .video_list import VideoListActions
 
 logger = get_logger(__name__)
 
 
-class HanimeRow(RowControls, VideoListActions):
+class HanimeRow(RowControls):
     def __init__(self, store: "HanimeHomeStore", section: FeedSection):
         super().__init__(store, section, rules.RowPreferences(section))
         self.shell = store.shell
-        self.manager = store.manager
-        self._generation = 0
         self._fetching = False
         self._pending: list[SearchVideo] | None = None
 
@@ -87,7 +84,7 @@ class HanimeRow(RowControls, VideoListActions):
                 raise hanime1.HanimeError(page.error)
         return page.videos
 
-    async def reload(self, force: bool = False) -> None:
+    async def reload(self, force: bool = False, *, marks: bool = True) -> None:
         session = self.shell.hanime_account
         tab, state = self.feed.tab, self.state
         if not self.shell.state.hanime or not hanime1.enabled():
@@ -99,7 +96,8 @@ class HanimeRow(RowControls, VideoListActions):
             return
         if not force and self.feed.saved_at and time.time() - self.feed.saved_at < self.store.ttl:
             self.refresh_age()
-            await self.refresh_statuses()
+            if marks:
+                await self.refresh_statuses()
             return
 
         self._generation += 1
@@ -144,7 +142,8 @@ class HanimeRow(RowControls, VideoListActions):
                 # The Flet page may already be gone during application shutdown.
                 if not asyncio.current_task().cancelling():
                     state.loading = state.busy = False
-        await self.refresh_statuses()
+        if marks:
+            await self.refresh_statuses()
 
 
 class HanimeHomeStore(HomeRows):
@@ -185,6 +184,3 @@ class HanimeHomeStore(HomeRows):
     def close(self) -> None:
         for row in (*self.rows, *self._fallback):
             row.reset()
-
-    async def refresh_statuses(self) -> None:
-        await asyncio.gather(*(row.refresh_statuses() for row in self.visible_rows() if row.cards))

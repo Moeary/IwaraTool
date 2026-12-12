@@ -24,6 +24,7 @@ class AppState:
     can_back: bool = False
     home_revision: int = 0
     download_rules_revision: int = 0
+    download_marks_revision: int = 0
     language: str = "zh"
     theme_mode: str = "auto"
     rating: str = "all"

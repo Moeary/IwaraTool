@@ -66,6 +66,38 @@ class HanimeHomeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.call_count, 4)
         self.assertEqual(self.session.call.await_count, 2)
 
+    async def test_one_nas_query_for_all_visible_shelves_and_no_stale_reply_on_same_connection(self):
+        from threading import Event
+        from app.presentation.search.download_status import SearchDownloadStatus as Mark
+
+        mark = {"hanime1-2": {"status": "downloaded"}}
+        nas = SimpleNamespace(remote=True, download_states=Mock(return_value=mark))
+        self.shell.downloads = SimpleNamespace(manager=nas)
+        await self.store.reload_all()
+        nas.download_states.assert_called_once()
+        ids, = nas.download_states.call_args.args
+        self.assertEqual(len(ids), len(set(ids)))
+        for row in (self.latest, self.ranks):
+            self.assertEqual(row.statuses["hanime1-2"], Mark.DOWNLOADED)
+        started, release = Event(), Event()
+
+        def slow(_ids):
+            started.set()
+            release.wait(3)
+            return mark
+
+        nas.download_states.side_effect = slow
+        old = asyncio.create_task(self.store.refresh_statuses())
+        try:
+            self.assertTrue(await asyncio.to_thread(started.wait, 2))
+            nas.download_states.side_effect = None
+            nas.download_states.return_value = {}
+            await self.store.refresh_statuses()
+        finally:
+            release.set()
+            await old
+        self.assertEqual(self.latest.statuses["hanime1-2"], Mark.NOT_DOWNLOADED)
+
     async def test_guest_gets_public_videos_even_with_only_the_private_row_enabled(self):
         from app.presentation.home import hanime as layout
 
