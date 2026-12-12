@@ -135,9 +135,12 @@ class HanimeSignInActivity : Activity() {
 
     private fun accept() {
         if (!canFinish(web?.url)) return
+        // The session cookie lasts about two hours. Also return Laravel's long-lived
+        // remember_web_* cookie when the site issues one. Never any other cookie.
         val value = cookies?.getCookie("$SITE/").orEmpty().split(';')
-            .map { it.trim() }.firstOrNull { it.startsWith("hanime1_session=") }
-            ?.substringAfter('=').orEmpty()
+            .map { it.trim() }
+            .filter { (it.startsWith("hanime1_session=") || it.startsWith("remember_web_")) && it.substringAfter('=').isNotEmpty() }
+            .joinToString("; ")
         if (value.isEmpty()) {
             hint.text = text("Sign in first", "请先登录", "ログインしてください")
             return

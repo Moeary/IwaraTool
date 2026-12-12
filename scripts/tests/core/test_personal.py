@@ -12,7 +12,7 @@ from app.config import app_config
 from app.core import hanime1 as h, site
 from app.core.api.listings import ListingApiMixin
 from app.core.hanime1 import social
-from app.core.hanime1.account import Account, COOKIE, session_value
+from app.core.hanime1.account import Account, COOKIE, credentials, session_value, stored_form
 from app.core.hanime1.parsing import parse_search
 from app.core.html_dom import _parse_tree
 from app.core.search.personal import iwara_likes
@@ -70,6 +70,22 @@ class FormTests(unittest.TestCase):
             with self.subTest(length=len(value)), self.assertRaises(h.HanimeError) as error:
                 Account(value)
             self.assertNotIn("name-value", str(error.exception))
+
+    def test_login_cookies_from_pairs_or_a_cookie_header(self):
+        remember = "remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d"
+        header = f"Cookie: _ga=GA1.private; {COOKIE}=sess%3Done; {remember}=long-lived%3D; XSRF-TOKEN=form-token"
+        self.assertEqual(credentials(header), {COOKIE: "sess%3Done", remember: "long-lived%3D"})
+        self.assertEqual(credentials(f"{remember}=only-remember"), {remember: "only-remember"})
+        self.assertEqual(credentials("bare-session-value"), {COOKIE: "bare-session-value"})
+        stored = stored_form(credentials(header))
+        self.assertEqual(stored, f"{COOKIE}=sess%3Done; {remember}=long-lived%3D")
+        self.assertNotIn("GA1", stored)
+        self.assertEqual(credentials(stored), credentials(header))
+        self.assertEqual(stored_form({COOKIE: "bare-session-value"}), "bare-session-value")
+        for value in ("_ga=GA1.private; theme=dark", "remember_web_xyz=bad-name-value", f"{COOKIE}=bad value;"):
+            with self.subTest(value=value), self.assertRaises(h.HanimeError) as error:
+                credentials(value)
+            self.assertNotIn("private", str(error.exception))
 
     def test_account_markers_do_not_accept_author_links_and_reject_conflicts(self):
         for fixture in (GUEST, ME.replace("hanime1.me", "other.invalid"), ME.replace("/21/", "/0/"),
@@ -170,6 +186,21 @@ class AccountTests(unittest.TestCase):
             self.assertNotIn("Authorization", call.kwargs["headers"])
             self.assertEqual(call.kwargs["cookies"], {COOKIE: ("rotated-test" if i else "test-session")})
         self.http.reset_mock(side_effect=True)
+
+    def test_remember_cookie_is_sent_rotated_and_stored(self):
+        remember = "remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d"
+        user = Account(f"{COOKIE}=old-session; {remember}=long-lived")
+        self.addCleanup(user.close)
+        user._http.request = self.http
+        renewed = response(ME, rotate="new-session")
+        renewed.cookies.set(remember, "renewed-long", domain="hanime1.me", path="/")
+        renewed.cookies.set(remember, "elsewhere-long", domain="other.invalid", path="/")
+        self.http.side_effect = [renewed, response(PROFILE)]
+        user.verify()
+        first, second = self.http.call_args_list
+        self.assertEqual(first.kwargs["cookies"], {COOKIE: "old-session", remember: "long-lived"})
+        self.assertEqual(second.kwargs["cookies"], {COOKIE: "new-session", remember: "renewed-long"})
+        self.assertEqual(user.for_storage(), f"{COOKIE}=new-session; {remember}=renewed-long")
 
     def test_guest_and_other_profile_are_not_accepted(self):
         self.http.side_effect = [response(GUEST), response(ME), response(PROFILE.replace("/21/", "/22/"))]

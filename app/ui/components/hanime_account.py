@@ -119,14 +119,16 @@ def open_login(shell) -> None:
         "在 hanime1.me 登录并完成验证，再点「完成登录」。密码只在原站输入。",
         "hanime1.me でログインと認証を済ませて「完了」を押してください。パスワードはサイトだけで入力します。"),
         style=text_style(TYPE.body), visible=native)
-    field = ft.TextField(label="hanime1_session", password=True, enable_suggestions=False, autocorrect=False)
+    field = ft.TextField(label="hanime1_session / Cookie", password=True, enable_suggestions=False, autocorrect=False)
     keep = ft.Checkbox(value=False, visible=session.can_remember, label=tr(
         "Stay signed in on this device", "在此设备保持登录", "この端末でログイン状態を保持"))
     advanced = ft.Column(visible=manual, tight=True, spacing=Space.SM, controls=[
-        ft.Text(tr("Sign in on hanime1.me in your browser. In your browser’s site storage, copy only the "
-                   "hanime1_session cookie value. Treat it as a password.",
-                   "先在浏览器登录 hanime1.me，在开发者工具的「存储 → Cookie」中仅复制 hanime1_session 的值。它等同登录凭据，请勿分享。",
-                   "ブラウザーで hanime1.me にログインし、開発者ツールのストレージから hanime1_session の値だけを貼り付けてください。共有しないでください。"),
+        ft.Text(tr("Sign in on hanime1.me in your browser. From the developer tools, copy the hanime1_session "
+                   "cookie value, or a whole Cookie header; only Hanime1 login cookies are kept. Treat it as a password.",
+                   "先在浏览器登录 hanime1.me，在开发者工具中复制 hanime1_session 的值，或整段 Cookie 请求头"
+                   "（只保留 Hanime1 的登录 Cookie）。它等同登录凭据，请勿分享。",
+                   "ブラウザーで hanime1.me にログインし、開発者ツールから hanime1_session の値か Cookie ヘッダー全体を"
+                   "貼り付けてください（Hanime1 のログイン Cookie だけを保持します）。共有しないでください。"),
                 style=text_style(TYPE.body)),
         ft.TextButton(content=tr("Open Hanime1", "打开原站登录页", "サイトでログイン"), icon=AppIcon.OPEN_IN_NEW,
                       on_click=lambda _e: page.run_task(ft.UrlLauncher().launch_url, ROOT + "/login")),

@@ -35,6 +35,7 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn("hanime1_remembered", backup.strip_sensitive(config))
         self.assertIn("hanime1_enabled=true", backup.strip_sensitive(config))
         for line in ("Cookie: hanime1_session=fake-session; XSRF-TOKEN=fake-xsrf",
+                     "hanime1_session=fake-s; remember_web_59ba36addc2b2f9401580f014c7f58ea=fake-remember",
                      '{"hanime1_session": "fake-session"}', "{'X-CSRF-TOKEN': 'fake-csrf'}"):
             self.assertNotIn("fake-", diagnostics.redact(line, secrets=[]))
 
@@ -69,7 +70,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         self.vault.set.assert_awaited_once_with(key, "test-session")
 
         def rotate(user):
-            user._value = "next-test-value"
+            user._cookies["hanime1_session"] = "next-test-value"
             return user.name
 
         self.assertEqual(await session.call(session.state.epoch, rotate), "Sample")

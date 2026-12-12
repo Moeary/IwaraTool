@@ -29,13 +29,50 @@ class _LostReply(Exception):
     """The server could already have applied a write. Only a read-back is safe."""
 
 
+_VALUE = re.compile(r"[A-Za-z0-9_.%+/~-]{8,8192}={0,2}")
+# Laravel's long-lived login cookie, if the site issues one. The session cookie alone lasts about two hours.
+_REMEMBER = re.compile(r"remember_web_[0-9a-f]{16,64}")
+
+
+def _login_cookie(name: str) -> bool:
+    return name == COOKIE or bool(_REMEMBER.fullmatch(name))
+
+
 def session_value(value: str) -> str:
-    """Accept only this site's single session value, never a browser's whole Cookie header."""
+    """A single hanime1_session value, with or without its name."""
     raw = str(value or "").strip().removeprefix(COOKIE + "=")
-    if not re.fullmatch(r"[A-Za-z0-9_.%+/~-]{8,8192}={0,2}", raw):
+    if not _VALUE.fullmatch(raw):
         raise HanimeError(tr("Enter just the hanime1_session value.", "请只填写 hanime1_session 的值。",
                              "hanime1_session の値だけを入力してください。"))
     return raw
+
+
+def credentials(value: str) -> dict[str, str]:
+    """A bare session value, or ``name=value`` pairs such as a Cookie header.
+
+    Only this site's login cookies are kept. Any other cookie in pasted text is
+    dropped and never stored or sent.
+    """
+    text = str(value or "").strip()
+    if ";" not in text and not _REMEMBER.match(text):
+        return {COOKIE: session_value(text)}
+    found: dict[str, str] = {}
+    for part in text.removeprefix("Cookie:").split(";"):
+        name, sep, raw = part.strip().partition("=")
+        if sep and _login_cookie(name) and _VALUE.fullmatch(raw):
+            found[name] = raw
+    if not found:
+        raise HanimeError(tr("No Hanime1 login cookie found.", "未找到 Hanime1 的登录 Cookie。",
+                             "Hanime1 のログイン Cookie が見つかりません。"))
+    return found
+
+
+def stored_form(cookies: dict[str, str]) -> str:
+    """The format ``credentials`` reads back. A lone session stays a bare value, as before."""
+    if set(cookies) == {COOKIE}:
+        return cookies[COOKIE]
+    ordered = sorted(cookies.items(), key=lambda item: (item[0] != COOKIE, item[0]))
+    return "; ".join(f"{name}={raw}" for name, raw in ordered)
 
 
 def _unconfirmed() -> HanimeError:
@@ -53,7 +90,7 @@ class Account:
     """Serialized requests keep rotating session cookies and single-use form state together."""
 
     def __init__(self, value: str, *, rating: Callable[[], str] | None = None):
-        self._value = session_value(value)
+        self._cookies = credentials(value)
         self._rating = rating or (lambda: app_config.get_ui_value(UI_RATING_KEY, "all"))
         self._http = requests.Session()
         self._http.trust_env = False
@@ -70,7 +107,7 @@ class Account:
     def close(self) -> None:
         # Do not wait on a slow request from the UI thread. Late replies are discarded.
         self._closed = True
-        self._value = ""
+        self._cookies = {}
         self._playlists = ()
         if self._lock.acquire(blocking=False):
             try:
@@ -81,7 +118,7 @@ class Account:
     def for_storage(self) -> str:
         if not self.active:
             raise SignInRequired()
-        return self._value
+        return stored_form(self._cookies)
 
     def _request(self, path: str, *, params=None, data=None, csrf: str = "", referer: str = "") -> str:
         if self._closed:
@@ -101,7 +138,7 @@ class Account:
         try:
             # No redirects and no automatic POST retries, even for toggle-style actions.
             with self._http.request("GET" if data is None else "POST", ROOT + path, params=params, data=data,
-                                    cookies={COOKIE: self._value}, headers=headers, proxies=proxies,
+                                    cookies=dict(self._cookies), headers=headers, proxies=proxies,
                                     allow_redirects=False, timeout=(8, 24), stream=True) as response:
                 status = response.status_code
                 if self._closed or status == 401 or (
@@ -125,8 +162,9 @@ class Account:
                 if self._closed:
                     raise SignInRequired()
                 for cookie in response.cookies:
-                    if cookie.name == COOKIE and cookie.domain.lstrip(".") == "hanime1.me" and cookie.value:
-                        self._value = session_value(cookie.value)
+                    if (_login_cookie(cookie.name) and cookie.domain.lstrip(".") == "hanime1.me"
+                            and cookie.value and _VALUE.fullmatch(cookie.value)):
+                        self._cookies[cookie.name] = cookie.value
                 return body.decode("utf-8", "replace")
         except HanimeError:
             raise
@@ -140,7 +178,7 @@ class Account:
         finally:
             self._http.cookies.clear()
             if self._closed:
-                self._value = ""
+                self._cookies = {}
                 self._http.close()
 
     def _document(self, path: str, params=None):

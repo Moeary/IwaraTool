@@ -98,14 +98,19 @@ final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         done.isEnabled = false
         web.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
             guard let self = self else { return }
-            guard let session = cookies.first(where: {
-                $0.name == "hanime1_session" && ["hanime1.me", ".hanime1.me"].contains($0.domain) && $0.path == "/"
-            }) else {
+            // The session cookie lasts about two hours. Also return Laravel's long-lived
+            // remember_web_* cookie when the site issues one. Never any other cookie.
+            let login = cookies.filter {
+                ($0.name == "hanime1_session" || $0.name.hasPrefix("remember_web_"))
+                    && ["hanime1.me", ".hanime1.me"].contains($0.domain) && $0.path == "/" && !$0.value.isEmpty
+            }
+            guard !login.isEmpty else {
                 self.hint.stringValue = text("No session found.", "未找到登录会话，请重试。", "ログイン情報が見つかりません。")
                 self.done.isEnabled = true
                 return
             }
-            FileHandle.standardOutput.write(Data(session.value.utf8))
+            let pairs = login.sorted { $0.name < $1.name }.map { "\($0.name)=\($0.value)" }
+            FileHandle.standardOutput.write(Data(pairs.joined(separator: "; ").utf8))
             self.closeWindow()
         }
     }
