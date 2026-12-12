@@ -324,9 +324,6 @@ class Shell(BrowsingActions):
             self.navigator.switch(target)
 
     def open(self, path: str) -> None:
-        destination = routes.parse(path).destination
-        if destination == routes.CATEGORIES and not self.state.hanime:
-            return
         if not routes.allowed(path, desktop=self.caps.desktop):
             return  # a link to a desktop-only page (repair, tools) on a phone
         self.navigator.open(path)

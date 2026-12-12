@@ -80,8 +80,6 @@ class ShellNavigator:
             page: [step for step in steps if step.page.name not in routes.BROWSING]
             for page, steps in self.history.stacks().items() if page.name not in routes.BROWSING
         })
-        if self.current.name == routes.CATEGORIES:
-            self.current = self.destinations[routes.SEARCH]
         self._changed()
 
     def switch(self, name: str) -> None:

@@ -26,7 +26,7 @@ def SearchPage(destination: str, path: str):
         if not shell.search.state.searched and not shell.search.state.loading:
             shell.search.auto_search()  # opening the page shows results, as the classic page does
 
-    ft.use_effect(first_visit, [])
+    ft.use_effect(first_visit, [shell.state.provider])
     # Options hidden: the header leaves while the covers scroll down and returns on the way up.
     collapsed, on_scroll = use_scroll_collapse(reveal_on_scroll_up=True, enabled=not state.options_open)
     body = ft.Column(

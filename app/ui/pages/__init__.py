@@ -32,7 +32,6 @@ def _register_ported() -> None:
     from .repair.page import RepairPage
     from .rules.page import RulesPage
     from .search.page import SearchPage
-    from .search.categories import CategoryPage
     from .settings.page import SettingsPage
     from .subscriptions.page import SubscriptionsPage
     from .tools.page import ToolsPage
@@ -45,7 +44,6 @@ def _register_ported() -> None:
     register(routes.REPAIR, RepairPage)
     register(routes.RULES, RulesPage)
     register(routes.SEARCH, SearchPage)
-    register(routes.CATEGORIES, CategoryPage)
     register(routes.SETTINGS, SettingsPage)
     register(routes.SUBSCRIPTIONS, SubscriptionsPage)
     register(routes.TOOLS, ToolsPage)

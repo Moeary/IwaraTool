@@ -4,13 +4,11 @@ from __future__ import annotations
 import flet as ft
 
 from ....core import hanime1
-from ....core.hanime1.catalog import Refinements
 from ....i18n import tr
 from ....presentation.search import options
-from ....presentation.search.hanime import genre_label
 from ....presentation.search import post_filter_text
 from ....presentation.search.history_entries import search_history_label
-from ... import layout, routes
+from ... import layout
 from ...components.field_clear import clear_suffix
 from ...components.filter_sheet import open_filter_sheet
 from ...components.cover_size import PerRowMenu
@@ -20,7 +18,7 @@ from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
-from .categories import picker, selected_filters
+from .filters import HanimeOptions, compact_filters, sort_controls
 
 # ── query bar ────────────────────────────────────────────────────────────────
 #
@@ -206,42 +204,10 @@ def OptionsRow():
     state = store.state
     subscribe(state)
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
-    supported = options.supported_scopes(state.source)
     if state.source == hanime1.SOURCE:
-        def refine(_e):
-            shell.open(routes.route(routes.CATEGORIES, "search"))
-
-        def apply(*, genre=state.genre, sort=state.sort, filters=state.hanime):
-            keyword = "" if hanime1.key_from_url(state.keyword) else state.keyword
-            store.browse_hanime(keyword=keyword, genre=genre, sort=sort, filters=filters)
-
-        choices = [(key, label) for label, key in store.sort_choices()]
-        count = len(state.hanime.tags) + bool(state.hanime.duration) + bool(state.hanime.date)
-        label = tr("Filters & tags", "筛选与标签", "条件とタグ") if not compact else tr("Filters", "筛选", "絞込")
-        button = ft.Chip(label=f"{label} · {count}" if count else label, selected=bool(count), show_checkmark=False,
-                         leading=ft.Icon(AppIcon.TAG, size=Size.ICON_SM), on_click=refine)
-        genre = picker(shell, tr("Category", "分类", "カテゴリー"), state.genre,
-                       [(g, genre_label(g)) for g in ("", *hanime1.GENRES)], lambda g: apply(genre=g))
-        sort = picker(shell, tr("Sort", "排序", "並べ替え"), state.sort, choices, lambda s: apply(sort=s),
-                      icon=None if compact else AppIcon.SORT)
-        controls = [button, genre, sort] if compact else [genre, sort, button]
-        conditions = selected_filters(state.hanime, lambda filters: apply(filters=filters))
-        clear = ft.IconButton(
-            icon=AppIcon.FILTER_OFF,
-            tooltip=tr("Clear filters and keep the keyword and order", "清除筛选，保留关键词和排序",
-                       "キーワードと並び順を残して条件をクリア"),
-            on_click=lambda _e: apply(genre="", filters=Refinements()),
-        )
-        if conditions:
-            return ft.Column(spacing=Space.XS, controls=[
-                ft.Row(scroll=ft.ScrollMode.AUTO, spacing=Space.SM, controls=controls),
-                ft.Row(spacing=Space.XS, controls=[
-                    ft.Row(expand=True, scroll=ft.ScrollMode.AUTO, spacing=Space.SM, controls=conditions), clear,
-                ]),
-            ])
-        if state.genre:
-            controls.append(clear)
-        return ft.Row(scroll=ft.ScrollMode.AUTO, spacing=Space.SM, controls=controls)
+        return HanimeOptions()
+    supported = options.supported_scopes(state.source)
+    condensed = compact_filters(shell.state.layout)
     chips: list[ft.Control] = [_source_menu(shell), _history_menu(shell)] if compact else []
     chips += [
         ft.Chip(
@@ -254,25 +220,9 @@ def OptionsRow():
         if key in supported
     ]
     choices = store.sort_choices()
-    current = next((label for label, key in choices if key == state.sort), choices[0][0])
-    chips.append(
-        ft.PopupMenuButton(
-            tooltip=tr("Sort", "排序", "並べ替え"),
-            content=ft.Container(
-                padding=ft.Padding.symmetric(horizontal=Space.MD, vertical=Space.SM - 2),
-                border_radius=Radius.CHIP,
-                border=ft.Border.all(1, palette_for(shell.page).outline_variant),
-                content=ft.Row(tight=True, spacing=Space.XS, controls=[
-                    ft.Icon(AppIcon.SORT, size=Size.ICON_SM),
-                    ft.Text(current, style=text_style(TYPE.label)),
-                ]),
-            ),
-            items=[
-                ft.PopupMenuItem(content=label, checked=key == state.sort, on_click=lambda _e, key=key: store.set_sort(key))
-                for label, key in choices
-            ],
-        )
-    )
+    orders = sort_controls(shell, choices, state.sort, store.set_sort)
+    if condensed:
+        chips.extend(orders)
     post_filter = state.post_filter
     chips.append(
         ft.Chip(
@@ -285,5 +235,9 @@ def OptionsRow():
             on_click=lambda _e: open_filter_sheet(shell, store.state.post_filter, store.set_post_filter),
         )
     )
-    return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                  controls=chips)
+    if condensed:
+        return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=chips)
+    return ft.Column(spacing=Space.XS, controls=[
+        ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS, controls=chips),
+        ft.Row(spacing=Space.XS, wrap=True, run_spacing=Space.XS, controls=orders),
+    ])

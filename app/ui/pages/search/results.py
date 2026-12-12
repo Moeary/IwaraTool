@@ -146,15 +146,12 @@ def Results(on_scroll=None, home: bool = False):
     state = store.state
     subscribe(state)
     subscribe(shell.tasks.index)  # queue badges follow tasks coming and going
-    def edit_filters():
-        return ft.OutlinedButton(content=tr("Categories & tags", "分类与标签", "カテゴリーとタグ"), icon=AppIcon.TAG,
-                                 on_click=lambda _e: shell.open(routes.route(routes.CATEGORIES, "home" if home else "search")))
 
     if not store.cards and state.loading:
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
     if not state.searched:
         if state.source == hanime1.SOURCE:
-            return _empty(AppIcon.SEARCH, options.scope_hint(state.scope, state.source), edit_filters())
+            return _empty(AppIcon.SEARCH, options.scope_hint(state.scope, state.source))
         return _empty(AppIcon.SEARCH, tr("Search Iwara or Oreno3D, or leave the box empty to browse the latest videos.",
                                          "搜索 Iwara 或 Oreno3D；留空直接搜索可浏览最新视频。",
                                          "Iwara または Oreno3D を検索します。空欄なら最新の動画を表示します。"))
@@ -163,8 +160,7 @@ def Results(on_scroll=None, home: bool = False):
             return _empty(AppIcon.REFRESH, tr("Could not load results", "未能载入结果", "読み込めませんでした"),
                           ft.OutlinedButton(content=tr("Retry", "重试", "再試行"),
                                             on_click=lambda _e: shell.page.run_task(store.search, record=False)))
-        return _empty(AppIcon.EMPTY, tr("Nothing found", "没有找到结果", "見つかりませんでした"),
-                      edit_filters() if state.source == hanime1.SOURCE else None)
+        return _empty(AppIcon.EMPTY, tr("Nothing found", "没有找到结果", "見つかりませんでした"))
 
     def open_card(card: CardView) -> None:
         item = store.items.get(card.key)

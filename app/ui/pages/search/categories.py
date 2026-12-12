@@ -12,10 +12,8 @@ from ....core.hanime1 import client
 from ....core.hanime1.catalog import DATES, DURATIONS, MAX_TAGS, Refinements, calendar_parts
 from ....i18n import tr
 from ....presentation.search.hanime import date_label, duration_label, genre_label, match_tag
-from ....presentation.search.options import sort_choices
-from ... import layout, routes
+from ... import layout
 from ...components.field_clear import clear_suffix
-from ...components.page_frame import PageFrame
 from ...icons import AppIcon, StateIcon
 from ...stores.app_state import use_shell
 from ...theme import palette_for, text_style
@@ -84,15 +82,20 @@ def _date_pickers(shell, filters: Refinements, set_filters) -> list[ft.Control]:
     return controls
 
 
-@ft.component
-def TagBrowser(filters: Refinements, on_change):
-    shell = use_shell()
+def _tag_browser(shell, filters: Refinements, on_change, reset_version: int):
+    """Dialog controls must be concrete, so keep the tag hooks on the dialog itself."""
     groups, set_groups = ft.use_state(tuple)
     error, set_error = ft.use_state("")
     query, set_query = ft.use_state("")
     active, set_active = ft.use_state("")
     attempt, retry = ft.use_state(0)
     palette = palette_for(shell.page)
+
+    def reset():
+        set_query("")
+        set_active("")
+
+    ft.use_effect(reset, [reset_version])
 
     async def load():
         if not shell.state.hanime or not shell.search.hanime_available():
@@ -103,7 +106,8 @@ def TagBrowser(filters: Refinements, on_change):
         except hanime1.HanimeError as exc:
             set_error(str(exc))
             return
-        set_groups(found)
+        if shell.state.hanime and shell.search.hanime_available():
+            set_groups(found)
 
     ft.use_effect(load, [attempt])
 
@@ -123,7 +127,7 @@ def TagBrowser(filters: Refinements, on_change):
                       value=filters.broad, disabled=not filters.tags,
                       on_change=lambda e: on_change(replace(filters, broad=e.control.value))),
         ]),
-        ft.TextField(value=query, hint_text=tr("Find a tag in all groups", "在所有分组中查找标签", "全グループからタグを検索"),
+        ft.TextField(value=query, width=580, hint_text=tr("Find a tag in all groups", "在所有分组中查找标签", "全グループからタグを検索"),
                      dense=True, prefix_icon=AppIcon.SEARCH, on_change=lambda e: set_query(e.control.value or ""),
                      suffix=clear_suffix(lambda _e: set_query("")) if query else None),
     ]
@@ -137,9 +141,9 @@ def TagBrowser(filters: Refinements, on_change):
         controls.append(ft.ProgressBar())
     else:
         term = query.strip()
-        if not term:
+        if not term and len(groups) > 1:
             names = [("", tr("All groups", "全部分组", "全グループ")), *((name, name) for name, _ in groups)]
-            controls.append(ft.Row(scroll=ft.ScrollMode.AUTO, spacing=Space.XS, controls=[
+            controls.append(ft.Row(wrap=True, spacing=Space.XS, run_spacing=Space.XS, controls=[
                 ft.Chip(label=text, selected=key == active, show_checkmark=False, on_select=lambda _e, k=key: set_active(k))
                 for key, text in names
             ]))
@@ -165,72 +169,80 @@ def TagBrowser(filters: Refinements, on_change):
     return ft.Column(spacing=Space.SM, controls=controls)
 
 
-@ft.component
-def CategoryPage(destination: str, path: str):
-    return CategoryDraft(key=path, origin=next(iter(routes.parse(path).parts), ""))
+def genre_chips(genre: str, choose) -> list[ft.Control]:
+    return [
+        ft.Chip(key=f"genre-{key}", label=genre_label(key), selected=genre == key, show_checkmark=False,
+                on_select=lambda _e, key=key: choose(key))
+        for key in ("", *hanime1.GENRES)
+    ]
+
+
+def category_title() -> str:
+    return tr("Categories & tags", "分类与标签", "カテゴリーとタグ")
 
 
 @ft.component
-def CategoryDraft(origin: str):
+def CategoryDialog(on_close, on_apply):
+    """Unmount on dismissal. No search or navigation mutation until Apply."""
     shell = use_shell()
-    if not shell.state.hanime:
-        return ft.Container()
-    initial = shell.hanime_home.state if origin == "home" else shell.search.state
+    initial = shell.search.state
     genre, set_genre = ft.use_state(initial.genre)
-    sort, set_sort = ft.use_state(initial.sort)
-    keyword, set_keyword = ft.use_state(initial.keyword if not hanime1.is_site_url(initial.keyword) else "")
     filters, set_filters = ft.use_state(initial.hanime)
     revision, set_revision = ft.use_state(0)
-    compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
+    closed = ft.use_ref(False)
+    view = shell.state.layout
+    compact = view.width_class == layout.WIDTH_COMPACT
 
     def reset(_e):
-        set_keyword("")
         set_genre("")
-        set_sort("date")
         set_filters(Refinements())
         set_revision(revision + 1)
 
-    def apply(_e):
-        shell.search.browse_hanime(keyword=keyword, genre=genre, sort=sort, filters=filters)
-        shell.search.set_options_open(True)
-        # A later Back or a tap on Categories must start from the applied search, not the old chart.
-        if origin:
-            shell.navigator.show(routes.route(routes.CATEGORIES))
-        if origin == "search" and shell.state.can_back:
-            shell.back()
-        else:
-            shell.open(routes.route(routes.SEARCH))
+    def close(_e=None):
+        if not closed.current:
+            closed.current = True
+            on_close()
 
-    title = tr("Categories & tags", "分类与标签", "カテゴリーとタグ")
-    types = ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.XS, controls=[
-        ft.Chip(label=genre_label(key), selected=genre == key, show_checkmark=False,
-                on_select=lambda _e, key=key: set_genre(key))
-        for key in ("", *hanime1.GENRES)
-    ])
+    def apply(_e):
+        if closed.current:
+            return
+        close()
+        if shell.state.hanime and shell.search.hanime_available():
+            on_apply(genre=genre, filters=filters)
+
     picks = ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=[
-        picker(shell, tr("Sort", "排序", "並べ替え"), sort,
-               [(k, label) for label, k in sort_choices(hanime1.SOURCE, "videos", "")], set_sort, icon=AppIcon.SORT),
         *_date_pickers(shell, filters, set_filters),
         picker(shell, tr("Length", "时长", "長さ"), filters.duration,
                [(value, duration_label(value)) for value in ("", *DURATIONS)],
                lambda v: set_filters(replace(filters, duration=v))),
     ])
-    content = ft.ListView(expand=True, spacing=Space.MD, padding=ft.Padding.only(bottom=Space.LG), controls=[
-        ft.TextField(value=keyword, prefix_icon=AppIcon.SEARCH, dense=True,
-                     hint_text=tr("Keyword or creator (optional)", "关键词或作者（可留空）", "キーワード・作者（任意）"),
-                     on_change=lambda e: set_keyword(e.control.value or ""), on_submit=apply,
-                     suffix=clear_suffix(lambda _e: set_keyword("")) if keyword else None),
-        types, picks,
+    content = ft.ListView(expand=True, spacing=Space.MD, padding=ft.Padding.only(bottom=Space.SM), controls=[
+        ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.XS, controls=genre_chips(genre, set_genre)),
+        picks,
         ft.Divider(height=1),
-        TagBrowser(filters, set_filters, key=f"tags:{revision}"),
+        _tag_browser(shell, filters, set_filters, revision),
     ])
     summary = selected_filters(filters, set_filters)
-    body = ft.Column(expand=True, spacing=Space.SM, controls=[
+    body = ft.Column(spacing=Space.SM, controls=[
         content,
         *([ft.Row(scroll=ft.ScrollMode.AUTO, spacing=Space.SM, controls=summary)] if summary else []),
-        ft.Row(alignment=ft.MainAxisAlignment.SPACE_BETWEEN, controls=[
-            ft.TextButton(content=tr("Reset", "重置", "リセット"), on_click=reset),
-            ft.FilledButton(content=tr("Show results", "查看结果", "結果を表示"), icon=AppIcon.SEARCH, on_click=apply),
-        ]),
     ])
-    return PageFrame(title=title if compact else f"Hanime1 · {title}", body=body)
+    close_label = tr("Cancel", "取消", "キャンセル")
+    padding = Space.MD if compact else Space.XL
+    ft.use_dialog(ft.AlertDialog(
+        title=ft.Row(controls=[
+            ft.Text(category_title(), expand=True, style=text_style(TYPE.section_title_compact)),
+            ft.IconButton(tooltip=close_label, icon=AppIcon.CLOSE, on_click=close),
+        ]),
+        on_dismiss=close, inset_padding=Space.MD,
+        title_padding=ft.Padding.only(left=padding, right=Space.SM, top=Space.SM),
+        content_padding=ft.Padding.symmetric(horizontal=padding, vertical=Space.SM),
+        content=ft.Container(width=min(580, view.width - 2 * (padding + Space.MD)),
+                             height=max(130, min(388, view.height - 164)), content=body),
+        actions_padding=ft.Padding.only(left=Space.SM, right=padding, bottom=Space.MD),
+        actions=[
+            ft.TextButton(content=tr("Reset", "重置", "リセット"), on_click=reset),
+            ft.FilledButton(content=tr("Apply", "应用", "適用"), icon=AppIcon.CHECK, on_click=apply),
+        ],
+    ))
+    return ft.Container(width=0, height=0)
