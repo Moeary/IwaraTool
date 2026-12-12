@@ -16,6 +16,10 @@ from .search.personal import CollectionPage
 from .sqlite_utils import connect
 
 
+def _casefold(value: object) -> str:
+    return str(value or "").casefold()
+
+
 @dataclass(frozen=True)
 class BookmarkIndex:
     videos: frozenset[str] = frozenset()
@@ -126,15 +130,21 @@ class Bookmarks:
                   video.like_count, video.approval_percent, video.downloadable, video.author_username,
                   self.site.fixed_rating or api_rating(video.rating)))
 
-    def saved(self, page: int, size: int = 60, *, rating: str = "") -> CollectionPage:
+    def saved(self, page: int, size: int = 60, *, rating: str = "", query: str = "") -> CollectionPage:
         # Fixed-rating sites have no per-video rating in version 4 profiles.
         selected = "" if self.site.fixed_rating else api_rating(rating)
         with self._db() as conn:
             conn.row_factory = sqlite3.Row
+            # SQLite's lower() is ASCII-only. Treat '%' and '_' literally in artist names.
+            conn.create_function("casefold", 1, _casefold, deterministic=True)
             rows = conn.execute("""
-                SELECT * FROM video_bookmarks WHERE site=? AND (?='' OR rating=?)
-                ORDER BY sequence DESC LIMIT ? OFFSET ?
-            """, (self.site.key, selected, selected, size + 1, page * size)).fetchall()
+                SELECT * FROM video_bookmarks
+                WHERE site=:site AND (:rating='' OR rating=:rating)
+                  AND (:query='' OR instr(casefold(title), :query) OR instr(casefold(creator), :query)
+                       OR instr(casefold('@' || username), :query) OR instr(casefold(video_id), :query))
+                ORDER BY sequence DESC LIMIT :size OFFSET :start
+            """, dict(site=self.site.key, rating=selected, query=query.strip().casefold(),
+                      size=size + 1, start=page * size)).fetchall()
         videos = []
         for row in rows[:size]:
             key = row["video_id"]

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -23,7 +24,14 @@ class DeviceSavesTests(unittest.IsolatedAsyncioTestCase):
         self.owner.state.provider = "iwara"
         self.owner.state.logged_in = False
         self.owner.open = Mock()
-        self.owner.page.run_task = lambda fn, *args: asyncio.create_task(fn(*args))
+        self.tasks = []
+
+        def run_task(fn, *args):
+            task = asyncio.create_task(fn(*args))
+            self.tasks.append(task)
+            return task
+
+        self.owner.page.run_task = run_task
         self.addCleanup(self.owner.bookmarks.close)
         self.notice = self.enterContext(patch("app.ui.components.bookmarks.notice"))
         self.local = self.owner.bookmarks.current
@@ -54,6 +62,7 @@ class DeviceSavesTests(unittest.IsolatedAsyncioTestCase):
         grid = self.local.saved
         self.assertEqual(len(grid.cards), 3)
         grid.filter("adult")
+        await self.tasks[-1]
         grid.toggle(grid.cards[0])
         self.assertTrue(grid.state.selected)
         self.owner.state.rating = "general"
@@ -63,6 +72,44 @@ class DeviceSavesTests(unittest.IsolatedAsyncioTestCase):
         self.owner.state.rating = "ecchi"
         await self.local.visit_saved()
         self.assertEqual([c.history_id for c in grid.cards], ["adult"])
+
+    async def test_searches_past_page_one_and_ignores_late_query_results(self):
+        for n in range(64):
+            self.local.records.save(clip(f"item{n}"), True)
+        await self.local.prepare()
+        await self.local.visit_saved()
+        grid = self.local.saved
+        self.assertNotIn("item0", grid.videos)
+        grid.filter("item")
+        grid.filter("item0")
+        await asyncio.gather(*self.tasks)
+        self.assertEqual(list(grid.videos), ["item0"])
+        original = self.local.records.saved
+        started, finish = threading.Event(), threading.Event()
+
+        def late(*args, **kwargs):
+            if kwargs["query"] == "item7":
+                started.set()
+                finish.wait(3)
+            return original(*args, **kwargs)
+
+        with patch.object(self.local.records, "saved", side_effect=late):
+            grid.filter("item7")
+            self.assertTrue(await asyncio.to_thread(started.wait, 2))
+            try:
+                grid.filter("")
+                await self.tasks[-1]
+            finally:
+                finish.set()
+                await asyncio.gather(*self.tasks)
+        self.assertEqual(len(grid.cards), 60)
+        await grid.load(True)
+        self.assertEqual(len(grid.cards), 64)
+        grid.filter("item7")
+        self.owner.state.rating = "ecchi"
+        await self.local.visit_saved()
+        await self.tasks[-1]
+        self.assertFalse(grid.state.query or grid.cards or grid.state.loading)
 
     async def test_menu_and_undo_cannot_act_on_a_different_host(self):
         from app.core.download.locations import FileLocation

@@ -30,7 +30,8 @@ class CollectionState:
 
 
 class CollectionStore(VideoListActions):
-    def __init__(self, shell, manager):
+    def __init__(self, shell, manager, *, paged_filter: bool = False):
+        self.paged_filter = paged_filter
         self.shell = shell
         self.manager = manager
         self.state = CollectionState()
@@ -138,13 +139,32 @@ class CollectionStore(VideoListActions):
         await self.refresh_statuses()
 
     def filter(self, value: str) -> None:
+        if self.state.query == value:
+            return
         self.state.query = value
         self._scroll_id += 1
         self.clear_selection()
+        if self.paged_filter and self._loader is not None:
+            # Invalidate older pages immediately, including when the user clears the field.
+            # Only a local database loader supports filtering before pagination.
+            self._generation += 1
+            self.next_page = None
+            self.state.error = ""
+            self.state.loading = self.stale = True
+            self.videos.clear()
+            self.statuses.clear()
+            self.shell.page.run_task(self._reload_query, self._generation)
         self._rebuild()
 
+    async def _reload_query(self, generation: int) -> None:
+        if self.state.query:
+            await asyncio.sleep(0.18)
+        if self._generation == generation:
+            self.state.loading = False
+            await self.load()
+
     def _rebuild(self) -> None:
-        term = self.state.query.strip().casefold()
+        term = "" if self.paged_filter else self.state.query.strip().casefold()
         self.items, self.cards = {}, []
         for video in self.videos.values():
             if term and not any(term in value.casefold() for value in
@@ -160,6 +180,7 @@ class CollectionStore(VideoListActions):
         """Do not leave an unliked or unsaved item selectable when returning from details."""
         if self.state.loading:
             # The outstanding page may still contain the removed video.
+            self.stale = True
             self._generation += 1
             self.state.loading = False
         if not removed:

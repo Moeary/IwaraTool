@@ -89,6 +89,25 @@ class BookmarkTests(unittest.TestCase):
         self.assertEqual([v.video_id for v in local.saved(0, rating="ecchi").videos], ["3", "2"])
         self.assertEqual(len(local.saved(0, rating="all").videos), 5)
 
+    def test_search_is_literal_unicode_aware_and_applied_before_paging(self):
+        local = Bookmarks("tv", self.path)
+        local.save(SearchVideo("early", "Straße 100%", author_name="千鳥", author_username="one_a", rating="general"), True)
+        local.save(SearchVideo("later", "STRASSE", author_name="千鳥", author_username="oneXa", rating="ecchi"), True)
+        local.save(SearchVideo("recent", "Other"), True)
+
+        def ids(query, page=0, rating=""):
+            return [v.video_id for v in local.saved(page, 1, query=query, rating=rating).videos]
+
+        self.assertEqual(ids("STRASSE"), ["later"])
+        self.assertEqual(ids("  strasse  ", 1), ["early"])
+        self.assertEqual(ids("千鳥", rating="general"), ["early"])
+        for query in ("%", "@ONE_A", "EARLY", "_"):
+            self.assertEqual(ids(query), ["early"])
+        self.assertFalse(ids("' OR 1=1"))
+        self.local.save(video(51), True)
+        self.assertEqual(self.local.saved(0, query="ARTIST").videos[0].video_id, "hanime1-51")
+        self.assertFalse(self.local.saved(0, query="STRASSE").videos)
+
     def test_iwara_lists_reject_unresolved_cards_and_mismatched_sites(self):
         local = Bookmarks("ai", self.path)
         for row in (video(), SearchVideo("42", "Wrong host", source_url="https://iwara.tv/video/42"),

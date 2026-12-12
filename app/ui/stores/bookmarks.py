@@ -48,7 +48,7 @@ class BookmarkStore:
         self.records = Bookmarks(site, path)
         self.persistent = path is not None
         self.state = BookmarkState()
-        self.saved = CollectionStore(shell, manager)
+        self.saved = CollectionStore(shell, manager, paged_filter=True)
         self.creator = CollectionStore(shell, manager)
         self._lock = asyncio.Lock()
         self._closed = False
@@ -123,7 +123,7 @@ class BookmarkStore:
             key = self.saved_key
 
             async def load(page):
-                return await asyncio.to_thread(self.records.saved, page, rating=key[2])
+                return await asyncio.to_thread(self.records.saved, page, rating=key[2], query=self.saved.state.query)
 
             await self.saved.visit(key, load)
 
