@@ -70,7 +70,7 @@ def _video_stats(video: SearchVideo) -> str:
     if video.approval_percent is not None:
         ratio = f"{video.approval_percent}%"
         parts.append(tr(f"{ratio} positive", f"好评 {ratio}", f"高評価 {ratio}"))
-    elif video.likes:
+    elif video.likes_known:
         likes = _format_count(video.likes)
         parts.append(tr(f"{likes} likes", f"{likes} 点赞", f"{likes} いいね"))
     when = video.published_at[:10] or video.published_ago

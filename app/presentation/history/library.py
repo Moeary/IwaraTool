@@ -320,7 +320,8 @@ def record_video(record: dict[str, Any]) -> SearchVideo:
             video_id=video_id, download_video_id=video_id, source_kind=owner.provider,
             source_url=owner.media_keys.watch_url(video_id), title=str(record.get("title") or video_id),
             author_username=str(record.get("author") or ""), published_at=str(record.get("published_at") or ""),
-            likes=_number(record.get("likes")), views=_number(record.get("views")),
+            likes=_number(record.get("likes")), likes_known=record.get("likes") is not None,
+            views=_number(record.get("views")),
             duration=float(_number(record.get("duration"))), rating=owner.fixed_rating, downloadable=owner.enabled(),
         )
     try:
@@ -370,7 +371,7 @@ def count_text(value: Any) -> str:
     """1.2K / 67.2K for the number columns."""
     from ..media.cards import _format_count
 
-    return _format_count(_number(value))
+    return "—" if value is None else _format_count(_number(value))
 
 
 # ── export ───────────────────────────────────────────────────────────────────
@@ -404,8 +405,7 @@ def write_history_csv(path: str, records: list[dict[str, Any]]) -> None:
             native = owner.media_keys.native_id(key) if owner else key
             values = {**record, "source_site": record_site(record), "native_id": native,
                       "source_url": record_url(record)}
-            row = [str(values.get(field, "") or "") for field in HISTORY_CSV_FIELDS]
-            writer.writerow(row)
+            writer.writerow([values.get(field) for field in HISTORY_CSV_FIELDS])
 
 
 def moved_ids(records: Iterable[dict[str, Any]], state_of: StateOf) -> list[str]:

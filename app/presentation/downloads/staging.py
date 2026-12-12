@@ -31,7 +31,7 @@ def video_payload(video: SearchVideo, video_id: str = "") -> dict[str, Any]:
     fields = {
         "id": video_id,
         "title": video.title,
-        "numLikes": video.likes,
+        "numLikes": video.like_count,
         "numViews": video.views,
         "numComments": video.comments,
         "createdAt": video.published_at,

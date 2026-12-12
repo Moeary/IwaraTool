@@ -262,7 +262,7 @@ class TerminalStatesMixin:
                         "title": task.title,
                         "author": task.author,
                         "published_at": task.published_at,
-                        "likes": task.likes,
+                        "likes": task.likes if task.likes_known else None,
                         "views": task.views,
                         "slug": task.slug,
                         "rating": task.rating,

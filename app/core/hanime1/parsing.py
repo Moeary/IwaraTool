@@ -28,7 +28,7 @@ class Detail:
             "id": v.video_id, "title": v.title, "source_url": v.source_url, "provider": SOURCE,
             "body": self.body, "createdAt": v.published_at, "rating": v.rating,
             "user": {"username": v.author_username, "name": v.author_name},
-            "numViews": v.views, "numLikes": v.likes, "tags": list(v.tags),
+            "numViews": v.views, "numLikes": v.like_count, "tags": list(v.tags),
             "file": {"duration": int(v.duration)},
         }
 
@@ -105,7 +105,7 @@ def _cards(root: _Node | None, *, exclude: str = "", limit: int = 100) -> list[S
             video_id=key, source_kind=SOURCE, download_video_id=key, source_url=watch_url(key),
             title=title, author_name=author, author_username=author, thumbnail_url=_cover(box),
             duration=_duration(_text(_first(box, class_name="duration"))), views=views, rating="ecchi",
-            approval_percent=ratio, published_ago=age[:32],
+            approval_percent=ratio, published_ago=age[:32], likes_known=False,
         )
         if len(cards) >= limit:
             break
@@ -200,7 +200,8 @@ def parse_detail(html: str, key: str) -> Detail:
         video_id=key, source_kind=SOURCE, download_video_id=key, source_url=watch_url(key),
         title=title, author_username=author, author_name=author, tags=tags, rating="ecchi",
         published_at=date[0] if date else "", views=_number(stats.split(date[0])[0] if date else stats),
-        likes=_number(likes[1]) if likes else 0, duration=_duration(meta.get("og:video:duration", "")),
+        likes=_number(likes[1]) if likes else 0, likes_known=likes is not None,
+        duration=_duration(meta.get("og:video:duration", "")),
         thumbnail_url=media_url(_attr(player, "poster")) or media_url(meta.get("og:image", "")),
         downloadable=bool(sources),
     )

@@ -1,6 +1,7 @@
 """Hanime1 media identities, downloads, playback and library integration."""
 from __future__ import annotations
 
+import csv
 import json
 import tempfile
 import unittest
@@ -140,6 +141,39 @@ class DownloadTests(unittest.TestCase):
         self.assertIn("Hanime1", task_meta_text(task))
         self.assertNotIn("signature=", json.dumps(saved))
         self.assertTrue(mgr.history.is_downloaded("42"))
+
+    def test_missing_likes_stay_distinct_from_zero_in_downloads_history_and_export(self):
+        from app.presentation.media.detail_info import meta_text
+
+        missing = DETAIL.replace("Like (123)", "Like")
+        zero = DETAIL.replace("Like (123)", "Like (0)")
+        first = parsing.parse_detail(missing, KEY)
+        second = parsing.parse_detail(zero, KEY)
+        self.assertIsNone(first.metadata()["numLikes"])
+        self.assertEqual(second.metadata()["numLikes"], 0)
+        self.assertNotEqual(meta_text(first.video, "video"), meta_text(second.video, "video"))
+        self.assertIsNone(video_payload(first.video)["numLikes"])
+        self.pages.side_effect = lambda path, params: {"/watch": missing, "/download": DOWNLOAD}[path]
+        mgr = self.manager
+        mgr.stage_preview(mgr.preview_selection([video_payload(first.video)], []))
+        mgr.confirm_staged()
+        task, = mgr.get_tasks()
+        mgr._resolve_task_impl(task.task_id)
+        self.assertFalse(task.likes_known)
+        queue = TaskQueueStore(str(self.root / "queue.json"))
+        queue.save([task])
+        self.assertFalse(queue.load()[0].likes_known)
+        for key, count in [(KEY, None), ("hanime1-43", 0)]:
+            mgr.history.upsert_downloaded({"video_id": key, "likes": count})
+        nas = DownloadHistory(str(self.root / "nas.db"))
+        self.assertEqual(nas.import_records(mgr.history.list_records()), 2)
+        records = [nas.get_record(key) for key in (KEY, "hanime1-43")]
+        self.assertEqual([library.record_video(row).like_count for row in records], [None, 0])
+        self.assertEqual([library.count_text(row["likes"]) for row in records], ["—", "0"])
+        path = self.root / "export.csv"
+        library.write_history_csv(str(path), records)
+        with path.open(encoding="utf-8-sig") as stream:
+            self.assertEqual([row["likes"] for row in csv.DictReader(stream)], ["", "0"])
 
     def test_quality_preferences_are_independent_of_each_other_and_of_iwara(self):
         proxy = Mock()

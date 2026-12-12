@@ -50,6 +50,7 @@ _INT_FIELDS = {
 }
 _SIGNED_INT_FIELDS = {"priority"}
 _BOOL_FIELDS = {
+    "likes_known",
     "cancel_requested",
     "delete_temp_on_cancel",
     "remove_after_cancel",

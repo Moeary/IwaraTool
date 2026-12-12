@@ -15,6 +15,17 @@ from .media_identity import normalize_record
 from .sqlite_utils import connect as _sqlite_connect
 
 
+def _likes(record: dict[str, Any]) -> int | None:
+    """An explicit null means the source supplied no count. Older payloads default to zero."""
+    value = record.get("likes", 0)
+    if value is None:
+        return None
+    try:
+        return int(value or 0)
+    except (ValueError, TypeError):
+        return 0
+
+
 class DownloadHistory:
     """Thread-safe persistent metadata storage for downloaded videos."""
 
@@ -172,7 +183,7 @@ class DownloadHistory:
                 str(meta.get("title", "") or ""),
                 str(meta.get("author", "") or ""),
                 str(meta.get("published_at", "") or ""),
-                int(meta.get("likes", 0) or 0),
+                _likes(meta),
                 int(meta.get("views", 0) or 0),
                 str(meta.get("slug", "") or ""),
                 str(meta.get("rating", "") or ""),
@@ -215,7 +226,7 @@ class DownloadHistory:
             "ON CONFLICT(video_id) DO UPDATE SET watched_at=excluded.watched_at "
             "WHERE COALESCE(downloaded.watched_at, '')='' AND excluded.watched_at<>''"
         )
-        numeric = {"likes", "views", "duration", "comments"}
+        numeric = {"views", "duration", "comments"}
         params = []
         for record in rows:
             meta = normalize_record(record)
@@ -227,6 +238,8 @@ class DownloadHistory:
                 value = meta.get(column)
                 if column == "video_id":
                     value = video_id
+                elif column == "likes":
+                    value = _likes(meta)
                 elif column in numeric:
                     try:
                         value = int(value or 0)

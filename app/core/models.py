@@ -1,9 +1,8 @@
 """Data models for the download task state machine."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 from ..i18n import tr
 
@@ -100,3 +99,4 @@ class DownloadTask:
     # replaces in place, and that file's quality; the task downloads only something better.
     replace_path: str = ""
     replace_quality: str = ""
+    likes_known: bool = True  # preserve missing counts separately from numeric rule inputs

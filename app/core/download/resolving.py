@@ -201,6 +201,7 @@ class ResolvingMixin:
             "raw_tags": video_info.get("tags", []),
         }
         with self._lock:
+            task.likes_known = video_info.get("numLikes", 0) is not None
             self._apply_task_metadata(
                 task,
                 title=title,

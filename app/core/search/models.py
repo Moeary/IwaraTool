@@ -100,6 +100,11 @@ class SearchVideo:
     height: int = 0
     approval_percent: int | None = None  # a percentage must not be mistaken for a like count
     published_ago: str = ""  # display only: never persist a relative date as the release date
+    likes_known: bool = True  # some sources supply a percentage or no count at all
+
+    @property
+    def like_count(self) -> int | None:
+        return self.likes if self.likes_known else None
 
 
 @dataclass(slots=True)

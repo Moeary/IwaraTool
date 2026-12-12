@@ -60,7 +60,7 @@ def library_record(index: int) -> dict:
     key = hanime1.PREFIX + IDS[index]
     return {
         "video_id": key, "source_url": hanime1.watch_url(key), "title": post["title"],
-        "author": _author(index), "rating": "ecchi", "duration": 12, "views": post["numViews"],
+        "author": _author(index), "rating": "ecchi", "duration": 12, "views": post["numViews"], "likes": None,
         "published_at": post["createdAt"], "quality": "720", "tags_json": json.dumps(_tags(index)),
     }
 
