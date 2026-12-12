@@ -64,6 +64,7 @@ Dependencies are managed by [pixi](https://pixi.prefix.dev/latest/).
 pixi install
 pixi run start        # Run the application
 pixi run demo         # Offline demo: made-up data, your real data untouched
+pixi run demo-guest   # Browse as a guest and try local saves and follows
 pixi run demo-dual    # Two simulated accounts and a temporary library
 pixi run test         # Run the test suite
 pixi run build        # Package this system's desktop app into dist/ (macOS: --install adds the test copy)
@@ -74,11 +75,14 @@ pixi run crawl        # Crawl tag data (updates docs/iwara_tags.md)
 pixi task list        # List every task
 ```
 
+`pixi run demo-guest` opens Hanime1 as a guest. The demo discards local saves and follows when you quit.
+
 On macOS, `pixi run start` prepares a development client with the project icon under `build/dev-client/`. The first launch may take a little longer. `pixi run demo-dual` uses two simulated accounts and temporary data. Try switching sites, saving videos, following creators and viewing likes. With FFmpeg and libx264 on the PATH, you can play and download a generated 12-second test clip. No real credentials are needed.
 
-In a macOS or Linux shell, these commands open Hanime1 Home, Search and Subscriptions, followed by Iwara liked videos. Subscription demo routes default to Iwara unless you specify a site.
+In a macOS or Linux shell, the first command opens the Hanime1 guest lists. The others use simulated accounts to open Hanime1 Home, Search and Subscriptions, then Iwara liked videos. Subscription routes in `demo-dual` default to Iwara.
 
 ```sh
+pixi run demo-guest --route /subscriptions
 pixi run demo-dual --route /home
 pixi run demo-dual --route /search
 IWARATOOL_DEMO_SITE=hanime1 pixi run demo-dual --route /subscriptions

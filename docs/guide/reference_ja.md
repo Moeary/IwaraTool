@@ -64,6 +64,7 @@ Hanime1 を有効にすると、検索とダウンロードで動画リンク `h
 pixi install
 pixi run start        # プログラムを実行
 pixi run demo         # オフラインデモ：架空のデータで、実データには触れません
+pixi run demo-guest   # ゲストで端末の保存とフォローを試す
 pixi run demo-dual    # 2 サイトの模擬アカウントと一時ライブラリ
 pixi run test         # テストを実行
 pixi run build        # このシステムのデスクトップ版を dist/ にパッケージ（macOS は --install でテスト版をインストール）
@@ -74,11 +75,14 @@ pixi run crawl        # タグデータを取得（docs/iwara_tags.md を更新�
 pixi task list        # すべてのタスクを表示
 ```
 
+`pixi run demo-guest` はゲストとして Hanime1 を開きます。デモを終了すると保存とフォローの内容は消えます。
+
 macOS の `pixi run start` はプロジェクトのアイコン付き開発用クライアントを `build/dev-client/` に作成します。初回は少し時間がかかります。`pixi run demo-dual` は両サイトの模擬アカウントと一時データを使います。サイト切り替え、保存、購読、いいねの一覧を試せます。FFmpeg と libx264 が使える場合は、端末で生成した 12 秒のテスト動画の再生とダウンロードもできます。実際のログイン情報は不要です。
 
-macOS または Linux で次のコマンドを実行すると、順に Hanime1 のホーム、検索、購読と Iwara のいいねした動画を開けます。購読関連のデモはサイトを指定しなければ Iwara を開きます。
+macOS または Linux で最初のコマンドを実行すると、ゲストとして Hanime1 の端末のリストを開けます。残りのコマンドは模擬アカウントで順に Hanime1 のホーム、検索、購読と Iwara のいいねした動画を開きます。`demo-dual` でサイトを指定しない場合、購読関連の画面は Iwara で開きます。
 
 ```sh
+pixi run demo-guest --route /subscriptions
 pixi run demo-dual --route /home
 pixi run demo-dual --route /search
 IWARATOOL_DEMO_SITE=hanime1 pixi run demo-dual --route /subscriptions

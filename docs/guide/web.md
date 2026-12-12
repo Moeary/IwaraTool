@@ -166,6 +166,8 @@ NAS 会按文件名中的视频 ID（找不到时按相同的文件名）在下�
 
 开发版的 Hanime1 登录与 NAS 下载连接相互独立。客户端只向下载服务器发送所选作品的信息，不会发送 Hanime1 会话。直接使用服务器的 Web 界面登录时，必须通过 HTTPS 或本机地址访问。会话会发送到该 IwaraTool 服务器，仅保存在当前标签页对应的服务端会话内存中。请只在信任的服务器上登录，共用设备上使用完请退出。
 
+在客户端使用 Hanime1 时，本机关注和本机收藏留在当前设备，不会随资料库导入 NAS。直接使用服务器 Web 界面时，两份列表仅保存在当前标签页对应的服务端会话内存中。
+
 ## WebAssembly 演示页
 
 Release 中的 `IwaraTool-Web-v<版本>.zip` 是纯静态网站：解压后放到任何静态托管（GitHub Pages、Cloudflare Pages、nginx 目录……）即可，IwaraTool 的 Python 代码在访问者的浏览器里运行。首次加载约下载 20–30 MB（Pyodide 从 jsDelivr CDN 获取），之后由浏览器缓存。

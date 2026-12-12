@@ -166,6 +166,8 @@ The client checks which sites the NAS supports before import. If the Hanime1 box
 
 In development builds, connecting a native client to a NAS sends information about the videos you select for download. Your Hanime1 sign-in stays on the client. When signing in directly in the web interface, use HTTPS or localhost. The IwaraTool server receives your session and keeps it in memory for the current tab. Only sign in on a server you trust. Sign out when you finish on a shared device.
 
+Local Hanime1 saves and follows stay on the device and are excluded from library imports to a NAS. In the server web interface, both lists live only in server memory for the current tab.
+
 ## The WebAssembly demo page
 
 `IwaraTool-Web-v<version>.zip` in the release is a static site. Unzip it onto any static host: GitHub Pages, Cloudflare Pages, an nginx folder and so on. IwaraTool's Python runs in the visitor's browser. The first visit downloads about 20–30 MB (Pyodide comes from the jsDelivr CDN), which the browser then caches.
