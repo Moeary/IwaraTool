@@ -15,7 +15,7 @@ from dataclasses import replace
 import flet as ft
 
 from ..config import app_config
-from ..core import account
+from ..core import account, hanime1, site as sites
 from ..core.download.manager import download_manager
 from ..core.remote import connection as nas
 from ..core.playback import video_player
@@ -43,6 +43,8 @@ from .stores.tools import ToolsStore
 from .stores.subscriptions import SubscriptionStore
 from .stores.home import HomeStore
 from .stores.search import SearchStore
+from .stores.collection import CollectionStore
+from .stores.hanime import HanimeSession
 from .stores.tasks import TaskStore
 from .theme import apply_theme
 from .tokens import Size
@@ -83,6 +85,10 @@ class Shell:
         first = start or routes.startup_destination(app_config.startup_page, desktop=desktop)
         if not routes.allowed(first, desktop=desktop):
             first = routes.HOME  # --route /repair on a phone
+        browsing_hanime = (SearchStore.hanime_available() and
+                           app_config.get_ui_value("browse_source", app_config.search_default_source) == hanime1.SOURCE)
+        if first in (routes.CATEGORIES, routes.SUBSCRIPTIONS):
+            first = routes.CATEGORIES if browsing_hanime else routes.SUBSCRIPTIONS
         self.state = AppState(
             layout=self._layout(page.width or 1280, page.height or 800),
             destination=first,
@@ -91,6 +97,7 @@ class Shell:
             theme_mode=theme_override or preferences.normalize_theme_mode(app_config.theme_mode),
             rating=preferences.current_rating(),
             site=preferences.current_site(),
+            hanime=browsing_hanime,
             logged_in=account.is_logged_in(download_manager),
             cover_size=card_size.saved_card_width(),
             nas=nas.backend().url if nas.backend() else "",
@@ -111,7 +118,11 @@ class Shell:
         self.downloads = DownloadService(self, downloads_manager)
         self.tasks = TaskStore(downloads_manager)
         self.images = ImageService(download_manager)
-        self.search = SearchStore(self, download_manager)
+        self.search = SearchStore(self, download_manager, start_hanime=browsing_hanime)
+        self.hanime_home = SearchStore(self, download_manager, hanime_home=True)
+        self.likes = CollectionStore(self, download_manager)
+        self.hanime_collection = CollectionStore(self, download_manager)
+        self.hanime_account = HanimeSession(self)
         self.home = HomeStore(self, download_manager)
         self.details = DetailStore(self, download_manager)
         self.subscriptions = SubscriptionStore(self, download_manager)
@@ -179,6 +190,8 @@ class Shell:
 
     def start_mini(self, video_id: str, title: str, site: str) -> None:
         """Keep a video playing in the corner after its page was left."""
+        if hanime1.native_id(video_id) and not self.search.hanime_available():
+            return
         if video_id:
             self.state.mini = {"video_id": video_id, "title": title, "site": site}
 
@@ -266,7 +279,7 @@ class Shell:
     # ── navigation ───────────────────────────────────────────────────────────
 
     def _on_navigated(self, destination: str, path: str) -> None:
-        if destination not in routes.PRIMARY and self.state.destination in routes.PRIMARY:
+        if destination not in routes.ALL_PRIMARY and self.state.destination in routes.ALL_PRIMARY:
             self._return_to = self.state.destination
         self.state.destination = destination
         self.state.path = path
@@ -276,6 +289,8 @@ class Shell:
 
     def select(self, destination: str) -> None:
         """A navigation item was clicked: switch, or return to the top when already there."""
+        if destination in (routes.SUBSCRIPTIONS, routes.CATEGORIES):
+            destination = routes.CATEGORIES if self.state.hanime else routes.SUBSCRIPTIONS
         if not routes.allowed(destination, desktop=self.caps.desktop):
             return
         if destination == self.state.destination:
@@ -312,6 +327,10 @@ class Shell:
             self.navigator.switch(target)
 
     def open(self, path: str) -> None:
+        destination = routes.parse(path).destination
+        if ((destination == routes.CATEGORIES and not self.state.hanime)
+                or (destination == routes.SUBSCRIPTIONS and self.state.hanime)):
+            return
         if not routes.allowed(path, desktop=self.caps.desktop):
             return  # a link to a desktop-only page (repair, tools) on a phone
         self.navigator.open(path)
@@ -345,27 +364,82 @@ class Shell:
     def secondary_page(self) -> bool:
         """Phones: settings, rules and the other overflow destinations open over the bar's five
         (Material's bar holds 3–5), full screen with Back instead of a sixth bar item."""
-        return self.state.layout.nav_mode == layout.NAV_BAR and self.state.destination not in routes.PRIMARY
+        return self.state.layout.nav_mode == layout.NAV_BAR and self.state.destination not in routes.ALL_PRIMARY
 
     def visible_destinations(self) -> tuple[str, ...]:
-        return routes.available(routes.DESTINATIONS, desktop=self.state.layout.is_desktop)
+        return routes.available(routes.primary(self.state.hanime) + routes.SECONDARY, desktop=self.state.layout.is_desktop)
 
     # ── global preferences (each also announced on signal_bus) ──────────────
 
     def set_rating(self, rating: str) -> None:
         self.state.rating = preferences.set_rating(rating)
+        if self.state.hanime:
+            self.set_site(self.state.site)
 
     def cycle_rating(self) -> None:
         self.state.rating = preferences.cycle_rating()
+        if self.state.hanime:
+            self.set_site(self.state.site)
+
+    def browsing_changed(self, hanime: bool) -> None:
+        """Search, history, creator links and the site picker share one browsing context."""
+        if self.state.hanime == hanime:
+            return
+        self.state.hanime = hanime
+        app_config.set_ui_value("browse_source", hanime1.SOURCE if hanime else "iwara")
+        if self._return_to in routes.BROWSING:
+            self._return_to = routes.HOME
+        self.navigator.reset_browsing()
+        if hanime:
+            self.page.run_task(self.hanime_account.restore)
+
+    async def choose_site(self, key: str) -> None:
+        """Offer the opt-in at the point of use. Never turn off SFW to switch sites."""
+        if key == hanime1.SOURCE:
+            if not hanime1.available() or preferences.current_rating() == "general":
+                return
+            if not hanime1.enabled():
+                if not await confirm(
+                    self.page, tr("Enable Hanime1?", "启用 Hanime1？", "Hanime1 を有効にしますか？"),
+                    tr("Hanime1 is for adults only. Its public pages use a separate session.",
+                       "Hanime1 仅限成年人。浏览公开内容时使用独立会话，不共享 Iwara 登录信息。",
+                       "Hanime1 は成人向けです。公開ページの閲覧に Iwara のログイン情報は使いません。"),
+                    confirm_label=tr("Enable and open", "启用并进入", "有効にして開く"),
+                ):
+                    return
+                app_config.hanime1_enabled = True
+        self.set_site(key)
+
+    def disable_hanime(self) -> None:
+        if hanime1.native_id(self.state.mini.get("video_id", "")):
+            self.stop_mini()
+        self.details.clear_site(hanime=True)
+        self.search.disable_hanime()
+        self.hanime_home.disable_hanime()
+        self.hanime_account.close()
+        app_config.set_ui_value("browse_source", "iwara")
 
     def set_site(self, key: str) -> None:
-        preferences.set_site(key)
-        self.state.site = preferences.current_site()
+        if key == hanime1.SOURCE:
+            if not self.search.hanime_available():
+                return
+            if not self.state.hanime:
+                self.search.set_source(key, auto=self.state.destination == routes.SEARCH)
+        elif key in sites.SITES:
+            if self.state.hanime:
+                self.search.set_source(self.search.iwara_source, auto=self.state.destination == routes.SEARCH)
+            preferences.set_site(key)
+            self.state.site = preferences.current_site()
+        self.state.drawer_open = False
+        self.state.account_open = False
 
     def toggle_site(self) -> None:
-        from ..core import site as sites
-
-        self.set_site(sites.other(self.state.site))
+        if self.state.hanime:
+            self.set_site(sites.SITE_TV)
+        elif self.state.site == sites.SITE_AI and self.search.hanime_available():
+            self.set_site(hanime1.SOURCE)
+        else:
+            self.set_site(sites.other(self.state.site))
 
     def set_language(self, language: str) -> None:
         preferences.set_language(language)  # language_changed re-themes and re-renders
@@ -480,6 +554,10 @@ class Shell:
         from the NAS while connected, from this device otherwise.  ``everywhere=False`` (a NAS download
         finished) leaves subscriptions alone unless they show: their pages read them again when opened."""
         await self.search.refresh_statuses()
+        await self.likes.refresh_statuses()
+        if self.state.hanime:
+            await self.hanime_home.refresh_statuses()
+            await self.hanime_collection.refresh_statuses()
         shown = everywhere or self.state.destination == routes.SUBSCRIPTIONS
         if shown and self.subscriptions.state.loaded:
             await self.subscriptions.load()
@@ -520,6 +598,9 @@ class Shell:
         self.bridge.close()
         self.images.close()
         self.search.close()
+        self.hanime_home.close()
+        self.likes.clear()
+        self.hanime_account.close()
         self.details.close()
         self.repair.close()
         self.notices.close()
@@ -565,10 +646,15 @@ class Shell:
 
     def _on_rating_changed(self, _rating: str) -> None:
         self.state.rating = preferences.current_rating()
+        if self.state.rating == "general":
+            self.disable_hanime()
         self.page.run_task(self.search.rerun)
         self.home.set_rating(self.state.rating)
 
     def _on_login_changed(self, logged_in: bool) -> None:
+        self.state.iwara_login_epoch += 1
+        self.likes.clear()
+        self.details.clear_site(hanime=False)
         self.state.logged_in = bool(logged_in)
         self.state.profile = {}
         self._profile_asked = False
@@ -581,12 +667,13 @@ class Shell:
         if not self.state.logged_in or self.state.profile or self._profile_asked:
             return
         self._profile_asked = True  # one try per sign-in (the panel asks on every render until then)
+        epoch = self.state.iwara_login_epoch
         try:
             profile = await asyncio.to_thread(account.current_profile, self.manager)
         except Exception:
             logger.debug("Reading the account profile failed", exc_info=True)
             return
-        if profile and self.state.logged_in:
+        if profile and self.state.logged_in and epoch == self.state.iwara_login_epoch:
             self.state.profile = profile
 
     def _on_site_changed(self, _key: str) -> None:
@@ -597,6 +684,11 @@ class Shell:
 
     def _on_history_changed(self, *_args) -> None:
         self.page.run_task(self.search.refresh_statuses)
+        if self.state.hanime:
+            self.page.run_task(self.hanime_home.refresh_statuses)
+            self.page.run_task(self.hanime_collection.refresh_statuses)
+        else:
+            self.page.run_task(self.likes.refresh_statuses)
         self.library.request_reload()
 
     def _on_task_finished(self, _task_id: str = "", status: str = "", *_args) -> None:
@@ -672,6 +764,8 @@ class Shell:
             logger.debug("Wakelock unavailable", exc_info=True)
 
     async def restore_login(self) -> None:
+        if self.state.hanime:
+            self.page.run_task(self.hanime_account.restore)
         try:
             await asyncio.to_thread(account.restore_login, download_manager)
         except Exception:
@@ -703,6 +797,8 @@ class Shell:
 
         if action in _NAV_SHORTCUTS:
             destination = _NAV_SHORTCUTS[action]
+            if destination == routes.SUBSCRIPTIONS and self.state.hanime:
+                destination = routes.CATEGORIES
             if destination in self.visible_destinations():
                 self.navigator.switch(destination)
             return True

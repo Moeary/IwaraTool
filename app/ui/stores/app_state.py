@@ -24,8 +24,11 @@ class AppState:
     language: str = "zh"
     theme_mode: str = "auto"
     rating: str = "all"
-    site: str = "tv"
+    site: str = "tv"  # last Iwara X-Site, also while browsing Hanime1
+    hanime: bool = False
+    hanime_name: str = ""
     logged_in: bool = False
+    iwara_login_epoch: int = 0
     active_downloads: int = 0
     staged_downloads: int = 0
     account_open: bool = False

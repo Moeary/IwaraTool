@@ -16,6 +16,7 @@ from ..i18n import tr
 
 HOME = "home"
 SUBSCRIPTIONS = "subscriptions"
+CATEGORIES = "categories"
 SEARCH = "search"
 DOWNLOADS = "downloads"
 LIBRARY = "library"
@@ -30,7 +31,9 @@ AUTHOR = "author"
 PRIMARY = (HOME, SUBSCRIPTIONS, SEARCH, DOWNLOADS, LIBRARY)
 SECONDARY = (RULES, REPAIR, TOOLS, SETTINGS)
 DESKTOP_ONLY = frozenset({REPAIR, TOOLS})
-DESTINATIONS = PRIMARY + SECONDARY
+DESTINATIONS = PRIMARY + (CATEGORIES,) + SECONDARY
+BROWSING = (HOME, SUBSCRIPTIONS, CATEGORIES, SEARCH)
+ALL_PRIMARY = PRIMARY + (CATEGORIES,)
 # One "Tools" entry on the desktop: rules first, repair second, then the upload tools (maintainer, 2026-11-26).
 TOOL_GROUP = (RULES, REPAIR, TOOLS)
 FOOT = (TOOLS, SETTINGS)  # the rail's foot on the desktop
@@ -78,6 +81,7 @@ def label(destination: str) -> str:
     return {
         HOME: tr("Home", "首页", "ホーム"),
         SUBSCRIPTIONS: tr("Subscriptions", "订阅", "購読"),
+        CATEGORIES: tr("Categories", "分类", "カテゴリー"),
         SEARCH: tr("Search", "搜索", "検索"),
         DOWNLOADS: tr("Downloads", "下载", "ダウンロード"),
         LIBRARY: tr("Library", "资料库", "ライブラリ"),
@@ -90,9 +94,13 @@ def label(destination: str) -> str:
     }.get(destination, destination)
 
 
-def entries(*, desktop: bool) -> tuple[str, ...]:
+def primary(hanime: bool) -> tuple[str, ...]:
+    return (HOME, CATEGORIES, SEARCH, DOWNLOADS, LIBRARY) if hanime else PRIMARY
+
+
+def entries(*, desktop: bool, hanime: bool = False) -> tuple[str, ...]:
     """Navigation entries in order: the primary five, then the foot (or rules and settings on phones)."""
-    return shown(PRIMARY + (FOOT if desktop else (RULES, SETTINGS)))
+    return shown(primary(hanime) + (FOOT if desktop else (RULES, SETTINGS)))
 
 
 def entry_for(destination: str, *, desktop: bool) -> str:
@@ -104,6 +112,7 @@ def short_label(destination: str) -> str:
     """Bottom-bar label: about 8 Latin characters fit one fifth of a 320 dp phone."""
     return {
         SUBSCRIPTIONS: tr("Subs", "订阅", "購読"),
+        CATEGORIES: tr("Browse", "分类", "分類"),
         DOWNLOADS: tr("Queue", "下载", "保存"),
     }.get(destination) or label(destination)
 

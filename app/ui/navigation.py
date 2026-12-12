@@ -72,6 +72,19 @@ class ShellNavigator:
 
     # ── moves ────────────────────────────────────────────────────────────────
 
+    def reset_browsing(self) -> None:
+        """Leave shared destinations alone. Old detail pages must not reopen under another provider."""
+        for name in routes.BROWSING:
+            self.destinations[name].path = routes.route(name)
+        self.history.replace({
+            page: [step for step in steps if step.page.name not in routes.BROWSING]
+            for page, steps in self.history.stacks().items() if page.name not in routes.BROWSING
+        })
+        if self.current.name in routes.BROWSING:
+            if self.current.name != routes.SEARCH:
+                self.current = self.destinations[routes.HOME]
+        self._changed()
+
     def switch(self, name: str) -> None:
         """Rail / bottom bar / Ctrl+1…: show a destination as the user left it."""
 
