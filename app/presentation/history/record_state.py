@@ -8,6 +8,7 @@ from typing import Any, Callable
 from ...config import app_config
 from ...i18n import tr
 from ...core import site as sites
+from ...core.media_identity import record_site, site_label
 from ...core.download.locations import record_is_remote, resolve_record_location
 
 
@@ -95,7 +96,7 @@ def record_search_text(record: dict[str, Any], field_idx: int, state: tuple[str,
         3: [record.get("author", "")],
         4: [record.get("quality", "")],
         5: [record.get("published_at", ""), record.get("downloaded_at", "")],
-        6: [record.get("video_id", "")],
+        6: [record.get("video_id", ""), record.get("native_id", "")],
         7: [record.get("source_url", ""), record.get("video_id", "")],
         8: [record.get("file_path", ""), record.get("remote_path", "")],
     }
@@ -114,6 +115,7 @@ def record_search_text(record: dict[str, Any], field_idx: int, state: tuple[str,
             record.get("views", ""),
             record.get("video_id", ""),
             record.get("source_url", ""),
+            site_label(record_site(record)),
             record.get("file_path", ""),
             record.get("remote_path", ""),
         ]

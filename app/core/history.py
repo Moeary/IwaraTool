@@ -11,6 +11,7 @@ from ..config import app_config
 from ..signal_bus import signal_bus
 from .download.locations import STORAGE_REMOTE, normalize_storage
 from .db.migrate import ensure_current
+from .media_identity import normalize_record
 from .sqlite_utils import connect as _sqlite_connect
 
 
@@ -19,6 +20,8 @@ class DownloadHistory:
 
     _COLUMNS = (
         "video_id",
+        "source_site",
+        "native_id",
         "title",
         "author",
         "published_at",
@@ -42,6 +45,8 @@ class DownloadHistory:
     _HEAVY_COLUMNS = frozenset(("tags_json", "raw_json"))
     _LIGHT_COLUMNS = (
         "video_id",
+        "source_site",
+        "native_id",
         "title",
         "author",
         "published_at",
@@ -101,42 +106,46 @@ class DownloadHistory:
                     return row is not None
 
     def add_downloaded(self, video_id: str):
+        identity = normalize_record({"video_id": video_id})
+        if identity is None:
+            return
+        sql = ("INSERT INTO downloaded (video_id, source_site, native_id, source_url, downloaded_at) "
+               "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) "
+               "ON CONFLICT(video_id) DO UPDATE SET downloaded_at=CURRENT_TIMESTAMP")
+        params = (identity["video_id"], identity["source_site"], identity["native_id"], identity["source_url"])
         with self._lock:
             self._ensure_db_ready()
             try:
                 with closing(_sqlite_connect(self._db_path)) as conn:
-                    conn.execute(
-                        "INSERT INTO downloaded (video_id, downloaded_at) VALUES (?, CURRENT_TIMESTAMP) "
-                        "ON CONFLICT(video_id) DO UPDATE SET downloaded_at=CURRENT_TIMESTAMP",
-                        (video_id,),
-                    )
+                    conn.execute(sql, params)
                     conn.commit()
             except sqlite3.OperationalError as exc:
                 if not self._is_missing_table_error(exc):
                     raise
                 self._ensure_db_ready()
                 with closing(_sqlite_connect(self._db_path)) as conn:
-                    conn.execute(
-                        "INSERT INTO downloaded (video_id, downloaded_at) VALUES (?, CURRENT_TIMESTAMP) "
-                        "ON CONFLICT(video_id) DO UPDATE SET downloaded_at=CURRENT_TIMESTAMP",
-                        (video_id,),
-                    )
+                    conn.execute(sql, params)
                     conn.commit()
 
         signal_bus.history_changed.emit()
 
     def upsert_downloaded(self, meta: dict[str, Any]):
         """Insert or update metadata for a downloaded video."""
-        video_id = str(meta.get("video_id", "")).strip()
-        if not video_id:
+        meta = normalize_record(meta)
+        if meta is None:
             return
+        video_id = meta["video_id"]
         with self._lock:
             self._ensure_db_ready()
             sql = (
                 "INSERT INTO downloaded ("
-                "video_id, title, author, published_at, likes, views, slug, rating, duration, comments, tags_json, raw_json, source_url, file_path, thumbnail_path, quality, storage, remote_path, downloaded_at"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) "
+                "video_id, source_site, native_id, title, author, published_at, likes, views, slug, rating, "
+                "duration, comments, tags_json, raw_json, source_url, file_path, thumbnail_path, quality, "
+                "storage, remote_path, downloaded_at"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) "
                 "ON CONFLICT(video_id) DO UPDATE SET "
+                "source_site=excluded.source_site, "
+                "native_id=excluded.native_id, "
                 "title=excluded.title, "
                 "author=excluded.author, "
                 "published_at=excluded.published_at, "
@@ -158,6 +167,8 @@ class DownloadHistory:
             )
             params = (
                 video_id,
+                meta["source_site"],
+                meta["native_id"],
                 str(meta.get("title", "") or ""),
                 str(meta.get("author", "") or ""),
                 str(meta.get("published_at", "") or ""),
@@ -206,10 +217,11 @@ class DownloadHistory:
         )
         numeric = {"likes", "views", "duration", "comments"}
         params = []
-        for meta in rows:
-            video_id = str(meta.get("video_id", "") or "").strip()
-            if not video_id:
+        for record in rows:
+            meta = normalize_record(record)
+            if meta is None:
                 continue
+            video_id = meta["video_id"]
             values = []
             for column in columns:
                 value = meta.get(column)

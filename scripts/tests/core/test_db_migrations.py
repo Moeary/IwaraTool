@@ -34,6 +34,32 @@ class MigrationTests(unittest.TestCase):
         self.assertTrue(set(items.LATER_COLUMNS) <= columns(conn, "items"))
         indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
         self.assertIn("downloaded_by_date", indexes)
+        self.assertIn("downloaded_by_site", indexes)
+        self.assertTrue({"source_site", "native_id"} <= columns(conn, "downloaded"))
+
+    def test_v2_media_sites_are_backfilled_without_changing_ids_paths_dates_or_tags(self):
+        with self.connect() as conn:
+            migrate(conn, STEPS[:2])
+            conn.executemany(
+                "INSERT INTO downloaded(video_id, source_url, raw_json, file_path, watched_at, tags_json) "
+                "VALUES (?, ?, ?, '/videos/same.mp4', 'yesterday', '[]')",
+                [("42", "https://www.iwara.tv/video/42", ""),
+                 ("hanime1-42", "https://hanime1.me/watch?v=42&extra=private", ""),
+                 ("other", "https://www.iwara.ai/video/other", ""),
+                 ("legacy", "", '{"siteId":"iwara_ai"}'), ("oldest", "", "{bad json")])
+            migrate(conn)
+            self.assert_current(conn)
+            before = conn.total_changes
+            migrate(conn)
+            self.assertEqual(conn.total_changes, before)
+            records = conn.execute("SELECT video_id, source_site, native_id FROM downloaded ORDER BY rowid").fetchall()
+            self.assertEqual(records, [("42", "tv", "42"), ("hanime1-42", "hanime1", "42"),
+                                       ("other", "ai", "other"), ("legacy", "ai", "legacy"),
+                                       ("oldest", "tv", "oldest")])
+            self.assertEqual(conn.execute("SELECT DISTINCT file_path, watched_at, tags_json FROM downloaded").fetchall(),
+                             [("/videos/same.mp4", "yesterday", "[]")])
+            self.assertEqual(conn.execute("SELECT source_url FROM downloaded WHERE video_id='hanime1-42'").fetchone(),
+                             ("https://hanime1.me/watch?v=42",))
 
     def test_steps_are_numbered_without_gaps(self):
         check_steps(STEPS)

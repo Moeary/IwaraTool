@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 import flet as ft
 
 from ...config import app_config
+from ...core.media_identity import SOURCE_SITES, record_site, site_label
 from ...core.nfo import NfoInfo
 from ...logging_setup import get_logger
 from ...presentation.history import library as lib
@@ -51,6 +53,7 @@ class LibraryState:
     query: str = ""
     search_field: int = 0
     state_filter: int = lib.STATE_ALL
+    source_site: str = ""  # independent of both the browsing site and the local / NAS backend
     scope: str = lib.SCOPE_ALL
     author: str = ""
     author_sort: str = lib.AUTHOR_SORT_COUNT
@@ -81,12 +84,15 @@ class LibraryStore:
             autoplay=app_config.get_ui_flag(_AUTOPLAY_KEY, True),
         )
         self.records: list[dict[str, Any]] = []
+        self.source_records: list[dict[str, Any]] = []
+        self.site_counts: Counter[str] = Counter()
+        self.show_site = False
         self.by_id: dict[str, dict[str, Any]] = {}
         self.states: dict[str, tuple[str, str, str, bool]] = {}
         self.visible: list[dict[str, Any]] = []
         self.counts = lib.LibraryCounts()
         self.authors: list[tuple[str, int]] = []
-        self.tags: dict[str, tuple[str, ...]] = {}  # per record: NFO tags, then the saved Iwara ones
+        self.tags: dict[str, tuple[str, ...]] = {}  # NFO tags followed by the original site's tags
         self.nfo: dict[str, NfoInfo] = {}
         self.tag_list: list[tuple[str, int]] = []
         self._cards: dict[str, CardView] = {}
@@ -230,23 +236,53 @@ class LibraryStore:
         self.tags, self.nfo = tags, infos
         self._cards = {video_id: card for video_id, card in self._cards.items()
                        if video_id in self.by_id and old.get(video_id) is self.by_id[video_id]}
-        self._rebuild_authors()
-        self._rebuild_tags()
+        self._rebuild_sources()
         state.loading = False
         state.loaded = True
         if state.focused and state.focused not in self.by_id:
             state.focused = ""
         self.apply(keep_limit=True)  # a re-read keeps the rows already scrolled into view
 
+    def _rebuild_sources(self) -> None:
+        self.site_counts = Counter(record_site(record) for record in self.records)
+        chosen = self.state.source_site
+        show_site = not chosen and any(site != "tv" for site in self.site_counts)
+        if self.show_site != show_site:
+            self._cards.clear()
+            self.show_site = show_site
+        self.source_records = ([r for r in self.records if record_site(r) == chosen] if chosen else self.records)
+        self._rebuild_authors()
+        self._rebuild_tags()
+
+    def source_choices(self) -> list[tuple[str, str]]:
+        from ...i18n import tr
+
+        choices = [("", tr("All sites", "全部站点", "すべてのサイト"))]
+        return choices + [(key, f"{site_label(key)} · {self.site_counts[key]}") for key in SOURCE_SITES
+                          if self.site_counts[key] or self.state.source_site == key]
+
+    def set_source_site(self, site: str) -> None:
+        if site == self.state.source_site or (site and site not in SOURCE_SITES):
+            return
+        self.state.source_site = site
+        self.clear_selection()
+        self.state.focused = self.state.playing = self.state.viewer = ""
+        self.state.author = ""
+        self.state.tags = frozenset()
+        self._play_order = []
+        self._rebuild_sources()
+        self.apply()
+
     def _rebuild_authors(self) -> None:
         from ...i18n import current_language
 
-        self.authors = lib.sort_authors(lib.author_counts(self.records), self.state.author_sort, language=current_language())
+        self.authors = lib.sort_authors(lib.author_counts(self.source_records), self.state.author_sort,
+                                        language=current_language())
         if self.state.author and self.state.author not in dict(self.authors):
             self.state.author = ""
 
     def _rebuild_tags(self) -> None:
-        self.tag_list = lib.tag_counts(self.records, self.tags_of)
+        self.tag_list = lib.tag_counts(self.source_records, self.tags_of)
         known = {tag.casefold() for tag, _count in self.tag_list}
         if any(tag.casefold() not in known for tag in self.state.tags):
             self.state.tags = frozenset(tag for tag in self.state.tags if tag.casefold() in known)
@@ -257,7 +293,7 @@ class LibraryStore:
     def apply(self, *, keep_limit: bool = False) -> None:
         state = self.state
         visible, self.counts = lib.filter_records(
-            self.records, state_of=self.state_of, query=state.query, field=state.search_field,
+            self.source_records, state_of=self.state_of, query=state.query, field=state.search_field,
             state_filter=state.state_filter, scope=state.scope, author=state.author,
             tags=state.tags, tags_of=self.tags_of,
         )
@@ -280,14 +316,18 @@ class LibraryStore:
         if card is None:
             # Records rarely keep a cover URL: as in Classic, the subscription cover cache
             # looks the work up by id, and its copy is reused next time.
-            card = self._cards[video_id] = replace(lib.record_card(record), cover_kind=SUBSCRIPTION, cover_key=video_id)
+            original = lib.record_card(record)
+            author = original.subtitle
+            if self.show_site:
+                author = f"{site_label(record_site(record))} · {author}"
+            card = self._cards[video_id] = replace(original, cover_kind=SUBSCRIPTION, cover_key=video_id, subtitle=author)
         return card
 
     @property
     def filtered(self) -> bool:
         state = self.state
         return (bool(state.query.strip()) or state.state_filter != lib.STATE_ALL or state.scope != lib.SCOPE_ALL
-                or bool(state.tags))
+                or bool(state.tags) or bool(state.source_site))
 
     # ── filters ──────────────────────────────────────────────────────────────
 
@@ -432,7 +472,7 @@ class LibraryStore:
         self.records = [r for r in self.records if str(r.get("video_id", "") or "") not in self._pending]
         if self.state.focused in self._pending:
             self.state.focused = ""
-        self._rebuild_authors()
+        self._rebuild_sources()
         self.apply()
         title, content = lib.removed_notice(len(ids))
         notice(self.shell.page, "success", title, content, action=lib.undo_text(), on_action=self.undo,
@@ -449,7 +489,7 @@ class LibraryStore:
             return  # removed from the library shown before a switch: nothing was deleted, nothing to show
         self.records.extend(restored.values())
         self.by_id.update(restored)
-        self._rebuild_authors()
+        self._rebuild_sources()
         self.apply()
 
     def _take_pending(self) -> tuple[list[str], Any]:
@@ -493,12 +533,28 @@ class LibraryStore:
     def switch_manager(self, manager: Any) -> None:
         """Downloads moved to or from a NAS: this store reads the new library.  Removals still waiting
         for Undo keep their timer and go to the library they were made in (``_pending_manager``)."""
+        if manager is self.manager:
+            return
         self._generation += 1  # a read of the old library still running is dropped when it returns
+        if self._reload_handle is not None:
+            self._reload_handle.cancel()
+            self._reload_handle = None
         if self._load_future is not None:
             self._load_again = True  # ...and the running load reads the new one right after
         self.manager = manager
         self.temporary.manager = manager
+        # A slow NAS read must never leave the previous device's rows or selections actionable.
+        self.records, self.by_id, self.states, self.tags, self.nfo = [], {}, {}, {}, {}
+        self._cards.clear()
+        self.state.loaded = False
+        self.state.source_site = ""
+        self.state.focused = self.state.playing = self.state.viewer = ""
+        self._play_order = []
+        self._rebuild_sources()
+        self.apply()
         self.stale = True
+        if self.active:
+            self._refresh()
 
     # ── other actions ────────────────────────────────────────────────────────
 

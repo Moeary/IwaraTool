@@ -75,9 +75,11 @@ def table_columns(width: float) -> tuple:
 async def clean_moved(shell, selected: bool = False) -> None:
     store = shell.library
     page = shell.page
-    if selected:
-        ids = store.selected_moved()
+    if selected or store.state.source_site:
+        ids = store.selected_moved() if selected else lib.moved_ids(store.source_records, store.state_of)
+        selected = True
         if not ids:
+            notice(page, "success", *lib.nothing_to_clean_notice())
             return
         title, question, informative, button = lib.clean_selected_texts(len(ids))
     else:
@@ -104,6 +106,9 @@ async def upgrade_quality(shell, video_ids: list[str] | None = None) -> None:
     page = shell.page
     if video_ids is None:
         video_ids = await asyncio.to_thread(manager.upgradable_ids)
+        if shell.library.state.source_site:
+            within_site = {r["video_id"] for r in shell.library.source_records}
+            video_ids = [key for key in video_ids if key in within_site]
         if not video_ids:
             notice(page, "info", tr("Every file is in source quality", "所有文件都已是原画", "すべて元画質です"))
             return
@@ -165,7 +170,7 @@ def _list_row(shell, store: LibraryStore, record: dict, selecting: bool, selecte
             Cover(card.cover_kind, card.cover_key, card.cover_url, THUMB_W, card.cover_local, icon=AppIcon.VIDEO),
             ft.Column(spacing=0, expand=True, alignment=ft.MainAxisAlignment.CENTER, controls=[
                 ft.Text(card.title, style=text_style(TYPE.label), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                ft.Text(lib.record_line(record), style=text_style(TYPE.meta, color=palette.on_surface_variant),
+                ft.Text(lib.record_line(record, show_site=store.show_site), style=text_style(TYPE.meta, color=palette.on_surface_variant),
                         max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
             ]),
             *trailing,
@@ -228,7 +233,7 @@ def _table_row(shell, store: LibraryStore, record: dict, index: int, columns: tu
         content=ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
             ft.Checkbox(value=selected, on_change=lambda _e: store.toggle(video_id)),
             ft.Container(width=76, tooltip=detail, content=badge or ft.Text(label, style=text_style(TYPE.meta))),
-            ft.Text(str(record.get("title", "") or video_id), style=text_style(TYPE.body), expand=True, max_lines=1,
+            ft.Text(lib.record_title(record, show_site=store.show_site), style=text_style(TYPE.body), expand=True, max_lines=1,
                     overflow=ft.TextOverflow.ELLIPSIS, tooltip=str(record.get("title", "") or "")),
             *[ft.Text(values[key], width=width, style=text_style(TYPE.meta), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
                       text_align=ft.TextAlign.RIGHT if right else ft.TextAlign.LEFT)
@@ -239,16 +244,16 @@ def _table_row(shell, store: LibraryStore, record: dict, index: int, columns: tu
 
 # Rows are memoized components: "load more" (scrolling near the end) and a selection change only build the
 # rows whose arguments changed, not every row shown so far (P9: that grew to ~0.9 s at 4 200 rows).
-# ``language`` is an argument so a language switch rebuilds them; the palette covers theme changes.
+# Language, site labels and the palette also affect the rendered rows.
 
 
 @ft.component
-def _ListRowView(shell, store, record, selecting, selected, palette, language):
+def _ListRowView(shell, store, record, selecting, selected, palette, language, show_site):
     return _list_row(shell, store, record, selecting, selected, palette)
 
 
 @ft.component
-def _TableRowView(shell, store, record, index, columns, selected, focused, palette, language):
+def _TableRowView(shell, store, record, index, columns, selected, focused, palette, language, show_site):
     return _table_row(shell, store, record, index, columns, selected, focused, palette)
 
 
@@ -309,14 +314,17 @@ def _scopes(shell, store: LibraryStore, author_menu: bool) -> ft.Control:
                 on_select=lambda _e, key=key: store.set_scope(key))
         for key, text, tip in lib.scope_choices()
     ]
+    if len(store.site_counts) > 1 or state.source_site:
+        chips.insert(0, _choice_menu(store.source_choices(), state.source_site, store.set_source_site, AppIcon.BROWSER,
+                                     tr("Filter by site", "按站点筛选", "サイトで絞り込む")))
     if state.scope == lib.SCOPE_AUTHOR and author_menu:
-        current = state.author or lib.all_authors_text(len(store.records))
+        current = state.author or lib.all_authors_text(len(store.source_records))
         chips.append(ft.PopupMenuButton(
             content=ft.Container(padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.SM), content=ft.Row(
                 tight=True, spacing=Space.XS, controls=[ft.Icon(AppIcon.AUTHOR, size=Size.ICON),
                                                         ft.Text(current, style=text_style(TYPE.label), max_lines=1),
                                                         ft.Icon(StateIcon.EXPAND.rest, size=Size.ICON)])),
-            items=[ft.PopupMenuItem(content=lib.all_authors_text(len(store.records)), on_click=lambda _e: store.set_author("")),
+            items=[ft.PopupMenuItem(content=lib.all_authors_text(len(store.source_records)), on_click=lambda _e: store.set_author("")),
                    *[ft.PopupMenuItem(content=f"{name}  ({count})", checked=name == state.author,
                                       on_click=lambda _e, name=name: store.set_author(name)) for name, count in store.authors]],
         ))
@@ -344,7 +352,7 @@ def _author_pane(shell, store: LibraryStore) -> ft.Control:
     return ft.Container(width=AUTHOR_PANE, content=ft.Column(expand=True, spacing=Space.SM, controls=[
         order,
         ft.ListView(expand=True, spacing=2, build_controls_on_demand=True, controls=[
-            row("", lib.all_authors_text(len(store.records))),
+            row("", lib.all_authors_text(len(store.source_records))),
             *[row(name, f"{name}  ({count})") for name, count in store.authors],
         ]),
     ]))
@@ -468,7 +476,7 @@ def LibraryOverview():
         body = ft.ListView(expand=True, spacing=Space.XS, build_controls_on_demand=True, on_scroll=_scrolled(store),
                            scroll_interval=100, padding=ft.Padding.only(bottom=Space.XL),
                            controls=[ListRow(shell, store, r, selecting, _vid(r) in state.selected, palette,
-                                             shell.state.language, key=_vid(r)) for r in shown])
+                                             shell.state.language, store.show_site, key=_vid(r)) for r in shown])
     else:
         columns = table_columns(main_width)
         body = ft.Column(expand=True, spacing=0, controls=[
@@ -476,7 +484,7 @@ def LibraryOverview():
             ft.ListView(expand=True, build_controls_on_demand=True, item_extent=TABLE_ROW_H, on_scroll=_scrolled(store),
                         scroll_interval=100, controls=[
                             TableRow(shell, store, r, i, columns, _vid(r) in state.selected, _vid(r) == state.focused,
-                                     palette, shell.state.language, key=_vid(r))
+                                     palette, shell.state.language, store.show_site, key=_vid(r))
                             for i, r in enumerate(shown)]),
         ])
     row: list[ft.Control] = []

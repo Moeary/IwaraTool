@@ -16,11 +16,13 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from ...core import hanime1, site as sites
+from ...core.media_identity import record_site, site_label
 from ...core.search.models import SearchVideo
 from ...core.search.normalize import normalize_video
 from ...i18n import tr
 from ..media.cards import CardView, video_card
-from .record_state import _video_url, compute_record_state, record_search_text
+from .record_state import compute_record_state as compute_record_state, record_search_text
 
 # ── ways in ──────────────────────────────────────────────────────────────────
 
@@ -223,7 +225,7 @@ def sort_key(record: dict[str, Any], column: str, state: tuple[str, str, str]):
     if field:
         return _text(record.get(field))
     if column == "source_url":
-        return _text(record.get("source_url") or _video_url(record.get("video_id", "")))
+        return _text(record_url(record))
     return _text(record.get("downloaded_at"))
 
 
@@ -299,17 +301,29 @@ def all_authors_text(total: int) -> str:
 # ── records as videos and rows ───────────────────────────────────────────────
 
 
+def record_url(record: dict[str, Any]) -> str:
+    return str(record.get("source_url") or sites.video_url(str(record.get("video_id") or ""), record_site(record)))
+
+
 def record_video(record: dict[str, Any]) -> SearchVideo:
     """The post a record was saved from (its stored API answer), or what the record itself knows."""
 
+    video_id = str(record.get("video_id", "") or "")
+    if hanime1.native_id(video_id):
+        return SearchVideo(
+            video_id=video_id, download_video_id=video_id, source_kind=hanime1.SOURCE,
+            source_url=hanime1.watch_url(video_id), title=str(record.get("title") or video_id),
+            author_username=str(record.get("author") or ""), published_at=str(record.get("published_at") or ""),
+            likes=_number(record.get("likes")), views=_number(record.get("views")),
+            duration=float(_number(record.get("duration"))), rating="ecchi", downloadable=hanime1.enabled(),
+        )
     try:
         raw = json.loads(str(record.get("raw_json", "") or "") or "{}")
     except (TypeError, ValueError):
         raw = {}
     video = normalize_video(raw) if isinstance(raw, dict) and raw else None
-    video_id = str(record.get("video_id", "") or "")
     if video is not None and video.video_id == video_id:
-        return video
+        return replace(video, source_url=record_url(record))
     return SearchVideo(
         video_id=video_id,
         title=str(record.get("title", "") or video_id),
@@ -318,7 +332,7 @@ def record_video(record: dict[str, Any]) -> SearchVideo:
         likes=_number(record.get("likes")),
         views=_number(record.get("views")),
         duration=float(_number(record.get("duration"))),
-        source_url=str(record.get("source_url", "") or ""),
+        source_url=record_url(record),
     )
 
 
@@ -330,11 +344,20 @@ def record_card(record: dict[str, Any]) -> CardView:
                    cover_local=str(record.get("thumbnail_path", "") or ""))
 
 
-def record_line(record: dict[str, Any]) -> str:
+def record_line(record: dict[str, Any], *, show_site: bool = True) -> str:
     """"author · downloaded date · quality" under the title of a list row."""
     parts = [str(record.get("author", "") or ""), str(record.get("downloaded_at", "") or "")[:10],
              str(record.get("quality", "") or "")]
+    if show_site:
+        parts.insert(0, site_label(record_site(record)))
     return "  ·  ".join(part for part in parts if part)
+
+
+def record_title(record: dict[str, Any], *, show_site: bool = True) -> str:
+    """Desktop table title, including the site when the author alone is ambiguous."""
+    video_id = str(record.get("video_id") or "")
+    title = str(record.get("title") or video_id)
+    return f"{site_label(record_site(record))} · {title}" if show_site else title
 
 
 def count_text(value: Any) -> str:
@@ -398,6 +421,8 @@ HISTORY_CSV_FIELDS = (
     "file_path",
     "storage",  # local / remote (saved by aria2 on a NAS / server)
     "remote_path",
+    "source_site",
+    "native_id",
     "source_url",
 )
 
@@ -408,9 +433,10 @@ def write_history_csv(path: str, records: list[dict[str, Any]]) -> None:
         writer = csv.writer(handle)
         writer.writerow(HISTORY_CSV_FIELDS)
         for record in records:
-            row = [str(record.get(field, "") or "") for field in HISTORY_CSV_FIELDS]
-            if not row[-1]:
-                row[-1] = _video_url(row[0])
+            key = str(record.get("video_id") or "")
+            values = {**record, "source_site": record_site(record), "native_id": hanime1.native_id(key) or key,
+                      "source_url": record_url(record)}
+            row = [str(values.get(field, "") or "") for field in HISTORY_CSV_FIELDS]
             writer.writerow(row)
 
 

@@ -17,6 +17,8 @@ import os
 import flet as ft
 
 from ....core.playback import video_player
+from ....core.media_identity import record_site, site_label
+from ....i18n import tr
 from ....presentation.history import library as lib
 from ....presentation.media import video_actions as va
 from ... import layout, routes
@@ -185,7 +187,8 @@ def stage(shell, store: LibraryStore, card, video_id: str, width: float, playabl
             show_record(shell, following, play=True)
 
     if state.playing == video_id:
-        return InlinePlayer(video_id, card.title, shell.state.site, width, on_close=store.stop, on_complete=finished,
+        site = record_site(store.record(video_id) or {})
+        return InlinePlayer(video_id, card.title, site, width, on_close=store.stop, on_complete=finished,
                             key=f"library-play:{video_id}")
     cover = ft.Container(
         on_click=lambda _e: store.view_cover(video_id), tooltip=lib.enlarge_text(), border_radius=Radius.CARD,
@@ -316,6 +319,7 @@ def RecordPanel(video_id: str, *, wide: bool = True):
 
     labels = lib.column_labels()
     rows = [info(labels["state"], f"{label} — {detail}"),
+            info(tr("Source site", "来源站点", "配信サイト"), site_label(record_site(record))),
             info(labels["author"], str(record.get("author", "") or "")),
             info(lib.people_label(), "、".join(nfo.people) if nfo else ""),
             info(labels["quality"], str(record.get("quality", "") or "")),
@@ -323,7 +327,7 @@ def RecordPanel(video_id: str, *, wide: bool = True):
             info(f"{labels['views']} / {labels['likes']}", f"{lib.count_text(record.get('views'))} / {lib.count_text(record.get('likes'))}"),
             info(labels["downloaded"], str(record.get("downloaded_at", "") or "")),
             info(labels["path"], str(record.get("file_path", "") or record.get("remote_path", "") or "")),
-            info("ID", video_id),
+            info("ID", str(record.get("native_id") or video_id)),
             info(lib.plot_label(), nfo.plot if nfo else "")]
     chosen = {tag.casefold() for tag in store.state.tags}
     tag_row = ft.Row(wrap=True, spacing=Space.XS, run_spacing=Space.XS, controls=[
