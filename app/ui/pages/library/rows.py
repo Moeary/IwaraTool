@@ -65,7 +65,8 @@ def _list_row(shell, store: LibraryStore, record: dict, selecting: bool, selecte
         on_click=tap,
         on_long_press=lambda _e: long_press_record(shell, video_id),
         content=ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-            Cover(card.cover_kind, card.cover_key, card.cover_url, THUMB_W, card.cover_local, icon=AppIcon.VIDEO),
+            Cover(card.cover_kind, card.cover_key, card.cover_url, THUMB_W, card.cover_local, icon=AppIcon.VIDEO,
+                  progress_id=video_id),
             ft.Column(spacing=0, expand=True, alignment=ft.MainAxisAlignment.CENTER, controls=[
                 ft.Text(card.title, style=text_style(TYPE.label), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                 ft.Text(lib.record_line(record, show_site=store.show_site), style=text_style(TYPE.meta, color=palette.on_surface_variant),

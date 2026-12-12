@@ -200,7 +200,7 @@ def stage(shell, store: LibraryStore, card, video_id: str, width: float, playabl
         on_click=lambda _e: store.view_cover(video_id), tooltip=library_text.enlarge_text(), border_radius=Radius.CARD,
         clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
         content=Cover(card.cover_kind, card.cover_key, card.cover_url, width, card.cover_local, icon=AppIcon.VIDEO,
-                      radius=Radius.CARD),
+                      radius=Radius.CARD, progress_id=video_id, show_time=True),
     )
     layers: list[ft.Control] = [cover, ft.Container(right=Space.XS, top=Space.XS, content=_over(
         palette, AppIcon.ENLARGE, library_text.enlarge_text(), lambda _e: store.view_cover(video_id), size=Size.ICON_SM))]

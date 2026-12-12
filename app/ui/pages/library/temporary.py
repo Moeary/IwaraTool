@@ -101,7 +101,8 @@ def _row(shell, copy: dict, selecting: bool, selected: bool, compact: bool) -> f
         on_long_press=lambda _e: store.toggle(path),
         content=ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
             *([ft.Checkbox(value=selected, on_change=lambda _e: store.toggle(path))] if selecting else []),
-            Cover(SUBSCRIPTION if video_id else "video", video_id or path, "", thumb, radius=Radius.CHIP, icon=AppIcon.VIDEO),
+            Cover(SUBSCRIPTION if video_id else "video", video_id or path, "", thumb, radius=Radius.CHIP,
+                  icon=AppIcon.VIDEO, progress_id=video_id),
             ft.Column(spacing=2, expand=True, controls=[
                 ft.Text(str(copy.get("title", "") or copy.get("name", "")), style=text_style(TYPE.card_title),
                         max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, tooltip=path),

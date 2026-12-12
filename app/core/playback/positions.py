@@ -10,6 +10,7 @@ import json
 import os
 import threading
 import time
+from dataclasses import dataclass
 
 from ...config import app_config
 from ...logging_setup import get_logger
@@ -23,6 +24,27 @@ END_MARGIN_MS = 15_000  # this close to the end counts as finished
 
 _lock = threading.Lock()
 _cache: dict[str, dict] | None = None
+
+
+@dataclass(frozen=True)
+class Progress:
+    position_ms: int
+    duration_ms: int
+
+    @property
+    def fraction(self) -> float:
+        return self.position_ms / self.duration_ms
+
+
+def checkpoint(position_ms: int, duration_ms: int) -> Progress | None:
+    """Apply the same thresholds to a new checkpoint and to data restored from disk."""
+    try:
+        position, duration = int(position_ms), int(duration_ms)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if position < MIN_POSITION_MS or position >= duration - END_MARGIN_MS or duration > 2**53:
+        return None
+    return Progress(position, duration)
 
 
 def _path() -> str:
@@ -44,15 +66,28 @@ def _load() -> dict[str, dict]:
     return _cache
 
 
-def _write(entries: dict[str, dict]) -> None:
+def _write(entries: dict[str, dict]) -> bool:
     path = _path()
     temp = f"{path}.tmp"
     try:
         with open(temp, "w", encoding="utf-8") as handle:
             json.dump(entries, handle, ensure_ascii=False)
         os.replace(temp, path)
+        return True
     except OSError:
         logger.warning("Could not save the playback positions", exc_info=True)
+        return False
+
+
+def _progress(entry: dict) -> Progress | None:
+    return checkpoint(entry.get("position_ms", 0), entry.get("duration_ms", 0))
+
+
+def snapshot() -> dict[str, Progress]:
+    """One device read for the visible covers and the built-in player."""
+    with _lock:
+        entries = list(_load().items())[-KEEP:]
+    return {key: point for key, entry in entries if (point := _progress(entry))}
 
 
 def resume_position(video_id: str) -> int:
@@ -60,28 +95,32 @@ def resume_position(video_id: str) -> int:
     if not app_config.playback_resume_enabled or not video_id:
         return 0
     with _lock:
-        entry = _load().get(str(video_id)) or {}
-    try:
-        return max(0, int(entry.get("position_ms", 0)))
-    except (TypeError, ValueError):
-        return 0
+        point = _progress(_load().get(str(video_id)) or {})
+    return point.position_ms if point else 0
 
 
 def remember(video_id: str, position_ms: int, duration_ms: int) -> None:
     """Keep where ``video_id`` stopped; forget it when it barely started or (nearly) finished."""
     if not video_id:
         return
-    position_ms, duration_ms = int(position_ms or 0), int(duration_ms or 0)
-    finished = duration_ms > 0 and position_ms >= duration_ms - END_MARGIN_MS
+    point = checkpoint(position_ms, duration_ms)
     with _lock:
         entries = _load()
-        if position_ms < MIN_POSITION_MS or finished or duration_ms <= 0:
-            if entries.pop(str(video_id), None) is None:
-                return
-        else:
-            entries.pop(str(video_id), None)
-            entries[str(video_id)] = {"position_ms": position_ms, "duration_ms": duration_ms, "at": int(time.time())}
+        previous = entries.pop(str(video_id), None)
+        if point:
+            entries[str(video_id)] = {"position_ms": point.position_ms, "duration_ms": point.duration_ms, "at": int(time.time())}
             while len(entries) > KEEP:
                 entries.pop(next(iter(entries)))
+        elif previous is None:
+            return
         _write(dict(entries))
 
+
+def clear() -> bool:
+    """Discard cached resume points only after the empty file was committed."""
+    global _cache
+    with _lock:
+        if not _write({}):
+            return False
+        _cache = {}
+        return True

@@ -25,10 +25,9 @@ import flet_video as ftv
 
 from ...config import app_config
 from ...core import hanime1, site as sites
-from ...core.playback import positions, preview_stream, snapshots, video_player
+from ...core.playback import preview_stream, snapshots, video_player
 from ...i18n import tr
 from ...logging_setup import get_logger
-from ...presentation.formatting import _format_duration
 from .. import routes
 from ..icons import AppIcon
 from ..platform.capabilities import HOST_BROWSER, current_host
@@ -37,29 +36,13 @@ from ..services.notify import notice
 from ..stores.app_state import use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
+from .initial_seek import InitialSeek, milliseconds as _milliseconds
+from .player_controls import PlayerVideo, player_controls
 
 logger = get_logger(__name__)
-SEEK_STEP = 5000  # desktop buttons and double taps
-LONG_SEEK_STEP = 10_000  # the phone's buttons beside play
 PLAYBACK_RATES = (0.5, 0.75, 1, 1.25, 1.5, 2)
 POSITION_POLL_SECONDS = 1  # also how stale "playing" and a handed-over position can be
-SEEK_ATTEMPTS = 3
 RELEASE_DELAY_SECONDS = 10  # the old stream stays served while the player switches quality
-
-
-@ft.control("Video")
-class PlayerVideo(ftv.Video):
-    """flet-video's ``Video`` with the switches the packaged Android client reads.
-
-    Other clients ignore the extra properties.
-    """
-
-    background_playback: bool = False
-    auto_picture_in_picture: bool = False
-
-    async def enter_picture_in_picture(self) -> bool:
-        """Shrink the app to a floating window showing this video; False where unsupported."""
-        return bool(await self._invoke_method("enter_picture_in_picture"))
 
 
 @dataclass(frozen=True)
@@ -107,63 +90,6 @@ def release(url: str) -> None:
 
 def quality_label(quality: str) -> str:
     return tr("Source", "原画", "ソース") if quality == "Source" else f"{quality}p"
-
-
-def _milliseconds(value) -> int:
-    if value is None:
-        return 0
-    if isinstance(value, (int, float)):
-        return int(value)
-    try:
-        return int(value.in_milliseconds)
-    except AttributeError:
-        return 0
-
-
-def _player_controls(mobile: bool, width: float, accent: str, extras: list[ft.Control], seek) -> ftv.VideoControls:
-    def jump(icon, label, offset, size=None):
-        async def click(_event):
-            await seek(offset)
-
-        return ft.IconButton(icon=icon, icon_color=ft.Colors.WHITE, icon_size=size, tooltip=label, on_click=click)
-
-    if mobile:
-        return ftv.MaterialVideoControls(
-            visible_on_mount=True,
-            volume_gesture=True,
-            brightness_gesture=True,
-            seek_on_double_tap=True,
-            seek_on_double_tap_layout_taps_ratios=[5, 1, 5],
-            seek_on_double_tap_backward_duration=SEEK_STEP,
-            seek_on_double_tap_forward_duration=SEEK_STEP,
-            speed_up_on_long_press=True,
-            speed_up_factor=2,
-            initial_volume=1,
-            seek_bar_position_color=accent,
-            seek_bar_thumb_color=accent,
-            primary_button_bar=[
-                jump(AppIcon.REPLAY_TEN, tr("Back 10 seconds", "后退 10 秒", "10 秒戻る"), -LONG_SEEK_STEP, 32),
-                ftv.VideoSpacer(),
-                ftv.VideoPlayOrPauseButton(icon_size=44),
-                ftv.VideoSpacer(),
-                jump(AppIcon.FORWARD_TEN, tr("Forward 10 seconds", "前进 10 秒", "10 秒進む"), LONG_SEEK_STEP, 32),
-            ],
-            bottom_button_bar=[ftv.VideoPositionIndicator(), ftv.VideoSpacer(), *extras, ftv.VideoFullscreenButton()],
-        )
-
-    return ftv.MaterialDesktopVideoControls(
-        visible_on_mount=True,
-        play_and_pause_on_tap=True,
-        seek_bar_position_color=accent,
-        seek_bar_thumb_color=accent,
-        top_button_bar=[
-            jump(AppIcon.REPLAY_FIVE, tr("Back 5 seconds (←)", "后退 5 秒（←）", "5 秒戻る（←）"), -SEEK_STEP),
-            jump(AppIcon.FORWARD_FIVE, tr("Forward 5 seconds (→)", "前进 5 秒（→）", "5 秒進む（→）"), SEEK_STEP),
-        ],
-        bottom_button_bar=[ftv.VideoPlayOrPauseButton(), ftv.VideoVolumeButton(slider_width=48 if width < 380 else None),
-                           ftv.VideoPositionIndicator(),
-                           ftv.VideoSpacer(), *extras, ftv.VideoFullscreenButton()],
-    )
 
 
 def _saved_rate() -> float:
@@ -216,8 +142,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     player = ft.use_ref(None)
     alive = ft.use_ref(None)  # this mount's session token; None once left
     held = ft.use_ref(None)  # proxy entries this player owns
-    start_at = ft.use_ref(0)  # where to seek once the next file is loaded
-    resumed = ft.use_ref(False)  # the next seek continues an earlier session: offer to start over
+    initial, _ = ft.use_state(lambda: InitialSeek())
     last = ft.use_ref(None)  # (position ms, duration ms) last read from the player
     playing_now = ft.use_ref(False)  # last read "is playing": a paused video is not handed on
     closing = ft.use_ref(False)  # stopped by its close button: nothing to hand on
@@ -269,10 +194,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             note_quality()
             handed = shell.handoff_positions.pop(video_id, None)
             if handed is not None:  # from the other player: on from the same second, no "continuing" notice
-                start_at.current, resumed.current = int(handed), False
+                initial.schedule(handed)
             else:
-                start_at.current = await asyncio.to_thread(positions.resume_position, video_id)
-                resumed.current = start_at.current > 0
+                start = await shell.progress.resume_position(video_id)
+                if alive.current is not session:
+                    return
+                initial.schedule(start, offer=True)
             # Loaded while the window is minimized or in the tray: wait for the user unless it may play there.
             hidden = _WINDOW["hidden"] and not app_config.playback_background_enabled
             set_source({"play": play, "error": "", "autoplay": not hidden})
@@ -281,14 +208,14 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             while alive.current is session:
                 await asyncio.sleep(POSITION_POLL_SECONDS)
                 video = player.current
-                if alive.current is not session or video is None:
+                if alive.current is not session or video is None or initial.pending:
                     continue
                 try:
                     position, duration = await video.get_current_position(), await video.get_duration()
                     is_playing = bool(await video.is_playing())
                 except Exception:
                     continue
-                if alive.current is session and player.current is video and _milliseconds(duration) > 0:
+                if alive.current is session and player.current is video and not initial.pending and _milliseconds(duration) > 0:
                     last.current = (_milliseconds(position), _milliseconds(duration))
                     playing_now.current = is_playing
                     if on_position is not None:
@@ -300,11 +227,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
 
         def cleanup() -> None:
             alive.current = None
+            initial.cancel()
             for url in held.current or []:
                 release(url)
             held.current = []
             if last.current:
-                positions.remember(video_id, *last.current)
+                shell.progress.remember(video_id, *last.current)
             rebuilding = shell.state.path == routes.route(routes.DETAIL, "video", video_id)
             if (handoff and playing_now.current and not closing.current and last.current
                     and (rebuilding or app_config.playback_mini_player_enabled)):
@@ -336,49 +264,15 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             done = False
         if not done:
             return
+        initial.cancel()
         last.current = None
         playing_now.current = False
-        await asyncio.to_thread(positions.remember, video_id, 0, 0)
+        shell.progress.remember(video_id, 0, 0)
         if not loop and on_complete is not None:
             on_complete()
 
     async def loaded(e) -> None:
-        """A file reported its length: continue where the last session (or the previous quality) stopped.
-
-        media_kit first reports a zero length while a file opens; the position waits for the real one.
-        """
-        start = start_at.current
-        if not start:
-            return
-        video = e.control
-        try:
-            duration = _milliseconds(await video.get_duration())
-        except Exception:
-            duration = 0
-        if duration <= 0 or start_at.current != start:
-            return
-        start_at.current = 0
-        offer, resumed.current = resumed.current, False
-        start = min(start, max(0, duration - 1000))
-        try:
-            for _attempt in range(SEEK_ATTEMPTS):  # a stream that is still buffering may ignore the first seek
-                before = _milliseconds(await video.get_current_position())
-                await video.seek(start)
-                await asyncio.sleep(0.5)
-                after = _milliseconds(await video.get_current_position())
-                # Done when it arrived, or the position jumped elsewhere (the viewer moved it); retry
-                # only when it merely played on from where it was.
-                if after >= start - 2000 or not 0 <= after - before <= 3000 or start_at.current:
-                    break
-        except Exception:
-            logger.debug("Seeking to %s ms failed", start, exc_info=True)
-            return
-        if offer:
-            notice(page, "info", tr(f"Continuing from {_format_duration(start / 1000)}",
-                                    f"已从 {_format_duration(start / 1000)} 继续播放",
-                                    f"{_format_duration(start / 1000)} から再生を続けます"),
-                   action=tr("Start over", "从头播放", "最初から"),
-                   on_action=lambda: page.run_task(seek_to, 0), duration_ms=5000)
+        await initial.loaded(page, e.control)
 
     def change_fullscreen(value: bool) -> None:
         shell.set_video_fullscreen(value)
@@ -390,11 +284,6 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         change_fullscreen(False)  # the error replaces the video, whose exit event never comes
         player.current = None
         set_source({"play": None, "error": message})
-
-    async def seek_to(position: int) -> None:
-        video = player.current
-        if video is not None:
-            await video.seek(max(0, position))
 
     async def seek(offset: int) -> None:
         video = player.current
@@ -437,7 +326,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             release(play.url)
             return
         held.current.append(play.url)
-        start_at.current, resumed.current = position, False
+        initial.schedule(position)
         chosen.current = quality
         note_quality()
         set_source({"play": play, "error": ""})
@@ -583,7 +472,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             pause_upon_entering_background_mode=not background,  # minimized / tray (desktop), home or lock (Android)
             background_playback=pip and background,
             auto_picture_in_picture=pip and bool(app_config.playback_auto_pip_enabled),
-            controls=_player_controls(shell.caps.mobile, width, palette.primary, extras, seek),
+            controls=player_controls(shell.caps.mobile, width, palette.primary, extras, seek),
             expand=True,
             on_error=lambda e: failed(str(e.data or "")),
             on_complete=completed,

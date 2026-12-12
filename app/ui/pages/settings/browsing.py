@@ -25,7 +25,7 @@ from ...platform.storage import notification_access
 from ...services import pickers
 from ...services.dialogs import confirm
 from ...services.notify import notice
-from ...stores.app_state import use_shell
+from ...stores.app_state import subscribe, use_shell
 from .common import emit_setting, hanime_quality, is_compact, iwara_title
 from .rows import buttons, card, dropdown, hint, number_field, row, switch_row, text_field, use_refresh
 
@@ -159,11 +159,43 @@ def CardClicksCard():
     ], description=stext("for_the_search_page_subscriptions_and"))
 
 
+def _resume_rows(shell):
+    page, progress = shell.page, shell.progress
+    info = (tr("Show progress on covers and save it on this device.", "在封面显示进度，并保存在本机。",
+               "再生位置を端末に保存し、サムネイルに表示します。") if progress.persistent else
+            tr("Progress on covers lasts only for this session.", "封面进度只在本次会话中保留。",
+               "再生位置は今回のセッションのみ保持し、サムネイルに表示します。"))
+    rows = [switch_row(page, stext("resume_where_playback_stopped"), progress.enabled, progress.set_enabled, help=info)]
+
+    async def clear():
+        if not await confirm(page, tr("Clear playback progress?", "清空播放进度？", "再生位置を消去しますか？"),
+                             tr("Remove saved positions for all sites. Your saves, downloads and watched marks stay.",
+                                "将清空所有站点的续播位置。收藏、下载和已看标记会保留。",
+                                "すべてのサイトの再生位置を消去します。保存リスト、ダウンロード、視聴済みの印は残ります。"),
+                             confirm_label=tr("Clear", "清空", "消去")):
+            return
+        if progress.clear():
+            notice(page, "success", tr("Playback progress cleared", "已清空播放进度", "再生位置を消去しました"))
+        else:
+            notice(page, "warning", tr("Could not clear playback progress.", "未能清空播放进度。", "再生位置を消去できませんでした。"))
+
+    if count := progress.count:
+        text = tr(f"Clear playback progress ({count})", f"清空播放进度（{count}）", f"再生位置を消去（{count}）")
+        rows.append(buttons(ft.OutlinedButton(content=text, icon=AppIcon.DELETE, on_click=lambda _e: page.run_task(clear))))
+    return rows
+
+
 @ft.component
 def PlaybackCard():
     shell = use_shell()
     page = shell.page
     tick, refresh = use_refresh()
+    subscribe(shell.progress.state)
+
+    async def read_positions():
+        await shell.progress.prepare(include_hidden=True)
+
+    ft.use_effect(read_positions, [])
 
     def put(name: str, value) -> None:
         setattr(app_config, name, value)
@@ -199,8 +231,7 @@ def PlaybackCard():
             hint(page, stext("source_quality_needs_an_account")),
         ]
     rows += [
-        switch_row(page, stext("resume_where_playback_stopped"), app_config.playback_resume_enabled,
-                   lambda v: put("playback_resume_enabled", v)),
+        *_resume_rows(shell),
         switch_row(page, stext("mini_player_on_leaving"), app_config.playback_mini_player_enabled,
                    lambda v: put("playback_mini_player_enabled", v), help=stext("mini_player_on_leaving_help")),
     ]

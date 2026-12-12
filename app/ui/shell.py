@@ -41,6 +41,7 @@ from .stores.hanime import HanimeSession
 from .stores.hanime_home import HanimeHomeStore
 from .stores.home import HomeStore
 from .stores.library import LibraryStore
+from .stores.playback_progress import PlaybackProgress
 from .stores.repair import RepairStore
 from .stores.rules import RulesStore
 from .stores.search import SearchStore
@@ -97,6 +98,7 @@ class Shell(BrowsingActions, WindowActions):
         self.hanime_feeds = HanimeFeeds(self, download_manager)
         local_path = app_config.history_db_path if self.caps.native and not page.web else None
         self.bookmarks = BookmarkStores(self, download_manager, local_path)
+        self.progress = PlaybackProgress(persistent=local_path is not None)
         self.hanime_account = HanimeSession(self)
         self.home = HomeStore(self, download_manager)
         self.hanime_home = HanimeHomeStore(self, download_manager)
@@ -238,6 +240,7 @@ class Shell(BrowsingActions, WindowActions):
         for name in ("task_added", "tasks_added", "task_status_changed", "task_removed", "tasks_removed", "staging_changed"):
             self.events.on(name, self._schedule_badges, coalesce=lambda *_args: "badges")
         self.tasks.attach(self)
+        self.page.run_task(self.progress.prepare)
         self.page.run_task(self._watch_remote)
 
     @property

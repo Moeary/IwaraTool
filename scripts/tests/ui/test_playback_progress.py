@@ -1,0 +1,116 @@
+"""Device progress stays local even on a NAS. Web clients have independent session memory."""
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.config import app_config
+from app.core.playback import positions
+
+
+@unittest.skipUnless(importlib.util.find_spec("flet"), "Flet required")
+class ProgressTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from app.ui.stores.playback_progress import PlaybackProgress
+
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.file = Path(root) / positions.FILE_NAME
+        self.enterContext(patch.object(positions, "_path", return_value=str(self.file)))
+        self.enterContext(patch.object(positions, "_cache", None))
+        self.addCleanup(setattr, app_config, "playback_resume_enabled", app_config.playback_resume_enabled)
+        app_config.playback_resume_enabled = True
+        self.make = PlaybackProgress
+
+    async def test_native_restart_toggle_end_and_clear(self):
+        state = self.make(persistent=True)
+        await state.prepare()
+        state.remember("42", 60000, 120000)
+        state.remember("hanime1-42", 30000, 120000)
+        positions._cache = None
+        restored = self.make(persistent=True)
+        self.assertEqual(await restored.resume_position("42"), 60000)
+        self.assertEqual(restored.get("hanime1-42").fraction, 0.25)
+        before = self.file.read_bytes()
+        restored.set_enabled(False)
+        self.assertIsNone(restored.get("42"))
+        self.assertEqual(await restored.resume_position("42"), 0)
+        restored.remember("42", 71000, 120000)
+        self.assertEqual(self.file.read_bytes(), before)
+        off = self.make(persistent=True)
+        await off.prepare()
+        self.assertEqual(off.count, 0)
+        await off.prepare(include_hidden=True)
+        self.assertEqual(off.count, 2)
+        off.set_enabled(True)
+        off.remember("42", 110000, 120000)
+        self.assertEqual(off.count, 1)
+        self.assertIsNone(off.get("42"))
+        with patch.object(positions, "_write", return_value=False):
+            self.assertFalse(off.clear())
+        self.assertTrue(off.get("hanime1-42"))
+        self.assertTrue(off.clear())
+        self.assertEqual(off.count, 0)
+        positions._cache = None
+        self.assertEqual(positions.snapshot(), {})
+
+    async def test_sessions_never_read_or_write_a_shared_file_or_preference(self):
+        positions.remember("42", 61000, 120000)
+        before = self.file.read_bytes()
+        first, second = self.make(persistent=False), self.make(persistent=False)
+        with patch.object(positions, "snapshot", side_effect=AssertionError("server read")), \
+                patch.object(positions, "_write", side_effect=AssertionError("server write")):
+            self.assertEqual(await first.resume_position("42"), 0)
+            first.remember("42", 26000, 120000)
+            self.assertEqual(await second.resume_position("42"), 0)
+            first.set_enabled(False)
+            self.assertTrue(second.enabled)
+            self.assertTrue(app_config.playback_resume_enabled)
+            self.assertTrue(second.clear())
+            first.set_enabled(True)
+            self.assertEqual(await first.resume_position("42"), 26000)
+            self.assertTrue(first.clear())
+        self.assertEqual(self.file.read_bytes(), before)
+
+    async def test_late_read_cannot_undo_a_clear(self):
+        local = self.make(persistent=True)
+        started, release = threading.Event(), threading.Event()
+
+        def old_data():
+            started.set()
+            release.wait(3)
+            return {"late": positions.Progress(34000, 60000)}
+
+        with patch.object(positions, "snapshot", side_effect=old_data):
+            task = asyncio.create_task(local.prepare())
+            self.assertTrue(await asyncio.to_thread(started.wait, 2))
+            try:
+                self.assertTrue(local.clear())
+            finally:
+                release.set()
+                await task
+        self.assertIsNone(local.get("late"))
+
+    async def test_expiry_and_invalid_file_values_are_not_drawn(self):
+        positions._cache = {
+            "new": {"position_ms": 300, "duration_ms": 40000},
+            "end": {"position_ms": 28000, "duration_ms": 40000},
+            "missing": {"position_ms": 34000},
+            "invalid": {"position_ms": "bad", "duration_ms": 50000},
+            "huge": {"position_ms": 34000, "duration_ms": float("inf")},
+            "ok": {"position_ms": 15000, "duration_ms": 40000},
+        }
+        local = self.make(persistent=True)
+        await local.prepare()
+        self.assertEqual(local.count, 1)
+        self.assertEqual(local.get("ok").fraction, 0.375)
+        browser = self.make(persistent=False)
+        with patch.object(positions, "KEEP", 2):
+            for key in ("a", "b", "c"):
+                browser.remember(key, 25000, 90000)
+        self.assertIsNone(browser.get("a"))
+        self.assertEqual(browser.count, 2)

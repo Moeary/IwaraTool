@@ -68,7 +68,7 @@ def _stage(shell, model: DetailModel, width: float, playing: bool, set_playing) 
     overlays: list[ft.Control] = [
         # No cover URL (opened from a library record whose post did not load): the cover cache finds it by id.
         Cover("video" if model.is_hanime or (video and video.thumbnail_url) else SUBSCRIPTION, model.item_id,
-              video.thumbnail_url if video else "", width, radius=Radius.CARD),
+              video.thumbnail_url if video else "", width, radius=Radius.CARD, progress_id=model.item_id, show_time=True),
     ]
     if model.can_play:
         overlays.append(ft.Container(

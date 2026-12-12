@@ -1,0 +1,72 @@
+"""Touch and desktop controls for the same built-in video player."""
+from __future__ import annotations
+
+import flet as ft
+import flet_video as ftv
+
+from ...i18n import tr
+from ..icons import AppIcon
+
+SEEK_STEP = 5000  # desktop buttons and double taps
+LONG_SEEK_STEP = 10_000  # the phone's buttons beside play
+
+
+@ft.control("Video")
+class PlayerVideo(ftv.Video):
+    """flet-video's ``Video`` with the switches the packaged Android client reads.
+
+    Other clients ignore the extra properties.
+    """
+
+    background_playback: bool = False
+    auto_picture_in_picture: bool = False
+
+    async def enter_picture_in_picture(self) -> bool:
+        """Shrink the app to a floating window showing this video; False where unsupported."""
+        return bool(await self._invoke_method("enter_picture_in_picture"))
+
+
+def player_controls(mobile: bool, width: float, accent: str, extras: list[ft.Control], seek) -> ftv.VideoControls:
+    def jump(icon, label, offset, size=None):
+        async def click(_event):
+            await seek(offset)
+
+        return ft.IconButton(icon=icon, icon_color=ft.Colors.WHITE, icon_size=size, tooltip=label, on_click=click)
+
+    if mobile:
+        return ftv.MaterialVideoControls(
+            visible_on_mount=True,
+            volume_gesture=True,
+            brightness_gesture=True,
+            seek_on_double_tap=True,
+            seek_on_double_tap_layout_taps_ratios=[5, 1, 5],
+            seek_on_double_tap_backward_duration=SEEK_STEP,
+            seek_on_double_tap_forward_duration=SEEK_STEP,
+            speed_up_on_long_press=True,
+            speed_up_factor=2,
+            initial_volume=1,
+            seek_bar_position_color=accent,
+            seek_bar_thumb_color=accent,
+            primary_button_bar=[
+                jump(AppIcon.REPLAY_TEN, tr("Back 10 seconds", "后退 10 秒", "10 秒戻る"), -LONG_SEEK_STEP, 32),
+                ftv.VideoSpacer(),
+                ftv.VideoPlayOrPauseButton(icon_size=44),
+                ftv.VideoSpacer(),
+                jump(AppIcon.FORWARD_TEN, tr("Forward 10 seconds", "前进 10 秒", "10 秒進む"), LONG_SEEK_STEP, 32),
+            ],
+            bottom_button_bar=[ftv.VideoPositionIndicator(), ftv.VideoSpacer(), *extras, ftv.VideoFullscreenButton()],
+        )
+
+    return ftv.MaterialDesktopVideoControls(
+        visible_on_mount=True,
+        play_and_pause_on_tap=True,
+        seek_bar_position_color=accent,
+        seek_bar_thumb_color=accent,
+        top_button_bar=[
+            jump(AppIcon.REPLAY_FIVE, tr("Back 5 seconds (←)", "后退 5 秒（←）", "5 秒戻る（←）"), -SEEK_STEP),
+            jump(AppIcon.FORWARD_FIVE, tr("Forward 5 seconds (→)", "前进 5 秒（→）", "5 秒進む（→）"), SEEK_STEP),
+        ],
+        bottom_button_bar=[ftv.VideoPlayOrPauseButton(), ftv.VideoVolumeButton(slider_width=48 if width < 380 else None),
+                           ftv.VideoPositionIndicator(),
+                           ftv.VideoSpacer(), *extras, ftv.VideoFullscreenButton()],
+    )
