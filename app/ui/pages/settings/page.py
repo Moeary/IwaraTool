@@ -126,7 +126,7 @@ def SettingsPage(destination: str, path: str):
     parts = list(route.parts)
     hanime = shell.state.hanime
     if parts[:2] == ["home", "rows"]:
-        return HomeRowsPage(key=f"home-rows:{shell.state.provider}")
+        return HomeRowsPage(parts[2] if len(parts) > 2 else "", key=f"home-rows:{shell.state.provider}")
     view = shell.state.layout
     desktop = view.is_desktop
     remembered, set_remembered = ft.use_state(

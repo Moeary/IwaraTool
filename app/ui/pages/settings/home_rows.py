@@ -13,7 +13,7 @@ from ....core.home.feed import MODE_BROWSE, HomeSectionSpec
 from ....i18n import tr
 from ....presentation.home import hanime as hanime_layout
 from ....presentation.home import layout as rows_rules
-from ... import layout
+from ... import layout, routes
 from ...components.page_frame import PageFrame
 from ...icons import AppIcon, StateIcon
 from ...services.dialogs import confirm
@@ -89,7 +89,19 @@ def RowEditor(form: Form, original: HomeSectionSpec | None, on_change, on_done, 
 
 
 @ft.component
-def HomeRowsPage():
+def _Editor(index: int, specs, on_done, on_cancel):
+    # The edit route owns the current field values. Back discards just this form.
+    hanime = use_shell().state.hanime
+    original = specs[index] if index >= 0 else None
+    make_form = hanime_rows.form_for if hanime else _form_for
+    form, set_form = ft.use_state(lambda: make_form(index, original))
+    if hanime:
+        return hanime_rows.HanimeRowEditor(form, specs, set_form, on_done, on_cancel)
+    return RowEditor(form, original, set_form, on_done, on_cancel)
+
+
+@ft.component
+def HomeRowsPage(editing: str = ""):
     shell = use_shell()
     page = shell.page
     palette = palette_for(page)
@@ -97,9 +109,8 @@ def HomeRowsPage():
     hanime = shell.state.hanime
     storage = hanime_layout if hanime else feed
     presentation = hanime_layout if hanime else rows_rules
-    form_for = hanime_rows.form_for if hanime else _form_for
+    compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     specs, set_specs = ft.use_state(storage.load_specs)
-    form, set_form = ft.use_state(None)
     saved = storage.load_specs()
     dirty = [s.to_json() for s in specs] != [s.to_json() for s in saved]
 
@@ -108,65 +119,71 @@ def HomeRowsPage():
 
     def remove(index: int) -> None:
         set_specs([s for i, s in enumerate(specs) if i != index])
-        set_form(None)
+
+    def edit(index: int = -1) -> None:
+        # Use the position within this draft, never an imported row ID in a URL.
+        part = "add" if index < 0 else f"edit-{index}"
+        shell.open(routes.route(routes.SETTINGS, "home", "rows", part))
 
     def done(index: int, spec: HomeSectionSpec | hanime_layout.RowSpec) -> None:
         if index < 0:
             set_specs([*specs, spec])
         else:
             set_specs([spec if i == index else s for i, s in enumerate(specs)])
-        set_form(None)
+        shell.back()
 
     async def reset() -> None:
         title, question = rows_rules.reset_question()
         if await confirm(page, title, question, confirm_label=texts["reset"]):
             set_specs(storage.default_specs())
-            set_form(None)
 
     def save(_e) -> None:
         from ....signal_bus import signal_bus
 
-        if shell.state.hanime != hanime or form is not None:
+        if shell.state.hanime != hanime:
             return
         storage.save_specs(list(specs))
         signal_bus.home_layout_changed.emit()
         shell.back()
 
     def row(index: int, spec: HomeSectionSpec | hanime_layout.RowSpec) -> ft.Control:
-        editing = form is not None and form.index == index
-        return ft.Container(
-            padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XS), border_radius=Radius.CONTROL,
-            bgcolor=palette.primary_container if editing else palette.card,
-            content=ft.Row(spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-                ft.Checkbox(key=f"row-enabled-{spec.id}", value=spec.enabled, on_change=lambda e, i=index: toggle(i, bool(e.control.value))),
-                ft.Column(spacing=0, expand=True, controls=[
-                    ft.Text(spec.display_title(), style=text_style(TYPE.label), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                    ft.Text(presentation.spec_summary(spec), style=text_style(TYPE.meta, color=palette.on_surface_variant),
-                            max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                ]),
-                ft.IconButton(key=f"row-up-{spec.id}", icon=StateIcon.EXPAND.active, tooltip=texts["up"], disabled=index == 0,
-                              on_click=lambda _e, i=index: set_specs(rows_rules.move(specs, i, -1))),
-                ft.IconButton(key=f"row-down-{spec.id}", icon=StateIcon.EXPAND.rest, tooltip=texts["down"], disabled=index == len(specs) - 1,
-                              on_click=lambda _e, i=index: set_specs(rows_rules.move(specs, i, 1))),
-                ft.IconButton(icon=AppIcon.EDIT, tooltip=texts["edit"],
-                              on_click=lambda _e, i=index, s=spec: set_form(form_for(i, s))),
-                ft.IconButton(icon=AppIcon.DELETE, tooltip=texts["remove"], on_click=lambda _e, i=index: remove(i)),
-            ]),
-        )
+        checkbox = ft.Checkbox(key=f"row-enabled-{spec.id}", value=spec.enabled,
+                               on_change=lambda e: toggle(index, bool(e.control.value)))
+        info = ft.Column(spacing=0, expand=True, controls=[
+            ft.Text(spec.display_title(), style=text_style(TYPE.label), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+            ft.Text(presentation.spec_summary(spec), style=text_style(TYPE.meta, color=palette.on_surface_variant),
+                    max_lines=2 if compact else 1, overflow=ft.TextOverflow.ELLIPSIS),
+        ])
+        actions = [
+            ft.IconButton(key=f"row-up-{spec.id}", icon=StateIcon.EXPAND.active, tooltip=texts["up"], disabled=index == 0,
+                          on_click=lambda _: set_specs(rows_rules.move(specs, index, -1))),
+            ft.IconButton(key=f"row-down-{spec.id}", icon=StateIcon.EXPAND.rest, tooltip=texts["down"],
+                          disabled=index == len(specs) - 1, on_click=lambda _: set_specs(rows_rules.move(specs, index, 1))),
+            ft.IconButton(key=f"row-edit-{spec.id}", icon=AppIcon.EDIT, tooltip=texts["edit"],
+                          on_click=lambda _: edit(index)),
+            ft.IconButton(icon=AppIcon.DELETE, tooltip=texts["remove"], on_click=lambda _: remove(index)),
+        ]
+        if compact:
+            content = ft.Column(spacing=0, controls=[
+                ft.Row(spacing=Space.XS, controls=[checkbox, info]),
+                ft.Row(alignment=ft.MainAxisAlignment.SPACE_EVENLY, controls=actions),
+            ])
+        else:
+            content = ft.Row(spacing=Space.XS, controls=[checkbox, info, *actions])
+        return ft.Container(key=spec.id, bgcolor=palette.card, border_radius=Radius.CONTROL, content=content,
+                            padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XS))
 
-    editor = None
-    if form is not None:
-        original = specs[form.index] if 0 <= form.index < len(specs) else None
-        editor = (hanime_rows.HanimeRowEditor(form, specs, set_form, done, lambda: set_form(None)) if hanime else
-                  RowEditor(form, original, set_form, done, lambda: set_form(None)))
+    title = rows_rules.customize_title()
+    if hanime and not compact:
+        title = f"Hanime1 · {title}"
+    if editing:
+        index = next((i for i in range(len(specs)) if editing == f"edit-{i}"), -1)
+        if index >= 0 or editing == "add":
+            editor = _Editor(index, specs, done, shell.back, key=editing)
+            return PageFrame(title=title, body=ft.ListView(expand=True, controls=[editor]), max_width=layout.MAX_WIDTH_FORM)
     note = rows_rules.empty_note(specs)
     if hanime and not any(s.enabled for s in specs):
         note = tr("Choose at least one row.", "请至少保留一个显示的栏目。", "少なくとも 1 行を選択してください。")
-    title = rows_rules.customize_title()
-    if hanime:
-        title = f"Hanime1 · {title}"
-    if editor is not None:
-        return PageFrame(title=title, body=ft.ListView(expand=True, controls=[editor]), max_width=layout.MAX_WIDTH_FORM)
     body = ft.Column(spacing=Space.MD, controls=[
         hint(page, presentation.customize_hint()),
         *[row(i, s) for i, s in enumerate(specs)],
@@ -174,12 +191,15 @@ def HomeRowsPage():
         ft.Row(wrap=True, spacing=Space.SM, controls=[
             ft.OutlinedButton(key="row-add", content=texts["add"], icon=AppIcon.ADD,
                               disabled=len(specs) >= rows_rules.MAX_SECTIONS,
-                              on_click=lambda _e: set_form(form_for(-1, None))),
+                              on_click=lambda _e: edit()),
             ft.TextButton(content=texts["reset"], on_click=lambda _e: page.run_task(reset)),
         ]),
         ft.Container(height=Size.TOUCH_TARGET),
     ])
-    actions = [ft.FilledButton(key="rows-save", content=texts["save"], icon=AppIcon.SAVE,
-                               disabled=not dirty or bool(hanime and note), on_click=save)]
+    disabled = not dirty or bool(hanime and note)
+    if compact:
+        actions = [ft.IconButton(key="rows-save", icon=AppIcon.SAVE, tooltip=texts["save"], disabled=disabled, on_click=save)]
+    else:
+        actions = [ft.FilledButton(key="rows-save", content=texts["save"], icon=AppIcon.SAVE, disabled=disabled, on_click=save)]
     return PageFrame(title=title, body=ft.ListView(expand=True, controls=[body]), actions=actions,
                      max_width=layout.MAX_WIDTH_FORM)
