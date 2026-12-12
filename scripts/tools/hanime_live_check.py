@@ -2,8 +2,9 @@
 
     pixi run python scripts/tools/hanime_live_check.py
 
-Reads ``HANIME1_EMAIL`` and ``HANIME1_PASSWORD_FILE`` (a file holding only the
-password) from the environment or the repository's ignored ``.env``. Prints
+Reads ``HANIME1_EMAIL`` (or ``HANIME1_ACCOUNT_NAME``) and ``HANIME1_PASSWORD_FILE``
+(a file holding only the password; or ``HANIME1_ACCOUNT_PASSWORD``) from the
+environment or the repository's ignored ``.env``. Prints
 cookie names and lifetimes only, never their values. Read-only on the account:
 it signs in (asking Laravel to remember the login), reads the profile, saves
 and feeds, then signs in again with the stored form alone to confirm that it is
@@ -44,12 +45,15 @@ def _lifetime(cookie) -> str:
 
 def main() -> int:
     _load_env()
-    email = os.environ.get("HANIME1_EMAIL", "").strip()
+    email = (os.environ.get("HANIME1_EMAIL") or os.environ.get("HANIME1_ACCOUNT_NAME") or "").strip()
     secret = os.environ.get("HANIME1_PASSWORD_FILE", "").strip()
-    if not email or not secret or not Path(secret).expanduser().is_file():
-        print("Set HANIME1_EMAIL and HANIME1_PASSWORD_FILE in .env first.")
+    password = (Path(secret).expanduser().read_text(encoding="utf-8").strip()
+                if secret and Path(secret).expanduser().is_file()
+                else os.environ.get("HANIME1_ACCOUNT_PASSWORD", "").strip())
+    if not email or not password:
+        print("Set HANIME1_EMAIL (or HANIME1_ACCOUNT_NAME) and HANIME1_PASSWORD_FILE "
+              "(or HANIME1_ACCOUNT_PASSWORD) in .env first.")
         return 2
-    password = Path(secret).expanduser().read_text(encoding="utf-8").strip()
     os.environ["IWARATOOL_DATA_DIR"] = tempfile.mkdtemp(prefix="iwaratool-hanime-check-")
 
     import cloudscraper
