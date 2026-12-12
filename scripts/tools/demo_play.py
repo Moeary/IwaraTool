@@ -75,10 +75,13 @@ async def play(shell, route: str) -> None:
         await shell.subscriptions.load()
         await shell.subscriptions.reload_items()
         step = os.environ.get("IWARATOOL_DEMO_STEP", "")
-        if destination == routes.LIBRARY and step:
-            # viewer: the full-size cover; tags: a tag chosen; play: IWARATOOL_DEMO_PLAY in the record's player.
+        if destination == routes.LIBRARY:
+            # The page may have read an empty library before the demo files were ready.
             store = shell.library
             await store.load()
+            if not step:
+                return
+            # viewer: the full-size cover; tags: a tag chosen; play: IWARATOOL_DEMO_PLAY in the record's player.
             video_id = parsed.parts[0] if parsed.parts else (store.visible[0]["video_id"] if store.visible else "")
             if step == "tags" and store.tag_list:
                 store.toggle_tag(store.tag_list[0][0])

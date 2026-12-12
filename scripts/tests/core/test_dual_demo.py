@@ -1,12 +1,14 @@
 """Keep the interactive dual-site demo usable without a network or account."""
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from app.config import app_config
 from app.core.hanime1.account import Account
@@ -18,14 +20,32 @@ class DemoTests(unittest.TestCase):
             import demo_dual
             import demo_fixture
             import demo_library
+            import demo_play
 
         self.library = demo_library
+        self.play = demo_play.play
         self.fixture = demo_fixture
         self.dual = demo_dual
         self.site = demo_dual.DemoSite()
         self.enterContext(patch.object(demo_fixture, "DUAL", self.site))
         self.enterContext(patch.object(demo_fixture, "LIKES", {}))
         self.enterContext(patch.object(demo_fixture, "LOG", []))
+
+    def test_guest_library_reloads_after_seeding_without_a_screenshot_step(self):
+        # The first read on a fast device can finish while FFmpeg still generates the demo files.
+        rows = []
+        library = SimpleNamespace(visible=[])
+
+        async def load():
+            library.visible = list(rows)
+
+        library.load = load
+        shell = SimpleNamespace(library=library, subscriptions=AsyncMock())
+        self.enterContext(patch.dict(os.environ, IWARATOOL_DEMO_LOGIN="", IWARATOOL_DEMO_STEP=""))
+        self.enterContext(patch.object(self.fixture, "ROOT", Path("demo")))
+        with patch.object(self.fixture, "seed", side_effect=lambda root: rows.extend(self.library.records())):
+            asyncio.run(self.play(shell, "/library"))
+        self.assertEqual(len(library.visible), 22)
 
     def test_mixed_library_uses_real_sqlite_and_keeps_the_default_demo_iwara_only(self):
         from app.core.history import DownloadHistory
