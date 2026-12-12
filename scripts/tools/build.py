@@ -184,6 +184,7 @@ def stage(version: str, target: str = "") -> None:
     shutil.copy2(ROOT / "app" / "icon.ico", STAGE / "app" / "icon.ico")
     for package in APP_PACKAGES + (WEB_PACKAGES if target == "web" else ()):
         shutil.copytree(ROOT / "app" / package, STAGE / "app" / package, ignore=_ignore)
+    shutil.copy2(ROOT / "app/server/web/icons/icon-192.png", STAGE / "app/ui/logo.png")
     if target == "web":
         # The WebAssembly page's demo (app/browser/demo.py) answers from the README fixture.
         shutil.copy2(ROOT / "scripts" / "tools" / "demo_fixture.py", STAGE / "app" / "browser" / "demo_fixture.py")

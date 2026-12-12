@@ -157,6 +157,8 @@ async def web_main(page: ft.Page) -> None:
 
 async def main(page: ft.Page) -> None:
     page.title = "IwaraTool"
+    if sys.platform == "win32" and not os.environ.get("FLET_PLATFORM"):
+        page.window.icon = str(Path(__file__).resolve().parent / "app/icon.ico")
     page.padding = 0
     page.window.min_width, page.window.min_height = 320, 560
     size = viewport(ARGS.viewport) or (1280, 800)
