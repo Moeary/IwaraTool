@@ -125,8 +125,11 @@ class DetailModel:
 
     # ── loading ──────────────────────────────────────────────────────────────
 
+    def _can_read_hanime(self) -> bool:
+        return preferences.can_browse_hanime(active=getattr(self.store.shell.state, "hanime", False))
+
     async def start(self, preview: SearchVideo | None = None) -> None:
-        if self._discarded or self.store.closed or (self.is_hanime and not preferences.can_browse_hanime()):
+        if self._discarded or self.store.closed or (self.is_hanime and not self._can_read_hanime()):
             return
         # The first resize can unmount a phone's detail body while the request is
         # running. The cached model owns that work and the next body joins it.
@@ -187,7 +190,7 @@ class DetailModel:
         except Exception as exc:
             self._on_info(None, str(exc))
             return
-        if self.store.closed or not preferences.can_browse_hanime():
+        if self.store.closed or not self._can_read_hanime():
             self.started = False
             state.loading = False
             return
@@ -196,7 +199,7 @@ class DetailModel:
         if result.sources:
             self.info["file"]["height"] = max(map(int, result.sources))
         state.author = detail_info.author_of(self.info)
-        videos = detail_info.rated_related(result.series)
+        videos = result.series
         state.recent = [video_card(v) for v in videos]
         self.recent = {card.key: video for card, video in zip(state.recent, videos)}
         listed = {v.video_id for v in videos}
@@ -226,7 +229,9 @@ class DetailModel:
         state.revision += 1
 
     def _on_related(self, videos: list[SearchVideo]) -> None:
-        videos = detail_info.rated_related([v for v in videos if isinstance(v, SearchVideo)])
+        videos = [v for v in videos if isinstance(v, SearchVideo)]
+        if not self.is_hanime:
+            videos = detail_info.rated_related(videos)
         self.related = {}
         cards = []
         for video in videos:

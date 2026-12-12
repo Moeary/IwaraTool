@@ -25,11 +25,11 @@ class CopiedLink:
     url: str
 
 
-def copied_link(text: str) -> CopiedLink | None:
+def copied_link(text: str, *, rating: str = "") -> CopiedLink | None:
     """The first supported work or profile link in ``text``."""
     for url in split_submitted_urls(text):
         key = hanime1.key_from_url(url)
-        if key and hanime1.enabled() and current_rating() != "general":
+        if key and hanime1.enabled() and (rating or current_rating()) != "general":
             return CopiedLink("video", key, hanime1.watch_url(key))
         if not url.lower().startswith(("http://", "https://")) or not is_iwara_url(url):
             continue

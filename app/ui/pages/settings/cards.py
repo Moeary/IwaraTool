@@ -191,9 +191,9 @@ def ContentSourceCard():
         controls.append(switch_row(
             page, tr("Enable Hanime1 (18+)", "启用 Hanime1（18+）", "Hanime1 を有効にする（18+）"),
             hanime1.enabled(), lambda value: page.run_task(enable, value),
-            help=tr("Adults only. Unavailable in SFW. Switch sites in the sidebar.",
-                    "仅限成年人，SFW 模式下不可用。可在侧栏切换站点。",
-                    "成人向けです。SFW では利用できません。サイドバーから切り替えます。")))
+            help=tr("Selecting Hanime1 in the sidebar enables it. Iwara keeps its own content filter.",
+                    "侧栏选择 Hanime1 即可启用。Iwara 的分级会单独保留。",
+                    "サイドバーで Hanime1 を選ぶと有効になります。Iwara の区分は個別に保持されます。")))
     return card(page, "", controls)
 
 

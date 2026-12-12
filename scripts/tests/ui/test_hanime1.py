@@ -53,6 +53,18 @@ class LinksAndHistory(unittest.TestCase):
         self.assertEqual(options.keyword_route("中文", "videos", h.SOURCE, pinned=False, auto_routed=False), (None, False))
         self.assertEqual(set(k for _, k in options.sort_choices(h.SOURCE, "videos", "")), set(h.SORTS))
 
+    def test_registry_resolves_hosts_without_confusing_search_backends_and_sites(self):
+        from app.core import providers
+
+        sample = providers.BrowseSite("example", "Example", "EX", "example")
+        hidden = providers.BrowseSite("platform-only", "Hidden", "H", "other", available=lambda: False)
+        with patch.dict(providers.BROWSE_SITES, {sample.key: sample, hidden.key: hidden}):
+            self.assertIn(sample, providers.choices(enabled_only=True))
+            self.assertNotIn(hidden, providers.choices())
+            self.assertIs(providers.for_provider(providers.search_provider(sample.key), "ai"), sample)
+            self.assertEqual(providers.for_provider("oreno3d", "ai").key, "ai")
+            self.assertEqual(providers.for_provider("iwara", "tv").key, "tv")
+
     def test_settings_and_history_search(self):
         group = groups.find("browsing")
         self.assertEqual(groups.search("Hanime1", [(group, "source")]), [(group, "source")])
@@ -122,7 +134,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await choose_records(page, nas, "NAS", rows), [])
         nas.client.call.assert_not_called()
 
-    async def test_picker_does_not_change_sfw_or_enable_on_cancel_and_resets_browsing_only(self):
+    async def test_explicit_choice_preserves_iwara_filter_and_resets_browsing_only(self):
         from app.ui import routes
         from app.ui.navigation import ShellNavigator
         from app.ui.shell import Shell
@@ -140,25 +152,36 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         shell.navigator.open("/library/entry")
         shell.navigator.switch(routes.HOME)
         shell.navigator.open("/detail/video/42")
-        with patch.object(app_config, "hanime1_enabled", False), \
-                patch("app.ui.shell.confirm", new_callable=AsyncMock, return_value=False) as ask, \
-                patch("app.ui.shell.app_config.set_ui_value") as save:
-            self.rating.return_value = "general"
-            await shell.choose_site(h.SOURCE)
-            ask.assert_not_awaited()
-            self.rating.return_value = "all"
-            await shell.choose_site(h.SOURCE)
-            self.assertFalse(shell.state.hanime or h.enabled())
-            save.assert_not_called()
-            ask.return_value = True
-            await shell.choose_site(h.SOURCE)
+        from app.ui.components.site_switcher import _menus
+
+        shell.details = Mock()
+        shell.state.rating = self.rating.return_value = "general"
+        # The class-level setting is a plain attribute in this test, never persisted.
+        with patch.dict(app_config.__dict__), patch.object(type(app_config), "hanime1_enabled", False), \
+                patch("app.presentation.preferences.set_site"), \
+                patch("app.presentation.preferences.current_site", return_value="tv"), \
+                patch.object(app_config, "set_ui_value") as save:
+            sites, ratings = _menus(shell)
+            self.assertFalse(h.enabled())
+            self.assertEqual([item.key for item in ratings.controls], ["rating-all", "rating-general", "rating-ecchi"])
+            switch = next(item for item in sites.controls if item.key == "site-hanime1")
+            self.assertFalse(switch.disabled)
+            switch.on_click(None)
             self.assertTrue(shell.state.hanime and h.enabled())
+            self.assertEqual((shell.state.rating, shell.search._filters().rating), ("ecchi", "ecchi"))
+            self.assertTrue(shell.search.hanime_available())
+            self.assertEqual([item.key for item in _menus(shell)[1].controls], ["rating-ecchi"])
             shell.hanime_account.restore.assert_called_once()
             self.assertEqual((shell.state.site, shell.state.path, shell.state.can_back), ("tv", "/home", False))
             save.assert_called_once_with("browse_source", h.SOURCE)
             self.assertEqual(shell.navigator.destinations[routes.LIBRARY].path, "/library/entry")
             self.assertIn(routes.CATEGORIES, shell.visible_destinations())
             self.assertNotIn(routes.SUBSCRIPTIONS, shell.visible_destinations())
+            shell.set_site("tv")
+            self.assertFalse(shell.state.hanime)
+            self.assertEqual((shell.state.rating, shell.search._filters().rating), ("general", "general"))
+            self.assertFalse(shell.search.hanime_available())
+            shell.details.clear_site.assert_called_once_with(hanime=True)
 
     async def test_apply_submits_once_and_preserves_the_filter_set_through_paging_and_iwara_site_changes(self):
         store = self.store

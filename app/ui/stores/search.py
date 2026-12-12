@@ -14,7 +14,7 @@ from typing import Any
 import flet as ft
 
 from ...config import app_config
-from ...core import hanime1, site as sites
+from ...core import hanime1, providers, site as sites
 from ...core.hanime1.catalog import Refinements
 from ...core.hanime1.parsing import parse_search_link
 from ...core.cancellation import CancelToken
@@ -150,9 +150,18 @@ class SearchStore(VideoListActions):
         self._suggest_serial += 1
         self.state.suggestions = []
 
-    @staticmethod
-    def hanime_available() -> bool:
-        return preferences.can_browse_hanime()
+    def hanime_available(self) -> bool:
+        return preferences.can_browse_hanime(active=getattr(self.shell.state, "hanime", False))
+
+    def switch_site(self, target: providers.BrowseSite) -> None:
+        if not target.enabled():
+            return
+        source = target.provider
+        if source == providers.IWARA:
+            source = self.iwara_source
+            if source == options.SOURCE_ORENO3D and not options.oreno3d_available():
+                source = options.SOURCE_IWARA
+        self._switch_context(source)
 
     def recent(self) -> list[dict[str, str]]:
         """Keep the two providers' menus separate, including when both sites are enabled."""
@@ -165,7 +174,7 @@ class SearchStore(VideoListActions):
     def _switch_context(self, source: str) -> bool:
         """Keep Hanime1 searches separate. Switching sites never submits the other site's query."""
         state = self.state
-        if source == state.source or hanime1.SOURCE not in (state.source, source):
+        if providers.search_provider(source) == providers.search_provider(state.source):
             return False
         self._restart()
         self._suggest_serial += 1
@@ -175,7 +184,7 @@ class SearchStore(VideoListActions):
             self._scroll_id, state.options_open, self._source_pinned, self._auto_routed,
         )
         saved = self._saved.pop(source, None)
-        if state.source != hanime1.SOURCE:
+        if providers.search_provider(state.source) == providers.IWARA:
             self.iwara_source = state.source
         state.source = source
         state.keyword = saved.keyword if saved else ""
@@ -204,7 +213,7 @@ class SearchStore(VideoListActions):
         state.revision += 1
         changed = getattr(self.shell, "browsing_changed", None)
         if changed is not None:
-            changed(source == hanime1.SOURCE)
+            changed(providers.search_provider(source))
         if self.cards:
             self.shell.page.run_task(self.refresh_statuses)
         return state.searched
@@ -325,7 +334,7 @@ class SearchStore(VideoListActions):
         keyword = self.state.keyword.strip()
         if self.state.source == hanime1.SOURCE:
             return SearchFilters(keyword=keyword, sort=self.state.sort, genre=self.state.genre, hanime=self.state.hanime,
-                                 rating=api_rating(preferences.current_rating()))
+                                 rating=api_rating(providers.BROWSE_SITES[hanime1.SOURCE].fixed_rating))
         rating = api_rating(preferences.current_rating()) if iwara else ""
         return SearchFilters(keyword=keyword, sort=self.state.sort, rating=rating, page_size=page_size(iwara, rating, keyword))
 

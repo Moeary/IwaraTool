@@ -10,12 +10,13 @@ import json
 from typing import Any
 
 from . import hanime1, site as sites
+from .providers import BROWSE_SITES
 
-SOURCE_SITES = (*sites.SITES, hanime1.SOURCE)
+SOURCE_SITES = tuple(BROWSE_SITES)
 
 
 def site_label(site: str) -> str:
-    return "Hanime1" if site == hanime1.SOURCE else sites.site(site).label
+    return BROWSE_SITES[site].label if site in BROWSE_SITES else sites.site(site).label
 
 
 def record_site(row: dict[str, Any]) -> str:

@@ -107,7 +107,7 @@ class DownloadService:
         if not hanime1.enabled():
             self._notice("warning", hanime1.disabled_message())
             return False
-        if preferences.current_rating() == "general":
+        if not getattr(self.shell.state, "hanime", False) and preferences.current_rating() == "general":
             self._notice("warning", tr("Hanime1 is hidden in SFW mode.", "SFW 模式已隐藏 Hanime1。",
                                        "SFW モードでは Hanime1 を表示できません。"))
             return False

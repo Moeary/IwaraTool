@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 import requests
@@ -50,8 +51,9 @@ def _unavailable() -> HanimeError:
 class Account:
     """Serialized requests keep rotating session cookies and single-use form state together."""
 
-    def __init__(self, value: str):
+    def __init__(self, value: str, *, rating: Callable[[], str] | None = None):
         self._value = session_value(value)
+        self._rating = rating or (lambda: app_config.get_ui_value(UI_RATING_KEY, "all"))
         self._http = requests.Session()
         self._http.trust_env = False
         self._lock = threading.RLock()
@@ -83,7 +85,7 @@ class Account:
     def _request(self, path: str, *, params=None, data=None, csrf: str = "", referer: str = "") -> str:
         if self._closed:
             raise SignInRequired()
-        if not enabled() or normalize_rating(app_config.get_ui_value(UI_RATING_KEY, "all")) == RATING_GENERAL:
+        if not enabled() or normalize_rating(self._rating()) == RATING_GENERAL:
             raise HanimeError(disabled_message())
         if not re.fullmatch(r"/(?:subscriptions|watch|playlist|user/[1-9]\d*/(?:edit|saves|playlists)|save|subscribe|createPlaylist)?", path):
             raise HanimeError(invalid_link())

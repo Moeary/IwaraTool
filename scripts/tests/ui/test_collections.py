@@ -31,7 +31,7 @@ def shell():
     from app.ui.stores.hanime import HanimeSession
 
     client = SimpleNamespace(remote=False, history=SimpleNamespace(get_records=Mock(return_value={})))
-    owner = SimpleNamespace(state=AppState(hanime=True, logged_in=True, profile={"name": "Iwara"}),
+    owner = SimpleNamespace(state=AppState(provider="hanime1", logged_in=True, profile={"name": "Iwara"}),
                             page=SimpleNamespace(web=False), caps=Capabilities("macos"),
                             downloads=SimpleNamespace(manager=client))
     owner.hanime_collection = CollectionStore(owner, client)
@@ -100,10 +100,10 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         session.close()
         self.assertFalse(session.signed_in)
         self.vault.get.return_value = "next-test-value"
-        owner.state.hanime = False
+        owner.state.provider = "iwara"
         await session.restore()
         self.vault.get.assert_not_called()
-        owner.state.hanime = True
+        owner.state.provider = "hanime1"
         await session.restore()
         self.assertTrue(session.signed_in)
         self.vault.get.assert_awaited_once_with(key)
@@ -408,7 +408,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
 
         owner = shell()
         owner.likes = owner.hanime_collection
-        owner.state.hanime = False
+        owner.state.provider = "iwara"
         owner.manager = Mock()
         owner.home = Mock()
         owner.details = DetailStore(owner, owner.manager)

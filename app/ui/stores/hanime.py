@@ -194,7 +194,7 @@ class HanimeSession:
         self.state.error = ""
         self.state.busy = True
         try:
-            instance = self._pending = Account(value)
+            instance = self._pending = Account(value, rating=lambda: self.shell.state.rating)
             await asyncio.to_thread(instance.verify)
             if epoch != self.state.epoch or not self.allowed:
                 return False

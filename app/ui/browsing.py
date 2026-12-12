@@ -1,0 +1,89 @@
+"""Site changes coordinate search, navigation and the saved Iwara content filter."""
+from __future__ import annotations
+
+from ..config import app_config
+from ..core import hanime1, providers
+from ..core.rating import RATING_GENERAL
+from ..presentation import preferences
+from . import routes
+
+
+def startup_site() -> providers.BrowseSite:
+    source = str(app_config.get_ui_value("browse_source", app_config.search_default_source))
+    saved = providers.for_provider(source, preferences.current_site())
+    return saved if saved.enabled() else providers.for_provider(providers.IWARA, preferences.current_site())
+
+
+class BrowsingActions:
+    def set_rating(self, rating: str) -> None:
+        if not self.state.browse_site.fixed_rating:
+            self.state.rating = preferences.set_rating(rating)
+        self.state.drawer_open = self.state.account_open = False
+
+    def cycle_rating(self) -> None:
+        if not self.state.browse_site.fixed_rating:
+            self.state.rating = preferences.cycle_rating()
+
+    def _on_rating_changed(self, _rating: str) -> None:
+        # A second tab can change the Iwara filter while this one is on another provider.
+        rating = preferences.current_rating()
+        self.state.rating = self.state.browse_site.fixed_rating or rating
+        if self.state.rating == RATING_GENERAL:
+            self._hide_hanime()
+        self.likes.clear()
+        self.page.run_task(self.search.rerun)
+        self.home.set_rating(rating)
+
+    def _on_site_changed(self, _key: str) -> None:
+        self.state.site = preferences.current_site()
+        self.likes.clear()
+        self.page.run_task(self.search.rerun)
+        self.page.run_task(self.home.reload_all)
+        self._reload_subscriptions()
+
+    def browsing_changed(self, provider: str) -> None:
+        """Search, history, creator links and the site picker share a browsing context."""
+        if self.state.provider == provider:
+            return
+        self.state.provider = provider
+        self.state.rating = self.state.browse_site.fixed_rating or preferences.current_rating()
+        app_config.set_ui_value("browse_source", provider)
+        if self._return_to in routes.BROWSING:
+            self._return_to = routes.HOME
+        self.navigator.reset_browsing()
+        if self.state.hanime:
+            self.page.run_task(self.hanime_account.restore)
+        elif self.state.rating == RATING_GENERAL:
+            self._hide_hanime()
+
+    def _hide_hanime(self) -> None:
+        if hanime1.native_id(self.state.mini.get("video_id", "")):
+            self.stop_mini()
+        self.details.clear_site(hanime=True)
+
+    def disable_hanime(self) -> None:
+        self._hide_hanime()
+        self.search.disable_hanime()
+        self.hanime_home.disable_hanime()
+        self.hanime_account.close()
+        app_config.set_ui_value("browse_source", providers.IWARA)
+
+    def set_site(self, key: str) -> None:
+        """Only a direct site choice can enable a provider. A pasted URL never can."""
+        target = providers.BROWSE_SITES.get(key)
+        if not target or not target.supported():
+            return
+        target.activate()
+        if target.provider == providers.IWARA:
+            preferences.set_site(key)
+            self.state.site = preferences.current_site()
+        if self.state.provider != target.provider:
+            self.search.switch_site(target)
+        self.state.drawer_open = self.state.account_open = False
+
+    def toggle_site(self) -> None:
+        # The shortcut cycles only through sites already enabled by the user.
+        keys = [choice.key for choice in providers.choices(enabled_only=True)]
+        current = self.state.browse_site.key
+        if keys:
+            self.set_site(keys[(keys.index(current) + 1) % len(keys)] if current in keys else keys[0])

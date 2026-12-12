@@ -27,8 +27,8 @@ def current_rating() -> str:
     return normalize_rating(app_config.get_ui_value(UI_RATING_KEY, RATING_ALL))
 
 
-def can_browse_hanime() -> bool:
-    return hanime1.enabled() and current_rating() != "general"
+def can_browse_hanime(*, active: bool = False) -> bool:
+    return hanime1.enabled() and (active or current_rating() != "general")
 
 
 def set_rating(value: object) -> str:

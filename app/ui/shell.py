@@ -15,7 +15,7 @@ from dataclasses import replace
 import flet as ft
 
 from ..config import app_config
-from ..core import account, hanime1, site as sites
+from ..core import account, hanime1
 from ..core.download.manager import download_manager
 from ..core.remote import connection as nas
 from ..core.playback import video_player
@@ -42,6 +42,7 @@ from .stores.rules import RulesStore
 from .stores.tools import ToolsStore
 from .stores.subscriptions import SubscriptionStore
 from .stores.home import HomeStore
+from .browsing import BrowsingActions, startup_site
 from .stores.search import SearchStore
 from .stores.collection import CollectionStore
 from .stores.hanime import HanimeSession
@@ -75,7 +76,7 @@ def platform_name(page: ft.Page) -> str:
     return platform_override() or str(page.platform.value if page.platform else "macos").lower()
 
 
-class Shell:
+class Shell(BrowsingActions):
     def __init__(self, page: ft.Page, *, start: str | None = None, theme_override: str = ""):
         self.page = page
         self.loop = asyncio.get_running_loop()
@@ -85,8 +86,8 @@ class Shell:
         first = start or routes.startup_destination(app_config.startup_page, desktop=desktop)
         if not routes.allowed(first, desktop=desktop):
             first = routes.HOME  # --route /repair on a phone
-        browsing_hanime = (SearchStore.hanime_available() and
-                           app_config.get_ui_value("browse_source", app_config.search_default_source) == hanime1.SOURCE)
+        selected = startup_site()
+        browsing_hanime = selected.provider == hanime1.SOURCE
         if first in (routes.CATEGORIES, routes.SUBSCRIPTIONS):
             first = routes.CATEGORIES if browsing_hanime else routes.SUBSCRIPTIONS
         self.state = AppState(
@@ -95,9 +96,9 @@ class Shell:
             path=routes.route(first),
             language=current_language(),
             theme_mode=theme_override or preferences.normalize_theme_mode(app_config.theme_mode),
-            rating=preferences.current_rating(),
+            rating=selected.fixed_rating or preferences.current_rating(),
             site=preferences.current_site(),
-            hanime=browsing_hanime,
+            provider=selected.provider,
             logged_in=account.is_logged_in(download_manager),
             cover_size=card_size.saved_card_width(),
             nas=nas.backend().url if nas.backend() else "",
@@ -371,76 +372,6 @@ class Shell:
 
     # ── global preferences (each also announced on signal_bus) ──────────────
 
-    def set_rating(self, rating: str) -> None:
-        self.state.rating = preferences.set_rating(rating)
-        if self.state.hanime:
-            self.set_site(self.state.site)
-
-    def cycle_rating(self) -> None:
-        self.state.rating = preferences.cycle_rating()
-        if self.state.hanime:
-            self.set_site(self.state.site)
-
-    def browsing_changed(self, hanime: bool) -> None:
-        """Search, history, creator links and the site picker share one browsing context."""
-        if self.state.hanime == hanime:
-            return
-        self.state.hanime = hanime
-        app_config.set_ui_value("browse_source", hanime1.SOURCE if hanime else "iwara")
-        if self._return_to in routes.BROWSING:
-            self._return_to = routes.HOME
-        self.navigator.reset_browsing()
-        if hanime:
-            self.page.run_task(self.hanime_account.restore)
-
-    async def choose_site(self, key: str) -> None:
-        """Offer the opt-in at the point of use. Never turn off SFW to switch sites."""
-        if key == hanime1.SOURCE:
-            if not hanime1.available() or preferences.current_rating() == "general":
-                return
-            if not hanime1.enabled():
-                if not await confirm(
-                    self.page, tr("Enable Hanime1?", "启用 Hanime1？", "Hanime1 を有効にしますか？"),
-                    tr("Hanime1 is for adults only. Its public pages use a separate session.",
-                       "Hanime1 仅限成年人。浏览公开内容时使用独立会话，不共享 Iwara 登录信息。",
-                       "Hanime1 は成人向けです。公開ページの閲覧に Iwara のログイン情報は使いません。"),
-                    confirm_label=tr("Enable and open", "启用并进入", "有効にして開く"),
-                ):
-                    return
-                app_config.hanime1_enabled = True
-        self.set_site(key)
-
-    def disable_hanime(self) -> None:
-        if hanime1.native_id(self.state.mini.get("video_id", "")):
-            self.stop_mini()
-        self.details.clear_site(hanime=True)
-        self.search.disable_hanime()
-        self.hanime_home.disable_hanime()
-        self.hanime_account.close()
-        app_config.set_ui_value("browse_source", "iwara")
-
-    def set_site(self, key: str) -> None:
-        if key == hanime1.SOURCE:
-            if not self.search.hanime_available():
-                return
-            if not self.state.hanime:
-                self.search.set_source(key, auto=self.state.destination == routes.SEARCH)
-        elif key in sites.SITES:
-            if self.state.hanime:
-                self.search.set_source(self.search.iwara_source, auto=self.state.destination == routes.SEARCH)
-            preferences.set_site(key)
-            self.state.site = preferences.current_site()
-        self.state.drawer_open = False
-        self.state.account_open = False
-
-    def toggle_site(self) -> None:
-        if self.state.hanime:
-            self.set_site(sites.SITE_TV)
-        elif self.state.site == sites.SITE_AI and self.search.hanime_available():
-            self.set_site(hanime1.SOURCE)
-        else:
-            self.set_site(sites.other(self.state.site))
-
     def set_language(self, language: str) -> None:
         preferences.set_language(language)  # language_changed re-themes and re-renders
 
@@ -644,13 +575,6 @@ class Shell:
             logger.debug("Device ABIs unknown", exc_info=True)
             return []
 
-    def _on_rating_changed(self, _rating: str) -> None:
-        self.state.rating = preferences.current_rating()
-        if self.state.rating == "general":
-            self.disable_hanime()
-        self.page.run_task(self.search.rerun)
-        self.home.set_rating(self.state.rating)
-
     def _on_login_changed(self, logged_in: bool) -> None:
         self.state.iwara_login_epoch += 1
         self.likes.clear()
@@ -675,12 +599,6 @@ class Shell:
             return
         if profile and self.state.logged_in and epoch == self.state.iwara_login_epoch:
             self.state.profile = profile
-
-    def _on_site_changed(self, _key: str) -> None:
-        self.state.site = preferences.current_site()
-        self.page.run_task(self.search.rerun)
-        self.page.run_task(self.home.reload_all)  # the rows' cache keys include the site
-        self._reload_subscriptions()
 
     def _on_history_changed(self, *_args) -> None:
         self.page.run_task(self.search.refresh_statuses)
@@ -740,7 +658,7 @@ class Shell:
         if not text or text == self._offered_clipboard:
             return
         self._offered_clipboard = text  # offer each copy once
-        link = clipboard_links.copied_link(text)
+        link = clipboard_links.copied_link(text, rating=self.state.rating)
         if link is None:
             return
         target = (routes.route(routes.AUTHOR, link.key) if link.kind == "profile"
