@@ -151,6 +151,9 @@ def author_status_buttons(model: AuthorStatusModel, *, show_open: bool = True, i
                                        tooltip=author_text.subscribe_tooltip(False),
                                        on_click=lambda _e: page.run_task(add_subscription))
 
+    if not shell.state.logged_in:
+        return sub_button
+
     follow_icon = StateIcon.FOLLOW.active if following else StateIcon.FOLLOW.rest
     follow_disabled = not usable or status["busy"]
     if icon_only:

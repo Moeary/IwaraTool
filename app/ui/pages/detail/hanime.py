@@ -10,7 +10,7 @@ from ....core.hanime1.account import Account
 from ....core.hanime1.social import SAVE, Actions, SaveOption, SignInRequired
 from ....core.search.models import SearchVideo
 from ....i18n import tr
-from ...components.bookmarks import detail_buttons
+from ...components import bookmarks
 from ...components.hanime_account import feed_link
 from ...icons import AppIcon, StateIcon
 from ...services.dialogs import confirm, prompt_text
@@ -32,8 +32,8 @@ def _name(option: SaveOption) -> str:
     return tr("Watch later", "稍后观看", "後で見る") if option.key == SAVE else option.title
 
 
-def _save_menu(actions: Actions, choose, create, *, icon_only: bool = False) -> ft.Control:
-    saved = any(o.selected for o in actions.options)
+def _save_menu(actions: Actions, choose, create, *, device=None, icon_only: bool = False) -> ft.Control:
+    saved = any(o.selected for o in actions.options) or bool(device and device.checked)
     title = tr("Saved", "已收藏", "保存済み") if saved else tr("Save", "收藏", "保存")
     items = []
     for option in actions.options:
@@ -46,6 +46,8 @@ def _save_menu(actions: Actions, choose, create, *, icon_only: bool = False) -> 
         ))
     items.append(ft.PopupMenuItem(icon=AppIcon.ADD, content=tr("New playlist", "新建播放清单", "新しい再生リスト"),
                                   on_click=create))
+    if device:
+        items.extend([ft.PopupMenuItem(), device])
     if icon_only:
         return ft.PopupMenuButton(icon=StateIcon.SAVED.pick(saved), tooltip=title, items=items)
     return ft.PopupMenuButton(
@@ -63,7 +65,8 @@ def HanimeActions(video: SearchVideo, author: str, find, primary: list[ft.Contro
     shell = use_shell()
     page, session = shell.page, shell.hanime_account
     video_id = video.video_id
-    subscribe(shell.hanime_bookmarks.state)
+    local = shell.bookmarks.current
+    subscribe(local.state)
     subscribe(session.state)
     epoch = session.state.epoch
     status, _ = ft.use_state(lambda: _Status())
@@ -112,8 +115,7 @@ def HanimeActions(video: SearchVideo, author: str, find, primary: list[ft.Contro
         status.error = ""
         if session.signed_in and session.allowed:
             await perform(Account.actions)
-        else:
-            await shell.hanime_bookmarks.prepare()
+
 
     ft.use_effect(load, [video_id, epoch])
 
@@ -154,10 +156,10 @@ def HanimeActions(video: SearchVideo, author: str, find, primary: list[ft.Contro
     if session.state.busy or (status.busy and not actions):
         save = ft.ProgressRing(width=Size.ICON, height=Size.ICON, stroke_width=2)
     elif not session.signed_in:
-        save, creator_action = detail_buttons(shell, video, author, icon_only)
+        save, creator_action = bookmarks.detail_buttons(shell, video, author, icon_only)
     elif actions and not status.error:
         if actions.options:
-            save = _save_menu(actions, choose, create, icon_only=icon_only)
+            save = _save_menu(actions, choose, create, device=bookmarks.playlist_option(local, video), icon_only=icon_only)
             save.disabled = status.busy
         if actions.artist and author:
             creator_action = ft.OutlinedButton(
@@ -165,6 +167,8 @@ def HanimeActions(video: SearchVideo, author: str, find, primary: list[ft.Contro
                 icon=StateIcon.SUBSCRIBE.pick(actions.following), on_click=follow, disabled=status.busy,
                 tooltip=tr("Unfollow", "取消关注", "フォロー解除") if actions.following else None)
 
+    if save is None and session.signed_in:
+        save, _ = bookmarks.detail_buttons(shell, video, "", icon_only)
     toolbar = ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM,
                      controls=[*primary, *([save] if save else []), *links])
     blocks = [toolbar]

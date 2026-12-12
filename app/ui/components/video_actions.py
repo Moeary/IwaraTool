@@ -28,6 +28,7 @@ from ..services.notify import notice
 from ..theme import text_style
 from ..services.media_urls import save_to_device
 from ..tokens import TYPE, Space
+from . import bookmarks
 
 _ICONS = {
     va.DETAIL: AppIcon.OPEN_IN_NEW,
@@ -106,17 +107,11 @@ class VideoMenu:
         url = detail_info.page_url(self._kind(card), history_id, site) if history_id else str(video.source_url or "")
         online = not hanime1.native_id(history_id) or self.shell.search.hanime_available()
         save_action = None
-        if online and hanime1.native_id(history_id) and self.shell.state.hanime:
-            session = self.shell.hanime_account
-            from . import bookmarks
-
-            if not session.signed_in or self.collection in (bookmarks.CREATORS, bookmarks.SAVED):
-                local = self.shell.hanime_bookmarks
-                if await local.prepare():
-                    saved = history_id in local.state.index.videos
-                    save_action = va.VideoAction(va.UNBOOKMARK if saved else va.BOOKMARK,
-                                                 bookmarks.save_label(local, saved), va.GROUP_DOWNLOAD, history_id)
-            elif session.allowed:
+        if online and history_id and not image:
+            session = self.shell.hanime_account if self.shell.state.hanime else None
+            if not session or not session.signed_in or self.collection in (bookmarks.CREATORS, bookmarks.SAVED):
+                save_action = await bookmarks.menu_action(self.shell.bookmarks.current, video, history_id)
+            elif session.allowed and hanime1.native_id(history_id):
                 # A card menu should not fetch a private watch page just to check its state.
                 # The Watch Later grid is the only place we know that removal is appropriate.
                 remove = self.collection == "saves"
@@ -216,10 +211,7 @@ class VideoMenu:
             await shell.downloads.stage_videos([video], rule_id=shell.downloads.page_rule(self.scope),
                                                label=video.title or video.video_id)
         elif action.id in (va.BOOKMARK, va.UNBOOKMARK) and isinstance(video, SearchVideo):
-            from .bookmarks import change
-
-            if action.value == card.history_id == video.video_id:
-                await change(shell, video, action.id == va.BOOKMARK)
+            await bookmarks.run_menu_action(shell.bookmarks.current, video, card.history_id, action)
         elif action.id in (va.WATCH_LATER, va.REMOVE_LATER) and hanime1.native_id(card.history_id):
             from .hanime_account import watch_later
 

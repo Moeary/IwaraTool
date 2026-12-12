@@ -19,6 +19,7 @@ from ...components.cover_size import CoverSizeSlider
 from ...components.cover import Cover
 from ...components.download_sheet import open_download_sheet
 from ...components.page_frame import PageFrame
+from ...components import bookmarks
 from ...components.status_badge import BadgeKind
 from ...components.video_actions import VideoMenu
 from ...components.video_card import VideoCard, text_height
@@ -29,7 +30,7 @@ from ...stores.app_state import subscribe, use_shell
 from ...stores.subscriptions import SourceItems
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
-from .overview import personal_button, split_view
+from .overview import overview_actions, split_view
 
 SCOPE = "subscription"
 SHELF_CARD = 168
@@ -210,7 +211,7 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
     if source is None:
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER,
                             content=ft.ProgressRing() if store.state.loading or not store.state.loaded
-                            else ft.Text(sub_text.no_sources_text(), style=text_style(TYPE.body)))
+                            else ft.Text(sub_text.no_sources_text(signed_in=shell.state.logged_in), style=text_style(TYPE.body)))
 
     search = ft.TextField(
         value=state.query, hint_text=sub_text.title_search_placeholder(), prefix_icon=AppIcon.SEARCH, dense=True,
@@ -349,7 +350,7 @@ def _empty(shell) -> ft.Control:
     return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.Column(
         tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=Space.MD, controls=[
             ft.Icon(NavIcon.SUBSCRIPTIONS.rest, size=Size.ICON_LG * 2),
-            ft.Text(sub_text.no_sources_text(), style=text_style(TYPE.body), text_align=ft.TextAlign.CENTER),
+            ft.Text(sub_text.no_sources_text(signed_in=shell.state.logged_in), style=text_style(TYPE.body), text_align=ft.TextAlign.CENTER),
             ft.FilledButton(content=sub_text.add_title(), icon=AppIcon.ADD,
                             on_click=lambda _e: shell.page.run_task(_add, shell)),
         ]))
@@ -393,12 +394,6 @@ def _list_row(shell, source: dict, selected: bool) -> ft.Control:
     )
 
 
-def likes_button(shell) -> ft.Control:
-    from ..collection import likes_title
-
-    return personal_button(shell, "likes", likes_title(), tr("Likes", "点赞", "いいね"), StateIcon.LIKE.active)
-
-
 @ft.component
 def SubscriptionsOverview():
     shell = use_shell()
@@ -409,18 +404,12 @@ def SubscriptionsOverview():
     compact = view.width_class == layout.WIDTH_COMPACT
     ft.use_effect(lambda: shell.page.run_task(store.load), [])
 
-    menu = ft.PopupMenuButton(icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=[
-        ft.PopupMenuItem(content=sub_text.import_followed_text(), icon=AppIcon.AUTHORS,
-                         on_click=lambda _e: shell.page.run_task(store.import_followed)),
-        ft.PopupMenuItem(content=tr("Refresh all", "全部刷新", "すべて更新"), icon=AppIcon.REFRESH, disabled=state.refreshing,
-                         on_click=lambda _e: shell.page.run_task(store.refresh, None)),
-    ])
     add = (ft.IconButton(icon=AppIcon.ADD, tooltip=sub_text.add_title(), on_click=lambda _e: shell.page.run_task(_add, shell))
            if compact else
            ft.FilledButton(content=sub_text.add_title(), icon=AppIcon.ADD, on_click=lambda _e: shell.page.run_task(_add, shell)))
     title = (routes.short_label(routes.SUBSCRIPTIONS) if compact and view.content_width < 460
              else routes.label(routes.SUBSCRIPTIONS))
-    actions = [likes_button(shell), add, menu]
+    actions = overview_actions(shell, add)
     sources = store.visible_sources()
     progress = _progress(shell)
     top: list[ft.Control] = []
@@ -482,6 +471,10 @@ def SubscriptionsPage(destination: str, path: str):
         from .hanime import HanimeSubscriptions
 
         return HanimeSubscriptions(route.parts[0] if route.parts else "updates")
+    if route.parts == (bookmarks.SAVED,):
+        from .local import LocalLists
+
+        return LocalLists(bookmarks.SAVED, key=f"device:{shell.state.browse_site.key}")
     if route.parts == ("likes",):
         from ..collection import LikedVideos
 

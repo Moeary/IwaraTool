@@ -69,7 +69,7 @@ def Feed(tab: str, epoch: int):
 @ft.component
 def HanimeSubscriptions(tab: str):
     shell = use_shell()
-    session, local = shell.hanime_account, shell.hanime_bookmarks
+    session, local = shell.hanime_account, shell.bookmarks.current
     subscribe(session.state)
     subscribe(local.state)
 
@@ -87,7 +87,7 @@ def HanimeSubscriptions(tab: str):
 @ft.component
 def AccountLists(tab: str, epoch: int):
     shell = use_shell()
-    local = shell.hanime_bookmarks
+    local = shell.bookmarks.current
     subscribe(local.state)
     saved = tab in SAVED_TABS
     tab = tab if saved else "updates"

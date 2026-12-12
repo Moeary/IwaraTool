@@ -19,8 +19,8 @@ class GuestTests(unittest.IsolatedAsyncioTestCase):
         self.owner = shell()
         self.owner.open = Mock()
         self.owner.page.run_task = lambda fn, *args: asyncio.create_task(fn(*args))
-        self.local = self.owner.hanime_bookmarks
-        self.addCleanup(self.local.close)
+        self.local = self.owner.bookmarks.current
+        self.addCleanup(self.owner.bookmarks.close)
         self.notice = self.enterContext(patch("app.ui.components.bookmarks.notice"))
         self.owner.hanime_account.call = AsyncMock(side_effect=AssertionError("private request"))
 
@@ -118,11 +118,11 @@ class GuestTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("private path", self.local.state.error)
         self.assertTrue(await self.local.prepare(force=True))
         with patch.object(self.local.records, "save", side_effect=OSError("private path")):
-            await change(self.owner, video(), True)
+            await change(self.local, video(), True)
             self.assertEqual(self.notice.call_args.args[1], "warning")
             self.assertNotIn("private path", self.local.state.error)
         self.assertFalse(self.local.state.index.videos or self.local.state.writing)
-        await change(self.owner, video(), True)
+        await change(self.local, video(), True)
         self.assertFalse(self.local.state.error)
 
     async def test_undo_refreshes_the_mounted_saved_grid_on_the_subscriptions_root(self):
@@ -141,7 +141,7 @@ class GuestTests(unittest.IsolatedAsyncioTestCase):
         effect = self.enterContext(patch.object(ft, "use_effect"))
 
         async def render(previous=None):
-            ui.LocalFeed.__wrapped__("Saved", None, "bookmarks")
+            ui.LocalFeed.__wrapped__(self.local, "Saved", None, "bookmarks")
             callback, deps = effect.call_args.args
             if previous != deps:
                 owner.page.run_task = Mock()
@@ -155,7 +155,7 @@ class GuestTests(unittest.IsolatedAsyncioTestCase):
         await self.local.change(first, True)
         await self.local.change(second, True)
         deps = await render()
-        await change(owner, second, False)
+        await change(self.local, second, False)
         deps = await render(deps)
         self.assertEqual(len(self.local.saved.cards), 1)
         await self.notice.call_args.kwargs["on_action"]()

@@ -17,6 +17,7 @@ from ....i18n import tr
 from ....presentation.media import detail_info
 from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH, sidebar_width, video_stage_width
 from ... import layout, routes
+from ...components import bookmarks
 from ...components.author_status import AuthorStatus
 from ...components.cover import Cover
 from ...components.page_frame import PageFrame
@@ -112,7 +113,7 @@ async def _play(shell, model: DetailModel, set_playing) -> None:
 # ── title, actions, author, description, tags ────────────────────────────────
 
 
-def _actions(shell, model: DetailModel, set_playing, download=None) -> ft.Control:
+def _actions(shell, model: DetailModel, set_playing, download=None, save=None) -> ft.Control:
     state = model.state
     video = state.video
     view = shell.state.layout
@@ -132,10 +133,16 @@ def _actions(shell, model: DetailModel, set_playing, download=None) -> ft.Contro
 
         if shell.caps.downloads:
             label, hint = download or (tr("Download", "下载", "ダウンロード"), "")
-            controls.append(ft.OutlinedButton(key="download", content=label, tooltip=hint or None, icon=AppIcon.DOWNLOAD,
-                                              disabled=video is not None and not video.downloadable,
-                                              on_click=lambda _e: shell.page.run_task(queue)))
-    if not model.is_hanime:
+            props = dict(key="download", icon=AppIcon.DOWNLOAD, disabled=video is not None and not video.downloadable,
+                         on_click=lambda _e: shell.page.run_task(queue))
+            # Reserve space for Save, Like and More on small phones. Keep Play labelled.
+            icons = compact and not state.playing and view.body_width() < (
+                360 if not model.is_hanime and shell.state.logged_in else 310)
+            controls.append(ft.IconButton(tooltip=hint or label, **props) if icons else
+                            ft.OutlinedButton(content=label, tooltip=hint or None, **props))
+    if save:
+        controls.append(save)
+    if not model.is_hanime and shell.state.logged_in:
         likes = video.likes if video else 0
         like_icon = StateIcon.LIKE.active if state.liked else StateIcon.LIKE.rest
         props = dict(key="like", icon=like_icon, tooltip=detail_info.like_tooltip(state.liked),
@@ -247,6 +254,14 @@ def DetailBody(model: DetailModel):
     shell = use_shell()
     state = model.state
     subscribe(state)
+    local = shell.bookmarks.current
+    subscribe(local.state)
+
+    def prepare():
+        if model.kind == "video":
+            shell.page.run_task(local.prepare)
+
+    ft.use_effect(prepare, [local, model.kind])
     playing = state.playing
 
     def set_playing(value: bool) -> None:
@@ -318,7 +333,11 @@ def DetailBody(model: DetailModel):
                             overflow=ft.TextOverflow.ELLIPSIS))
     if model.embedded():
         main.append(ft.Text(detail_info.embedded_text(), style=text_style(TYPE.body, color=palette.warning.fg)))
-    main.append(_actions(shell, model, set_playing, download))
+    save = None
+    if (model.kind == "video" and state.video and not model.is_hanime and not shell.state.hanime
+            and model.site == shell.state.site):
+        save, _ = bookmarks.detail_buttons(shell, state.video, "", icon_only=view.width_class == layout.WIDTH_COMPACT)
+    main.append(_actions(shell, model, set_playing, download, save))
     for block in (_author(shell, model), _tags(shell, model)):
         if block is not None:
             main.append(block)

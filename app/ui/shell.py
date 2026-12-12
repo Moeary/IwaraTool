@@ -34,7 +34,7 @@ from .services.images import ImageService
 from .services.system_notices import SystemNotices
 from .shortcuts import ShortcutMap
 from .stores.app_state import AppState
-from .stores.bookmarks import BookmarkStore
+from .stores.bookmarks import BookmarkStores
 from .stores.collection import CollectionStore, HanimeFeeds
 from .stores.detail import DetailStore
 from .stores.hanime import HanimeSession
@@ -96,7 +96,7 @@ class Shell(BrowsingActions, WindowActions):
         self.likes = CollectionStore(self, download_manager)
         self.hanime_feeds = HanimeFeeds(self, download_manager)
         local_path = app_config.history_db_path if self.caps.native and not page.web else None
-        self.hanime_bookmarks = BookmarkStore(self, download_manager, hanime1.SOURCE, local_path)
+        self.bookmarks = BookmarkStores(self, download_manager, local_path)
         self.hanime_account = HanimeSession(self)
         self.home = HomeStore(self, download_manager)
         self.hanime_home = HanimeHomeStore(self, download_manager)
@@ -269,7 +269,7 @@ class Shell(BrowsingActions, WindowActions):
         if self.state.hanime:
             await self.hanime_home.refresh_statuses()
             await self.hanime_feeds.refresh_statuses()
-            await self.hanime_bookmarks.refresh_statuses()
+        await self.bookmarks.current.refresh_statuses()
         shown = everywhere or self.state.destination == routes.SUBSCRIPTIONS
         if shown and self.subscriptions.state.loaded:
             await self.subscriptions.load()
@@ -313,7 +313,7 @@ class Shell(BrowsingActions, WindowActions):
         self.hanime_home.close()
         self.likes.clear()
         self.hanime_account.close()
-        self.hanime_bookmarks.close()
+        self.bookmarks.close()
         self.details.close()
         self.repair.close()
         self.notices.close()
@@ -387,9 +387,9 @@ class Shell(BrowsingActions, WindowActions):
         if self.state.hanime:
             self.page.run_task(self.hanime_home.refresh_statuses)
             self.page.run_task(self.hanime_feeds.refresh_statuses)
-            self.page.run_task(self.hanime_bookmarks.refresh_statuses)
         else:
             self.page.run_task(self.likes.refresh_statuses)
+        self.page.run_task(self.bookmarks.current.refresh_statuses)
         self.library.request_reload()
 
     def _on_task_finished(self, _task_id: str = "", status: str = "", *_args) -> None:

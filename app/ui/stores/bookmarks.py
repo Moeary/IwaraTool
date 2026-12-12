@@ -21,6 +21,27 @@ class BookmarkState:
     error: str = ""
 
 
+class BookmarkStores:
+    """Each browsing site keeps its own selection, filters and pending work."""
+
+    def __init__(self, shell, manager, path: str | None):
+        self.shell = shell
+        self.manager = manager
+        self.path = path
+        self._sites: dict[str, BookmarkStore] = {}
+
+    @property
+    def current(self) -> BookmarkStore:
+        key = self.shell.state.browse_site.key
+        if key not in self._sites:
+            self._sites[key] = BookmarkStore(self.shell, self.manager, key, self.path)
+        return self._sites[key]
+
+    def close(self) -> None:
+        for local in self._sites.values():
+            local.close()
+
+
 class BookmarkStore:
     def __init__(self, shell, manager, site: str, path: str | None):
         self.shell = shell
@@ -92,12 +113,19 @@ class BookmarkStore:
             finally:
                 self.state.writing = False
 
+    @property
+    def saved_key(self) -> tuple[str, str, str]:
+        site = self.records.site
+        return (site.key, "bookmarks", site.fixed_rating or self.shell.state.rating)
+
     async def visit_saved(self) -> None:
         if self.active:
-            async def load(page):
-                return await asyncio.to_thread(self.records.saved, page)
+            key = self.saved_key
 
-            await self.saved.visit((self.records.site.key, "bookmarks"), load)
+            async def load(page):
+                return await asyncio.to_thread(self.records.saved, page, rating=key[2])
+
+            await self.saved.visit(key, load)
 
     async def visit_creator(self, name: str, loader) -> None:
         if self.active and name and name == self.state.selected:

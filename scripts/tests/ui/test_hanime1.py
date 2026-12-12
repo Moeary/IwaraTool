@@ -404,6 +404,12 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         from app.ui.components.video_actions import VideoMenu
         from app.ui.stores.detail import DetailStore
 
+        from app.ui.stores.app_state import AppState
+        from app.ui.stores.bookmarks import BookmarkStores
+
+        self.shell.state = AppState(provider="iwara", site="tv")
+        self.shell.bookmarks = BookmarkStores(self.shell, self.manager, None)
+        self.addCleanup(self.shell.bookmarks.close)
         self.shell.caps = SimpleNamespace(downloads=True, open_downloads=True, external_player=False, save_to_device=False)
         self.shell.downloads = SimpleNamespace(manager=self.manager)
         self.shell.search = self.store
@@ -413,6 +419,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(site, "current_site", return_value="tv"), patch("app.ui.stores.detail.load_detail"):
             choices = {a.id: a.value for a in await menu.actions(library.record_card(item))}
             self.assertEqual(choices[actions.COPY_LINK], "https://www.iwara.ai/video/42")
+            self.assertNotIn(actions.BOOKMARK, choices)
             model = DetailStore(self.shell, self.manager).model("video", "42")
             await model.start(library.record_video(item))
             self.assertEqual((model.site, model.page_url), ("ai", choices[actions.COPY_LINK]))

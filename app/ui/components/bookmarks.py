@@ -5,6 +5,7 @@ import flet as ft
 
 from ...core.search.models import SearchVideo
 from ...i18n import tr
+from ...presentation.media import video_actions as va
 from .. import routes
 from ..icons import StateIcon
 from ..services.notify import notice
@@ -29,8 +30,8 @@ def save_label(local, saved: bool) -> str:
             tr("Save for this session", "本次会话中收藏", "このセッションに保存"))
 
 
-async def change(shell, item: SearchVideo | str, wanted: bool, *, undo: bool = False) -> None:
-    local, page = shell.hanime_bookmarks, shell.page
+async def change(local, item: SearchVideo | str, wanted: bool, *, undo: bool = False) -> None:
+    shell, page = local.shell, local.shell.page
     if not await local.change(item, wanted):
         if local.active and local.state.error:
             notice(page, "warning", local.state.error)
@@ -43,7 +44,7 @@ async def change(shell, item: SearchVideo | str, wanted: bool, *, undo: bool = F
     title = list_title(local, tab)
     if not wanted:
         async def restore():
-            await change(shell, item, True, undo=True)
+            await change(local, item, True, undo=True)
 
         notice(page, "success", tr(f"Removed from {title}", f"已从「{title}」移除", f"「{title}」から削除しました"),
                action=tr("Undo", "撤销", "元に戻す"), duration_ms=5500,
@@ -66,21 +67,46 @@ async def change(shell, item: SearchVideo | str, wanted: bool, *, undo: bool = F
     notice(page, "success", message, action=tr("View", "查看", "表示"), on_action=show, duration_ms=4500)
 
 
+async def menu_action(local, video: SearchVideo, history_id: str) -> va.VideoAction | None:
+    if history_id != video.video_id or not local.records.accepts(video) or not await local.prepare():
+        return None
+    saved = history_id in local.state.index.videos
+    return va.VideoAction(va.UNBOOKMARK if saved else va.BOOKMARK, save_label(local, saved),
+                          va.GROUP_DOWNLOAD, f"{local.records.site.key}:{history_id}")
+
+
+async def run_menu_action(local, video: SearchVideo, history_id: str, action: va.VideoAction) -> None:
+    # The same Iwara id may have been opened on a different host since the menu was built.
+    if (history_id == video.video_id and action.value == f"{local.records.site.key}:{history_id}"
+            and local.records.accepts(video)):
+        await change(local, video, action.id == va.BOOKMARK)
+
+
+def playlist_option(local, video: SearchVideo) -> ft.PopupMenuItem | None:
+    state = local.state
+    if not local.active or not local.records.accepts(video) or state.index is None or state.error:
+        return None
+    saved = video.video_id in state.index.videos
+    return ft.PopupMenuItem(
+        content=list_title(local, SAVED), checked=saved, disabled=state.writing,
+        on_click=lambda _e: local.shell.page.run_task(change, local, video, not saved))
+
+
 def detail_buttons(shell, video: SearchVideo, author: str, icon_only: bool):
-    local = shell.hanime_bookmarks
-    if not local.active:
+    local = shell.bookmarks.current
+    if not local.active or not local.records.accepts(video):
         return None, None
     state = local.state
     index = state.index
     if state.error:
-        return ft.TextButton(content=tr("Retry", "重试", "再試行"), tooltip=state.error,
+        return ft.TextButton(key="local-retry", content=tr("Retry", "重试", "再試行"), tooltip=state.error,
                              on_click=lambda _e: shell.page.run_task(local.prepare, True)), None
     if index is None:
         return None, None
     saved = video.video_id in index.videos
     label = tr("Saved", "已收藏", "保存済み") if saved else list_title(local, SAVED)
-    props = dict(icon=StateIcon.SAVED.pick(saved), disabled=state.writing, tooltip=save_label(local, saved),
-                 on_click=lambda _e: shell.page.run_task(change, shell, video, not saved))
+    props = dict(key="local-save", icon=StateIcon.SAVED.pick(saved), disabled=state.writing, tooltip=save_label(local, saved),
+                 on_click=lambda _e: shell.page.run_task(change, local, video, not saved))
     save = ft.IconButton(**props) if icon_only else ft.OutlinedButton(content=label, **props)
     if not author:
         return save, None
@@ -90,5 +116,5 @@ def detail_buttons(shell, video: SearchVideo, author: str, icon_only: bool):
         icon=StateIcon.SUBSCRIBE.pick(following), disabled=state.writing,
         tooltip=tr("Unfollow", "取消关注", "フォロー解除") if following else tr(
             "Follow by creator name", "按作者名查看公开作品", "作者名で公開作品を表示"),
-        on_click=lambda _e: shell.page.run_task(change, shell, author, not following))
+        on_click=lambda _e: shell.page.run_task(change, local, author, not following))
     return save, follow
