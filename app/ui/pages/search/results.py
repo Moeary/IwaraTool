@@ -67,7 +67,7 @@ def Results(on_scroll=None):
     if not store.cards and state.loading:
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
     if not state.searched:
-        if state.source == hanime1.SOURCE:
+        if state.source == hanime1.SOURCE or state.scope != "videos":
             return _empty(AppIcon.SEARCH, options.scope_hint(state.scope, state.source))
         return _empty(AppIcon.SEARCH, tr("Search Iwara or Oreno3D, or leave the box empty to browse the latest videos.",
                                          "搜索 Iwara 或 Oreno3D；留空直接搜索可浏览最新视频。",

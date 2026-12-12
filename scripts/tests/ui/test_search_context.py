@@ -185,6 +185,68 @@ class SearchContextTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(store.cards or store.state.searched)
             self.assertEqual(store.state.keyword, "AI draft")
 
+    def test_each_host_remembers_separate_keyword_tag_and_image_controls(self):
+        from app.core.search.post_filter import PostFilter
+
+        store = self.store
+        store.set_keyword("Ocean")
+        store.set_sort("relevance")
+        store.set_post_filter(PostFilter(min_duration_minutes=5))
+        store.set_scope("images")
+        self.assertEqual(store.state.keyword, "Ocean")
+        self.assertFalse(store.state.post_filter.is_active())
+        store.set_keyword("Sky")
+        store.set_scope("tags")
+        self.assertEqual(store.state.keyword, "")
+        store.set_keyword("tree, forest")
+        store.set_sort("popularity")
+        store.set_scope("videos")
+        self.assertEqual((store.state.keyword, store.state.sort), ("Ocean", "relevance"))
+        self.assertEqual(store.state.post_filter.min_duration_minutes, 5)
+        self.site.return_value = "ai"
+        store.switch_site(providers.BROWSE_SITES["ai"])
+        store.set_scope("tags")
+        self.assertEqual(store.state.keyword, "")
+        store.set_keyword("Cloud")
+        self.site.return_value = "tv"
+        store.switch_site(providers.BROWSE_SITES["tv"])
+        store.set_scope("tags")
+        self.assertEqual((store.state.keyword, store.state.sort), ("tree, forest", "popularity"))
+        store.set_scope("images")
+        self.assertEqual(store.state.keyword, "Sky")
+        store.set_scope("playlists")
+        store.set_keyword("https://www.iwara.tv/playlist/play-1")
+        store.set_scope("authors")
+        self.assertEqual(store.state.keyword, "")
+        store.apply_history({"source": "iwara", "scope": "tags", "keyword": "sea"})
+        store.set_scope("playlists")
+        self.assertEqual(store.state.keyword, "https://www.iwara.tv/playlist/play-1")
+
+    async def test_switching_scope_drops_an_old_result_in_flight_and_uses_no_extra_request(self):
+        store = self.store
+        entered, release = Event(), Event()
+
+        def search(*args, **kwargs):
+            entered.set()
+            release.wait(2)
+            return SearchPageResult("videos", videos=[SearchVideo("v1", "Previous")])
+
+        store.set_keyword("Ocean")
+        with patch("app.ui.stores.search.run_search", side_effect=search) as run:
+            pending = asyncio.create_task(store.search(record=False))
+            try:
+                self.assertTrue(await asyncio.to_thread(entered.wait, 1))
+                store.set_scope("tags")
+            finally:
+                release.set()
+                await pending
+            self.assertFalse(store.cards or store.state.loading or store.state.searched)
+            self.assertEqual(store.state.scope, "tags")
+            self.assertFalse(store.state.has_next or store.state.selected)
+            store.set_scope("videos")
+            self.assertEqual(store.state.keyword, "Ocean")
+            run.assert_called_once()
+
     async def test_pending_link_history_cannot_submit_a_new_draft_after_switch(self):
         store = self.store
         self.shell.open_link = Mock()

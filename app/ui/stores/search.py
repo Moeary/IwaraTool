@@ -30,7 +30,7 @@ from ...presentation.search import options, tag_completion
 from ...presentation.search.download_status import SearchDownloadStatus
 from ...presentation.search.request import PROBLEM_WARNING, ResultSet, page_size, request_problem
 from .oreno_links import OrenoLinks
-from .search_context import SearchContext, SearchSnapshot, SearchState
+from .search_context import ScopeDraft, SearchContext, SearchSnapshot, SearchState
 from .search_history import SearchHistory
 from .search_presets import SearchPresets
 from .video_list import VideoListActions
@@ -69,6 +69,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._bump_generation: int | None = None
         self._suggest_serial = 0
         self._snapshots: dict[str, SearchSnapshot] = {}
+        self._drafts: dict[tuple[str, str], ScopeDraft] = {}
 
     # ── query controls ───────────────────────────────────────────────────────
 
@@ -139,12 +140,6 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         """Commit all picks together. A category, a chart or a tag is itself a search."""
         self.apply_history({"source": hanime1.SOURCE, "keyword": keyword, "genre": genre,
                             "sort": sort, **filters.history()})
-
-    def set_scope(self, scope: str) -> None:
-        self.state.scope = scope if scope in options.supported_scopes(self.state.source) else "videos"
-        self._fix_sort()
-        self._schedule_suggestions()
-        self.auto_search()
 
     def set_sort(self, sort: str) -> None:
         self.state.sort = sort

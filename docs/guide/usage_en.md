@@ -94,7 +94,7 @@ In the development build, paste a link to an Iwara video, image post, profile or
 
 The window keeps your draft, filters, results page and scroll position separately for iwara.tv, iwara.ai and Hanime1. Each site has its own saved searches and history. Older Iwara text searches without a site appear under iwara.tv.
 
-- **Keywords and tags**: Iwara's keyword and tag searches keep their own input and sort. Keywords sort by newest, relevance, views or likes; quote an exact phrase; leave it empty to browse. In the Tags scope, suggestions in Chinese, English and Japanese appear under the field; separate several tags with commas to find videos that have all of them.
+- **Keywords and tags** keep separate drafts. Iwara remembers the text, order and local filters for each scope in this window. Sort video results by newest, relevance, views or likes. Put an exact phrase in double quotes or leave the field empty to browse. The Tags scope offers Chinese, English and Japanese suggestions. Separate tags with commas to find videos matching all of them.
 - **Download marks** come from the NAS’s records, files and tasks while connected to [IwaraTool on a NAS](./web_en.md). After disconnecting, they follow local history again. “Downloaded” means the file is present, “Moved” means its path is gone and “On NAS” means a remote aria2 saved it. Oreno3D results are checked once their Iwara ID is known.
 - **Authors**: author results open the author page in the app.
 

@@ -41,6 +41,13 @@ class SearchState:
     options_open: bool = True  # scope / sort / filter row under the query bar
 
 
+@dataclass(frozen=True, slots=True)
+class ScopeDraft:
+    keyword: str
+    sort: str
+    post_filter: PostFilter = PostFilter()
+
+
 @dataclass
 class SearchSnapshot:
     source: str
@@ -104,6 +111,31 @@ class SearchContext:
                             state.genre, state.hanime, state.post_filter)
         return savable_entry(self.site_key, entry)
 
+    def _change_scope(self, scope: str) -> None:
+        """Keep inputs independent without retaining one grid of cards for every scope."""
+        state = self.state
+        if scope not in options.supported_scopes(state.source):
+            scope = "videos"
+        if state.scope == scope:
+            return
+        self._drafts[self.site_key, state.scope] = ScopeDraft(state.keyword, state.sort, state.post_filter)
+        draft = self._drafts.pop((self.site_key, scope), None)
+        if draft is None:
+            # A plain keyword is a useful first suggestion across media types. A list of
+            # tags or a pasted link should never be submitted as text to another endpoint.
+            reuse = "tags" not in (state.scope, scope) and "://" not in state.keyword
+            draft = ScopeDraft(state.keyword if reuse else "", state.sort if reuse else "date")
+        state.scope = scope
+        state.keyword, state.sort, state.post_filter = draft.keyword, draft.sort, draft.post_filter
+        self._restart()
+        self._restore_results(None)
+
+    def set_scope(self, scope: str) -> None:
+        self._change_scope(scope)
+        self._fix_sort()
+        self._schedule_suggestions()
+        self.auto_search()
+
     def apply_history(self, entry: dict[str, str]) -> None:
         source = entry.get("source", self.state.source)
         if not self.source_allowed(source):
@@ -114,7 +146,7 @@ class SearchContext:
         self._source_pinned = True
         self._auto_routed = False
         self.state.source = source
-        self.state.scope = entry.get("scope", "videos") if source != hanime1.SOURCE else "videos"
+        self._change_scope(entry.get("scope", "videos"))
         self.state.genre = entry["genre"] if source == hanime1.SOURCE and entry.get("genre") in hanime1.GENRES else ""
         self.state.hanime = Refinements.from_history(entry) if source == hanime1.SOURCE else Refinements()
         self.state.post_filter = local_filters(entry) if source != hanime1.SOURCE else PostFilter()
@@ -168,8 +200,18 @@ class SearchContext:
         state.options_open = saved.options_open if saved else True
         self._source_pinned = saved.pinned if saved else False
         self._auto_routed = saved.auto_routed if saved else False
+        self._restore_results(saved if saved and saved.source == source else None)
+        changed = getattr(self.shell, "browsing_changed", None)
+        if changed is not None:
+            changed(providers.search_provider(source))
+        if self.cards:
+            self.shell.page.run_task(self.refresh_statuses)
+        return state.searched
+
+    def _restore_results(self, saved: SearchSnapshot | None) -> None:
+        state = self.state
         self._scroll_id = saved.scroll_id if saved else self._generation
-        self._request = saved.request if saved and saved.source == source else None
+        self._request = saved.request if saved else None
         self.results = saved.results if saved and self._request else ResultSet()
         self._page_starts = saved.starts if saved and self._request else []
         self.statuses.clear()
@@ -183,12 +225,6 @@ class SearchContext:
         state.has_next = state.searched and self.results.next_page is not None
         state.status = self.found_text() if state.searched else ""
         state.revision += 1
-        changed = getattr(self.shell, "browsing_changed", None)
-        if changed is not None:
-            changed(providers.search_provider(source))
-        if self.cards:
-            self.shell.page.run_task(self.refresh_statuses)
-        return state.searched
 
     def disable_hanime(self) -> None:
         if self.state.source == hanime1.SOURCE:
@@ -204,8 +240,8 @@ class SearchContext:
         if self._switch_context(source):
             return
         self.state.source = source
-        if self.state.scope not in options.supported_scopes(source):
-            self.state.scope = "videos"
+        self._change_scope(self.state.scope)
         self._fix_sort()
+        self._schedule_suggestions()
         if auto:
             self.auto_search()
