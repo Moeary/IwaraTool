@@ -6,9 +6,11 @@ import threading
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from . import providers
+from . import providers, site as sites
 from .db.migrate import ensure_current
+from .rating import api_rating
 from .search.models import SearchVideo
 from .search.personal import CollectionPage
 from .sqlite_utils import connect
@@ -29,8 +31,6 @@ class Bookmarks:
 
     def __init__(self, site: str, db_path: str | None):
         self.site = providers.BROWSE_SITES[site]
-        if not self.site.media_keys:
-            raise ValueError("This site has no portable media keys")
         self._path = db_path
         self._memory: sqlite3.Connection | None = None
         self._lock = threading.Lock()
@@ -52,6 +52,8 @@ class Bookmarks:
                         yield conn
 
     def close(self):
+        if self._path is not None:
+            return  # Native connections close in their worker. Don't wait for a disk write on the UI thread.
         with self._lock:
             if self._memory is not None:
                 self._memory.close()
@@ -76,13 +78,38 @@ class Bookmarks:
 
     def _cover(self, url: str) -> str:
         # Strip tracking and expiring query strings. A restored backup is untrusted too.
-        check = self.site.media_keys.cover_url
+        if self.site.provider == providers.IWARA:
+            try:
+                parsed = urlsplit(url or "")
+            except ValueError:
+                return ""
+            if (parsed.scheme != "https" or parsed.netloc.lower() not in {"i.iwara.tv", "files.iwara.tv", "filesq.iwara.tv"}
+                    or not parsed.path.startswith("/image/") or ".." in parsed.path):
+                return ""
+            if not parsed.path.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".avif")):
+                return ""
+            return "https://i.iwara.tv" + parsed.path
+        check = self.site.media_keys.cover_url if self.site.media_keys else None
         cover = check(url).partition("?")[0].partition("#")[0] if check else ""
         return "" if cover.lower().endswith((".mp4", ".m3u8")) else cover
 
+    def _valid_key(self, key: str) -> bool:
+        if self.site.provider == providers.IWARA:
+            return sites.is_post_id(key)
+        return bool(self.site.media_keys and self.site.media_keys.native_id(key))
+
+    def accepts(self, video: SearchVideo) -> bool:
+        if not self._valid_key(video.video_id):
+            return False
+        if self.site.provider == providers.IWARA:
+            return (video.source_kind == providers.IWARA
+                    and sites.site_of_item(video, self.site.key) == self.site.key
+                    and not any(item.media_keys.is_site_url(video.source_url) for item in providers.MEDIA_SITES))
+        return True
+
     def save(self, video: SearchVideo, wanted: bool) -> None:
         key = video.video_id
-        if not self.site.media_keys.native_id(key):
+        if not self.accepts(video):
             raise ValueError("The video belongs to a different site")
         with self._db() as conn:
             if not wanted:
@@ -91,27 +118,36 @@ class Bookmarks:
             # No raw metadata, HTML, playable files, account state or relative timestamps.
             conn.execute("""
                 INSERT OR IGNORE INTO video_bookmarks
-                (site, video_id, title, creator, cover, published_at, duration, views, likes, approval_percent, downloadable)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (site, video_id, title, creator, cover, published_at, duration, views, likes, approval_percent,
+                 downloadable, username, rating)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (self.site.key, key, video.title, video.author_name or video.author_username,
                   self._cover(video.thumbnail_url), video.published_at, video.duration, video.views,
-                  video.like_count, video.approval_percent, video.downloadable))
+                  video.like_count, video.approval_percent, video.downloadable, video.author_username,
+                  self.site.fixed_rating or api_rating(video.rating)))
 
-    def saved(self, page: int, size: int = 60) -> CollectionPage:
+    def saved(self, page: int, size: int = 60, *, rating: str = "") -> CollectionPage:
+        # Fixed-rating sites have no per-video rating in version 4 profiles.
+        selected = "" if self.site.fixed_rating else api_rating(rating)
         with self._db() as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute("""
-                SELECT * FROM video_bookmarks WHERE site=? ORDER BY sequence DESC LIMIT ? OFFSET ?
-            """, (self.site.key, size + 1, page * size)).fetchall()
+                SELECT * FROM video_bookmarks WHERE site=? AND (?='' OR rating=?)
+                ORDER BY sequence DESC LIMIT ? OFFSET ?
+            """, (self.site.key, selected, selected, size + 1, page * size)).fetchall()
         videos = []
         for row in rows[:size]:
             key = row["video_id"]
-            if not self.site.media_keys.native_id(key):
+            if not self._valid_key(key):
                 continue
+            url = (self.site.media_keys.watch_url(key) if self.site.media_keys else
+                   sites.video_url(key, self.site.key))
+            rating = self.site.fixed_rating or row["rating"]
+            username = row["username"] or (row["creator"] if self.site.fixed_rating else "")
             videos.append(SearchVideo(
                 video_id=key, source_kind=self.site.provider, download_video_id=key,
-                source_url=self.site.media_keys.watch_url(key), title=row["title"],
-                author_name=row["creator"], author_username=row["creator"], rating=self.site.fixed_rating,
+                source_url=url, title=row["title"],
+                author_name=row["creator"], author_username=username, rating=rating,
                 thumbnail_url=self._cover(row["cover"]), published_at=row["published_at"], duration=row["duration"],
                 views=row["views"], likes=row["likes"] or 0, likes_known=row["likes"] is not None,
                 approval_percent=row["approval_percent"], downloadable=bool(row["downloadable"]),

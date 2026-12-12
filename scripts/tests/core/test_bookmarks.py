@@ -62,6 +62,45 @@ class BookmarkTests(unittest.TestCase):
         self.local.save(video(1), True)
         self.assertEqual(self.local.saved(0).videos[0].video_id, "hanime1-1")
 
+    def test_iwara_records_keep_the_exact_host_and_handle_after_restart(self):
+        for key, name in (("tv", "one"), ("ai", "two")):
+            local = Bookmarks(key, self.path)
+            clip = SearchVideo("42", name, author_name="Same", author_username=name, rating="general",
+                               source_url=f"https://www.iwara.{key}/video/42?tracking=ignored",
+                               thumbnail_url="https://files.iwara.tv/image/original/ID/a.jpg?token=ignored")
+            local.save(clip, True)
+        for key, name in (("tv", "one"), ("ai", "two")):
+            [saved] = Bookmarks(key, self.path).saved(0).videos
+            self.assertEqual(saved.source_url, f"https://www.iwara.{key}/video/42")
+            self.assertEqual((saved.title, saved.author_username, saved.author_name), (name, name, "Same"))
+            self.assertEqual(saved.thumbnail_url, "https://i.iwara.tv/image/original/ID/a.jpg")
+            self.assertEqual((saved.source_kind, saved.download_video_id, saved.rating), ("iwara", "42", "general"))
+        self.assertEqual(self.local.index(), BookmarkIndex())
+
+    def test_filter_content_before_paging_and_only_show_unknown_ratings_in_all(self):
+        local = Bookmarks("tv", self.path)
+        for n, rating in enumerate(("general", "general", "ecchi", "ecchi", "")):
+            local.save(SearchVideo(str(n), "Post", rating=rating), True)
+        first = local.saved(0, 1, rating="general")
+        self.assertEqual([v.video_id for v in first.videos], ["1"])
+        second = local.saved(first.next_page, 1, rating="general")
+        self.assertEqual([v.video_id for v in second.videos], ["0"])
+        self.assertIsNone(second.next_page)
+        self.assertEqual([v.video_id for v in local.saved(0, rating="ecchi").videos], ["3", "2"])
+        self.assertEqual(len(local.saved(0, rating="all").videos), 5)
+
+    def test_iwara_lists_reject_unresolved_cards_and_mismatched_sites(self):
+        local = Bookmarks("ai", self.path)
+        for row in (video(), SearchVideo("42", "Wrong host", source_url="https://iwara.tv/video/42"),
+                    SearchVideo("42", "External", source_kind="oreno3d"),
+                    SearchVideo("42", "Other host", source_url="https://hanime1.me/watch?v=42"),
+                    SearchVideo("a/b", "Bad ID")):
+            self.assertFalse(local.accepts(row))
+            with self.assertRaises(ValueError):
+                local.save(row, True)
+        local.save(SearchVideo("001", "Cover", thumbnail_url="https://i.iwara.tv@invalid.test/image/1.png"), True)
+        self.assertFalse(local.saved(0).videos[0].thumbnail_url)
+
     def test_web_books_are_private_to_the_session_even_across_worker_threads(self):
         with closing(Bookmarks(hanime1.SOURCE, None)) as one, closing(Bookmarks(hanime1.SOURCE, None)) as two:
             with ThreadPoolExecutor(2) as pool:

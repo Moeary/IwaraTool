@@ -52,6 +52,18 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT video_id FROM downloaded").fetchone(), ("hanime1-27",))
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM sources").fetchone(), (0,))
 
+    def test_v4_bookmarks_survive_the_addition_of_iwara_author_handles_and_ratings(self):
+        with self.connect() as conn:
+            migrate(conn, STEPS[:4])
+            conn.execute("""INSERT INTO video_bookmarks VALUES
+                (7, 'hanime1', 'hanime1-7', 'Old title', 'Studio', '', '', 10, 20, NULL, 98, 1)""")
+            conn.execute("INSERT INTO creator_bookmarks(site, creator) VALUES ('hanime1', 'Studio')")
+            migrate(conn)
+            self.assert_current(conn)
+            saved = conn.execute("SELECT sequence, video_id, creator, username, rating FROM video_bookmarks").fetchone()
+            self.assertEqual(saved, (7, "hanime1-7", "Studio", "", ""))
+            self.assertEqual(conn.execute("SELECT creator FROM creator_bookmarks").fetchone(), ("Studio",))
+
     def test_v2_media_sites_are_backfilled_without_changing_ids_paths_dates_or_tags(self):
         with self.connect() as conn:
             migrate(conn, STEPS[:2])

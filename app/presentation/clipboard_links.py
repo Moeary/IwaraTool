@@ -54,7 +54,7 @@ def browse_link(text: str) -> BrowseLink | None:
     kind, key = KINDS[parts[0].lower()], unquote(parts[1])
     if not key or key in (".", "..") or not key.isprintable() or any(c in key for c in "/\\?#%"):
         return None
-    if kind != "profile" and (not key.isascii() or not key.isalnum() or providers.media_site(key)):
+    if kind != "profile" and not sites.is_post_id(key):
         return None
     return BrowseLink(kind, key, sites.web_url(kind, key, site), site)
 
