@@ -171,3 +171,29 @@ class CollectionStore(VideoListActions):
             self._rebuild()
             self.state.selected &= frozenset(self.items)
             self.state.selecting = bool(self.state.selected)
+
+
+class HanimeFeeds:
+    """A saved video, a playlist and a subscription feed keep independent views."""
+
+    def __init__(self, shell, manager):
+        self._stores = {tab: CollectionStore(shell, manager) for tab in ("updates", "saves", "playlists")}
+
+    def __getitem__(self, tab: str) -> CollectionStore:
+        return self._stores[tab]
+
+    def clear(self) -> None:
+        for store in self._stores.values():
+            store.clear()
+
+    async def refresh_statuses(self) -> None:
+        for store in self._stores.values():
+            if store.cards:
+                await store.refresh_statuses()
+
+    def follow_changed(self, author: str, following: bool) -> None:
+        updates = self["updates"]
+        if not following and updates.key[2:] == (author,):
+            updates.clear()
+        else:
+            updates.stale = True

@@ -33,7 +33,6 @@ SECONDARY = (RULES, REPAIR, TOOLS, SETTINGS)
 DESKTOP_ONLY = frozenset({REPAIR, TOOLS})
 DESTINATIONS = PRIMARY + (CATEGORIES,) + SECONDARY
 BROWSING = (HOME, SUBSCRIPTIONS, CATEGORIES, SEARCH)
-ALL_PRIMARY = PRIMARY + (CATEGORIES,)
 # One "Tools" entry on the desktop: rules first, repair second, then the upload tools (maintainer, 2026-11-26).
 TOOL_GROUP = (RULES, REPAIR, TOOLS)
 FOOT = (TOOLS, SETTINGS)  # the rail's foot on the desktop
@@ -94,13 +93,9 @@ def label(destination: str) -> str:
     }.get(destination, destination)
 
 
-def primary(hanime: bool) -> tuple[str, ...]:
-    return (HOME, CATEGORIES, SEARCH, DOWNLOADS, LIBRARY) if hanime else PRIMARY
-
-
-def entries(*, desktop: bool, hanime: bool = False) -> tuple[str, ...]:
+def entries(*, desktop: bool) -> tuple[str, ...]:
     """Navigation entries in order: the primary five, then the foot (or rules and settings on phones)."""
-    return shown(primary(hanime) + (FOOT if desktop else (RULES, SETTINGS)))
+    return shown(PRIMARY + (FOOT if desktop else (RULES, SETTINGS)))
 
 
 def entry_for(destination: str, *, desktop: bool) -> str:
@@ -150,6 +145,9 @@ def parse(path: str, *, fallback: str = HOME) -> Route:
     """``/library/123`` → ``Route("library", ("123",))``; unknown roots fall back."""
 
     parts = tuple(part for part in str(path or "").split("?", 1)[0].split("/") if part)
+    if parts[:2] == (HOME, "mine"):
+        tab = parts[2] if len(parts) > 2 else "saves"
+        return Route(SUBSCRIPTIONS, (tab,) if tab in ("saves", "playlists") else ())
     if not parts or parts[0] not in (*DESTINATIONS, DETAIL, AUTHOR):
         return Route(fallback)
     return Route(parts[0], parts[1:])

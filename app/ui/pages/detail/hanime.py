@@ -64,7 +64,7 @@ def HanimeActions(video_id: str, author: str, find, primary: list[ft.Control], l
     epoch = session.state.epoch
     status, _ = ft.use_state(lambda: _Status())
     palette = palette_for(page)
-    collection = shell.hanime_collection
+    feeds = shell.hanime_feeds
 
     async def perform(function, *args, message: str = ""):
         if status.busy or epoch != session.state.epoch:
@@ -77,16 +77,12 @@ def HanimeActions(video_id: str, author: str, find, primary: list[ft.Control], l
             if message:
                 # Playlist public URLs and save checkbox IDs differ. Only Watch Later
                 # can be edited in the grid without fetching its contents again.
-                tab = collection.key[1] if len(collection.key) > 1 else ""
-                if tab == "saves" and function == Account.save and args[0] == SAVE:
-                    collection.changed(video_id, removed=not args[1])
-                elif tab == "updates" and function == Account.follow:
-                    if not args[1] and collection.key[2:] == (author,):
-                        collection.clear()  # return to all creators after unfollowing the selected one
-                    else:
-                        collection.stale = True
-                elif tab == "playlists" and function in (Account.save, Account.create_playlist):
-                    collection.stale = True
+                if function == Account.save and args[0] == SAVE:
+                    feeds["saves"].changed(video_id, removed=not args[1])
+                elif function == Account.follow:
+                    feeds.follow_changed(author, args[1])
+                elif function in (Account.save, Account.create_playlist):
+                    feeds["playlists"].stale = True
                 link = {}
                 if function == Account.follow and args[1]:
                     link = feed_link(shell, epoch, "updates")
@@ -101,7 +97,8 @@ def HanimeActions(video_id: str, author: str, find, primary: list[ft.Control], l
                 status.error = str(exc) if isinstance(exc, HanimeError) else tr(
                     "Check the connection and refresh.", "请检查网络后刷新。", "接続を確認して更新してください。")
                 if message:
-                    collection.stale = True
+                    for tab in ("updates", "saves", "playlists"):
+                        feeds[tab].stale = True
         finally:
             status.busy = False
 

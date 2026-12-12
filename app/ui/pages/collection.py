@@ -35,17 +35,17 @@ def centered(icon, text: str, action=None) -> ft.Control:
         ]))
 
 
-def page_actions(shell, store):
+def page_actions(shell, store, *, split: bool = False):
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     return [
-        *([] if compact else [PerRowMenu(shell.state.layout.body_width(layout.MAX_WIDTH_GRID))]),
+        *([] if compact or split else [PerRowMenu(shell.state.layout.body_width(layout.MAX_WIDTH_GRID))]),
         ft.IconButton(icon=AppIcon.REFRESH, tooltip=tr("Refresh", "刷新", "更新"), disabled=store.state.loading,
                       on_click=lambda _e: shell.page.run_task(store.load)),
     ]
 
 
 @ft.component
-def CollectionVideos(store, scope: str, empty: str, caption: str = ""):
+def CollectionVideos(store, scope: str, empty: str, caption: str = "", width: float | None = None):
     shell = use_shell()
     state = store.state
     subscribe(state)
@@ -79,6 +79,7 @@ def CollectionVideos(store, scope: str, empty: str, caption: str = ""):
                                     tr("Filter loaded titles or creators", "筛选已加载的标题或作者", "読み込んだタイトル・作者を絞り込む")),
                          suffix=clear_suffix(lambda _e: store.filter("")) if state.query else None,
                          on_change=lambda e: store.filter(e.control.value or "")),
+            *([PerRowMenu(width)] if width is not None else []),
             ft.Text((caption + "  ·  " if caption and not compact else "") + summary,
                     style=text_style(TYPE.meta, color=palette.on_surface_variant)),
         ]),
@@ -91,7 +92,7 @@ def CollectionVideos(store, scope: str, empty: str, caption: str = ""):
         controls.append(ft.ProgressBar())
     if store.cards:
         controls.append(VideoGrid(
-            store.cards, selected=state.selected, selecting=state.selecting,
+            store.cards, width=width, selected=state.selected, selecting=state.selecting,
             badges=card_badges(shell, store.cards, store.statuses),
             on_open=open_video, on_toggle=store.toggle,
             on_end_reached=more if store.next_page is not None and not state.error and not state.query else None,

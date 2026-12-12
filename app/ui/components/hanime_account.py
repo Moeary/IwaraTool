@@ -10,7 +10,7 @@ from ...core.hanime1.account import Account
 from ...core.hanime1.social import SAVE
 from ...i18n import tr
 from .. import routes
-from ..icons import AppIcon, StateIcon
+from ..icons import AppIcon
 from ..platform import hanime_login
 from ..services.dialogs import confirm
 from ..services.notify import notice
@@ -33,23 +33,6 @@ def transport_help() -> str:
               "请使用客户端、HTTPS 或本机地址登录。", "アプリ、HTTPS または localhost からログインしてください。")
 
 
-def mine_buttons(shell, *, compact: bool = False) -> list[ft.Control]:
-    def go(tab):
-        shell.close_account()
-        shell.open(routes.route(routes.HOME, "mine", tab))
-
-    if compact:
-        return [ft.TextButton(content=tr("Mine", "我的", "マイ"), icon=AppIcon.PLAYLIST,
-                              tooltip=tr("Saved & subscriptions", "我的收藏与订阅", "保存と購読"),
-                              on_click=lambda _e: go("saves"))]
-    return [
-        ft.OutlinedButton(content=tr("Saved", "我的收藏", "保存済み"), icon=AppIcon.PLAYLIST,
-                          on_click=lambda _e: go("saves")),
-        ft.OutlinedButton(content=tr("Following", "订阅动态", "購読の新着"), icon=StateIcon.SUBSCRIBE.rest,
-                          on_click=lambda _e: go("updates")),
-    ]
-
-
 def sign_in_actions(shell) -> list[ft.Control]:
     session = shell.hanime_account
     if session.state.error and session.saved_login and session.allowed:
@@ -67,7 +50,7 @@ def sign_in_actions(shell) -> list[ft.Control]:
 
 def feed_link(shell, epoch: int, tab: str) -> dict:
     """A confirmation may outlive the account or the site that triggered it."""
-    path = routes.route(routes.HOME, "mine", tab)
+    path = routes.route(routes.SUBSCRIPTIONS, "" if tab == "updates" else tab)
     if not shell.state.hanime or shell.state.path == path:
         return {}
 
@@ -76,7 +59,7 @@ def feed_link(shell, epoch: int, tab: str) -> dict:
         if (not shell.state.hanime or epoch != session.state.epoch or not session.signed_in
                 or not session.allowed or shell.state.path == path):
             return
-        store = shell.hanime_collection
+        store = shell.hanime_feeds[tab]
         # A filter from an earlier visit can hide the new video or creator.
         if store.key[:2] == (epoch, tab) and (store.key[2] or store.state.query):
             store.clear()
@@ -89,7 +72,7 @@ def feed_link(shell, epoch: int, tab: str) -> dict:
 
 async def watch_later(shell, epoch: int, video_id: str, wanted: bool) -> None:
     """A quick save or removal from a card. Retain the login that opened the menu, including on Undo."""
-    session, page, store = shell.hanime_account, shell.page, shell.hanime_collection
+    session, page, store = shell.hanime_account, shell.page, shell.hanime_feeds["saves"]
     if not shell.state.hanime or epoch != session.state.epoch or not session.signed_in or not session.allowed:
         return
     try:
@@ -102,7 +85,7 @@ async def watch_later(shell, epoch: int, video_id: str, wanted: bool) -> None:
         elif session.state.error:
             notice(page, "warning", session.state.error)
         return
-    path = routes.route(routes.HOME, "mine", "saves")
+    path = routes.route(routes.SUBSCRIPTIONS, "saves")
     if store.key[:2] == (epoch, "saves"):
         store.changed(video_id, removed=not wanted)
         if wanted and shell.state.path == path:

@@ -7,9 +7,8 @@ from ....core import hanime1
 from ....i18n import tr
 from ....presentation.search.hanime import genre_label
 from ....presentation.search.options import sort_choices
-from ... import layout, routes
+from ... import layout
 from ...components.cover_size import PerRowMenu
-from ...components.hanime_account import mine_buttons
 from ...components.page_frame import PageFrame
 from ...icons import AppIcon
 from ...stores.app_state import subscribe, use_shell
@@ -49,13 +48,7 @@ def HanimeHome():
         for genre in ("", *hanime1.GENRES)
     ])
 
-    def refine(_e):
-        shell.open(routes.route(routes.CATEGORIES, "home"))
-
     actions = [
-        *mine_buttons(shell, compact=compact or shell.state.layout.content_width < 820),
-        *([] if compact else [ft.OutlinedButton(content=tr("Browse tags", "按标签筛选", "タグで絞り込む"),
-                                                 icon=AppIcon.TAG, on_click=refine)]),
         *([] if compact else [PerRowMenu(shell.state.layout.body_width(layout.MAX_WIDTH_GRID), key="per-row")]),
         ft.IconButton(icon=AppIcon.REFRESH, tooltip=tr("Refresh", "刷新", "更新"), disabled=state.loading,
                       on_click=lambda _e: store.show_chart(state.sort, state.genre)),

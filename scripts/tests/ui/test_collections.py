@@ -27,14 +27,14 @@ def video(key="hanime1-8", title="Test"):
 
 def shell():
     from app.ui.stores.app_state import AppState
-    from app.ui.stores.collection import CollectionStore
+    from app.ui.stores.collection import HanimeFeeds
     from app.ui.stores.hanime import HanimeSession
 
     client = SimpleNamespace(remote=False, history=SimpleNamespace(get_records=Mock(return_value={})))
     owner = SimpleNamespace(state=AppState(provider="hanime1", logged_in=True, profile={"name": "Iwara"}),
                             page=SimpleNamespace(web=False), caps=Capabilities("macos"),
                             downloads=SimpleNamespace(manager=client))
-    owner.hanime_collection = CollectionStore(owner, client)
+    owner.hanime_feeds = HanimeFeeds(owner, client)
     owner.hanime_account = HanimeSession(owner)
     return owner
 
@@ -227,7 +227,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         from app.presentation.media.cards import video_card
         from app.ui.components.video_actions import VideoMenu
 
-        owner, store = self.shell, self.shell.hanime_collection
+        owner, store = self.shell, self.shell.hanime_feeds["saves"]
         owner.search = SimpleNamespace(hanime_available=lambda: True)
         owner.open = Mock()
         owner.page.run_task = lambda fn, *args: asyncio.create_task(fn(*args))
@@ -245,8 +245,8 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         await menu.run(card, save)
         changed.assert_called_once_with(self.session._account, row.video_id, SAVE, True)
         notice.call_args.kwargs["on_action"]()
-        owner.open.assert_called_with("/home/mine/saves")
-        owner.state.path = "/home/mine/saves"
+        owner.open.assert_called_with("/subscriptions/saves")
+        owner.state.path = "/subscriptions/saves"
         await store.visit((self.session.state.epoch, "saves", ""), AsyncMock(return_value=CollectionPage([row])))
         remove = next(a for a in await saved_menu.actions(card) if a.id == va.REMOVE_LATER)
         await saved_menu.run(card, remove)
@@ -311,17 +311,17 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         follow.assert_called_once_with(self.session._account, "hanime1-8", "88", True)
         self.assertTrue(state.actions.following)
         link = notice.call_args.kwargs["on_action"]
-        owner.hanime_collection.key = (self.session.state.epoch, "updates", "Other")
+        owner.hanime_feeds["updates"].key = (self.session.state.epoch, "updates", "Other")
         link()
-        self.assertFalse(owner.hanime_collection.key)
-        owner.open.assert_called_once_with("/home/mine/updates")
-        owner.hanime_collection.key = (self.session.state.epoch, "updates", "Studio")
+        self.assertFalse(owner.hanime_feeds["updates"].key)
+        owner.open.assert_called_once_with("/subscriptions")
+        owner.hanime_feeds["updates"].key = (self.session.state.epoch, "updates", "Studio")
         await render()[-1].on_click(None)
         self.assertEqual(follow.call_count, 1)
         await render()[-1].on_click(None)
         follow.assert_called_with(self.session._account, "hanime1-8", "88", False)
         self.assertEqual(confirm.await_count, 2)
-        self.assertFalse(state.actions.following or owner.hanime_collection.key)
+        self.assertFalse(state.actions.following or owner.hanime_feeds["updates"].key)
         await self.session.sign_out()
         link()
         owner.open.assert_called_once()
@@ -346,11 +346,11 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         owner, session = self.shell, self.session
         await session.sign_in("test-session", True)
         epoch = session.state.epoch
-        await owner.hanime_collection.visit((epoch, "saves"), AsyncMock(return_value=CollectionPage([video()])))
-        owner.hanime_collection.select_all()
+        await owner.hanime_feeds["saves"].visit((epoch, "saves"), AsyncMock(return_value=CollectionPage([video()])))
+        owner.hanime_feeds["saves"].select_all()
         with self.assertRaises(SignInRequired):
             await session.call(epoch, Mock(side_effect=SignInRequired()))
-        self.assertFalse(owner.hanime_collection.cards or owner.hanime_collection.state.selected)
+        self.assertFalse(owner.hanime_feeds["saves"].cards or owner.hanime_feeds["saves"].state.selected)
         self.assertFalse(session.signed_in or session.saved_login)
         self.assertTrue(session.state.error)
         self.vault.remove.assert_awaited_once()
@@ -384,7 +384,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
 @unittest.skipUnless(HAS_FLET, "Flet required")
 class CollectionTests(unittest.IsolatedAsyncioTestCase):
     def test_picker_filters_long_lists_and_uses_ids_even_for_same_name(self):
-        from app.ui.pages.home.mine import _dropdown
+        from app.ui.pages.subscriptions.hanime import _dropdown
 
         select = Mock()
         rows = [(f"list-{i}", f"List {i}") for i in range(9)] + [("another", "List 1")]
@@ -407,7 +407,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         from app.ui.stores.detail import DetailStore
 
         owner = shell()
-        owner.likes = owner.hanime_collection
+        owner.likes = owner.hanime_feeds["saves"]
         owner.state.provider = "iwara"
         owner.manager = Mock()
         owner.home = Mock()
@@ -453,8 +453,30 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         await next_visit()
         self.assertEqual(list(owner.likes.videos), ["new"])
 
+    async def test_personal_lists_remember_creator_selection_and_filters_until_logout(self):
+        from app.ui import routes
+
+        owner = shell()
+        feeds = owner.hanime_feeds
+        loader = AsyncMock(return_value=CollectionPage([video()], creators=("Studio", "Other")))
+        await feeds["updates"].visit((3, "updates", "Studio"), loader)
+        feeds["updates"].filter("Studio")
+        for tab in ("saves", "playlists"):
+            await feeds[tab].visit((3, tab, ""), loader)
+            self.assertFalse(feeds[tab].state.query)
+            self.assertEqual(routes.parse(f"/home/mine/{tab}").path, f"/subscriptions/{tab}")
+        await feeds["updates"].visit((3, "updates", "Studio"), loader)
+        self.assertEqual(loader.await_count, 3)
+        self.assertEqual(feeds["updates"].state.query, "Studio")
+        self.assertEqual(routes.parse("/home/mine/updates").path, "/subscriptions")
+        feeds.follow_changed("Studio", False)
+        self.assertFalse(feeds["updates"].key)
+        self.assertTrue(feeds["saves"].cards)
+        feeds.clear()
+        self.assertFalse(any(feeds[tab].cards for tab in ("saves", "updates", "playlists")))
+
     async def test_selector_survives_filtering_but_never_crosses_accounts(self):
-        store = shell().hanime_collection
+        store = shell().hanime_feeds["updates"]
         loader = AsyncMock(side_effect=[
             CollectionPage([video()], creators=("A", "B")), CollectionPage([]), RuntimeError("private detail")])
         await store.visit((3, "updates", ""), loader)
@@ -476,7 +498,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         nas.stage_preview.return_value = {"staged": 1}
         service = owner.downloads = DownloadService(owner, nas)
         service._notice = Mock()
-        store = owner.hanime_collection
+        store = owner.hanime_feeds["saves"]
         row = video()
         row.raw = {"id": row.video_id, "token": "private-test", "playlist": "private-title"}
         row.source_url += "&list=private-list"
@@ -494,7 +516,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_remote_marks_and_selection_use_the_right_namespace(self):
         owner = shell()
-        store = owner.hanime_collection
+        store = owner.hanime_feeds["saves"]
         backend = Mock(remote=True)
         backend.download_states.return_value = {"hanime1-8": {"status": "remote"}, "8": {"status": "downloaded"}}
         owner.downloads.manager = backend
@@ -507,7 +529,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(store.state.selecting or store.selected_values() or store.cards)
 
     async def test_paging_dedup_filtering_and_back_to_same_grid(self):
-        store = shell().hanime_collection
+        store = shell().hanime_feeds["saves"]
         first, second = video(), video("hanime1-9", "Ocean")
         loader = AsyncMock(side_effect=[CollectionPage([first], 1), CollectionPage([first, second], 2),
                                         CollectionPage([first, second], 3)])
@@ -527,7 +549,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(store.videos), 2)
 
     async def test_unlike_preserves_scroll_and_fills_shifted_page_boundary(self):
-        store = shell().hanime_collection
+        store = shell().hanime_feeds["saves"]
         videos = [video(f"hanime1-{i}") for i in range(1, 8)]
         reads = []
 
@@ -551,7 +573,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(store.next_page)
 
     async def test_old_page_cannot_reinsert_a_removed_card(self):
-        store = shell().hanime_collection
+        store = shell().hanime_feeds["saves"]
         entered, resume = asyncio.Event(), asyncio.Event()
 
         async def load(page):
@@ -569,7 +591,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(store.videos or store.state.loading)
 
     async def test_switch_and_logout_drop_delayed_pages(self):
-        store = shell().hanime_collection
+        store = shell().hanime_feeds["saves"]
         entered, resume = asyncio.Event(), asyncio.Event()
 
         async def slow(_page):

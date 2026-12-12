@@ -17,7 +17,7 @@ from ..stores.app_state import use_shell
 from ..theme import text_style
 from ..tokens import TYPE, Size, Space
 from .cover import Cover
-from .hanime_account import mine_buttons, open_login
+from .hanime_account import open_login
 from .navigation import DESTINATION_ICONS, current_entry, overflow_items
 from .site_switcher import site_button
 
@@ -98,7 +98,6 @@ def panel_content(shell, *, closable: bool = False) -> ft.Control:
     account.controls = [c for c in account.controls if c is not None]
     controls: list[ft.Control] = [
         account,
-        *([ft.Row(wrap=True, controls=mine_buttons(shell))] if state.hanime else []),
         ft.Divider(height=1),
         _section(tr("Site and content filter", "站点与分级", "サイトとコンテンツ区分"), site_button(shell)),
         _section(

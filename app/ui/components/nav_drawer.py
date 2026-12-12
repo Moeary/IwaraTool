@@ -51,10 +51,10 @@ def _item(shell, palette, destination: str, *, selected: bool) -> ft.Control:
 
 def drawer_content(shell) -> ft.Control:
     palette = palette_for(shell.page)
-    entries = routes.entries(desktop=shell.state.layout.is_desktop, hanime=shell.state.hanime)
+    entries = routes.entries(desktop=shell.state.layout.is_desktop)
     current = current_entry(shell)
-    primary = [d for d in entries if d in routes.ALL_PRIMARY]
-    foot = [d for d in entries if d not in routes.ALL_PRIMARY]
+    primary = [d for d in entries if d in routes.PRIMARY]
+    foot = [d for d in entries if d not in routes.PRIMARY]
     header = ft.Container(
         padding=ft.Padding.only(left=Space.SM, top=Space.SM, bottom=Space.SM),
         content=ft.Column(tight=True, spacing=Space.SM, controls=[

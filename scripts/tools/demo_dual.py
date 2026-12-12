@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -37,8 +38,10 @@ def install():
     hanime_account.open_login = demo_login  # never ask for a real login in a demo
     app_config.hanime1_enabled = True
     route = sys.argv[sys.argv.index("--route") + 1] if "--route" in sys.argv[:-1] else ""
-    app_config.search_default_source = ("iwara" if route.startswith(("/subscriptions", "/detail/video/demo"))
-                                        else hanime1.SOURCE)
+    site = os.environ.get("IWARATOOL_DEMO_SITE", "")
+    if site not in ("iwara", hanime1.SOURCE):
+        site = "iwara" if route.startswith(("/subscriptions", "/detail/video/demo")) else hanime1.SOURCE
+    app_config.search_default_source = site
     return DemoSite()
 
 

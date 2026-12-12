@@ -44,7 +44,7 @@ from .stores.subscriptions import SubscriptionStore
 from .stores.home import HomeStore
 from .browsing import BrowsingActions, startup_site
 from .stores.search import SearchStore
-from .stores.collection import CollectionStore
+from .stores.collection import CollectionStore, HanimeFeeds
 from .stores.hanime import HanimeSession
 from .stores.tasks import TaskStore
 from .theme import apply_theme
@@ -88,8 +88,6 @@ class Shell(BrowsingActions):
             first = routes.HOME  # --route /repair on a phone
         selected = startup_site()
         browsing_hanime = selected.provider == hanime1.SOURCE
-        if first in (routes.CATEGORIES, routes.SUBSCRIPTIONS):
-            first = routes.CATEGORIES if browsing_hanime else routes.SUBSCRIPTIONS
         self.state = AppState(
             layout=self._layout(page.width or 1280, page.height or 800),
             destination=first,
@@ -122,7 +120,7 @@ class Shell(BrowsingActions):
         self.search = SearchStore(self, download_manager, start_hanime=browsing_hanime)
         self.hanime_home = SearchStore(self, download_manager, hanime_home=True)
         self.likes = CollectionStore(self, download_manager)
-        self.hanime_collection = CollectionStore(self, download_manager)
+        self.hanime_feeds = HanimeFeeds(self, download_manager)
         self.hanime_account = HanimeSession(self)
         self.home = HomeStore(self, download_manager)
         self.details = DetailStore(self, download_manager)
@@ -280,7 +278,7 @@ class Shell(BrowsingActions):
     # ── navigation ───────────────────────────────────────────────────────────
 
     def _on_navigated(self, destination: str, path: str) -> None:
-        if destination not in routes.ALL_PRIMARY and self.state.destination in routes.ALL_PRIMARY:
+        if destination not in routes.PRIMARY and self.state.destination in routes.PRIMARY:
             self._return_to = self.state.destination
         self.state.destination = destination
         self.state.path = path
@@ -290,8 +288,6 @@ class Shell(BrowsingActions):
 
     def select(self, destination: str) -> None:
         """A navigation item was clicked: switch, or return to the top when already there."""
-        if destination in (routes.SUBSCRIPTIONS, routes.CATEGORIES):
-            destination = routes.CATEGORIES if self.state.hanime else routes.SUBSCRIPTIONS
         if not routes.allowed(destination, desktop=self.caps.desktop):
             return
         if destination == self.state.destination:
@@ -329,8 +325,7 @@ class Shell(BrowsingActions):
 
     def open(self, path: str) -> None:
         destination = routes.parse(path).destination
-        if ((destination == routes.CATEGORIES and not self.state.hanime)
-                or (destination == routes.SUBSCRIPTIONS and self.state.hanime)):
+        if destination == routes.CATEGORIES and not self.state.hanime:
             return
         if not routes.allowed(path, desktop=self.caps.desktop):
             return  # a link to a desktop-only page (repair, tools) on a phone
@@ -365,10 +360,10 @@ class Shell(BrowsingActions):
     def secondary_page(self) -> bool:
         """Phones: settings, rules and the other overflow destinations open over the bar's five
         (Material's bar holds 3–5), full screen with Back instead of a sixth bar item."""
-        return self.state.layout.nav_mode == layout.NAV_BAR and self.state.destination not in routes.ALL_PRIMARY
+        return self.state.layout.nav_mode == layout.NAV_BAR and self.state.destination not in routes.PRIMARY
 
     def visible_destinations(self) -> tuple[str, ...]:
-        return routes.available(routes.primary(self.state.hanime) + routes.SECONDARY, desktop=self.state.layout.is_desktop)
+        return routes.available(routes.PRIMARY + routes.SECONDARY, desktop=self.state.layout.is_desktop)
 
     # ── global preferences (each also announced on signal_bus) ──────────────
 
@@ -488,7 +483,7 @@ class Shell(BrowsingActions):
         await self.likes.refresh_statuses()
         if self.state.hanime:
             await self.hanime_home.refresh_statuses()
-            await self.hanime_collection.refresh_statuses()
+            await self.hanime_feeds.refresh_statuses()
         shown = everywhere or self.state.destination == routes.SUBSCRIPTIONS
         if shown and self.subscriptions.state.loaded:
             await self.subscriptions.load()
@@ -604,7 +599,7 @@ class Shell(BrowsingActions):
         self.page.run_task(self.search.refresh_statuses)
         if self.state.hanime:
             self.page.run_task(self.hanime_home.refresh_statuses)
-            self.page.run_task(self.hanime_collection.refresh_statuses)
+            self.page.run_task(self.hanime_feeds.refresh_statuses)
         else:
             self.page.run_task(self.likes.refresh_statuses)
         self.library.request_reload()
@@ -715,8 +710,6 @@ class Shell(BrowsingActions):
 
         if action in _NAV_SHORTCUTS:
             destination = _NAV_SHORTCUTS[action]
-            if destination == routes.SUBSCRIPTIONS and self.state.hanime:
-                destination = routes.CATEGORIES
             if destination in self.visible_destinations():
                 self.navigator.switch(destination)
             return True

@@ -67,6 +67,8 @@ async def play(shell, route: str) -> None:
             menu = VideoMenu(shell, scope="search", item_for=lambda c: store.items.get(c.key), on_select=store.toggle)
             actions = await menu.actions(card, touch=True)
             open_action_sheet(shell.page, card.title, actions, lambda action: shell.page.run_task(menu.run, card, action))
+    elif destination == routes.SUBSCRIPTIONS and shell.state.hanime:
+        return  # Hanime1 follows come from the demo account rather than local Iwara subscriptions.
     elif destination in (routes.SUBSCRIPTIONS, routes.LIBRARY, routes.AUTHOR) and demo_fixture.ROOT:
         # Library records and six author subscriptions filled by a (fake) refresh.
         await asyncio.to_thread(demo_fixture.seed, demo_fixture.ROOT)

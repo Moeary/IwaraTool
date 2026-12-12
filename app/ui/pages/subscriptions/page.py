@@ -16,7 +16,6 @@ from ....presentation.media import card_size
 from ....presentation.media.cards import CardView
 from ... import layout, routes
 from ...components.cover_size import CoverSizeSlider
-from ...components.list_detail import ListDetail
 from ...components.cover import Cover
 from ...components.download_sheet import open_download_sheet
 from ...components.page_frame import PageFrame
@@ -30,12 +29,10 @@ from ...stores.app_state import subscribe, use_shell
 from ...stores.subscriptions import SourceItems
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .overview import personal_button, split_view
 
 SCOPE = "subscription"
 SHELF_CARD = 168
-LIST_PANE = 320  # the sources list's default width; the divider drags it
-LIST_PANE_RANGE = (240, 520)
-LIST_PANE_KEY = "flet_subscriptions_list_width"
 AVATAR = 44
 
 _BADGES = {
@@ -399,16 +396,7 @@ def _list_row(shell, source: dict, selected: bool) -> ft.Control:
 def likes_button(shell) -> ft.Control:
     from ..collection import likes_title
 
-    def show_likes(_event):
-        shell.open(routes.route(routes.SUBSCRIPTIONS, "likes"))
-
-    view = shell.state.layout
-    if view.width_class == layout.WIDTH_COMPACT:
-        if view.content_width < 360:
-            return ft.IconButton(icon=StateIcon.LIKE.active, tooltip=likes_title(), on_click=show_likes)
-        return ft.TextButton(content=tr("Likes", "点赞", "いいね"), icon=StateIcon.LIKE.active,
-                             tooltip=likes_title(), on_click=show_likes)
-    return ft.OutlinedButton(content=likes_title(), icon=StateIcon.LIKE.active, on_click=show_likes)
+    return personal_button(shell, "likes", likes_title(), tr("Likes", "点赞", "いいね"), StateIcon.LIKE.active)
 
 
 @ft.component
@@ -459,9 +447,7 @@ def SubscriptionsOverview():
 
         body: ft.Control = ft.Column(expand=True, spacing=Space.SM, controls=[
             *top,
-            ft.Container(expand=True, content=ListDetail(
-                left, pane, total_width=view.body_width(layout.MAX_WIDTH_GRID), store_key=LIST_PANE_KEY,
-                default=LIST_PANE, low=LIST_PANE_RANGE[0], high=LIST_PANE_RANGE[1], key="subscriptions")),
+            ft.Container(expand=True, content=split_view(view, left, pane)),
         ])
         return PageFrame(title=title, body=body, actions=actions, max_width=layout.MAX_WIDTH_GRID)
 
@@ -492,6 +478,10 @@ def SourcePage(source_id: int):
 def SubscriptionsPage(destination: str, path: str):
     shell = use_shell()
     route = routes.parse(path)
+    if shell.state.hanime:
+        from .hanime import HanimeSubscriptions
+
+        return HanimeSubscriptions(route.parts[0] if route.parts else "updates")
     if route.parts == ("likes",):
         from ..collection import LikedVideos
 

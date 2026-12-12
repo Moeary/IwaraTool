@@ -23,7 +23,6 @@ from .site_switcher import site_button
 DESTINATION_ICONS: dict[str, IconPair] = {
     routes.HOME: NavIcon.HOME,
     routes.SUBSCRIPTIONS: NavIcon.SUBSCRIPTIONS,
-    routes.CATEGORIES: NavIcon.CATEGORIES,
     routes.SEARCH: NavIcon.SEARCH,
     routes.DOWNLOADS: NavIcon.DOWNLOADS,
     routes.LIBRARY: NavIcon.LIBRARY,
@@ -50,7 +49,7 @@ SETTINGS_GROUP_ICONS: dict[str, IconPair] = {
 def nav_items(shell) -> tuple[str, ...]:
     """Destinations the bar or the rail's upper group shows."""
 
-    return routes.shown(routes.primary(shell.state.hanime))
+    return routes.shown(routes.PRIMARY)
 
 
 def foot_items(shell) -> tuple[str, ...]:
@@ -59,7 +58,7 @@ def foot_items(shell) -> tuple[str, ...]:
     state = shell.state.layout
     if state.nav_mode in (layout.NAV_BAR, layout.NAV_RAIL_COLLAPSED) or not state.is_desktop:
         return ()
-    entries = routes.entries(desktop=True, hanime=shell.state.hanime)
+    entries = routes.entries(desktop=True)
     # Too short for them (841×673 with labels): they move to the account panel.
     return routes.shown(routes.FOOT) if state.rail_fits(len(entries)) else ()
 
@@ -68,7 +67,7 @@ def overflow_items(shell) -> tuple[str, ...]:
     """Entries only the account panel offers."""
 
     shown = set(nav_items(shell)) | set(foot_items(shell))
-    entries = routes.entries(desktop=shell.state.layout.is_desktop, hanime=shell.state.hanime)
+    entries = routes.entries(desktop=shell.state.layout.is_desktop)
     return tuple(d for d in entries if d not in shown)
 
 
