@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -16,13 +17,36 @@ class DemoTests(unittest.TestCase):
         with patch.object(sys, "path", [str(Path(__file__).resolve().parents[2] / "tools"), *sys.path]):
             import demo_dual
             import demo_fixture
+            import demo_library
 
+        self.library = demo_library
         self.fixture = demo_fixture
         self.dual = demo_dual
         self.site = demo_dual.DemoSite()
         self.enterContext(patch.object(demo_fixture, "DUAL", self.site))
         self.enterContext(patch.object(demo_fixture, "LIKES", {}))
         self.enterContext(patch.object(demo_fixture, "LOG", []))
+
+    def test_mixed_library_uses_real_sqlite_and_keeps_the_default_demo_iwara_only(self):
+        from app.core.history import DownloadHistory
+        from app.core.media_identity import record_site
+
+        self.site._files.update({540: b"small", 720: b"large"})
+        with tempfile.TemporaryDirectory() as tmp, patch.object(self.fixture, "artwork", return_value=b"cover"):
+            db = DownloadHistory(str(Path(tmp) / "library.sqlite"))
+            self.library.write_records(db, Path(tmp) / "Downloads")
+            rows = db.list_records()
+            self.assertEqual(len(rows), 22)
+            self.assertEqual({row["source_site"] for row in rows}, {"tv", "ai", "hanime1"})
+            for row in rows:
+                self.assertEqual(record_site(row), row["source_site"])
+                self.assertIn(row["video_id"], Path(row["file_path"]).name)
+                self.assertTrue(Path(row["thumbnail_path"]).is_file())
+            saved = db.get_record("hanime1-" + self.dual.IDS[0])
+            self.assertEqual(saved["native_id"], self.dual.IDS[0])
+            self.assertTrue(saved["source_url"].endswith("?v=" + saved["native_id"]))
+        with patch.object(self.fixture, "DUAL", None):
+            self.assertEqual({record_site(row) for row in self.library.records()}, {"tv"})
 
     def test_sign_in_save_follow_and_playlist_use_real_parsers(self):
         self.enterContext(patch("app.core.hanime1.account.enabled", return_value=True))

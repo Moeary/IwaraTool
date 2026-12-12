@@ -53,6 +53,18 @@ def _tags(index):
     return (TAGS[index % len(TAGS)], TAGS[(index + 2) % len(TAGS)])
 
 
+def library_record(index: int) -> dict:
+    from app.core import hanime1
+
+    post = demo.video(index)
+    key = hanime1.PREFIX + IDS[index]
+    return {
+        "video_id": key, "source_url": hanime1.watch_url(key), "title": post["title"],
+        "author": _author(index), "rating": "ecchi", "duration": 12, "views": post["numViews"],
+        "published_at": post["createdAt"], "quality": "720", "tags_json": json.dumps(_tags(index)),
+    }
+
+
 def _cover(key):
     return f"https://demo.hembed.com/image/cover/{key}.jpg"
 

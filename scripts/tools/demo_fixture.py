@@ -478,32 +478,9 @@ def seed(root: Path, *, refresh: bool = True):
 
     from app.core.download.manager import download_manager
 
-    downloads = root / "Downloads"
-    for index in range(30, 52):
-        data = DUAL.clip(540 if index % 5 == 0 else 720) if DUAL else b"\0" * 1024
-        if not data:
-            continue
-        post = video(index)
-        author = post["user"]["username"]
-        folder = downloads / author
-        folder.mkdir(parents=True, exist_ok=True)
-        file_path = folder / f"{post['createdAt'][:10]}_{post['title']}_{post['id']}.mp4"
-        file_path.write_bytes(data)
-        thumb = folder / f"{file_path.stem}.jpg"
-        thumb.write_bytes(artwork(f"/image/original/file-{post['id']}/thumbnail.jpg"))
-        if index % 2 == 0:  # an NFO beside every other copy: the library reads its tags, people and plot
-            genres = "".join(f"<genre>{tag['id']}</genre>" for tag in post["tags"]) + "<tag>favorite</tag>"
-            (folder / f"{file_path.stem}.nfo").write_text(
-                f"<movie><title>{post['title']}</title><plot>A demo description of {post['title']}.</plot>"
-                f"{genres}<director>{author}</director></movie>", encoding="utf-8")
-        download_manager.history.upsert_downloaded({
-            "video_id": post["id"], "title": post["title"], "author": author,
-            "published_at": post["createdAt"], "likes": post["numLikes"], "views": post["numViews"],
-            "duration": post["file"]["duration"], "comments": post["numComments"], "rating": "general",
-            "tags_json": json.dumps([tag["id"] for tag in post["tags"]]), "raw_json": json.dumps(post),
-            "source_url": f"https://www.iwara.tv/video/{post['id']}", "file_path": str(file_path),
-            "thumbnail_path": str(thumb), "quality": "540" if index % 5 == 0 else "Source",  # some can be upgraded
-        })
+    import demo_library
+
+    demo_library.write_records(download_manager.history, root / "Downloads")
     for username, name in AUTHORS[:6]:
         download_manager.add_author_subscription(username, title=name, remote_id=f"user-{username}")
     if refresh:
