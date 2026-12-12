@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..config import app_config
 from ..core import hanime1, providers
 from ..core.rating import RATING_GENERAL
-from ..presentation import preferences
+from ..presentation import clipboard_links, preferences
 from . import routes
 
 
@@ -82,6 +82,28 @@ class BrowsingActions:
         if self.state.provider != target.provider:
             self.search.switch_site(target)
         self.state.drawer_open = self.state.account_open = False
+
+    def open_link(self, link: clipboard_links.BrowseLink, *, from_clipboard: bool = False) -> None:
+        """A pasted link never enables a site. Recheck availability when the user acts."""
+        site = providers.BROWSE_SITES.get(link.site)
+        if not site or not site.enabled():
+            return
+        if from_clipboard and site.fixed_rating and self.state.rating == RATING_GENERAL:
+            return
+        if site.key != self.state.browse_site.key:
+            self.set_site(site.key)
+        if self.state.browse_site.key != site.key:
+            return
+        if link.filters:
+            filters = link.filters
+            self.search.browse_hanime(keyword=filters.keyword, genre=filters.genre, sort=filters.sort,
+                                      filters=filters.hanime)
+            self.search.set_options_open(True)
+            self.open(routes.route(routes.SEARCH))
+        elif link.kind == "profile":
+            self.open(routes.route(routes.AUTHOR, link.key))
+        else:
+            self.open(routes.route(routes.DETAIL, link.kind, link.key))
 
     def toggle_site(self) -> None:
         # The shortcut cycles only through sites already enabled by the user.

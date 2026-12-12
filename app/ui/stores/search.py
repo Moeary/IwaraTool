@@ -22,7 +22,7 @@ from ...core.search.post_filter import PostFilter, apply_post_filter
 from ...core.search.service import run_search
 from ...i18n import tr
 from ...logging_setup import get_logger
-from ...presentation import preferences
+from ...presentation import clipboard_links, preferences
 from ...presentation.media.cards import CardView, card_for
 from ...presentation.search import options, tag_completion
 from ...presentation.search.download_status import SearchDownloadStatus
@@ -67,14 +67,30 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
 
     def set_keyword(self, text: str) -> None:
         self.state.keyword = str(text or "")
-        self._fix_sort()
+        if not self.link_target():
+            self._fix_sort()
         self._schedule_suggestions()
+
+    def link_target(self) -> clipboard_links.BrowseLink | None:
+        return clipboard_links.browse_link(self.state.keyword)
+
+    async def submit(self) -> None:
+        """Only the field's explicit submit can open a link or change sites."""
+        link = self.link_target()
+        if link is None:
+            await self.search()
+            return
+        # A detail replaces neither site's last results. The field should match
+        # those results again when Back returns from the video.
+        self.state.keyword = self._request[0].keyword if self._request else ""
+        self._fix_sort()
+        self.shell.open_link(link)
 
     # ── tag suggestions (the "tags" scope) ───────────────────────────────────
 
     def _schedule_suggestions(self) -> None:
         self._suggest_serial += 1
-        if self.state.scope != "tags" or not self.state.keyword.strip():
+        if self.state.scope != "tags" or not self.state.keyword.strip() or "://" in self.state.keyword:
             if self.state.suggestions:
                 self.state.suggestions = []
             return
@@ -142,7 +158,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self.shell.page.run_task(self._auto_search, bool(keyword), self._generation)
 
     async def _auto_search(self, record: bool, generation: int) -> None:
-        if generation == self._generation:
+        if generation == self._generation and not self.link_target():
             await self.search(record=record)
 
     def sort_choices(self) -> list[tuple[str, str]]:
@@ -167,6 +183,9 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self.state.keyword = entry.get("keyword", "")
         self.state.sort = entry.get("sort", "date")
         self._fix_sort()
+        if self.link_target():
+            self.shell.page.run_task(self.submit)
+            return
         self.shell.page.run_task(self._auto_search, True, self._generation)
 
     # ── searching ────────────────────────────────────────────────────────────
@@ -260,7 +279,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             self.state.source = self.iwara_source = options.SOURCE_IWARA
             self._auto_routed = False
             self._fix_sort()
-        if self._request is not None and self.state.source == options.SOURCE_IWARA:
+        if self._request is not None and self.state.source == options.SOURCE_IWARA and not self.link_target():
             await self.search(record=False)
 
     def _restart(self) -> None:

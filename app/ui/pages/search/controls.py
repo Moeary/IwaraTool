@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import flet as ft
 
-from ....core import hanime1
+from ....core import hanime1, providers
 from ....i18n import tr
 from ....presentation.search import options
 from ....presentation.search import post_filter_text
@@ -124,6 +124,14 @@ def _options_toggle(shell) -> ft.Control:
     )
 
 
+def _open_link_button(shell, link):
+    site = providers.BROWSE_SITES[link.site]
+    name = site.label
+    label = tr(f"Open on {name}", f"在 {name} 打开", f"{name} で開く")
+    return ft.FilledButton(key="open-link", content=label, icon=AppIcon.LINK,
+                           on_click=lambda _e: shell.page.run_task(shell.search.submit))
+
+
 @ft.component
 def QueryBar():
     shell = use_shell()
@@ -131,18 +139,23 @@ def QueryBar():
     state = store.state
     subscribe(state)
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
+    link = store.link_target()
 
     async def submit(_e=None) -> None:
-        await store.search()
+        await store.submit()
 
+    hint = options.keyword_placeholder(state.scope)
+    if state.scope == "videos" or state.source == hanime1.SOURCE:
+        hint = (tr("Keyword or link", "关键词或链接", "キーワード・リンク") if compact else
+                tr("Keyword, creator or link…", "关键词、作者或链接…", "キーワード、作者、リンク…")
+                if state.source == hanime1.SOURCE else
+                tr("Keyword, title or link…", "关键词、标题或链接…", "キーワード、タイトル、リンク…"))
     field = ft.TextField(
+        key="query-field",
         value=state.keyword,
-        hint_text=(options.keyword_placeholder(state.scope) if state.source != hanime1.SOURCE
-                   # On phones the history button shares the field: keep the hint short enough to read.
-                   else tr("Keyword or link", "关键词或链接", "キーワード・リンク") if compact
-                   else tr("Keyword, creator or link…", "关键词、作者或链接…", "キーワード、作者、リンク…")),
+        hint_text=hint,
         tooltip=options.scope_hint(state.scope, state.source),
-        prefix_icon=_history_menu(shell) if compact and state.source == hanime1.SOURCE else AppIcon.SEARCH,
+        prefix_icon=_history_menu(shell) if compact else AppIcon.SEARCH,
         dense=True,
         expand=True,
         on_change=lambda e: store.set_keyword(e.control.value or ""),
@@ -153,9 +166,11 @@ def QueryBar():
     paged = (not compact and state.searched
              and bool(store.cards or state.has_next or state.current_page > 0))
     wide = shell.state.layout.width_class not in (layout.WIDTH_COMPACT, layout.WIDTH_MEDIUM)
-    if compact:
-        # Keep the Hanime1 history shortcut in the field so its filter row fits on phones.
-        controls: list[ft.Control] = [
+    if link:
+        # On phones the action takes the place of the filters below the field.
+        controls = [field] if compact else [field, _open_link_button(shell, link)]
+    elif compact:
+        controls = [
             field,
             ft.IconButton(icon=AppIcon.SEARCH, tooltip=tr("Search", "搜索", "検索"), on_click=submit,
                           disabled=state.loading),
@@ -186,6 +201,8 @@ def Suggestions():
     store = shell.search
     state = store.state
     subscribe(state)
+    if shell.state.layout.width_class == layout.WIDTH_COMPACT and (link := store.link_target()):
+        return ft.Row(controls=[_open_link_button(shell, link)])
     if not state.suggestions:
         return ft.Container(height=0)
     return ft.Row(
@@ -210,7 +227,7 @@ def OptionsRow():
         return HanimeOptions()
     supported = options.supported_scopes(state.source)
     condensed = compact_filters(shell.state.layout)
-    chips: list[ft.Control] = [_source_menu(shell), _history_menu(shell)] if compact else []
+    chips: list[ft.Control] = [_source_menu(shell)] if compact else []
     chips += [
         ft.Chip(
             label=label,

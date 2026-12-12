@@ -436,7 +436,7 @@ class Shell(BrowsingActions, WindowActions):
         return capabilities(self.state.layout)
 
     async def offer_copied_link(self) -> None:
-        """Phones, back in the foreground: offer a newly copied Iwara link (no share intents in Flet)."""
+        """Only keep the canonical work link for de-duplication, never the raw clipboard."""
         if not self.caps.mobile:
             return
         try:
@@ -444,18 +444,18 @@ class Shell(BrowsingActions, WindowActions):
         except Exception:
             logger.debug("Clipboard unavailable", exc_info=True)
             return
-        if not text or text == self._offered_clipboard:
-            return
-        self._offered_clipboard = text  # offer each copy once
         link = clipboard_links.copied_link(text, rating=self.state.rating)
         if link is None:
+            self._offered_clipboard = ""
             return
-        target = (routes.route(routes.AUTHOR, link.key) if link.kind == "profile"
-                  else routes.route(routes.DETAIL, link.kind, link.key))
+        if self._offered_clipboard == link.url:
+            return
+        self._offered_clipboard = link.url
         from .services.notify import notice
 
         notice(self.page, "info", clipboard_links.offer_title(link), link.url,
-               action=clipboard_links.open_label(), on_action=lambda: self.open(target), duration_ms=8000)
+               action=clipboard_links.open_label(), on_action=lambda: self.open_link(link, from_clipboard=True),
+               duration_ms=8000)
 
     async def _keep_awake(self, wanted: bool) -> None:
         """Phones: the app is suspended when the screen sleeps, so keep it on while downloads run (8.2)."""

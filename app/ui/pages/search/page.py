@@ -28,13 +28,14 @@ def SearchPage(destination: str, path: str):
 
     ft.use_effect(first_visit, [shell.state.provider])
     # Options hidden: the header leaves while the covers scroll down and returns on the way up.
-    collapsed, on_scroll = use_scroll_collapse(reveal_on_scroll_up=True, enabled=not state.options_open)
+    link = shell.search.link_target()
+    collapsed, on_scroll = use_scroll_collapse(reveal_on_scroll_up=True, enabled=not state.options_open and not link)
     body = ft.Column(
         expand=True,
         spacing=Space.SM,
         controls=[
             Suggestions(key="suggestions"),
-            *([OptionsRow(key="options")] if state.options_open else []),
+            *([OptionsRow(key="options")] if state.options_open and not link else []),
             StatusLine(key="status"),
             *([SelectionBar(key="selection")] if state.selecting else []),
             Results(on_scroll, key="results"),

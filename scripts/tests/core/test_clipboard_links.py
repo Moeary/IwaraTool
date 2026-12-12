@@ -18,6 +18,18 @@ class CopiedLinkTests(unittest.TestCase):
         for text in ("", "hello", "https://example.com/video/abc", "https://www.iwara.tv/", "https://www.iwara.tv/search?q=x"):
             self.assertIsNone(copied_link(text), text)
 
+    def test_keep_the_original_site_but_strip_tracking_and_reject_foreign_hosts_and_paths(self):
+        from app.presentation.clipboard_links import browse_link
+
+        link = browse_link("https://iwara.ai/videos/X7/title?ref=other#part")
+        self.assertEqual((link.site, link.kind, link.key, link.url),
+                         ("ai", "video", "X7", "https://www.iwara.ai/video/X7"))
+        for url in ("https://iwara.tv:443@other.test/video/X", "https://other.test@iwara.tv/video/X",
+                    "https://iwara.tv/video/hanime1-42", "https://iwara.tv/profile/%2E%2E",
+                    "https://iwara.tv/video/abc%2Fdef", "text https://iwara.tv/video/123",
+                    "https://api.iwara.tv/video/123", "https://[bad/video/123"):
+            self.assertIsNone(browse_link(url), url)
+
 
 if __name__ == "__main__":
     unittest.main()

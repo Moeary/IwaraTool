@@ -1,4 +1,4 @@
-"""A copied link, offered when a phone app comes back to the foreground.
+"""Work links shared by the search field and the phone's clipboard prompt.
 
 Flet 1.1.3 cannot receive Android share intents,
 so the phone build looks at the clipboard instead: copy a link in the browser,
@@ -7,10 +7,11 @@ switch to IwaraTool, and it offers to open it.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlsplit
 
-from ..core import hanime1
-from ..core.site import is_iwara_url
+from ..core import hanime1, providers, site as sites
+from ..core.hanime1.parsing import parse_search_link
+from ..core.search.models import SearchFilters
 from ..i18n import tr
 from .downloads.submitted_urls import split_submitted_urls
 from .preferences import current_rating
@@ -19,30 +20,58 @@ KINDS = {"video": "video", "videos": "video", "image": "image", "images": "image
 
 
 @dataclass(frozen=True)
-class CopiedLink:
-    kind: str  # video / image / profile
-    key: str  # the video or image id, or the username
+class BrowseLink:
+    kind: str  # video / image / profile / search
+    key: str
     url: str
+    site: str
+    filters: SearchFilters | None = None
 
 
-def copied_link(text: str, *, rating: str = "") -> CopiedLink | None:
+def browse_link(text: str) -> BrowseLink | None:
+    """Recognize one complete link. Rebuild the target without tracking or account parameters."""
+    url = text.strip()
+    if not url.lower().startswith(("https://", "http://")) or any(c.isspace() for c in url):
+        return None
+    for site in providers.MEDIA_SITES:
+        keys = site.media_keys
+        if keys.is_site_url(url) and site.enabled():
+            key = keys.key_from_url(url)
+            if key:
+                return BrowseLink("video", key, keys.watch_url(key), site.key)
+            if site.provider == hanime1.SOURCE and (filters := parse_search_link(url)):
+                return BrowseLink("search", "", "", site.key, filters)
+            return None
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return None
+    host = parsed.netloc.lower()
+    site = next((key for key, item in sites.SITES.items() if host in (item.host, item.label)), "")
+    parts = parsed.path.strip("/").split("/")
+    if not site or len(parts) < 2 or parts[0].lower() not in KINDS:
+        return None
+    kind, key = KINDS[parts[0].lower()], unquote(parts[1])
+    if not key or key in (".", "..") or not key.isprintable() or any(c in key for c in "/\\?#%"):
+        return None
+    if kind != "profile" and (not key.isascii() or not key.isalnum() or providers.media_site(key)):
+        return None
+    return BrowseLink(kind, key, sites.web_url(kind, key, site), site)
+
+
+def copied_link(text: str, *, rating: str = "") -> BrowseLink | None:
     """The first supported work or profile link in ``text``."""
     for url in split_submitted_urls(text):
-        key = hanime1.key_from_url(url)
-        if key and hanime1.enabled() and (rating or current_rating()) != "general":
-            return CopiedLink("video", key, hanime1.watch_url(key))
-        if not url.lower().startswith(("http://", "https://")) or not is_iwara_url(url):
+        link = browse_link(url)
+        if not link or link.kind == "search":
             continue
-        try:
-            parts = [p for p in urlparse(url).path.split("/") if p]
-        except ValueError:
+        if providers.BROWSE_SITES[link.site].fixed_rating and (rating or current_rating()) == "general":
             continue
-        if len(parts) >= 2 and parts[0].lower() in KINDS and parts[1]:
-            return CopiedLink(KINDS[parts[0].lower()], parts[1], url)
+        return link
     return None
 
 
-def offer_title(link: CopiedLink) -> str:
+def offer_title(link: BrowseLink) -> str:
     if hanime1.native_id(link.key):
         return tr("Copied Hanime1 link", "已复制 Hanime1 链接", "Hanime1 リンクをコピー済み")
     if link.kind == "profile":

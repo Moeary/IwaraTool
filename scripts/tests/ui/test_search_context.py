@@ -44,6 +44,60 @@ class SearchContextTests(unittest.IsolatedAsyncioTestCase):
         store.switch_site(providers.BROWSE_SITES[hanime1.SOURCE])
         self.assertEqual((store.state.keyword, store.state.genre), ("", ""))
 
+    async def test_only_submit_opens_a_pasted_work_and_restores_the_search_under_it(self):
+        self.shell.open_link = Mock()
+        store = self.store
+        store.set_keyword("old query")
+        previous = SearchVideo("A3", "Previous")
+        with patch("app.ui.stores.search.run_search", return_value=SearchPageResult("videos", videos=[previous])), \
+                patch("app.ui.stores.search.record_search") as record:
+            await store.search(record=False)
+            store.set_keyword("https://hanime1.me/watch?v=314&tracking=ignore")
+            await store._auto_search(True, store._generation)
+            self.shell.open_link.assert_not_called()
+            await store.submit()
+            record.assert_not_called()
+        link, = self.shell.open_link.call_args.args
+        self.assertEqual((link.key, link.site, link.url), ("hanime1-314", "hanime1", "https://hanime1.me/watch?v=314"))
+        self.assertEqual((store.state.keyword, store.cards[0].history_id), ("old query", "A3"))
+        store.set_keyword("https://iwara.ai/image/X7/title")
+        await store.submit()
+        link, = self.shell.open_link.call_args.args
+        self.assertEqual((link.kind, link.key, link.site), ("image", "X7", "ai"))
+
+    def test_links_follow_the_selected_host_and_recheck_content_access_at_click_time(self):
+        from app.presentation.clipboard_links import browse_link
+        from app.ui.browsing import BrowsingActions
+        from app.ui.stores.app_state import AppState
+
+        owner = BrowsingActions()
+        owner.state = AppState()
+        owner.open, owner.search = Mock(), Mock()
+
+        def select(key):
+            site = providers.BROWSE_SITES[key]
+            owner.state.provider = site.provider
+            if site.provider == providers.IWARA:
+                owner.state.site = key
+
+        owner.set_site = Mock(side_effect=select)
+        link = browse_link("https://hanime1.me/watch?v=42")
+        owner.state.rating = "general"
+        owner.open_link(link, from_clipboard=True)
+        owner.set_site.assert_not_called()
+        with patch.object(type(app_config), "hanime1_enabled", False):
+            self.assertIsNone(browse_link(link.url))
+            owner.open_link(link)
+            owner.set_site.assert_not_called()
+        owner.open_link(browse_link("https://hanime1.me/search?query=Sea&genre=MMD&tracking=ignore"))
+        owner.search.browse_hanime.assert_called_once()
+        self.assertEqual(owner.search.browse_hanime.call_args.kwargs["keyword"], "Sea")
+        self.assertEqual(owner.search.browse_hanime.call_args.kwargs["genre"], "MMD")
+        owner.open.assert_called_once_with("/search")
+        owner.open_link(browse_link("https://iwara.ai/profile/artist?ref=abc"))
+        self.assertEqual(owner.state.browse_site.key, "ai")
+        owner.open.assert_called_with("/author/artist")
+
     async def test_changed_iwara_filter_invalidates_old_results_but_preserves_query(self):
         store = self.store
         store.set_keyword("keep me")
