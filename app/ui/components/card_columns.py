@@ -6,6 +6,7 @@ import flet as ft
 from ..tokens import Space
 
 MIN_CARD = 400  # a settings / tool card stays readable down to this width
+SINGLE_MAX = 720  # a lone card grows to a form's width, not the whole pane
 
 
 def column_count(width: float, *, min_card: float = MIN_CARD, gap: float = Space.MD) -> int:
@@ -17,6 +18,12 @@ def card_columns(cards: list[ft.Control | None], width: float, *, scroll: bool =
     """``cards`` in order; with two columns, each goes to the shorter side by count (left first)."""
     cards = [c for c in cards if c is not None]
     padding = ft.Padding.only(bottom=Space.XL)
+    if len(cards) == 1 and column_count(width, min_card=min_card) > 1:
+        # A lone card in the left column would leave the right half empty: let it use a form's width.
+        lone = ft.Row(controls=[ft.Container(width=min(width, SINGLE_MAX), content=cards[0])])
+        if not scroll:
+            return lone
+        return ft.ListView(expand=True, padding=padding, controls=[lone])
     if column_count(width, min_card=min_card) == 1:
         if not scroll:
             return ft.Column(spacing=Space.MD, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=cards)
