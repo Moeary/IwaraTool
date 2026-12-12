@@ -11,8 +11,9 @@ from ...core.search.models import SearchFilters
 from ...core.search.post_filter import PostFilter
 from ...presentation import preferences
 from ...presentation.search import options
-from ...presentation.search.history_entries import history_site
+from ...presentation.search.history_entries import history_site, query_entry
 from ...presentation.search.local_filters import local_filters
+from ...presentation.search.presets import SearchPreset, savable_entry
 from ...presentation.search.request import ResultSet
 
 
@@ -41,7 +42,7 @@ class SearchState:
 
 
 @dataclass
-class SavedSearch:
+class SearchSnapshot:
     source: str
     keyword: str
     scope: str
@@ -79,7 +80,7 @@ class SearchContext:
             return
         source = target.provider
         if source == providers.IWARA:
-            saved = self._saved.get(target.key)
+            saved = self._snapshots.get(target.key)
             source = saved.source if saved else self.iwara_source
             if source == options.SOURCE_ORENO3D and not options.oreno3d_available():
                 source = options.SOURCE_IWARA
@@ -89,6 +90,19 @@ class SearchContext:
         """A host's auxiliary indexes stay with it when switching sites."""
         allowed = {source for source in providers.SEARCH_SOURCES if self.source_allowed(source)}
         return [item for item in self.state.history if item.get("source") in allowed and history_site(item) == self.site_key]
+
+    def saved_queries(self) -> tuple[SearchPreset, ...]:
+        allowed = {source for source in providers.SEARCH_SOURCES if self.source_allowed(source)}
+        return tuple(item for item in self.presets.items(self.site_key) if item.entry["source"] in allowed)
+
+    def current_query(self) -> dict[str, str] | None:
+        """Capture the controls exactly as shown, including edits made since the last request."""
+        state = self.state
+        if not self.source_allowed(state.source):
+            return None
+        entry = query_entry(self.site_key, state.keyword, state.source, state.scope, state.sort,
+                            state.genre, state.hanime, state.post_filter)
+        return savable_entry(self.site_key, entry)
 
     def apply_history(self, entry: dict[str, str]) -> None:
         source = entry.get("source", self.state.source)
@@ -120,7 +134,7 @@ class SearchContext:
 
     def invalidate_results(self, provider: str) -> None:
         """Discard results for an old rating while preserving each host's draft."""
-        for saved in self._saved.values():
+        for saved in self._snapshots.values():
             if providers.search_provider(saved.source) == provider:
                 saved.request = None
                 saved.results = ResultSet()
@@ -135,13 +149,13 @@ class SearchContext:
             return False
         self._restart()
         self._suggest_serial += 1
-        self._saved[self.site_key] = SavedSearch(
+        self._snapshots[self.site_key] = SearchSnapshot(
             state.source, state.keyword, state.scope, state.sort, state.genre, state.hanime, state.post_filter,
             self._request if not state.loading and not self.notice_text() else None, self.results, self._page_starts,
             self._scroll_id, state.options_open, self._source_pinned, self._auto_routed,
         )
         self.site_key = site_key
-        saved = self._saved.pop(site_key, None)
+        saved = self._snapshots.pop(site_key, None)
         if providers.search_provider(state.source) == providers.IWARA:
             self.iwara_source = state.source
         state.source = source
@@ -179,7 +193,7 @@ class SearchContext:
     def disable_hanime(self) -> None:
         if self.state.source == hanime1.SOURCE:
             self.switch_site(providers.for_provider(providers.IWARA, preferences.current_site()))
-        self._saved.pop(hanime1.SOURCE, None)
+        self._snapshots.pop(hanime1.SOURCE, None)
 
     def set_source(self, source: str, *, auto: bool = True) -> None:
         if not self.source_allowed(source):

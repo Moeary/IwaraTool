@@ -1,0 +1,103 @@
+"""Named searches use the same query fields as history, without its retention limit."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+
+from ...core import hanime1, providers
+from ...core.hanime1.parsing import parse_search_link
+from ...i18n import tr
+from . import options
+from .hanime import match_tag
+from .history_entries import history_site, normalize_entry, query_entry, query_key, search_history_label
+
+NAME_LIMIT = 64
+
+
+@dataclass(frozen=True, slots=True)
+class SearchPreset:
+    name: str
+    entry: dict[str, str]
+
+
+def clean_name(value: object) -> str:
+    name = value.strip() if isinstance(value, str) else ""
+    return name if len(name) <= NAME_LIMIT and all(c.isprintable() or c in "\u3000\u200d" for c in name) else ""
+
+
+def savable_entry(site: str, entry: object) -> dict[str, str] | None:
+    """Never turn a malformed shortcut into a query against a different provider or host."""
+    if site not in providers.BROWSE_SITES or not isinstance(entry, dict):
+        return None
+    if not all(isinstance(k, str) and isinstance(v, str) for k, v in entry.items()):
+        return None
+    source, scope = entry.get("source"), entry.get("scope")
+    if source not in providers.SEARCH_SOURCES or scope not in options.supported_scopes(source):
+        return None
+    if history_site(entry) != site or "keyword" not in entry or "sort" not in entry:
+        return None
+    if source == providers.IWARA:
+        # Legacy history rows may lack a host. Persist the inferred one explicitly.
+        if entry.get("site", site) != site:
+            return None
+        entry = {**entry, "site": site}
+    keyword = entry.get("keyword", "").strip()
+    if "://" in keyword:
+        # A shared results URL is a set of editable conditions. Work links are one-time actions.
+        filters = parse_search_link(keyword) if source == hanime1.SOURCE else None
+        if not filters:
+            return None
+        entry = query_entry(site, filters.keyword, source, scope, filters.sort, filters.genre, filters.hanime)
+    item = normalize_entry(entry)
+    if item is None or item["sort"] not in {k for _, k in options.sort_choices(source, scope, item["keyword"])}:
+        return None
+    return item
+
+
+def decode_presets(site: str, raw: object) -> tuple[SearchPreset, ...]:
+    try:
+        rows = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, RecursionError):
+        return ()
+    if not isinstance(rows, list):
+        return ()
+    result = []
+    names, queries = set(), set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = clean_name(row.get("name"))
+        item = savable_entry(site, row.get("entry"))
+        if not name or not item or name.casefold() in names or query_key(item) in queries:
+            continue
+        names.add(name.casefold())
+        queries.add(query_key(item))
+        result.append(SearchPreset(name, item))
+    return tuple(result)
+
+
+def encode_presets(items: tuple[SearchPreset, ...]) -> str:
+    rows = [{"name": item.name, "entry": item.entry} for item in items]
+    return json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+
+
+def suggested_name(entry: dict[str, str]) -> str:
+    title = entry.get("keyword") or search_history_label(entry).rsplit(" · ", 1)[0]
+    return title[:NAME_LIMIT].strip()
+
+
+def matches(entry: dict[str, str], label: str, text: str, name: str = "") -> bool:
+    """Include every tag, even when the summary elides all but the first three."""
+    haystack = " ".join((name, label, entry.get("tags", ""), entry.get("genre", "")))
+    return all(match_tag(haystack, term) for term in text.split())
+
+
+def name_issue(name: str, items: tuple[SearchPreset, ...], previous: SearchPreset | None = None) -> str:
+    name = clean_name(name)
+    if not name:
+        return tr(f"Enter a name up to {NAME_LIMIT} characters.", f"请输入不超过 {NAME_LIMIT} 字的名称。",
+                  f"名前を {NAME_LIMIT} 文字以内で入力してください。")
+    if any(item != previous and item.name.casefold() == name.casefold() for item in items):
+        return tr("This site already has a search with that name.", "本站已有同名搜索，请换个名称。",
+                  "このサイトではすでにその名前を使っています。")
+    return ""

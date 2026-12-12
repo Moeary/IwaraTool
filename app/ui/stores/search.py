@@ -30,8 +30,9 @@ from ...presentation.search import options, tag_completion
 from ...presentation.search.download_status import SearchDownloadStatus
 from ...presentation.search.request import PROBLEM_WARNING, ResultSet, page_size, request_problem
 from .oreno_links import OrenoLinks
-from .search_context import SavedSearch, SearchContext, SearchState
+from .search_context import SearchContext, SearchSnapshot, SearchState
 from .search_history import SearchHistory
+from .search_presets import SearchPresets
 from .video_list import VideoListActions
 
 AUTO_SEARCH_NEEDS_KEYWORD = frozenset({"authors", "tags", "playlists"})
@@ -52,6 +53,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self.site_key = providers.for_provider(providers.search_provider(default), preferences.current_site()).key
         self.state = SearchState(source=default)
         self.history = SearchHistory(self.state, persistent=persistent)
+        self.presets = SearchPresets(persistent=persistent)
         self._session_auto: bool | None = None
         self.results = ResultSet()
         self.items: dict[str, Any] = {}  # card key -> SearchVideo / SearchAuthor / SearchPlaylist
@@ -66,7 +68,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._auto_routed = False
         self._bump_generation: int | None = None
         self._suggest_serial = 0
-        self._saved: dict[str, SavedSearch] = {}
+        self._snapshots: dict[str, SearchSnapshot] = {}
 
     # ── query controls ───────────────────────────────────────────────────────
 

@@ -16,7 +16,7 @@ DEFAULT_SEARCH_HISTORY_LIMIT = 20
 MAX_SEARCH_HISTORY_LIMIT = 100
 
 
-def _normalize_search_history_entry(value: object) -> dict[str, str] | None:
+def normalize_entry(value: object) -> dict[str, str] | None:
     """Keep one persisted search-history item small, valid, and portable."""
 
     if not isinstance(value, dict):
@@ -72,7 +72,7 @@ def _upsert_search_history(
 
     # An entry not worth keeping (no keyword outside browsing) leaves
     # the existing history as it is.
-    normalized_entry = _normalize_search_history_entry(entry)
+    normalized_entry = normalize_entry(entry)
     try:
         safe_limit = max(1, min(MAX_SEARCH_HISTORY_LIMIT, int(limit)))
     except (TypeError, ValueError):
@@ -82,7 +82,7 @@ def _upsert_search_history(
     normalized: list[dict[str, str]] = []
     seen: set[tuple[str, ...]] = set()
     for value in [normalized_entry, *values] if normalized_entry is not None else values:
-        item = _normalize_search_history_entry(value)
+        item = normalize_entry(value)
         if item is None:
             continue
         key = query_key(item)
@@ -110,7 +110,7 @@ def _decode_search_history(value: object) -> list[dict[str, str]]:
     decoded: list[dict[str, str]] = []
     seen: set[tuple[str, ...]] = set()
     for candidate in value:
-        item = _normalize_search_history_entry(candidate)
+        item = normalize_entry(candidate)
         if item is None:
             continue
         key = query_key(item)
