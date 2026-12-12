@@ -209,7 +209,7 @@ class QuickSearchTests(SearchDialogCase):
         self.assertIn("Air 99", rows.controls[-1].controls[0].tooltip)
         self.type_text(listener.content, "air 9")
         rows.controls[-1].on_click(None)
-        field, matches = self.dialogs[-1].content.content.controls
+        _, field, matches = self.dialogs[-1].content.content.controls
         self.assertTrue(field.visible)
         self.assertEqual(field.value, "air 9")
         self.assertEqual(len(matches.controls), 19)
@@ -246,3 +246,22 @@ class QuickSearchTests(SearchDialogCase):
         self.assertEqual((filters.keyword, scope, filters.sort), ("Ocean", "images", "likes"))
         self.assertEqual(self.store.state.post_filter.min_views, 12)
         self.assertEqual(self.store.saved_queries()[0].entry["keyword"], "clouds")
+
+    async def test_landscape_keyboard_leaves_one_fixed_row_and_scrollable_choices_in_both_dialogs(self):
+        self.shell.state.layout = layout.LayoutState(812, 375, "android", keyboard_inset=206)
+        self.store.state.history = [self.entry]
+        header, rows = self.popup()
+        self.assertTrue(rows.expand)
+        listener = next(c for c in header.controls if isinstance(c, ft.KeyboardListener))
+        self.assertTrue(listener.expand)
+        self.assertEqual(listener.content.label, "iwara.tv")
+        self.assertFalse(listener.content.autofocus)
+        self.type_text(listener.content, "clouds")
+        next(c for c in header.controls if c.key == "all-searches").on_click(None)
+        manager = self.dialogs[-1]
+        bar, results = manager.content.content.controls
+        self.assertTrue(results.expand)
+        field = next(c for c in bar.controls if c.key == "history-filter")
+        self.assertEqual(field.value, "clouds")
+        self.assertTrue(field.expand and field.visible)
+        self.assertFalse(self.tasks)

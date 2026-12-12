@@ -10,14 +10,14 @@ from ...presentation.clipboard_links import browse_link
 from ...presentation.search.history_entries import query_entry, query_key, search_history_label
 from ...presentation.search.options import source_label
 from ...presentation.search.presets import SearchChoices, SearchPreset, savable_entry
-from .. import routes
+from .. import layout, routes
 from ..icons import AppIcon
 from ..services.dialogs import dialog_open
 from ..theme import palette_for, text_style
-from ..tokens import TYPE, Size, Space
+from ..tokens import TYPE
 from .field_clear import clear_suffix
 from .search_history import management_label, open_history, show_results
-from .search_rows import QuickResults, entry_title, search_row
+from .search_rows import QuickResults, entry_title, search_dialog, search_row
 from .search_presets import edit_preset, remove_preset, rename_label, save_label, update_label
 
 
@@ -62,15 +62,11 @@ class _QuickSearch:
             prefix_icon=AppIcon.SEARCH, text_input_action=ft.TextInputAction.SEARCH,
             on_change=lambda _e: self.render(), on_submit=self.results.submit,
         )
+        if self.view.height_class == layout.HEIGHT_COMPACT:
+            self.field.label = self.site.label
         self.hint = self.field.hint_text
         self.rows = self.results.control
-        self.dialog = ft.AlertDialog(
-            key="quick-search-dialog", inset_padding=Space.MD, content_padding=Space.MD,
-            content=ft.Container(width=Size.DIALOG_MAX_WIDTH, height=min(510, max(144, self.view.usable_height - 72)),
-                                 content=ft.Column(spacing=Space.SM, controls=[
-                                     self.header(), ft.KeyboardListener(content=self.field, on_key_down=self.results.move),
-                                     self.rows])),
-        )
+        self.dialog = self.build_dialog()
 
     def reload_entries(self):
         self.entries = SearchChoices(self.store.saved_queries(), self.store.recent())
@@ -85,17 +81,16 @@ class _QuickSearch:
         self.render()
         self.page.show_dialog(self.dialog)
 
-    def header(self):
+    def build_dialog(self):
         self.caption = ft.Text(f"{quick_label()} · {self.site.label}", style=text_style(TYPE.section_title_compact),
                                expand=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
         self.back = ft.IconButton(icon=AppIcon.BACK, visible=False, on_click=self.leave_template,
                                   tooltip=tr("Back to quick search", "返回快捷搜索", "クイック検索に戻る"))
         self.history = ft.IconButton(key="all-searches", icon=AppIcon.HISTORY, tooltip=management_label(),
                                      on_click=self.manage, visible=bool(self.store.recent()))
-        return ft.Row(spacing=Space.XS, controls=[
-            self.back, self.caption, self.history,
-            ft.IconButton(icon=AppIcon.CLOSE, tooltip=tr("Close", "关闭", "閉じる"), on_click=self.close),
-        ])
+        listener = ft.KeyboardListener(content=self.field, on_key_down=self.results.move)
+        return search_dialog(self.view, "quick-search-dialog", self.caption, listener, self.rows, self.close,
+                             action=self.history, back=self.back)
 
     async def use_template(self, item):
         if not self.active() or item not in self.store.saved_queries():
@@ -105,6 +100,8 @@ class _QuickSearch:
         self.field.value = item.entry["keyword"]
         self.field.hint_text = tr("New keyword", "输入新关键词", "新しいキーワード")
         self.caption.value = item.name
+        if self.field.label:
+            self.field.label = item.name
         self.back.visible, self.history.visible = True, False
         self.field.selection = ft.TextSelection(0, len(self.field.value.encode("utf-16-le")) // 2)
         self.render(selecting=True)
@@ -115,6 +112,8 @@ class _QuickSearch:
         self.field.value = self.previous_text
         self.field.hint_text = self.hint
         self.caption.value = f"{quick_label()} · {self.site.label}"
+        if self.field.label:
+            self.field.label = self.site.label
         self.back.visible, self.history.visible = False, bool(self.store.recent())
         self.render()
 

@@ -7,6 +7,7 @@ from ...i18n import tr
 from ...presentation.clipboard_links import search_target
 from ...presentation.search.history_entries import query_key, search_history_label
 from ...presentation.search.presets import matches, savable_entry
+from .. import layout
 from ..icons import AppIcon
 from ..services.dialogs import confirm
 from ..services.notify import notice
@@ -14,7 +15,7 @@ from ..theme import palette_for, text_style
 from ..tokens import TYPE, Size, Space
 from .field_clear import clear_suffix
 from .search_presets import edit_preset, save_label
-from .search_rows import entry_title, search_row
+from .search_rows import entry_title, search_dialog, search_row
 
 
 def management_label() -> str:
@@ -41,9 +42,11 @@ def open_history(shell, *, term: str = "") -> None:
     count = len(store.recent())
     if not count:
         return
+    short = view.height_class == layout.HEIGHT_COMPACT
     rows = ft.ListView(expand=True, spacing=Space.XS)
     field = ft.TextField(
-        key="history-filter", value=term, dense=True, prefix_icon=AppIcon.SEARCH, visible=bool(term) or count > 8,
+        key="history-filter", value=term, dense=True, prefix_icon=AppIcon.SEARCH,
+        label=site.label if short else None, visible=short or bool(term) or count > 8,
         hint_text=tr("Filter searches", "筛选搜索记录", "履歴を絞り込む"), on_change=lambda _e: refresh())
     busy = False
 
@@ -117,16 +120,13 @@ def open_history(shell, *, term: str = "") -> None:
             dialog.update()
 
     title = tr("Search history", "搜索记录", "検索履歴")
-    dialog = ft.AlertDialog(
-        title=ft.Text(f"{title} · {site.label}", style=text_style(TYPE.section_title_compact)),
-        inset_padding=Space.MD, content_padding=ft.Padding.symmetric(horizontal=Space.MD, vertical=Space.SM),
-        content=ft.Container(
-            width=Size.DIALOG_MAX_WIDTH, height=max(72, min(480, view.usable_height - 208, count * 66 + (68 if field.visible else 12))),
-            content=ft.Column(spacing=Space.SM, controls=[field, rows])),
-        actions=[
-            ft.TextButton(content=tr("Clear this site", "清空本站记录", "このサイトの履歴を消去"),
-                          on_click=lambda _e: page.run_task(remove, None)),
-            ft.FilledButton(content=tr("Close", "关闭", "閉じる"), on_click=close),
-        ])
+    caption = ft.Text(f"{title} · {site.label}", style=text_style(TYPE.section_title_compact),
+                      max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
+    clear_text = tr("Clear this site", "清空本站记录", "このサイトの履歴を消去")
+    clear_props = dict(icon=AppIcon.CLEAN, on_click=lambda _e: page.run_task(remove, None))
+    clear = (ft.IconButton(tooltip=clear_text, **clear_props) if short or view.width < Size.DIALOG_MAX_WIDTH else
+             ft.TextButton(content=clear_text, **clear_props))
+    dialog = search_dialog(view, "search-history-dialog", caption, field, rows, close, action=clear,
+                           height=min(480, count * 70 + (132 if field.visible else 82)))
     refresh()
     page.show_dialog(dialog)

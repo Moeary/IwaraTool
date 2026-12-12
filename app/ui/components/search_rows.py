@@ -5,12 +5,37 @@ from itertools import count
 
 import flet as ft
 
+from ...i18n import tr
+from .. import layout
 from ..icons import AppIcon
 from ..theme import text_style
 from ..tokens import TYPE, Radius, Size, Space
 
 # Flutter scroll keys are global while the previous dialog is fading out.
 _dialog_ids = count()
+
+
+def search_dialog(view, key, title, field, rows, on_close, *, action, back=None, height=510):
+    """Keep the first match reachable above the soft keyboard on a landscape phone."""
+    short = view.height_class == layout.HEIGHT_COMPACT
+    padding = Space.XS if short else Space.MD
+    close = ft.IconButton(icon=AppIcon.CLOSE, tooltip=tr("Close", "关闭", "閉じる"), on_click=on_close)
+    leading = [back] if back is not None else []
+    if short:
+        field.expand = True
+        header = ft.Row(spacing=Space.XS, controls=[*leading, field, action, close])
+        controls = [header, rows]
+    else:
+        title.expand = True
+        header = ft.Row(spacing=Space.XS, controls=[*leading, title, action, close])
+        controls = [header, field, rows]
+    return ft.AlertDialog(
+        key=key, semantics_label=title.value, inset_padding=padding,
+        content_padding=ft.Padding.symmetric(horizontal=Space.MD, vertical=padding),
+        content=ft.Container(
+            width=Size.DIALOG_MAX_WIDTH, height=min(height, max(120, view.usable_height - 4 * padding)),
+            content=ft.Column(spacing=Space.XS if short else Space.SM, controls=controls)),
+    )
 
 
 def entry_title(entry, label):
