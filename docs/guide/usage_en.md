@@ -28,7 +28,7 @@ The content rating applies to Home and Iwara search and is remembered (Ctrl+Shif
 
 ## Shortcuts and Back
 
-Every shortcut is listed and can be changed in Settings → Keyboard shortcuts: click a button and press the new keys; Esc cancels, Backspace clears. Defaults: Ctrl+1 to Ctrl+9 go to Home, Subscriptions, Search, Downloads, Repair, Library, Rules, Settings and Tools; Ctrl+, opens Settings; Ctrl+Tab / Ctrl+Shift+Tab switch pages; Esc or Alt+← goes back; Ctrl+Shift+R cycles the content rating; Ctrl+Shift+S switches between iwara.tv and iwara.ai; Ctrl+Shift+L toggles dark mode; Ctrl+= / Ctrl+- / Ctrl+0 change the cover size; F11 toggles full screen; Ctrl+Q quits.
+Every shortcut is listed and can be changed in Settings → Keyboard shortcuts: click a button and press the new keys; Esc cancels, Backspace clears. Defaults: Ctrl+1 to Ctrl+9 go to Home, Subscriptions, Search, Downloads, Repair, Library, Rules, Settings and Tools; Ctrl+, opens Settings; Ctrl+Tab / Ctrl+Shift+Tab switch pages; Esc or Alt+← goes back; Ctrl+Shift+R cycles the content rating; Ctrl+Shift+S cycles through available sites; Ctrl+Shift+L toggles dark mode; Ctrl+= / Ctrl+- / Ctrl+0 change the cover size; F11 toggles full screen; Ctrl+Q quits.
 
 **macOS**: Ctrl above is ⌘ (Command) on a Mac, and a few defaults follow Mac habits: ⌃Tab / ⌃⇧Tab switch pages, ⌃⌘F toggles full screen, ⌘W closes the window and ⌘M minimizes it. Settings shows the ⌘ ⌥ ⌃ ⇧ symbols. A two-finger swipe to the right on the trackpad goes back (not when the content under the pointer scrolls sideways itself).
 
@@ -36,7 +36,7 @@ Back (the arrow in the page header, Esc, Alt+←, the Mac trackpad swipe or a ph
 
 ## iwara.tv and iwara.ai
 
-Both sites share one account. Switch with Ctrl+Shift+S (⌘⇧S on a Mac), in the account panel or in Settings → Browsing → Site (iwara.tv by default); the choice is remembered. Home, Search and the "More" lists then browse the new site, each site keeping its own Home cache. Oreno3D only indexes iwara.tv, so on iwara.ai Search uses Iwara. Posts already on screen (an open details page, subscription and library entries, download tasks) keep opening, playing, liking and downloading from their own site. Pasted links are handled by their own domain. A subscription remembers the site it was added on, so the same author can be subscribed on both; Subscriptions lists the current site's, while the timed background refresh checks every subscription on its own site.
+Both Iwara sites share an account. Use the site and content filter at the top of the sidebar or press Ctrl+Shift+S (⌘⇧S on a Mac). On a phone, open the menu at the top left. The app starts with iwara.tv and remembers your last choice. Home, Search and the "More" lists then browse the new site, each site keeping its own Home cache. Oreno3D only indexes iwara.tv, so on iwara.ai Search uses Iwara. Posts already on screen (an open details page, subscription and library entries, download tasks) keep opening, playing, liking and downloading from their own site. Pasted links are handled by their own domain. A subscription remembers the site it was added on, so the same author can be subscribed on both; Subscriptions lists the current site's, while the timed background refresh checks every subscription on its own site.
 
 ## Downloads
 
@@ -45,6 +45,8 @@ Paste one or more video, author, playlist or search links into the field at the 
 The built-in downloader fetches files over 8 MiB from servers that support ranges over several connections at once (Settings → Downloads → Concurrent downloads → Connections per file, 4 by default) and resumes part by part after an interruption or failure; aria2 downloads are not affected.
 
 ## Subscriptions
+
+In the development build, sign in to Iwara and select **Liked videos** in the header (**Likes** or the heart icon on a narrow screen). The list follows the current Iwara site and content filter. Filter loaded videos by title or creator, select several to download or open one to remove its like. The list updates when you return.
 
 Subscriptions holds authors and playlists (the account's feed is "My subscriptions" on Home). A wide window shows two panes: on the left the subscriptions (avatar, name, not-downloaded count and a "new" badge; searchable and sortable), on the right the chosen one's works as a grid with title search, a state filter, sort and cover size. "Download shown / Download selected" picks a rule in the download sheet; everything else (download new, select all, mark as seen, mark as moved, restore moved, refresh, author page, delete the subscription) is in the "⋮" menu. Drag the divider between the panes; its position is remembered. On phones an overview lists each subscription with its latest works; tap one to open it. The header adds subscriptions, refreshes all and imports the authors you follow on Iwara.
 
@@ -81,6 +83,29 @@ Pick the source (Iwara / Oreno3D) and type keywords at the top; the scope chips 
 - **Keywords and tags**: Iwara's keyword and tag searches keep their own input and sort. Keywords sort by newest, relevance, views or likes; quote an exact phrase; leave it empty to browse. In the Tags scope, suggestions in Chinese, English and Japanese appear under the field; separate several tags with commas to find videos that have all of them.
 - **Download marks** come from the NAS’s records, files and tasks while connected to [IwaraTool on a NAS](./web_en.md). After disconnecting, they follow local history again. “Downloaded” means the file is present, “Moved” means its path is gone and “On NAS” means a remote aria2 saved it. Oreno3D results are checked once their Iwara ID is known.
 - **Authors**: author results open the author page in the app.
+
+### Hanime1 (18+, experimental)
+
+In the development build, open the site menu at the top of the sidebar and choose **Hanime1 · 18+**. On phones, open the top-left menu first. Hanime1 is off by default. Confirm once to enable it. SFW mode disables the menu item and returns you to Iwara. Turn it off under **Settings → Browsing → Enable Hanime1** to remove your Hanime1 login from the app. Account, Home preferences and playback and download quality follow the selected site. Appearance, proxy settings, download location and the NAS connection are shared.
+
+- **Home** has charts and categories. **Browse tags** starts with your current chart and category. Your previous search stays intact until you apply the new filters.
+- **Categories** takes the place of Iwara subscriptions. Pick a category, sort order, date range or specific year and month, and duration. Choose tags by group or search across all groups. All selected tags are required unless you turn on **Match any tag**. **Show results** applies the whole set at once. **Reset** clears the draft.
+- **Search** accepts keywords, creator names and individual video links such as `https://hanime1.me/watch?v=<numeric ID>`. Paste a Hanime1 search link to restore its filters starting at page one. Remove a single condition or clear the filters while keeping the keyword and order. Use the history icon to repeat a search. Switching between Hanime1 and Iwara keeps each search and page in the current session. Cross-site creator search uses display names. Matching names do not establish account ownership.
+- The detail page plays public MP4 renditions and shows related videos. Change resolution in the player. The download button next to a playlist adds the other videos to the usual download flow. The Downloads page accepts individual video links.
+- Set Hanime1 playback quality under **Settings → Browsing** and download quality under **Settings → Downloads**. Each defaults to the highest available resolution. You can select 1080p, 720p or 480p. If that resolution is missing, the app picks the next lower resolution or the lowest one available if all are higher.
+- **Library** can show all sites together. The site filter also limits authors, tags, autoplay, counts and CSV exports. It works independently of the site you browse.
+- Local and NAS records store the original site, native ID and link. Hanime1 filenames, queue entries and resume positions use `hanime1-<ID>` to avoid collisions with Iwara. The upgrade identifies older Iwara records using saved metadata and links, defaulting to iwara.tv when neither identifies the site. See [NAS import](web_en.md).
+- When connected, the NAS library stores watched status. The built-in player keeps resume positions on the current device. They do not sync across devices.
+
+#### Hanime1 account, saved videos and subscriptions
+
+1. Select **Sign in to Hanime1** in the account panel or under **Settings → Account and network**. On macOS and Android 9 or later, open the separate sign-in window, complete sign-in and verification on hanime1.me and choose **Done**. On other platforms or if the window is unavailable, sign in on the site in your browser and enter only the `hanime1_session` value. Keep it as private as a password. Never paste the whole Cookie header.
+2. Sign-in lasts for the current session by default. In the native app, **Stay signed in on this device** uses secure system storage. Signing out of Hanime1 keeps your Iwara sign-in and downloads. Switching to SFW closes the current Hanime1 session and retains your remember-me preference. If the network is down or secure storage is locked, choose **Retry saved login** in Saved or account settings after reconnecting or unlocking. An expired session requires a new sign-in.
+3. Open a video and choose **Save** to add it to **Watch later** or a playlist. Choose a checked item to remove it. The site may make a new playlist public. Right-click or long-press a video card for a shortcut to Watch later. After removing a video from the Watch later grid, you can select **Undo**.
+4. Select **Follow & subscribe** on a video. Select **View feed** in the confirmation or open **Following** from Home to browse updates by creator. Unfollowing requires confirmation. Following on Hanime1 does not schedule downloads.
+5. Open **Saved** from Home or the account panel (**Mine** on narrow screens). Switch between Watch later, Playlists and Following. All three support filtering loaded videos and selecting multiple videos to download. Type in the picker to narrow down long lists of creators or playlists.
+
+Public search, playback and downloads use a separate anonymous session. The app reports verification requests, page changes and missing public files. The static WebAssembly app, standard offline demo and v1.4.1 release do not connect to Hanime1. Run `pixi run demo-dual` from source to try it with simulated data.
 
 ### Filtering after a search
 
