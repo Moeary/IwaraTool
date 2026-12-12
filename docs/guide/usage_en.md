@@ -12,9 +12,17 @@ Tools is a hub: download rules, the Repair Center, the upload compressor and the
 
 In the development build, click the current site at the top of the sidebar. **Site** changes the site and **Content filter** changes the Iwara rating (All, SFW or NSFW). On phones, open the top-left menu. The account panel also offers sign-in, site selection and theme controls.
 
+## Guest mode in the development build
+
+You can browse public posts on Iwara and Hanime1 without signing in. Home hides account rows until you sign in, then restores their order. If your layout contains only account rows, Home shows a public feed while you browse as a guest.
+
+- **Save videos locally** with the bookmark on a video page or select multiple videos and choose **Save locally**. In **Subscriptions → Local saves**, search all saved titles, creators and IDs. Saving a video again keeps its place. You can undo a single removal. Removing several videos requires confirmation. Downloads and website lists stay intact.
+- **Resume playback** from the last position shown on the video page. A bar along the bottom of the cover shows progress. Choose **Start over** when playback resumes to go back to the beginning. If the mini player is enabled, enlarging it returns to the original site. Under **Settings → Browsing**, you can turn off progress tracking or clear positions for all sites. Clearing positions keeps your saves, downloads and watched marks.
+- **Device and session storage**. Signing in or connecting to a NAS leaves local saves and playback positions on this device. In the server web interface, local saves, follows, search history and playback positions last for the current session only.
+
 ## Iwara Home and content rating
 
-Home shows "My subscriptions" (needs sign-in; videos or images), "Hot videos" and "Hot images" by default. Click a row's title to fold it; each row shows when it was updated, and the hot rows switch between trending, popular and newest. A row's "⋮" menu refreshes it or downloads what it shows with the chosen rule; "More in Search" opens Search with the matching type, tag or keyword and sort, and "More" on My subscriptions opens the full paged grid.
+After sign-in, the default Home rows are My subscriptions, Hot videos and Hot images. Click a row’s title to fold it. Each row shows its last update time. Switch between trending, popular and newest in either public row. Use the row’s ⋮ menu to refresh it or download what it shows with the chosen rule. "More in Search" opens Search with the matching type, tag or keyword and sort, and "More" on My subscriptions opens the full paged grid.
 
 Select **Customize Home** at the top right of Home or go to **Settings → Browsing → Home rows**. Show, hide, reorder or rename rows. You can add videos and images by tag, creator or keyword and choose a sort order for each row. Iwara shows cached rows immediately. It checks for updates in the background after the interval under **Settings → Storage → Home cache**. The default is 15 minutes. Set it to 0 for manual refresh only.
 
@@ -36,7 +44,9 @@ Back (the arrow in the page header, Esc, Alt+←, the Mac trackpad swipe or a ph
 
 ## iwara.tv and iwara.ai
 
-Both Iwara sites share an account. Use the site and content filter at the top of the sidebar or press Ctrl+Shift+S (⌘⇧S on a Mac). On a phone, open the menu at the top left. The app starts with iwara.tv and remembers your last choice. Home, Search and the "More" lists then browse the new site, each site keeping its own Home cache. Oreno3D only indexes iwara.tv, so on iwara.ai Search uses Iwara. Posts already on screen (an open details page, subscription and library entries, download tasks) keep opening, playing, liking and downloading from their own site. Pasted links are handled by their own domain. A subscription remembers the site it was added on, so the same author can be subscribed on both; Subscriptions lists the current site's, while the timed background refresh checks every subscription on its own site.
+iwara.tv and iwara.ai share an account. Use the site name at the top of the sidebar or press Ctrl+Shift+S (⌘⇧S on Mac). On a phone, open the menu at the top left. The app starts with iwara.tv and remembers your last choice. Each site has its own Home cache. Oreno3D indexes only iwara.tv, so Search uses Iwara on iwara.ai.
+
+In the development build, switching sites closes video and creator pages from the previous site. Library entries and downloads keep their original site. You can subscribe to the same creator on each site. Subscriptions shows the current site’s list, and scheduled refreshes check each subscription on its own site.
 
 ## Downloads
 
@@ -80,6 +90,10 @@ Tools → Repair changes existing videos in five steps: folder → naming rule a
 
 Pick the source (Iwara / Oreno3D) and type keywords at the top; the scope chips below switch between videos, images, authors, tags and playlists, next to the sort, Filter and the cover size. The clock button in the header opens the search history.
 
+In the development build, paste a link to an Iwara video, image post or profile. If you have enabled Hanime1, you can also paste its video and search links. Press Enter or select the button naming the target site to open the link. After following a tag or creator search from a video, use Back to return to that video.
+
+The window remembers your draft, filters, results page and scroll position separately for iwara.tv, iwara.ai and Hanime1. Choose **Manage search history** from the clock menu or go to **Settings → Search** to find, reuse or delete individual searches and clear the current site’s history. The limit applies across all sites. Older Iwara text searches without a site are listed under iwara.tv.
+
 - **Keywords and tags**: Iwara's keyword and tag searches keep their own input and sort. Keywords sort by newest, relevance, views or likes; quote an exact phrase; leave it empty to browse. In the Tags scope, suggestions in Chinese, English and Japanese appear under the field; separate several tags with commas to find videos that have all of them.
 - **Download marks** come from the NAS’s records, files and tasks while connected to [IwaraTool on a NAS](./web_en.md). After disconnecting, they follow local history again. “Downloaded” means the file is present, “Moved” means its path is gone and “On NAS” means a remote aria2 saved it. Oreno3D results are checked once their Iwara ID is known.
 - **Authors**: author results open the author page in the app.
@@ -112,7 +126,7 @@ In the development build, choose **Site → Hanime1 · 18+** from the sidebar to
 1. Choose **Sign in** in the account panel or **Sign in to Hanime1** under **Settings → Account and network**. On macOS and Android 9 or later, choose **Site login**, complete verification on hanime1.me and choose **Done**.
 2. If you already use a browser, sign in through Google or have no sign-in window, import your own `hanime1_session` manually. In the native app, **Import session** also accepts a Hanime1 Cookie header and keeps only login cookies. The app never reads your browser profile. Keep this session private like a password.
 3. Sign-in lasts for the current session by default. **Save this session on this device** uses secure system storage. If the site expires the session, sign in again. After reconnecting or unlocking secure storage, choose **Retry saved login** in account settings. Signing out of Hanime1 keeps local lists, downloads and your Iwara login.
-4. Open a video and choose **Save** to add it to **Watch later** or a playlist. Choose a checked item to remove it. The site may make a new playlist public. Right-click or long-press a video card for a shortcut to Watch later. After removing a video from the Watch later grid, you can select **Undo**.
+4. Open a video and choose **Save** to add it to **Watch later** or a playlist. Choose a checked item to remove it. The site may make a new playlist public. Right-click or long-press a video card for a shortcut to Watch later. After removing a video from the Watch later grid, you can select **Undo**. While signed in, you can also select **Local saves** separately in the video’s save menu.
 5. Select **Follow & subscribe** on a video. Choose **View feed** in the confirmation or open **Subscriptions** in the sidebar. Pick a creator on the left or above the videos on narrow screens. The app asks before unfollowing. Following creators on Hanime1 does not schedule downloads.
 6. Open **Subscriptions → Saved** for Watch later and Playlists. On narrow screens, use the Saved button or playlist icon. Back restores the selected creator. Both Subscriptions and Saved support filtering loaded videos and selecting multiple videos to download.
 
