@@ -162,6 +162,8 @@ The NAS finds each video in its download folder by the video ID in the file name
 
 Development builds list the local record count for each site before import. A mixed library starts with only Iwara selected. Records from unchecked sites stay on the device. Enable Hanime1 on both the client and NAS and keep `hanime1-<ID>` in the filename. For a renamed file, keep identical filenames on both devices and a matching `.nfo` with the Hanime1 ID beside the NAS copy. A folder-wide `movie.nfo` cannot identify an individual file. The importer skips conflicting IDs and files assigned to other records. Older NAS versions and servers with Hanime1 disabled can still import Iwara records.
 
+The client checks which sites the NAS supports before import. If the Hanime1 box is unavailable, check the NAS version and enable the site on both devices.
+
 In development builds, connecting a native client to a NAS sends information about the videos you select for download. Your Hanime1 sign-in stays on the client. When signing in directly in the web interface, use HTTPS or localhost. The IwaraTool server receives your session and keeps it in memory for the current tab. Only sign in on a server you trust. Sign out when you finish on a shared device.
 
 ## The WebAssembly demo page

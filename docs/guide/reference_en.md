@@ -25,7 +25,7 @@ https://www.iwara.tv/videos?tags=2d&sort=likes
 https://api.iwara.tv/videos?tags=2d&sort=date
 ```
 
-In development builds with Hanime1 enabled, Search and Downloads also accept individual links such as `https://hanime1.me/watch?v=<numeric ID>`. Choose Hanime1 categories, tags and sort order on the Categories page. Search also restores filters from a Hanime1 `/search` link.
+With Hanime1 enabled, Search and Downloads accept video links such as `https://hanime1.me/watch?v=<numeric ID>`. Open **Categories & tags** in Search to combine filters. Wide screens also show categories and sort orders directly. A Hanime1 `/search` link restores the filters.
 
 `sort` supports: `date`, `trending`, `popularity`, `views`, `likes`.
 
@@ -75,5 +75,14 @@ pixi task list        # List every task
 ```
 
 On macOS, `pixi run start` prepares a development client with the project icon under `build/dev-client/`. The first launch may take a little longer. `pixi run demo-dual` uses two simulated accounts and temporary data. Try switching sites, saving videos, following creators and viewing likes. With FFmpeg and libx264 on the PATH, you can play and download a generated 12-second test clip. No real credentials are needed.
+
+In a macOS or Linux shell, these commands open Hanime1 Home, Search and Subscriptions, followed by Iwara liked videos. Subscription demo routes default to Iwara unless you specify a site.
+
+```sh
+pixi run demo-dual --route /home
+pixi run demo-dual --route /search
+IWARATOOL_DEMO_SITE=hanime1 pixi run demo-dual --route /subscriptions
+pixi run demo-dual --route /subscriptions/likes
+```
 
 `pixi run build` packages the desktop app for this system with `flet build` (`--platform apk` builds Android; it needs the Android SDK and normally runs in CI; `--platform web` builds the WebAssembly static page, which `scripts/tools/web_smoke.py` starts in headless Chrome, see [Web](./web_en.md)). `pixi run web` runs the server. Android releases are signed with one long-lived key: set `FLET_ANDROID_SIGNING_KEY_STORE` (the .jks path), `FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD` and `FLET_ANDROID_SIGNING_KEY_ALIAS` before building, and the script checks the APK's certificate against `RELEASE_CERT_SHA256` in `scripts/tools/build.py`. CI reads the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`; a tagged release fails without them.
