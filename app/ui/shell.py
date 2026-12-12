@@ -429,6 +429,7 @@ class Shell(BrowsingActions):
         self.page.on_platform_brightness_change = self._on_platform_brightness
         self.events.on("language_changed", self._on_language)
         self.events.on("font_changed", lambda: self.apply_theme())
+        self.events.on("home_layout_changed", self._on_home_layout_changed)
         self.events.on("content_rating_changed", self._on_rating_changed)
         self.events.on("site_changed", self._on_site_changed)
         self.events.on("history_changed", self._on_history_changed, coalesce=lambda *_a: "history")
@@ -613,7 +614,12 @@ class Shell(BrowsingActions):
         self.page.run_task(self.notices.show, str(title or ""), str(message or ""))
         self._reload_subscriptions()
 
+    def _on_home_layout_changed(self) -> None:
+        self.home.sync_layout()
+        self.state.home_revision += 1
+
     def _on_language(self, _code: str) -> None:
+        self._on_home_layout_changed()
         self.state.language = current_language()
         self.apply_theme()
 

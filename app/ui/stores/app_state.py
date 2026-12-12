@@ -22,6 +22,7 @@ class AppState:
     destination: str = HOME
     path: str = field(default_factory=lambda: route(HOME))
     can_back: bool = False
+    home_revision: int = 0
     language: str = "zh"
     theme_mode: str = "auto"
     rating: str = "all"

@@ -61,6 +61,18 @@ class HomeStoreTests(unittest.TestCase):
         store = self.make()
         self.assertEqual([row.section.id for row in store.rows], ["subscriptions", "hot_videos", "hot_images"])
 
+    def test_layout_update_is_applied_in_the_current_window_without_restarting(self):
+        from app.core.home.feed import load_specs, save_specs
+
+        store = self.make()
+        before = store.revision
+        store.sync_layout()
+        self.assertEqual(store.revision, before)
+        save_specs(list(reversed(load_specs())))
+        store.sync_layout()
+        self.assertEqual(store.revision, before + 1)
+        self.assertEqual([row.section.id for row in store.rows], ["hot_images", "hot_videos", "subscriptions"])
+
     def test_account_row_asks_to_sign_in(self):
         store = self.make(logged_in=False)
         row = store.row("subscriptions")

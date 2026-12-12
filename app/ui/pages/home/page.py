@@ -203,7 +203,7 @@ def HomeFeed():
         store.refresh_ages()
         await store.reload_all()
 
-    ft.use_effect(first_show, [])
+    ft.use_effect(first_show, [shell.state.home_revision])
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     menu = ft.PopupMenuButton(
         icon=AppIcon.MORE,
