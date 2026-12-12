@@ -26,6 +26,8 @@ LINE_LIMIT = 300
 _RECORD_START = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
 _RECORD = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})[,.]\d+\s+(\w+)\s+(.*)$")
 _SECRETS = (
+    (re.compile(r"""(?i)((?:hanime1_session|x-csrf-token|xsrf-token)['"]?\s*[:=]\s*['"]?)[^\s;,'"]+"""),
+     r"\1<redacted>"),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer <redacted>"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "<token>"),
     (re.compile(r"(?i)([?&;\s](?:[\w-]*token|password|passwd|secret|key|hash|auth|signature)=)[^&\s'\"]+"),

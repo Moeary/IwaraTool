@@ -40,6 +40,10 @@
 - `X-Version = sha1("{文件 uuid}_{expires}_{salt}")`，uuid 是 `/file/` 之后的路径段，`expires` 来自 URL 查询串。站点会不定期更换 salt，所以客户端依次尝试内置 salt 与用户补充的 salt（设置，或 `data/x_version_salts.json`）。
 - 画质回退：从偏好画质起 `Source → 540 → 360`。`fileUrl` 缺失表示私有视频（`errors.privateVideo`）、外站嵌入或作品不可用。
 
+### 本人点赞的视频 — 参考
+
+开发版在登录后使用当前 Iwara 站点与账号发起 `GET /favorites/videos?page=0&limit=32`。程序读取每项中的 `video` 对象，也兼容直接返回的视频，跳过失效记录，按站点和分级筛选，按筛选前的响应判断是否翻页。列表仅保存在内存中，切换账号会清空。参考 [gallery-dl 的 Iwara 实现](https://github.com/mikf/gallery-dl/blob/master/gallery_dl/extractor/iwara.py)。测试使用模拟账号。
+
 ### 列表：`/videos` 与 `/images` — 已验证
 `GET /videos` 与 `GET /images` 参数相同：
 

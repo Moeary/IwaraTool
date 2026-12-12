@@ -40,6 +40,10 @@
 - `X-Version = sha1("{ファイルuuid}_{expires}_{salt}")`。uuid は `/file/` の後のパス区間、`expires` は URL のクエリ文字列から取ります。サイトは時々 salt を更新するため、内蔵 salt とユーザーが追加した salt（設定、または `data/x_version_salts.json`）を順に試します。
 - 画質フォールバック：希望画質から `Source → 540 → 360`。`fileUrl` が無い場合は、非公開動画（`errors.privateVideo`）、外部埋め込み、または利用不可の投稿です。
 
+### ログイン中のユーザーがいいねした動画 — 参考
+
+開発版は選択中の Iwara サイトとログイン情報で `GET /favorites/videos?page=0&limit=32` を呼び出します。各項目の `video` または動画オブジェクトを直接読み取り、無効な項目を除いてサイトと区分で絞り込みます。次のページの有無は絞り込む前の応答で判断します。一覧はメモリー内に保持し、アカウントを切り替えると消去します。[gallery-dl の Iwara 実装](https://github.com/mikf/gallery-dl/blob/master/gallery_dl/extractor/iwara.py) を参照し、模擬アカウントでテストしています。
+
 ### 一覧：`/videos` と `/images` — 検証済み
 `GET /videos` と `GET /images` は同じパラメーターを取ります。
 

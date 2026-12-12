@@ -40,6 +40,10 @@ Contents: [1 Conventions and authentication](#1-conventions-and-authentication) 
 - `X-Version = sha1("{file uuid}_{expires}_{salt}")`, where the uuid is the path segment after `/file/` and `expires` comes from the URL's query string. The site rotates the salt now and then, so the client tries the built-in salts and any the user adds (Settings, or `data/x_version_salts.json`).
 - Quality fallback: `Source → 540 → 360` starting from the preferred quality. A missing `fileUrl` means a private video (`errors.privateVideo`), an embed or an unavailable post.
 
+### Current user's liked videos — reference
+
+The development build requests `GET /favorites/videos?page=0&limit=32` with the current user's authorization and Iwara site. It reads the nested `video` object or a direct video object, skips unavailable rows and filters by site and rating. Paging uses the unfiltered response. The list stays in memory and clears on account changes. See [gallery-dl’s Iwara extractor](https://github.com/mikf/gallery-dl/blob/master/gallery_dl/extractor/iwara.py). Tests use simulated accounts.
+
 ### Listings: `/videos` and `/images` — verified
 `GET /videos` and `GET /images` share the same parameters:
 

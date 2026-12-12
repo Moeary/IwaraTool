@@ -12,6 +12,10 @@ from .errors import _extract_api_message
 class ListingApiMixin:
     """Paged listings and search: videos, images, playlists and query results."""
 
+    def get_liked_videos_page(self, *, page: int = 0, limit: int = 32) -> tuple[list[dict], int | None, bool, str]:
+        """The current account's likes, in site order. Never use the public popularity sort."""
+        return self._get_video_result_page("/favorites/videos", {}, page=page, limit=limit, require_auth=True)
+
     def get_playlist_videos(
         self, playlist_id: str, max_pages: int = 100
     ) -> list[dict]:
@@ -114,12 +118,14 @@ class ListingApiMixin:
         *,
         page: int,
         limit: int,
+        require_auth: bool = False,
     ) -> tuple[list[dict], int | None, bool, str]:
         """Read one remote page without hiding malformed/error responses."""
 
         params, page_number, requested_limit = self._page_params(query_params, page, limit)
         try:
-            data = self._get_json(f"{BASE_API}{endpoint}", params=params, require_auth=params.get("subscribed") == "true")
+            data = self._get_json(f"{BASE_API}{endpoint}", params=params,
+                                  require_auth=require_auth or params.get("subscribed") == "true")
             if not isinstance(data, dict):
                 return [], None, False, tr(
                     f"Unexpected video search response: {type(data).__name__}",
@@ -208,7 +214,7 @@ class ListingApiMixin:
         # publishing it as a total makes the UI invent a growing page
         # count on every navigation.
         count_is_page_sentinel = bool(
-            endpoint in {"/videos", "/images"}
+            endpoint in {"/videos", "/images", "/favorites/videos"}
             and total is not None
             and len(results) >= effective_limit
             and total == (page_number + 1) * effective_limit + 1
