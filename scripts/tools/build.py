@@ -81,7 +81,7 @@ PYPROJECT = """\
 [project]
 name = "iwaratool"
 version = "{version}"
-description = "Iwara browser and downloader"
+description = "Iwara and Hanime1 video player and batch downloader"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "flet==1.1.3",
