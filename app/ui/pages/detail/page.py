@@ -16,44 +16,23 @@ from ....core.rules import page_rule_id
 from ....core.search.models import SearchVideo
 from ....i18n import tr
 from ....presentation.media import detail_info
-from ....presentation.media.comments import CommentPage, CommentView, comments_hint
 from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH, sidebar_width, video_stage_width
-from ....presentation.media.detail_text import link_segments
-from ....presentation.media.cards import CardView
 from ... import layout, routes
 from ...components.author_status import AuthorStatus
 from ...components.cover import Cover
 from ...components.page_frame import PageFrame
 from ...components.player import InlinePlayer
-from ...components.video_actions import VideoMenu
-from ...components.video_card import VideoCard, text_height
-from ...components.video_grid import cover_size_for
 from ...icons import AppIcon, StateIcon
-from ...services.notify import notice
 from ...services.images import SUBSCRIPTION
+from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...stores.detail import DetailModel
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .comments import comment_section, linked_text
+from .related import playlist_section, related_grid, related_sidebar
 
 AVATAR = 40
-COMMENT_AVATAR = 32
-
-
-def open_related(shell, model: DetailModel, card: CardView) -> None:
-    shell.details.remember(model.recent.get(card.key) or model.related.get(card.key))
-    kind = "image" if card.kind == "image" else "video"
-    shell.open(routes.route(routes.DETAIL, kind, card.cover_key))
-
-
-def linked_text(text: str, style: ft.TextStyle, link_color: str, *, preview: bool = False) -> ft.Text:
-    spans = [
-        ft.TextSpan(piece, url=url, style=ft.TextStyle(color=link_color, decoration=ft.TextDecoration.UNDERLINE))
-        if url else ft.TextSpan(piece)
-        for piece, url in link_segments(text)
-    ]
-    return ft.Text(spans=spans, style=style, selectable=not preview, max_lines=3 if preview else None,
-                   overflow=ft.TextOverflow.ELLIPSIS if preview else None)
 
 
 # ── stage: cover → player, or the gallery ────────────────────────────────────
@@ -259,197 +238,6 @@ def _tags(shell, model: DetailModel) -> ft.Control | None:
     ])
 
 
-# ── comments ─────────────────────────────────────────────────────────────────
-
-
-def _comment_pager(page: CommentPage, loading: bool, on_page) -> ft.Control:
-    number = page.number + 1
-    return ft.Row(spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-        ft.IconButton(icon=AppIcon.CHEVRON_LEFT, tooltip=tr("Previous page", "上一页", "前のページ"),
-                      disabled=loading or page.number == 0, on_click=lambda _e: on_page(page.number - 1)),
-        ft.Text(tr(f"Page {number}", f"第 {number} 页", f"{number} ページ"), style=text_style(TYPE.meta)),
-        ft.IconButton(icon=AppIcon.CHEVRON_RIGHT, tooltip=tr("Next page", "下一页", "次のページ"),
-                      disabled=loading or not page.has_next, on_click=lambda _e: on_page(page.number + 1)),
-    ])
-
-
-def _comment(shell, model: DetailModel, comment: CommentView, *, reply: bool = False, preview: bool = False) -> ft.Control:
-    palette = palette_for(shell.page)
-    state = model.state
-    body: list[ft.Control] = [
-        ft.Row(spacing=Space.SM, controls=[
-            ft.Text(comment.author_name, style=text_style(TYPE.label), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-            ft.Text(comment.meta, style=text_style(TYPE.meta, color=palette.on_surface_variant), max_lines=1,
-                    overflow=ft.TextOverflow.ELLIPSIS, expand=True),
-        ]),
-        linked_text(comment.body, text_style(TYPE.body), palette.primary, preview=preview),
-    ]
-    if not (preview or reply) and comment.id and comment.reply_count:
-        replies = state.replies.get(comment.id)
-        loading = comment.id in state.replies_loading
-        if replies is None:
-            body.append(ft.TextButton(
-                content=comment.replies_label(), disabled=loading,
-                icon=StateIcon.EXPAND.rest,
-                on_click=lambda _e: shell.page.run_task(model.load_replies, comment.id),
-            ))
-        else:
-            body.extend(_comment(shell, model, row, reply=True) for row in replies.rows)
-            if replies.number or replies.has_next:
-                body.append(_comment_pager(replies, loading, lambda page: shell.page.run_task(model.load_replies, comment.id, page)))
-    return ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.START, controls=[
-        Cover("avatar", comment.avatar_key, comment.avatar_url, COMMENT_AVATAR, aspect=1, round=True, icon=AppIcon.AUTHOR),
-        ft.Column(spacing=Space.XS, expand=True, controls=body),
-    ])
-
-
-def _comments(shell, model: DetailModel) -> ft.Control:
-    state = model.state
-    palette = palette_for(shell.page)
-    title = ft.Text(model.comments_title(), expand=True, style=text_style(TYPE.section_title_compact))
-    controls: list[ft.Control] = []
-    if state.comments_open:
-        controls.append(ft.Row(controls=[title, ft.TextButton(
-            content=tr("Collapse comments", "收起评论", "コメントを折りたたむ"), icon=StateIcon.EXPAND.active,
-            on_click=lambda _e: setattr(state, "comments_open", False),
-        )]))
-        current = state.comment_page
-        if current is not None:
-            if current.rows:
-                controls.append(ft.ListView(
-                    key=f"comments:{current.number}",
-                    height=max(140, min(420, shell.state.layout.usable_height * 0.6)), spacing=Space.LG,
-                    controls=[_comment(shell, model, row) for row in current.rows],
-                ))
-            else:
-                controls.append(ft.Text(comments_hint("", 0), color=palette.on_surface_variant))
-            if current.number or current.has_next:
-                controls.append(_comment_pager(current, state.comment_page_loading,
-                                               lambda page: shell.page.run_task(model.load_comment_page, page)))
-        if state.comment_page_error:
-            controls.append(ft.Text(state.comment_page_error, color=palette.danger.fg))
-            if current is None:
-                controls.append(ft.TextButton(content=tr("Try again", "重试", "再試行"),
-                                              on_click=lambda _e: shell.page.run_task(model.load_comment_page, 0)))
-        if state.comment_page_loading:
-            controls.append(ft.ProgressRing(width=Size.ICON_LG, height=Size.ICON_LG))
-        return ft.Column(spacing=Space.MD, controls=controls)
-
-    controls.append(ft.Row(controls=[title]))
-    controls.extend(_comment(shell, model, row, preview=True) for row in state.comments)
-    hint = "" if state.comments_loading else comments_hint(state.comment_error, len(state.comments))
-    if hint:
-        controls.append(ft.Text(hint, style=text_style(TYPE.body, color=palette.on_surface_variant)))
-    if state.comments_loading:
-        controls.append(ft.ProgressRing(width=Size.ICON_LG, height=Size.ICON_LG))
-    elif state.comments or state.comment_total or state.comment_error:
-        controls.append(ft.OutlinedButton(content=tr("View all comments", "查看全部评论", "すべてのコメントを表示"),
-                                          on_click=lambda _e: shell.page.run_task(model.open_comments)))
-    return ft.Column(spacing=Space.LG, controls=controls)
-
-
-# ── related ──────────────────────────────────────────────────────────────────
-
-
-def _related(shell, model: DetailModel, width: float) -> ft.Control | None:
-    cards = model.state.related
-    if not cards:
-        return None
-    view = shell.state.layout
-    menu = VideoMenu(shell, scope="detail", item_for=lambda c: model.related.get(c.key))
-
-    def card(item: CardView, card_width: float) -> ft.Control:
-        return VideoCard(item, card_width, shell.page, touch=view.is_touch,
-                         on_open=lambda c: open_related(shell, model, c), menu=menu, key=item.key)
-
-    title = ft.Text(tr("Related", "相关作品", "関連作品"), style=text_style(TYPE.section_title_compact))
-    metrics = layout.grid_metrics(width, view.width_class, text_height=text_height(), cover_size=cover_size_for(shell))
-    rows = [
-        ft.Row(spacing=metrics.gap, vertical_alignment=ft.CrossAxisAlignment.START,
-               controls=[card(item, metrics.tile_width) for item in cards[start:start + metrics.columns]])
-        for start in range(0, len(cards), metrics.columns)
-    ]
-    return ft.Column(spacing=metrics.gap, controls=[title, *rows])
-
-
-def _playlist(shell, model: DetailModel, width: float) -> list[ft.Control]:
-    if not model.is_hanime or not model.state.recent:
-        return []
-    title = tr("Also in this playlist", "同一播放列表", "同じプレイリスト")
-    controls = [ft.Text(title, style=text_style(TYPE.label), expand=True)]
-    if shell.caps.downloads:
-        async def queue() -> None:
-            await shell.downloads.stage_videos(list(model.recent.values()), rule_id=page_rule_id("detail"), label=title)
-
-        controls.append(ft.IconButton(icon=AppIcon.DOWNLOAD,
-                                      tooltip=tr("Queue the other videos", "加入列表中的其他视频", "他の動画をキューに追加"),
-                                      on_click=lambda _e: shell.page.run_task(queue)))
-    return [ft.Row(controls=controls), *[RelatedRow(c, model, min(128, width * 0.36), key=f"recent:{c.key}")
-                                       for c in model.state.recent]]
-
-
-def _sidebar(shell, model: DetailModel, width: float) -> ft.Control:
-    state = model.state
-    cover_width = min(128, width * 0.36)
-    controls: list[ft.Control] = []
-    if model.is_hanime:
-        controls.extend(_playlist(shell, model, width))
-    elif state.author is not None and model.kind == "video":
-        username = state.author.username
-        controls.append(ft.Row(spacing=Space.XS, controls=[
-            ft.Text(tr("From this author", "作者最近视频", "作者の新着動画"), style=text_style(TYPE.label), expand=True),
-            ft.IconButton(icon=AppIcon.CHEVRON_RIGHT, tooltip=tr("Author page", "作者主页", "作者ページ"),
-                          on_click=lambda _e: shell.open(routes.route(routes.AUTHOR, username))),
-        ]))
-        controls.extend(RelatedRow(card, model, cover_width, key=f"recent:{card.key}") for card in state.recent)
-
-    related = [card for card in state.related if card.key not in model.recent]
-    if related:
-        controls.append(ft.Text(tr("Related", "类似视频", "関連動画") if model.kind == "video" else
-                                tr("Related", "相关作品", "関連作品"), style=text_style(TYPE.label)))
-        controls.extend(RelatedRow(card, model, cover_width, key=card.key) for card in related)
-    if not controls and state.loading:
-        controls.append(ft.Container(alignment=ft.Alignment.TOP_CENTER, padding=Space.XL, content=ft.ProgressRing()))
-    return ft.ListView(width=width, spacing=Space.SM, padding=ft.Padding.only(bottom=Space.XL), controls=controls)
-
-
-@ft.component
-def RelatedRow(card: CardView, model: DetailModel, cover_width: float):
-    """The side column's compact entry: a small cover beside the title."""
-
-    shell = use_shell()
-    palette = palette_for(shell.page)
-    hovered, set_hovered = ft.use_state(False)
-    recent = model.recent.get(card.key)
-    post = model.related.get(card.key)
-    subtitle = recent.published_at[:10] if recent else (post.author_name if post else "") or card.subtitle
-    cover = ft.Stack(width=cover_width, height=cover_width * 9 / 16, controls=[
-        Cover(card.cover_kind, card.cover_key, card.cover_url, cover_width, card.cover_local, radius=Radius.CHIP),
-    ])
-    if card.duration:
-        cover.controls.append(ft.Container(
-            right=Space.XS, bottom=Space.XS, padding=ft.Padding.symmetric(horizontal=Space.XS, vertical=1),
-            border_radius=Radius.BADGE, bgcolor=palette.cover_scrim,
-            content=ft.Text(card.duration, style=text_style(TYPE.badge, color=palette.on_cover_scrim)),
-        ))
-    return ft.Container(
-        padding=Space.XS,
-        border_radius=Radius.CONTROL,
-        bgcolor=palette.card if hovered else None,
-        on_hover=lambda e: set_hovered(bool(e.data)),
-        on_click=lambda _e: open_related(shell, model, card),
-        tooltip=card.tooltip or None,
-        content=ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.START, controls=[
-            cover,
-            ft.Column(spacing=2, expand=True, controls=[
-                ft.Text(card.title, style=text_style(TYPE.card_title), max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
-                *([ft.Text(subtitle, style=text_style(TYPE.meta, color=palette.on_surface_variant), max_lines=1,
-                           overflow=ft.TextOverflow.ELLIPSIS)] if subtitle else []),
-            ]),
-        ]),
-    )
-
-
 # ── page ─────────────────────────────────────────────────────────────────────
 
 
@@ -528,17 +316,17 @@ def DetailBody(model: DetailModel):
     if model.description():
         main.append(linked_text(model.description(), text_style(TYPE.body), palette.primary))
     if not model.is_hanime:
-        main.extend([ft.Divider(), _comments(shell, model)])
+        main.extend([ft.Divider(), comment_section(shell, model)])
     if not side:
-        main.extend(_playlist(shell, model, main_width))
-        related = _related(shell, model, main_width)
+        main.extend(playlist_section(shell, model, main_width))
+        related = related_grid(shell, model, main_width)
         if related is not None:
             main += [ft.Divider(), related]
     main_list = ft.ListView(expand=True, padding=ft.Padding.only(bottom=Space.XL), key="post", controls=[
         ft.Column(spacing=Space.MD if compact else Space.LG, controls=main),
     ])
     return ft.Row(expand=True, spacing=side_gap, vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-                  controls=[main_list, *([_sidebar(shell, model, side)] if side else [])])
+                  controls=[main_list, *([related_sidebar(shell, model, side)] if side else [])])
 
 
 @ft.component
