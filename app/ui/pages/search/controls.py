@@ -137,8 +137,10 @@ def QueryBar():
 
     field = ft.TextField(
         value=state.keyword,
-        hint_text=(tr("Keyword, creator or link…", "关键词、作者或链接…", "キーワード、作者、リンク…")
-                   if state.source == hanime1.SOURCE else options.keyword_placeholder(state.scope)),
+        hint_text=(options.keyword_placeholder(state.scope) if state.source != hanime1.SOURCE
+                   # On phones the history button shares the field: keep the hint short enough to read.
+                   else tr("Keyword or link", "关键词或链接", "キーワード・リンク") if compact
+                   else tr("Keyword, creator or link…", "关键词、作者或链接…", "キーワード、作者、リンク…")),
         tooltip=options.scope_hint(state.scope, state.source),
         prefix_icon=_history_menu(shell) if compact and state.source == hanime1.SOURCE else AppIcon.SEARCH,
         dense=True,

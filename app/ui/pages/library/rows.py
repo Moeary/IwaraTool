@@ -4,6 +4,7 @@ from __future__ import annotations
 import flet as ft
 
 from ....presentation.history import library as lib
+from ....i18n import tr
 from ....presentation.history import library_text
 from ...components.cover import Cover
 from ...icons import AppIcon, StateIcon
@@ -99,7 +100,12 @@ def table_header(shell, store: LibraryStore, columns: tuple) -> ft.Control:
         border=ft.Border.only(bottom=ft.BorderSide(1, palette.outline_variant)),
         content=ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
             ft.Checkbox(value=every, on_change=lambda _e: store.clear_selection() if every else store.select_all()),
-            cell("state", 76), cell("title", None),
+            cell("state", 76),
+            ft.Row(expand=True, spacing=Space.SM, controls=[
+                ft.Text(tr("Site", "站点", "サイト"), width=SITE_W,
+                        style=text_style(TYPE.meta, color=palette.on_surface_variant)),
+                cell("title", None),
+            ]) if store.show_site else cell("title", None),
             *[cell(key, width, right) for key, width, right in columns],
         ]),
     )
@@ -130,13 +136,25 @@ def _table_row(shell, store: LibraryStore, record: dict, index: int, columns: tu
         content=ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
             ft.Checkbox(value=selected, on_change=lambda _e: store.toggle(video_id)),
             ft.Container(width=76, tooltip=detail, content=badge or ft.Text(label, style=text_style(TYPE.meta))),
-            ft.Text(lib.record_title(record, show_site=store.show_site), style=text_style(TYPE.body), expand=True, max_lines=1,
-                    overflow=ft.TextOverflow.ELLIPSIS, tooltip=str(record.get("title", "") or "")),
+            _title_cell(record, store.show_site, palette),
             *[ft.Text(values[key], width=width, style=text_style(TYPE.meta), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
                       text_align=ft.TextAlign.RIGHT if right else ft.TextAlign.LEFT)
               for key, width, right in columns],
         ]),
     )
+
+
+SITE_W = 64  # "iwara.tv", "Hanime1": a muted column of its own keeps the titles aligned
+
+
+def _title_cell(record, show_site: bool, palette) -> ft.Control:
+    title = ft.Text(lib.record_title(record, show_site=False), style=text_style(TYPE.body), expand=True, max_lines=1,
+                    overflow=ft.TextOverflow.ELLIPSIS, tooltip=str(record.get("title", "") or ""))
+    if not show_site:
+        return title
+    site = ft.Text(lib.site_label(lib.record_site(record)), width=SITE_W, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
+                   style=text_style(TYPE.meta, color=palette.on_surface_variant))
+    return ft.Row(expand=True, spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[site, title])
 
 
 # Rows are memoized components: "load more" (scrolling near the end) and a selection change only build the
