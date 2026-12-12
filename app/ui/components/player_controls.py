@@ -26,12 +26,25 @@ class PlayerVideo(ftv.Video):
         return bool(await self._invoke_method("enter_picture_in_picture"))
 
 
-def player_controls(mobile: bool, width: float, accent: str, extras: list[ft.Control], seek) -> ftv.VideoControls:
+def player_controls(mobile: bool, width: float, accent: str, extras: list[ft.Control], seek,
+                    *, mini: bool = False) -> ftv.VideoControls:
     def jump(icon, label, offset, size=None):
         async def click(_event):
             await seek(offset)
 
         return ft.IconButton(icon=icon, icon_color=ft.Colors.WHITE, icon_size=size, tooltip=label, on_click=click)
+
+    if mobile and mini:
+        # On a small phone the entire video can be just 176 × 99 dp. The normal
+        # two button bars alone take 112 dp, before the play button and scrubber.
+        return ftv.MaterialVideoControls(
+            visible_on_mount=True, volume_gesture=False, brightness_gesture=False,
+            speed_up_on_long_press=False, seek_on_double_tap=False, initial_volume=1,
+            seek_bar_position_color=accent, seek_bar_thumb_color=accent,
+            button_bar_height=0, seek_bar_container_height=24, seek_bar_margin=ft.Padding.symmetric(horizontal=8),
+            primary_button_bar=[ftv.VideoPlayOrPauseButton(icon_size=36)],
+            top_button_bar=[], bottom_button_bar=[],
+        )
 
     if mobile:
         return ftv.MaterialVideoControls(

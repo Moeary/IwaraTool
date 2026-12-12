@@ -473,7 +473,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             pause_upon_entering_background_mode=not background,  # minimized / tray (desktop), home or lock (Android)
             background_playback=pip and background,
             auto_picture_in_picture=pip and bool(app_config.playback_auto_pip_enabled),
-            controls=player_controls(shell.caps.mobile, width, palette.primary, extras, seek),
+            controls=player_controls(shell.caps.mobile, width, palette.primary, extras, seek, mini=mini),
             expand=True,
             on_error=lambda e: failed(str(e.data or "")),
             on_complete=completed,

@@ -26,6 +26,18 @@ class ProgressTests(unittest.IsolatedAsyncioTestCase):
         app_config.playback_resume_enabled = True
         self.make = PlaybackProgress
 
+    @unittest.skipUnless(importlib.util.find_spec("flet_video"), "Video controls required")
+    def test_mobile_mini_keeps_a_scrubber_and_one_primary_action(self):
+        from app.ui.components.player_controls import player_controls
+
+        small = player_controls(True, 176, "blue", [], Mock(), mini=True)
+        self.assertTrue(small.display_seek_bar)
+        self.assertEqual(len(small.primary_button_bar), 1)
+        self.assertFalse(small.top_button_bar or small.bottom_button_bar or small.button_bar_height)
+        full = player_controls(True, 288, "blue", [], Mock())
+        self.assertGreater(len(full.primary_button_bar), 1)
+        self.assertTrue(full.bottom_button_bar)
+
     def test_expanding_a_mini_player_returns_to_its_own_host(self):
         from app.ui.stores.app_state import AppState
         from app.ui.window import WindowActions
