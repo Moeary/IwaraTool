@@ -41,7 +41,8 @@ def LocalLists(tab: str):
     subscribe(state)
     index = state.index
     if tab not in (SAVED, CREATORS):
-        tab = SAVED if tab in ("saves", "playlists") or index and index.videos and not index.creators else CREATORS
+        only_videos = index and index.videos and not index.creators
+        tab = SAVED if tab in ("saves", "playlists") or only_videos else CREATORS
     tabs = list_tabs(shell, tab, {key: bookmarks.list_title(local, key) for key in (CREATORS, SAVED)})
     title = routes.label(routes.SUBSCRIPTIONS)
     if shell.state.layout.content_width < 460:
@@ -75,7 +76,9 @@ def LocalFeed(title, tabs, tab: str):
         else:
             shell.page.run_task(local.visit_creator, selected, client.creator_videos)
 
-    ft.use_effect(visit, [selected])
+    # The root route can show saved videos without a /bookmarks suffix. Refresh
+    # the mounted grid on Undo, even if another card kept the grid mounted.
+    ft.use_effect(visit, [local.state.index.videos if saved else selected])
     actions = page_actions(shell, store, split=not saved and view.two_pane)
     if saved:
         body = CollectionVideos(store, "subscription", tr("No saved videos.", "暂无收藏。", "保存した動画はありません。"))

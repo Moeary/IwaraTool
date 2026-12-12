@@ -125,6 +125,46 @@ class GuestTests(unittest.IsolatedAsyncioTestCase):
         await change(self.owner, video(), True)
         self.assertFalse(self.local.state.error)
 
+    async def test_undo_refreshes_the_mounted_saved_grid_on_the_subscriptions_root(self):
+        import flet as ft
+
+        from app.ui.components.bookmarks import change, detail_buttons
+        from app.ui.pages.subscriptions import local as ui
+
+        owner = self.owner
+        owner.state.path = "/subscriptions"
+        self.enterContext(patch.object(ui, "use_shell", return_value=owner))
+        self.enterContext(patch.object(ui, "subscribe"))
+        self.enterContext(patch.object(ui, "PageFrame"))
+        self.enterContext(patch.object(ui, "CollectionVideos"))
+        self.enterContext(patch.object(ui, "page_actions", return_value=[]))
+        effect = self.enterContext(patch.object(ft, "use_effect"))
+
+        async def render(previous=None):
+            ui.LocalFeed.__wrapped__("Saved", None, "bookmarks")
+            callback, deps = effect.call_args.args
+            if previous != deps:
+                owner.page.run_task = Mock()
+                callback()
+                await owner.page.run_task.call_args.args[0]()
+                owner.page.run_task = lambda fn, *args: asyncio.create_task(fn(*args))
+            return deps
+
+        first = video()
+        second = video("hanime1-9")
+        await self.local.change(first, True)
+        await self.local.change(second, True)
+        deps = await render()
+        await change(owner, second, False)
+        deps = await render(deps)
+        self.assertEqual(len(self.local.saved.cards), 1)
+        await self.notice.call_args.kwargs["on_action"]()
+        await render(deps)
+        self.assertEqual(len(self.local.saved.cards), 2)
+        self.assertEqual(self.notice.call_count, 1)
+        owner.state.provider = "iwara"
+        self.assertEqual(detail_buttons(owner, first, first.author_name, False), (None, None))
+
     async def test_external_change_refreshes_saved_grid_and_its_selection(self):
         clip = video()
         await self.local.change(clip, True)
