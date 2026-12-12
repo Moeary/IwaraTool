@@ -8,10 +8,8 @@ only results of the current generation are kept.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
 from typing import Any
 
-import flet as ft
 
 from ...config import app_config
 from ...core import hanime1, providers, site as sites
@@ -32,6 +30,7 @@ from ...presentation.search import options, tag_completion
 from ...presentation.search.download_status import SearchDownloadStatus
 from ...presentation.search.history_entries import read_search_history, record_search
 from ...presentation.search.request import PROBLEM_WARNING, ResultSet, page_size, request_problem
+from .search_context import SearchContext, SearchState, SavedSearch
 from .video_list import VideoListActions
 
 AUTO_SEARCH_NEEDS_KEYWORD = frozenset({"authors", "tags", "playlists"})
@@ -39,48 +38,7 @@ AUTO_SEARCH_NEEDS_KEYWORD = frozenset({"authors", "tags", "playlists"})
 logger = get_logger(__name__)
 
 
-@ft.observable
-@dataclass
-class SearchState:
-    keyword: str = ""
-    source: str = options.SOURCE_IWARA
-    scope: str = "videos"
-    sort: str = "date"
-    genre: str = ""
-    hanime: Refinements = field(default_factory=Refinements)
-    loading: bool = False
-    status: str = ""
-    searched: bool = False
-    revision: int = 0  # results or their download states changed
-    selected: frozenset[str] = field(default_factory=frozenset)
-    selecting: bool = False
-    current_page: int = 0
-    last_page: int | None = None
-    has_next: bool = False
-    history: list[dict[str, str]] = field(default_factory=list)
-    post_filter: PostFilter = field(default_factory=PostFilter)
-    suggestions: list[tuple[str, str, str]] = field(default_factory=list)  # (tag key, label, tooltip)
-    options_open: bool = True  # scope / sort / filter row under the query bar
-
-
-@dataclass
-class _SavedSearch:
-    keyword: str
-    scope: str
-    sort: str
-    genre: str
-    hanime: Refinements
-    post_filter: PostFilter
-    request: tuple[SearchFilters, str, str] | None
-    results: ResultSet
-    starts: list[int]
-    scroll_id: int
-    options_open: bool
-    pinned: bool
-    auto_routed: bool
-
-
-class SearchStore(VideoListActions):
+class SearchStore(SearchContext, VideoListActions):
     def __init__(self, shell, manager: Any, *, start_hanime: bool = False, hanime_home: bool = False):
         self.shell = shell
         self.manager = manager
@@ -109,7 +67,7 @@ class SearchStore(VideoListActions):
         self._auto_routed = False
         self._bump_pending = False
         self._suggest_serial = 0
-        self._saved: dict[str, _SavedSearch] = {}
+        self._saved: dict[str, SavedSearch] = {}
 
     # ── query controls ───────────────────────────────────────────────────────
 
@@ -149,107 +107,6 @@ class SearchStore(VideoListActions):
         self.state.keyword = tag_completion.complete(self.state.keyword, key, self.state.source)
         self._suggest_serial += 1
         self.state.suggestions = []
-
-    def hanime_available(self) -> bool:
-        return preferences.can_browse_hanime(active=getattr(self.shell.state, "hanime", False))
-
-    def switch_site(self, target: providers.BrowseSite) -> None:
-        if not target.enabled():
-            return
-        source = target.provider
-        if source == providers.IWARA:
-            source = self.iwara_source
-            if source == options.SOURCE_ORENO3D and not options.oreno3d_available():
-                source = options.SOURCE_IWARA
-        self._switch_context(source)
-
-    def recent(self) -> list[dict[str, str]]:
-        """Keep the two providers' menus separate, including when both sites are enabled."""
-        hanime = self.state.source == hanime1.SOURCE
-        if hanime and not self.hanime_available():
-            return []
-        return [item for item in self.state.history if (item.get("source") == hanime1.SOURCE) == hanime
-                and (item.get("source") != options.SOURCE_ORENO3D or options.oreno3d_available())]
-
-    def _switch_context(self, source: str) -> bool:
-        """Keep Hanime1 searches separate. Switching sites never submits the other site's query."""
-        state = self.state
-        if providers.search_provider(source) == providers.search_provider(state.source):
-            return False
-        self._restart()
-        self._suggest_serial += 1
-        self._saved[state.source] = _SavedSearch(
-            state.keyword, state.scope, state.sort, state.genre, state.hanime, state.post_filter,
-            self._request if not state.loading and not self.notice_text() else None, self.results, self._page_starts,
-            self._scroll_id, state.options_open, self._source_pinned, self._auto_routed,
-        )
-        saved = self._saved.pop(source, None)
-        if providers.search_provider(state.source) == providers.IWARA:
-            self.iwara_source = state.source
-        state.source = source
-        state.keyword = saved.keyword if saved else ""
-        state.scope = saved.scope if saved else "videos"
-        state.sort = saved.sort if saved else "date"
-        state.genre = saved.genre if saved else ""
-        state.hanime = saved.hanime if saved else Refinements()
-        state.post_filter = saved.post_filter if saved else PostFilter()
-        state.options_open = saved.options_open if saved else True
-        self._source_pinned = saved.pinned if saved else False
-        self._auto_routed = saved.auto_routed if saved else False
-        self._scroll_id = saved.scroll_id if saved else self._generation
-        self._request = saved.request if saved else None
-        self.results = saved.results if saved and self._request else ResultSet()
-        self._page_starts = saved.starts if saved and self._request else []
-        self.statuses.clear()
-        self.clear_selection()
-        self._rebuild_cards()
-        state.loading = False
-        state.suggestions = []
-        state.searched = self._request is not None
-        state.current_page = self.results.current_page
-        state.last_page = self.results.last_page
-        state.has_next = state.searched and self.results.next_page is not None
-        state.status = self.found_text() if state.searched else ""
-        state.revision += 1
-        changed = getattr(self.shell, "browsing_changed", None)
-        if changed is not None:
-            changed(providers.search_provider(source))
-        if self.cards:
-            self.shell.page.run_task(self.refresh_statuses)
-        return state.searched
-
-    def disable_hanime(self) -> None:
-        if self.hanime_home:
-            self._restart()
-            self._request = None
-            self.results.clear()
-            self.cards = []
-            self.items.clear()
-            self.statuses.clear()
-            self.clear_selection()
-            self.state.loading = self.state.searched = False
-            self.state.status = ""
-            return
-        if self.state.source == hanime1.SOURCE:
-            self._switch_context(self.iwara_source)
-        self._saved.pop(hanime1.SOURCE, None)
-
-    def set_source(self, source: str, *, auto: bool = True) -> None:
-        if source == options.SOURCE_ORENO3D and not options.oreno3d_available():
-            return
-        if source == hanime1.SOURCE and not self.hanime_available():
-            return
-        if hanime1.SOURCE not in (self.state.source, source):
-            self._source_pinned = True
-            self._auto_routed = False
-        if self._switch_context(source):
-            return
-        self.state.source = source
-        if self.state.scope not in options.supported_scopes(source):
-            self.state.scope = "videos"
-        self._fix_sort()
-        if auto:
-            self.auto_search()
 
     def set_genre(self, genre: str) -> None:
         self.state.genre = genre if genre in hanime1.GENRES else ""

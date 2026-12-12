@@ -15,7 +15,7 @@ from ...icons import AppIcon
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Space
-from ..search.page import Results, SelectionBar
+from ..search.results import Results, SelectionBar
 
 @ft.component
 def HanimeHome():

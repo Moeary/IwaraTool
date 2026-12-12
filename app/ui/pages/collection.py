@@ -19,7 +19,7 @@ from ..icons import AppIcon, StateIcon
 from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Space
-from .search.page import SelectionBar, card_badges
+from .search.results import SelectionBar, card_badges
 
 
 def likes_title() -> str:
