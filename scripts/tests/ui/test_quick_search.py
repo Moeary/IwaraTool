@@ -216,3 +216,39 @@ class QuickSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.store.recent())
         self.assertEqual(self.store.saved_queries()[0].entry, self.entry)
         self.search.assert_not_called()
+
+    async def test_tap_search_again_from_its_root_opens_picker_but_detail_returns_to_results(self):
+        from app.ui.components.navigation import bar_items, build_bar
+
+        self.shell.state.layout = layout.LayoutState(360, 700, "android")
+        bar = build_bar(self.shell)
+        bar.selected_index = bar_items(self.shell).index(routes.SEARCH)
+        event = SimpleNamespace(control=bar)
+        bar.on_change(event)
+        self.assertEqual(self.shell.state.path, "/search")
+        self.assertFalse(self.dialogs)
+        self.shell.open("/detail/video/abc")
+        bar.on_change(event)
+        self.assertEqual(self.shell.state.path, "/search")
+        self.assertFalse(self.dialogs)
+        bar.on_change(event)
+        self.assertEqual(self.dialogs[-1].key, "quick-search-dialog")
+        self.assertFalse(self.tasks)
+
+    async def test_wide_link_bar_keeps_the_picker_and_saves_only_the_shared_conditions(self):
+        from app.ui.pages.search import controls
+
+        self.shell.select(routes.SEARCH)
+        self.shell.state.provider = "hanime1"
+        self.shell.search = store = SearchStore(self.shell, Mock(), provider="hanime1", persistent=False)
+        store.set_keyword("https://hanime1.me/search?genre=MMD&query=Wave&tracking=ignore")
+        with patch.object(controls, "use_shell", return_value=self.shell), patch.object(controls, "subscribe"):
+            bar = controls.QueryBar.__wrapped__()
+        next(c for c in bar.controls if c.key == "quick-search").on_click(None)
+        rows = self.dialogs[-1].content.content.controls[-1]
+        next(c for c in rows.controls if c.key == "save-current").controls[0].on_click(None)
+        await self.dialogs[-1].actions[-1].on_click(None)
+        saved, = store.saved_queries()
+        self.assertEqual((saved.name, saved.entry.get("genre")), ("Wave", "MMD"))
+        self.assertNotIn("tracking", str(saved.entry))
+        self.assertFalse(self.tasks)

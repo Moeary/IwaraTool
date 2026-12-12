@@ -165,7 +165,7 @@ def QueryBar():
              and bool(store.cards or state.has_next or state.current_page > 0))
     if link:
         # On phones the action takes the place of the filters below the field.
-        controls = [field] if compact else [field, _open_link_button(shell, link)]
+        controls = [field] if compact else [field, _open_link_button(shell, link), quick_search_button(shell)]
     elif compact:
         controls = [
             field,

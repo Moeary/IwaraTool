@@ -90,10 +90,23 @@ def nav_icon(shell, destination: str, *, active: bool) -> ft.Control:
 def _select_handler(shell, items: tuple[str, ...]):
     def on_change(event: ft.Event) -> None:
         index = event.control.selected_index
-        if index is not None and 0 <= index < len(items):
-            shell.select_entry(items[index])
+        if index is None or not 0 <= index < len(items):
+            return
+        if items[index] == routes.SEARCH and shell.state.path == routes.route(routes.SEARCH):
+            # Still within reach on a phone when scrolling has hidden the search bar.
+            from .quick_search import open_quick_search
+
+            open_quick_search(shell)
+            return
+        shell.select_entry(items[index])
 
     return on_change
+
+
+def _search_hint(shell, destination):
+    if destination == routes.SEARCH and shell.state.path == routes.route(routes.SEARCH):
+        return tr("Open quick search", "打开快捷搜索", "クイック検索を開く")
+    return None
 
 
 def bar_items(shell) -> tuple[str, ...]:
@@ -113,7 +126,7 @@ def build_bar(shell) -> ft.NavigationBar:
             ft.NavigationBarDestination(
                 icon=nav_icon(shell, d, active=False),
                 selected_icon=nav_icon(shell, d, active=True),
-                label=routes.short_label(d),
+                label=routes.short_label(d), tooltip=_search_hint(shell, d),
             )
             for d in items
         ],
@@ -261,7 +274,7 @@ def build_rail(shell) -> ft.NavigationRail:
         ft.NavigationRailDestination(
             icon=nav_icon(shell, d, active=False),
             selected_icon=nav_icon(shell, d, active=True),
-            label=routes.label(d),
+            label=routes.label(d), tooltip=_search_hint(shell, d),
         )
         for d in items
     ]

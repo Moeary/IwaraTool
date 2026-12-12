@@ -70,8 +70,9 @@ def edit_preset(shell, entry: dict[str, str], on_change, *, previous: SearchPres
             on_change()
 
     def changed(_e):
-        if field.error:
-            field.error = None
+        if field.error or field.selection is not None:
+            # Only select the suggested name on entry, never after a validation error.
+            field.error = field.selection = None
             field.update()
 
     if not previous and name_issue(initial, items):
