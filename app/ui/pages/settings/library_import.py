@@ -7,7 +7,7 @@ from typing import Any
 
 import flet as ft
 
-from ....core import hanime1
+from ....core import providers
 from ....core.media_identity import SOURCE_SITES, record_site, site_label
 from ....core.remote import library_import
 from ....i18n import tr
@@ -18,7 +18,8 @@ from ...tokens import TYPE, Size, Space
 async def choose_records(page: ft.Page, manager, destination: str, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Select before transmitting any records. A mixed library starts with just Iwara checked."""
     counts = Counter(map(record_site, records))
-    blocked = bool(counts[hanime1.SOURCE]) and not await asyncio.to_thread(library_import.supports_hanime_import, manager)
+    supported = await asyncio.to_thread(library_import.supported_sites, manager, counts)
+    blocked = [site_label(key) for key in counts if key not in supported]
     answer = asyncio.get_running_loop().create_future()
     palette = palette_for(page)
     body = [
@@ -43,17 +44,18 @@ async def choose_records(page: ft.Page, manager, destination: str, records: list
 
     for site in SOURCE_SITES:
         if counts[site]:
-            disabled = blocked and site == hanime1.SOURCE
-            checked = not disabled and (site != hanime1.SOURCE or len(counts) == 1)
+            disabled = site not in supported
+            checked = not disabled and (not providers.BROWSE_SITES[site].opt_in or len(counts) == 1)
             box = ft.Checkbox(label=f"{site_label(site)} · {counts[site]}", value=checked,
                               disabled=disabled, on_change=update)
             choices[site] = box
             body.append(box)
     if blocked:
+        names = ", ".join(blocked)
         body.append(ft.Text(
-            tr("Hanime1 requires a compatible NAS and must be enabled on both devices.",
-               "Hanime1 需要支持此功能的 NAS 版本，并在两端启用。",
-               "Hanime1 対応の NAS を使い、両方で Hanime1 を有効にしてください。"),
+            tr(f"Enable {names} on both devices and check that your NAS supports it.",
+               f"请在两端启用 {names}，并确认 NAS 支持导入相关记录。",
+               f"両方の端末で {names} を有効にし、NAS の対応状況を確認してください。"),
             style=text_style(TYPE.meta, color=palette.on_surface_variant)))
     update()
 

@@ -9,26 +9,47 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from . import hanime1, site as sites
+from . import site as sites
 from .providers import BROWSE_SITES
 
 SOURCE_SITES = tuple(BROWSE_SITES)
+_NAMESPACED = tuple(item for item in BROWSE_SITES.values() if item.media_keys is not None)
+_IWARA_IDS = {item.site_id: item.key for item in sites.SITES.values()}
 
 
 def site_label(site: str) -> str:
     return BROWSE_SITES[site].label if site in BROWSE_SITES else sites.site(site).label
 
 
+def _legacy_site(row: dict[str, Any]) -> str:
+    """Match the preview, sender and receiver even for records predating source_site."""
+    raw = row.get("raw_json")
+    if isinstance(raw, str) and '"siteId"' in raw:
+        try:
+            post = json.loads(raw)
+        except (ValueError, RecursionError):
+            post = None
+        if isinstance(post, dict):
+            key = _IWARA_IDS.get(str(post.get("siteId") or ""))
+            if key:
+                return key
+    return sites.site_of_item(row, sites.SITE_TV)
+
+
 def record_site(row: dict[str, Any]) -> str:
     """Also works with snapshots from older servers. Never depend on the open site."""
-    if hanime1.native_id(row.get("video_id")):
-        return hanime1.SOURCE
+    key = str(row.get("video_id") or "")
+    for item in _NAMESPACED:
+        if item.media_keys.native_id(key):
+            return item.key
     site = str(row.get("source_site") or "").strip().lower()
     if site in SOURCE_SITES:
         return site
-    if hanime1.key_from_url(str(row.get("source_url") or "")) or row.get("provider") == hanime1.SOURCE:
-        return hanime1.SOURCE
-    return sites.site_of_item(row, sites.SITE_TV)
+    url = str(row.get("source_url") or "")
+    for item in _NAMESPACED:
+        if item.media_keys.key_from_url(url) or row.get("provider") == item.provider:
+            return item.key
+    return _legacy_site(row)
 
 
 def normalize_record(row: dict[str, Any]) -> dict[str, Any] | None:
@@ -39,30 +60,29 @@ def normalize_record(row: dict[str, Any]) -> dict[str, Any] | None:
     url = str(row.get("source_url") or "").strip()
     if not key or declared and declared not in SOURCE_SITES:
         return None
-    h_id = hanime1.native_id(key)
-    h_url = hanime1.key_from_url(url)
-    if h_id or h_url or declared == hanime1.SOURCE or row.get("provider") == hanime1.SOURCE:
-        # Accept exports that supply a numeric ID along with an unambiguous site.
-        canonical = key if h_id else hanime1.PREFIX + key
-        h_id = hanime1.native_id(canonical)
-        if (not h_id or declared in sites.SITES or sites.site_of_url(url)
-                or (native and native != h_id) or (h_url and h_url != canonical)
-                or (hanime1.is_site_url(url) and not h_url)):
+    # Independent providers may export a bare native ID with a site or a watch
+    # URL. Never accept a key that disagrees with either of those identifiers.
+    owner = None
+    for item in _NAMESPACED:
+        keys = item.media_keys
+        if (keys.native_id(key) or declared == item.key or row.get("provider") == item.provider
+                or keys.is_site_url(url)):
+            if owner is not None:
+                return None
+            owner = item
+    if owner is not None:
+        keys = owner.media_keys
+        canonical = key if keys.native_id(key) else keys.prefix + key
+        extracted = keys.native_id(canonical)
+        if (not extracted or declared and declared != owner.key or sites.site_of_url(url)
+                or (native and native != extracted)
+                or (keys.is_site_url(url) and keys.key_from_url(url) != canonical)):
             return None
-        return {**row, "video_id": canonical, "source_site": hanime1.SOURCE, "native_id": h_id,
-                "source_url": hanime1.watch_url(canonical)}
-    if hanime1.is_site_url(url) or (native and native != key):
+        return {**row, "video_id": canonical, "source_site": owner.key, "native_id": extracted,
+                "source_url": keys.watch_url(canonical)}
+    if (native and native != key) or declared and declared not in sites.SITES:
         return None
-    # Iwara post metadata identifies the site even for a legacy record without a link.
-    raw = row.get("raw_json")
-    if not declared and isinstance(raw, str) and '"siteId"' in raw:
-        try:
-            post = json.loads(raw)
-        except (ValueError, RecursionError):
-            post = None
-        if isinstance(post, dict) and post.get("siteId") in ("iwara", "iwara_ai"):
-            declared = sites.normalize(post["siteId"])
-    site = declared or sites.site_of_item(row, sites.SITE_TV)
+    site = declared or _legacy_site(row)
     if sites.site_of_url(url) and sites.site_of_url(url) != site:
         url = sites.video_url(key, site)
     return {**row, "video_id": key, "native_id": key, "source_site": site, "source_url": url}

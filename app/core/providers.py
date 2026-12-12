@@ -12,6 +12,17 @@ ORENO3D = "oreno3d"  # auxiliary search engine for the Iwara provider
 
 
 @dataclass(frozen=True)
+class MediaKeys:
+    """Mapping between portable media keys, native IDs and watch links."""
+
+    prefix: str
+    native_id: Callable[[str], str]
+    key_from_url: Callable[[str], str]
+    is_site_url: Callable[[str], bool]
+    watch_url: Callable[[str], str]
+
+
+@dataclass(frozen=True)
 class BrowseSite:
     key: str
     label: str
@@ -20,14 +31,14 @@ class BrowseSite:
     fixed_rating: str = ""
     opt_in: str = ""
     available: Callable[[], bool] | None = None
+    active: Callable[[], bool] | None = None
+    media_keys: MediaKeys | None = None
 
     def supported(self) -> bool:
         return self.available is None or self.available()
 
     def enabled(self) -> bool:
-        from ..config import app_config
-
-        return self.supported() and (not self.opt_in or bool(getattr(app_config, self.opt_in)))
+        return self.supported() and (self.active is None or self.active())
 
     def activate(self) -> None:
         from ..config import app_config
@@ -39,8 +50,12 @@ class BrowseSite:
 # Keep insertion order for the site menu, keyboard shortcut and library filters.
 BROWSE_SITES = {
     **{key: BrowseSite(key, item.label, key.upper(), IWARA) for key, item in site.SITES.items()},
-    hanime1.SOURCE: BrowseSite(hanime1.SOURCE, "Hanime1", "H1", hanime1.SOURCE,
-                               RATING_ECCHI, "hanime1_enabled", lambda: hanime1.available()),
+    hanime1.SOURCE: BrowseSite(
+        hanime1.SOURCE, "Hanime1", "H1", hanime1.SOURCE, fixed_rating=RATING_ECCHI,
+        opt_in="hanime1_enabled", available=lambda: hanime1.available(), active=lambda: hanime1.enabled(),
+        media_keys=MediaKeys(hanime1.PREFIX, hanime1.native_id, hanime1.key_from_url,
+                             hanime1.is_site_url, hanime1.watch_url),
+    ),
 }
 
 

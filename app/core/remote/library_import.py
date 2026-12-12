@@ -22,7 +22,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ...logging_setup import get_logger
-from .. import hanime1
+from .. import providers, site as sites
 from ..media_identity import normalize_record, record_site
 from ..nfo import file_video_keys
 
@@ -44,17 +44,23 @@ def local_records(history) -> list[dict[str, Any]]:
     return history.list_records(include_raw=True)
 
 
-def supports_hanime_import(manager) -> bool:
-    """Check both ends before offering or sending a Hanime1 record."""
-    return hanime1.enabled() and hanime1.SOURCE in (manager.client.info().get("library_sources") or ())
+def supported_sites(manager, requested) -> set[str]:
+    """Older servers import Iwara records. Each additional site needs explicit support at both ends."""
+    wanted = set(requested)
+    supported = wanted.intersection(sites.SITES)
+    optional = {key for key in wanted - supported if key in providers.BROWSE_SITES
+                and providers.BROWSE_SITES[key].enabled()}
+    if optional:
+        advertised = manager.client.info().get("library_sources")
+        if isinstance(advertised, (list, tuple)):
+            supported.update(key for key in optional if key in advertised)
+    return supported
 
 
 def send(manager, records: list[dict[str, Any]], progress: Callable[[int, int], None] | None = None) -> dict[str, int]:
     """Hand ``records`` to the NAS behind ``manager`` (a ``RemoteManager``); the summed counts of ``merge``."""
     total = {"added": 0, "already": 0, "missing": 0}
-    supports_hanime = False
-    if any(record_site(row) == hanime1.SOURCE for row in records):
-        supports_hanime = supports_hanime_import(manager)
+    supported = supported_sites(manager, (record_site(row) for row in records))
     import_id = secrets.token_hex(8)
     for start in range(0, len(records), BATCH):
         batch = []
@@ -62,7 +68,7 @@ def send(manager, records: list[dict[str, Any]], progress: Callable[[int, int], 
             record = normalize_record(row)
             if not record:
                 total["conflicts"] = total.get("conflicts", 0) + 1
-            elif record["source_site"] == hanime1.SOURCE and not supports_hanime:
+            elif record["source_site"] not in supported:
                 total["unsupported"] = total.get("unsupported", 0) + 1
             else:
                 # Only the basename is needed to locate the NAS copy. Keep private device paths here.
@@ -124,7 +130,7 @@ def _merge(manager, records: list[dict[str, Any]], import_id: str) -> dict[str, 
         record = normalize_record(raw)
         if not record:
             totals["conflicts"] = totals.get("conflicts", 0) + 1
-        elif record["source_site"] == hanime1.SOURCE and not hanime1.enabled():
+        elif not providers.BROWSE_SITES[record["source_site"]].enabled():
             totals["unsupported"] = totals.get("unsupported", 0) + 1
         else:
             rows.append(record)
@@ -182,7 +188,7 @@ def _merge(manager, records: list[dict[str, Any]], import_id: str) -> dict[str, 
         keys = file_video_keys(path)
         if os.path.islink(path):
             keys.update(file_video_keys(os.path.realpath(path)))
-        if (keys or record["source_site"] == hanime1.SOURCE) and keys != {video_id}:
+        if (keys or providers.BROWSE_SITES[record["source_site"]].media_keys) and keys != {video_id}:
             totals["conflicts"] = totals.get("conflicts", 0) + 1
             continue
         claimed.add(real)

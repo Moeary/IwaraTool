@@ -298,8 +298,11 @@ class MiddlewareTests(unittest.TestCase):
             info = self.client.get("/api/v1/info", headers=headers).json()
             self.assertTrue(info["downloads"])
             self.assertNotIn("hanime1", info)
+            self.assertEqual(info["library_sources"], ["tv", "ai"])
         with mock.patch("app.core.hanime1.enabled", return_value=True):
-            self.assertTrue(self.client.get("/api/v1/info", headers=headers).json()["hanime1"])
+            info = self.client.get("/api/v1/info", headers=headers).json()
+            self.assertTrue(info["hanime1"])
+            self.assertEqual(info["library_sources"], ["tv", "ai", "hanime1"])
         task = DownloadTask(task_id="t1", url="u", video_id="v1", status=TaskStatus.DOWNLOADING, raw_json="{big}")
         fake = SimpleNamespace(get_tasks=lambda: [task], cancel_task=lambda task_id: task_id == "t1",
                                history=SimpleNamespace(get_record=lambda video_id: {"video_id": video_id}))

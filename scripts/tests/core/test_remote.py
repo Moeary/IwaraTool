@@ -218,6 +218,22 @@ class LibraryImportTests(unittest.TestCase):
         self.assertNotIn("/devices/", str(sent))
         self.assertEqual(rows[0]["file_path"], "/devices/A/clip.mp4")
 
+    def test_optional_sites_need_an_explicit_list_with_exact_names(self):
+        from app.core.remote import library_import
+
+        remote = mock.Mock()
+        wanted = {"tv", "ai", "hanime1", "unknown"}
+        with mock.patch("app.core.hanime1.enabled", return_value=True):
+            for info in ({}, {"library_sources": "hanime1"}, {"library_sources": {"hanime1": False}},
+                         {"library_sources": ["other-hanime1"]}):
+                remote.client.info.return_value = info
+                self.assertEqual(library_import.supported_sites(remote, wanted), {"tv", "ai"})
+            remote.client.info.return_value = {"library_sources": ["tv", "ai", "hanime1", "unknown"]}
+            self.assertEqual(library_import.supported_sites(remote, wanted), {"tv", "ai", "hanime1"})
+        remote.client.info.reset_mock()
+        self.assertEqual(library_import.supported_sites(remote, ["tv", "ai"]), {"tv", "ai"})
+        remote.client.info.assert_not_called()
+
     def test_a_disabled_client_never_sends_hanime_metadata_to_a_capable_nas(self):
         from app.core.remote import library_import
 
@@ -241,7 +257,7 @@ class LibraryImportTests(unittest.TestCase):
         sidecar("movie", 42)
         row = {"video_id": "hanime1-42", "file_path": "renamed.mp4"}
         with mock.patch.object(AppConfig, "download_dir", self.root), \
-                mock.patch.object(library_import.hanime1, "enabled", return_value=True):
+                mock.patch("app.core.hanime1.enabled", return_value=True):
             self.assertEqual(library_import.merge(self.manager, [row])["conflicts"], 1)
             sidecar("renamed", 42)
             other = {"video_id": "42", "file_path": "renamed.mp4"}
@@ -268,7 +284,7 @@ class LibraryImportTests(unittest.TestCase):
                 {"video_id": "hanime1-46", "native_id": "42"},
                 {"video_id": "other", "source_site": "ai", "watched_at": "later"}]
         with mock.patch.object(AppConfig, "download_dir", self.root), \
-                mock.patch.object(library_import.hanime1, "enabled", return_value=True):
+                mock.patch("app.core.hanime1.enabled", return_value=True):
             result = library_import.merge(self.manager, rows)
             self.assertEqual((result["added"], result["conflicts"]), (0, len(rows)))
             self.assertFalse(self.history.get_record("other")["watched_at"])
