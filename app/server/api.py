@@ -23,6 +23,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from ..core import hanime1
 from ..core.remote import protocol
 from ..logging_setup import get_logger
 
@@ -198,7 +199,13 @@ def routes(authenticator, throttle) -> list[Route]:
         return JSONResponse({"removed": removed})
 
     async def info(_request: Request) -> JSONResponse:
-        return JSONResponse({"version": __version__, "name": _server_name(), "downloads": True})
+        from ..core.media_identity import SOURCE_SITES
+
+        data = {"version": __version__, "name": _server_name(), "downloads": True}
+        if hanime1.enabled():
+            data["hanime1"] = True
+            data["library_sources"] = list(SOURCE_SITES)
+        return JSONResponse(data)
 
     async def call(request: Request) -> JSONResponse:
         try:

@@ -12,9 +12,13 @@ from collections.abc import Callable
 from typing import Any
 
 from ...config import app_config
+from ...core import hanime1
 from ...core.download.manager import download_manager
+from ...core.download.url_intake import normalized_link
+from ...core.remote.client import RemoteError
 from ...core.rules import PAGE_RULE_FOLLOW_DEFAULT, active_rule_id, normalize_rule_payload, page_rule_choice, page_rule_id, rule_store
-from ...presentation import rule_editing
+from ...presentation import preferences, rule_editing
+from ...i18n import tr
 from ...core.search.resolution import resolve_queue_ids
 from ...core.search.limits import configured_resolution_concurrency
 from ...logging_setup import get_logger
@@ -98,6 +102,29 @@ class DownloadService:
 
     # ── staging (the waiting list on the Downloads page) ─────────────────────
 
+    async def _can_submit_hanime(self, manager) -> bool:
+        """An older NAS interprets unknown links and bare keys as Iwara IDs."""
+        if not hanime1.enabled():
+            self._notice("warning", hanime1.disabled_message())
+            return False
+        if preferences.current_rating() == "general":
+            self._notice("warning", tr("Hanime1 is hidden in SFW mode.", "SFW 模式已隐藏 Hanime1。",
+                                       "SFW モードでは Hanime1 を表示できません。"))
+            return False
+        if getattr(manager, "remote", False):
+            try:
+                info = await asyncio.to_thread(manager.client.info)
+            except RemoteError:
+                self._notice("warning", tr("Could not check the NAS connection.", "无法检查 NAS 连接。",
+                                           "NAS の接続を確認できません。"))
+                return False
+            if info.get("hanime1") is not True:
+                self._notice("warning", tr("Update the NAS and enable Hanime1 there first.",
+                                           "请先更新 NAS 端并在该端启用 Hanime1。",
+                                           "NAS を更新し、NAS 側でも Hanime1 を有効にしてください。"))
+                return False
+        return self.manager is manager
+
     async def stage_job(self, job: Callable[[], dict[str, Any]], *, allow_direct: bool = True, busy_text: str = "") -> dict[str, Any]:
         """Pre-check what ``job`` lists and put it on the waiting list; one at a time."""
 
@@ -129,8 +156,11 @@ class DownloadService:
         payloads = [video_payload(video) for video in videos]
         if not payloads:
             return {"staged": 0}
+        manager = self.manager
+        if any(hanime1.native_id(item["id"]) for item in payloads) and not await self._can_submit_hanime(manager):
+            return {"staged": 0}
         rule_id = self.resolve_rule(rule_id) if self.remote else rule_id
-        return await self.stage_job(lambda: self.manager.preview_videos(payloads, rule_id=rule_id, label=label))
+        return await self.stage_job(lambda: manager.preview_videos(payloads, rule_id=rule_id, label=label))
 
     async def stage_search_selection(self, values: list[dict[str, Any]], *, rule_id: str) -> dict[str, Any]:
         """Selected search results: resolve Oreno3D links when needed, then stage videos and playlists."""
@@ -140,6 +170,7 @@ class DownloadService:
         if selection.warning:
             self._notice("warning", selection.warning)
             return {"staged": 0}
+        manager = self.manager
         known = selection.known_videos()
         ids, skipped, errors = selection.video_ids(), 0, []
         if selection.needs_resolution:
@@ -162,10 +193,14 @@ class DownloadService:
         if not ids and not playlists:
             self._notice("warning", no_link_message(errors))
             return {"staged": 0}
+        if any(map(hanime1.native_id, ids)) and not await self._can_submit_hanime(manager):
+            return {"staged": 0}
+        if self.manager is not manager:
+            return {"staged": 0}
         payloads = queue_payloads(ids, known)
         label = queue_label()
         outcome = await self.stage_job(
-            lambda: self.manager.preview_selection(payloads, playlists, rule_id=rule_id, label=label),
+            lambda: manager.preview_selection(payloads, playlists, rule_id=rule_id, label=label),
             allow_direct=not playlists,
         )
         if skipped:
@@ -178,20 +213,30 @@ class DownloadService:
         """Typed or pasted links; True when they were taken (the field can be cleared)."""
 
         rule_id = self.resolve_rule(rule_id) if self.remote else rule_id
-        urls = submission.split_submitted_urls(text)
+        manager = self.manager
+        try:
+            urls = list(dict.fromkeys(normalized_link(url) for url in submission.split_submitted_urls(text)))
+        except ValueError as exc:
+            self._notice("warning", str(exc))
+            return False
         if not urls:
             self._notice("warning", submission.no_links_message())
             return False
-        if await asyncio.to_thread(submission.needs_listing_preview, self.manager, urls):
+        if any(map(hanime1.is_site_url, urls)) and not await self._can_submit_hanime(manager):
+            return False
+        listing = await asyncio.to_thread(submission.needs_listing_preview, manager, urls)
+        if self.manager is not manager:
+            return False
+        if listing:
             url = urls[0]
             result = await self.stage_job(
-                lambda: self.manager.preview_listing(url, rule_id=rule_id),
+                lambda: manager.preview_listing(url, rule_id=rule_id),
                 allow_direct=False,
                 busy_text=submission.listing_busy_text(),
             )
             return bool(result.get("staged") or result.get("direct"))
         mark_only = submission.is_mark_only(self.rule_payload(rule_id))
-        await asyncio.to_thread(submission.queue_links, self.manager, urls, rule_id=rule_id, mark_only=mark_only)
+        await asyncio.to_thread(submission.queue_links, manager, urls, rule_id=rule_id, mark_only=mark_only)
         self._notice("success", submission.submitted_title(), submission.submitted_text(urls, mark_only=mark_only))
         return True
 
