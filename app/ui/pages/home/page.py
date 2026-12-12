@@ -243,6 +243,14 @@ def HomeBrowse(section_id: str, tab_id: str):
 @ft.component
 def HomePage(destination: str, path: str):
     route = routes.parse(path)
+    if use_shell().state.hanime:
+        from .hanime import HanimeHome
+
+        if route.parts[:1] == ("mine",):
+            from .mine import HanimeMine
+
+            return HanimeMine(route.parts[1] if len(route.parts) > 1 else "saves")
+        return HanimeHome()
     if len(route.parts) >= 2:
         return HomeBrowse(route.parts[0], route.parts[1])
     return HomeFeed()

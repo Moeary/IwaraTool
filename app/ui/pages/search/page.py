@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import flet as ft
 
+from ....core import hanime1
+from ....core.hanime1.catalog import Refinements
 from ....core.models import TaskStatus
 from ....i18n import tr
 from ....presentation.media.cards import KIND_AUTHOR, KIND_IMAGE, KIND_PLAYLIST, CardView
 from ....presentation.search import options
+from ....presentation.search.hanime import genre_label
 from ....presentation.search import post_filter_text
 from ....presentation.search.download_status import SearchDownloadStatus
 from ....presentation.search.history_entries import search_history_label
@@ -30,6 +33,7 @@ from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .categories import picker, selected_filters
 
 SCOPE = "search"
 
@@ -72,6 +76,7 @@ def _source_menu(shell) -> ft.Control:
     store = shell.search
     state = store.state
     oreno_ok = options.oreno3d_available()
+    sources = [options.SOURCE_IWARA, options.SOURCE_ORENO3D]
     return ft.PopupMenuButton(
         tooltip=options.source_tooltip(),
         content=ft.Container(
@@ -92,7 +97,7 @@ def _source_menu(shell) -> ft.Control:
                 disabled=key == options.SOURCE_ORENO3D and not oreno_ok,
                 on_click=lambda _e, key=key: store.set_source(key),
             )
-            for key in (options.SOURCE_IWARA, options.SOURCE_ORENO3D)
+            for key in sources
         ],
     )
 
@@ -140,7 +145,7 @@ def _pager(shell) -> ft.Control:
 
 def _history_menu(shell) -> ft.Control:
     store = shell.search
-    history = store.state.history
+    history = store.recent()
     items = [
         ft.PopupMenuItem(content=search_history_label(entry), icon=AppIcon.HISTORY,
                          on_click=lambda _e, entry=entry: store.apply_history(entry))
@@ -153,7 +158,7 @@ def _options_toggle(shell) -> ft.Control:
     store = shell.search
     open_ = store.state.options_open
     return ft.IconButton(
-        icon=AppIcon.TUNE, selected=open_, selected_icon=AppIcon.TUNE,
+        icon=AppIcon.FILTER, selected=open_, selected_icon=AppIcon.FILTER,
         style=ft.ButtonStyle(bgcolor={ft.ControlState.SELECTED: palette_for(shell.page).primary_container}),
         tooltip=(tr("Hide search options", "收起搜索选项", "検索条件を閉じる") if open_
                  else tr("Show all search options (scope, sort, filter)", "显示完整搜索选项（范围、排序、筛选）",
@@ -175,9 +180,10 @@ def QueryBar():
 
     field = ft.TextField(
         value=state.keyword,
-        hint_text=options.keyword_placeholder(state.scope),
+        hint_text=(tr("Keyword, creator or link…", "关键词、作者或链接…", "キーワード、作者、リンク…")
+                   if state.source == hanime1.SOURCE else options.keyword_placeholder(state.scope)),
         tooltip=options.scope_hint(state.scope, state.source),
-        prefix_icon=AppIcon.SEARCH,
+        prefix_icon=_history_menu(shell) if compact and state.source == hanime1.SOURCE else AppIcon.SEARCH,
         dense=True,
         expand=True,
         on_change=lambda e: store.set_keyword(e.control.value or ""),
@@ -189,7 +195,7 @@ def QueryBar():
              and bool(store.cards or state.has_next or state.current_page > 0))
     wide = shell.state.layout.width_class not in (layout.WIDTH_COMPACT, layout.WIDTH_MEDIUM)
     if compact:
-        # Phones: the keyboard's search key submits; source and history sit in the options row.
+        # Keep the Hanime1 history shortcut in the field so its filter row fits on phones.
         controls: list[ft.Control] = [
             field,
             ft.IconButton(icon=AppIcon.SEARCH, tooltip=tr("Search", "搜索", "検索"), on_click=submit,
@@ -203,7 +209,7 @@ def QueryBar():
                          ft.FilledIconButton(icon=AppIcon.SEARCH, tooltip=tr("Search", "搜索", "検索"), on_click=submit,
                                              disabled=state.loading))
         controls = [
-            _source_menu(shell),
+            *([_source_menu(shell)] if state.source != hanime1.SOURCE else []),
             field,
             search_button,
             _history_menu(shell),
@@ -242,6 +248,41 @@ def OptionsRow():
     subscribe(state)
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     supported = options.supported_scopes(state.source)
+    if state.source == hanime1.SOURCE:
+        def refine(_e):
+            shell.open(routes.route(routes.CATEGORIES, "search"))
+
+        def apply(*, genre=state.genre, sort=state.sort, filters=state.hanime):
+            keyword = "" if hanime1.key_from_url(state.keyword) else state.keyword
+            store.browse_hanime(keyword=keyword, genre=genre, sort=sort, filters=filters)
+
+        choices = [(key, label) for label, key in store.sort_choices()]
+        count = len(state.hanime.tags) + bool(state.hanime.duration) + bool(state.hanime.date)
+        label = tr("Filters & tags", "筛选与标签", "条件とタグ") if not compact else tr("Filters", "筛选", "絞込")
+        button = ft.Chip(label=f"{label} · {count}" if count else label, selected=bool(count), show_checkmark=False,
+                         leading=ft.Icon(AppIcon.TAG, size=Size.ICON_SM), on_click=refine)
+        genre = picker(shell, tr("Category", "分类", "カテゴリー"), state.genre,
+                       [(g, genre_label(g)) for g in ("", *hanime1.GENRES)], lambda g: apply(genre=g))
+        sort = picker(shell, tr("Sort", "排序", "並べ替え"), state.sort, choices, lambda s: apply(sort=s),
+                      icon=None if compact else AppIcon.SORT)
+        controls = [button, genre, sort] if compact else [genre, sort, button]
+        conditions = selected_filters(state.hanime, lambda filters: apply(filters=filters))
+        clear = ft.IconButton(
+            icon=AppIcon.FILTER_OFF,
+            tooltip=tr("Clear filters and keep the keyword and order", "清除筛选，保留关键词和排序",
+                       "キーワードと並び順を残して条件をクリア"),
+            on_click=lambda _e: apply(genre="", filters=Refinements()),
+        )
+        if conditions:
+            return ft.Column(spacing=Space.XS, controls=[
+                ft.Row(scroll=ft.ScrollMode.AUTO, spacing=Space.SM, controls=controls),
+                ft.Row(spacing=Space.XS, controls=[
+                    ft.Row(expand=True, scroll=ft.ScrollMode.AUTO, spacing=Space.SM, controls=conditions), clear,
+                ]),
+            ])
+        if state.genre:
+            controls.append(clear)
+        return ft.Row(scroll=ft.ScrollMode.AUTO, spacing=Space.SM, controls=controls)
     chips: list[ft.Control] = [_source_menu(shell), _history_menu(shell)] if compact else []
     chips += [
         ft.Chip(
@@ -314,9 +355,9 @@ def StatusLine():
 
 
 @ft.component
-def SelectionBar():
+def SelectionBar(home: bool = False, collection=None, scope: str = ""):
     shell = use_shell()
-    store = shell.search
+    store = collection or (shell.hanime_home if home else shell.search)
     state = store.state
     subscribe(state)
     if not state.selecting:
@@ -334,7 +375,7 @@ def SelectionBar():
 
         open_download_sheet(
             shell,
-            scope=SCOPE,
+            scope=scope or ("home" if home else SCOPE),
             title=tr(f"Download {count} selected", f"下载选中的 {count} 项", f"選択した {count} 件をダウンロード"),
             summary=tr("They are checked first and wait on the Downloads page for your confirmation.",
                        "会先检查一遍，然后在下载页等待确认。",
@@ -367,33 +408,45 @@ def SelectionBar():
     )
 
 
-def _empty(icon, text: str) -> ft.Control:
+def _empty(icon, text: str, action: ft.Control | None = None) -> ft.Control:
     return ft.Container(
         expand=True,
         alignment=ft.Alignment.CENTER,
         content=ft.Column(
             tight=True,
             horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=[ft.Icon(icon, size=Size.AVATAR), ft.Text(text, style=text_style(TYPE.body), text_align=ft.TextAlign.CENTER)],
+            controls=[ft.Icon(icon, size=Size.AVATAR), ft.Text(text, style=text_style(TYPE.body), text_align=ft.TextAlign.CENTER),
+                      *([action] if action else [])],
         ),
     )
 
 
 @ft.component
-def Results(on_scroll=None):
+def Results(on_scroll=None, home: bool = False):
     shell = use_shell()
-    store = shell.search
+    store = shell.hanime_home if home else shell.search
     state = store.state
     subscribe(state)
     subscribe(shell.tasks.index)  # queue badges follow tasks coming and going
+    def edit_filters():
+        return ft.OutlinedButton(content=tr("Categories & tags", "分类与标签", "カテゴリーとタグ"), icon=AppIcon.TAG,
+                                 on_click=lambda _e: shell.open(routes.route(routes.CATEGORIES, "home" if home else "search")))
+
+    if not store.cards and state.loading:
+        return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
     if not state.searched:
+        if state.source == hanime1.SOURCE:
+            return _empty(AppIcon.SEARCH, options.scope_hint(state.scope, state.source), edit_filters())
         return _empty(AppIcon.SEARCH, tr("Search Iwara or Oreno3D, or leave the box empty to browse the latest videos.",
                                          "搜索 Iwara 或 Oreno3D；留空直接搜索可浏览最新视频。",
                                          "Iwara または Oreno3D を検索します。空欄なら最新の動画を表示します。"))
     if not store.cards:
-        if state.loading:
-            return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
-        return _empty(AppIcon.EMPTY, tr("Nothing found", "没有找到结果", "見つかりませんでした"))
+        if store.notice_text():
+            return _empty(AppIcon.REFRESH, tr("Could not load results", "未能载入结果", "読み込めませんでした"),
+                          ft.OutlinedButton(content=tr("Retry", "重试", "再試行"),
+                                            on_click=lambda _e: shell.page.run_task(store.search, record=False)))
+        return _empty(AppIcon.EMPTY, tr("Nothing found", "没有找到结果", "見つかりませんでした"),
+                      edit_filters() if state.source == hanime1.SOURCE else None)
 
     def open_card(card: CardView) -> None:
         item = store.items.get(card.key)
@@ -435,8 +488,9 @@ def Results(on_scroll=None):
         badges=card_badges(shell, store.cards, store.statuses),
         on_open=open_card,
         on_toggle=store.toggle,
-        on_end_reached=end_reached if compact and state.has_next else None,
-        menu=VideoMenu(shell, scope="search", item_for=lambda c: store.items.get(c.key), on_select=store.toggle),
+        on_end_reached=end_reached if (home or compact) and state.has_next else None,
+        menu=VideoMenu(shell, scope="home" if home else SCOPE, item_for=lambda c: store.items.get(c.key),
+                       on_select=store.toggle),
         wide_touch_cover_size=True,
         on_scroll=on_scroll,
         scroll_key=store.scroll_key,  # back from a video's page: where it was, not the top
@@ -455,7 +509,7 @@ def SearchPage(destination: str, path: str):
     subscribe(state)
 
     def first_visit() -> None:
-        if not shell.search.state.searched:
+        if not shell.search.state.searched and not shell.search.state.loading:
             shell.search.auto_search()  # opening the page shows results, as the classic page does
 
     ft.use_effect(first_visit, [])

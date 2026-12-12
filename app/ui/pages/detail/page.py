@@ -10,6 +10,7 @@ import asyncio
 
 import flet as ft
 
+from ....core import hanime1
 from ....core.playback import video_player
 from ....core.rules import page_rule_id
 from ....core.search.models import SearchVideo
@@ -87,7 +88,7 @@ def _stage(shell, model: DetailModel, width: float, playing: bool, set_playing) 
                             handoff=True, key=f"player:{video.video_id}")
     overlays: list[ft.Control] = [
         # No cover URL (opened from a library record whose post did not load): the cover cache finds it by id.
-        Cover("video" if video and video.thumbnail_url else SUBSCRIPTION, model.item_id,
+        Cover("video" if model.is_hanime or (video and video.thumbnail_url) else SUBSCRIPTION, model.item_id,
               video.thumbnail_url if video else "", width, radius=Radius.CARD),
     ]
     if model.can_play:
@@ -136,11 +137,13 @@ async def _play(shell, model: DetailModel, set_playing) -> None:
 def _actions(shell, model: DetailModel, set_playing) -> ft.Control:
     state = model.state
     video = state.video
+    view = shell.state.layout
+    compact = view.width_class == layout.WIDTH_COMPACT
     controls: list[ft.Control] = []
     if model.kind == "video":
         if not state.playing:
             controls.append(ft.FilledButton(
-                content=tr("Play", "播放", "再生"), icon=AppIcon.PLAY, disabled=not model.can_play,
+                key="play", content=tr("Play", "播放", "再生"), icon=AppIcon.PLAY, disabled=not model.can_play,
                 on_click=lambda _e: shell.page.run_task(_play, shell, model, set_playing),
             ))
 
@@ -149,33 +152,63 @@ def _actions(shell, model: DetailModel, set_playing) -> ft.Control:
             await shell.downloads.stage_videos([current], rule_id=page_rule_id("detail"), label=current.title or model.item_id)
 
         if shell.caps.downloads:
-            controls.append(ft.OutlinedButton(content=tr("Download", "下载", "ダウンロード"), icon=AppIcon.DOWNLOAD,
+            controls.append(ft.OutlinedButton(key="download", content=tr("Download", "下载", "ダウンロード"), icon=AppIcon.DOWNLOAD,
                                               disabled=video is not None and not video.downloadable,
                                               on_click=lambda _e: shell.page.run_task(queue)))
-    likes = video.likes if video else 0
-    like_icon = StateIcon.LIKE.active if state.liked else StateIcon.LIKE.rest
-    controls.append(ft.OutlinedButton(
-        content=detail_info.like_text(state.liked, likes), icon=like_icon, tooltip=detail_info.like_tooltip(state.liked),
-        disabled=state.like_busy or video is None, on_click=lambda _e: shell.page.run_task(model.toggle_like),
-    ))
+    if not model.is_hanime:
+        likes = video.likes if video else 0
+        like_icon = StateIcon.LIKE.active if state.liked else StateIcon.LIKE.rest
+        props = dict(key="like", icon=like_icon, tooltip=detail_info.like_tooltip(state.liked),
+                     disabled=state.loading or bool(state.error) or state.like_busy or video is None,
+                     on_click=lambda _e: shell.page.run_task(model.toggle_like))
+        if compact and (view.content_width < 355 or not state.playing and model.kind == "video"):
+            controls.append(ft.IconButton(**props))
+        else:
+            controls.append(ft.OutlinedButton(content=detail_info.like_text(state.liked, likes), **props))
 
     async def copy_link() -> None:
         await ft.Clipboard().set(model.page_url)
         notice(shell.page, "success", detail_info.link_copied_title(), model.page_url, duration_ms=2000)
 
-    controls += [
-        ft.IconButton(icon=AppIcon.BROWSER, tooltip=tr("Open in browser", "在浏览器中打开", "ブラウザーで開く"),
-                      on_click=lambda _e: shell.page.run_task(ft.UrlLauncher().launch_url, model.page_url)),
-        ft.IconButton(icon=AppIcon.LINK, tooltip=tr("Copy link", "复制链接", "リンクをコピー"),
-                      on_click=lambda _e: shell.page.run_task(copy_link)),
+    extras = []
+    if state.author and shell.search.hanime_available():
+        source = "iwara" if model.is_hanime else hanime1.SOURCE
+        label = "Iwara" if model.is_hanime else "Hanime1"
+        extras.append((AppIcon.SEARCH, tr(f"Find creator on {label}", f"在 {label} 查找作者", f"{label} で作者を検索"),
+                       lambda _e: _find(shell, source, state.author.name, "authors" if model.is_hanime else "videos")))
+    extras += [
+        (AppIcon.BROWSER, tr("Open in browser", "在浏览器中打开", "ブラウザーで開く"),
+         lambda _e: shell.page.run_task(ft.UrlLauncher().launch_url, model.page_url)),
+        (AppIcon.LINK, tr("Copy link", "复制链接", "リンクをコピー"), lambda _e: shell.page.run_task(copy_link)),
     ]
-    return ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=controls)
+    links = []
+    if compact:
+        links.append(ft.PopupMenuButton(key="more", icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=[
+            ft.PopupMenuItem(key=str(icon), content=text, icon=icon, on_click=callback) for icon, text, callback in extras]))
+    else:
+        # The creator appears after the preview. Keep the browser and copy controls
+        # attached to their actions when another button is inserted ahead of them.
+        for icon, text, callback in extras:
+            links.append(ft.OutlinedButton(key=str(icon), content=text, icon=icon, on_click=callback)
+                         if icon == AppIcon.SEARCH else ft.IconButton(key=str(icon), icon=icon, tooltip=text, on_click=callback))
+    if model.is_hanime and video is not None:
+        from .hanime import HanimeActions
+
+        name = state.author.name if state.author else video.author_name
+        return HanimeActions(model.item_id, name, lambda _e: _find(shell, hanime1.SOURCE, name),
+                             controls, links, key=f"hanime:{model.item_id}:{shell.hanime_account.state.epoch}")
+    return ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=[*controls, *links])
+
+
+def _find(shell, source: str, keyword: str, scope: str = "videos") -> None:
+    shell.search.search_for(source, keyword, scope)
+    shell.select(routes.SEARCH)
 
 
 def _author(shell, model: DetailModel) -> ft.Control | None:
     """One line: the author (a tap opens their page), then subscribe and follow (``AuthorStatus``)."""
     author = model.state.author
-    if author is None:
+    if model.is_hanime or author is None:
         return None
     palette = palette_for(shell.page)
     icon_only = shell.state.layout.width_class == layout.WIDTH_COMPACT
@@ -212,13 +245,14 @@ def _tags(shell, model: DetailModel) -> ft.Control | None:
         return None
 
     def search(tag_id: str) -> None:
+        if model.is_hanime:
+            from ....core.hanime1.catalog import Refinements
+
+            shell.search.browse_hanime(filters=Refinements(tags=(tag_id,)))
+            shell.open(routes.route(routes.SEARCH))
+            return
         request = detail_info.tag_search_request(model.kind, tag_id)
-        store = shell.search
-        store.set_source("iwara")
-        store.set_scope(request["scope"])
-        store.set_keyword(request["keyword"])
-        shell.select(routes.SEARCH)
-        shell.page.run_task(store.search)
+        _find(shell, "iwara", request["keyword"], request["scope"])
 
     return ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=[
         ft.Chip(label=label, tooltip=tag_id, on_click=lambda _e, tag_id=tag_id: search(tag_id)) for tag_id, label in chips
@@ -338,11 +372,29 @@ def _related(shell, model: DetailModel, width: float) -> ft.Control | None:
     return ft.Column(spacing=metrics.gap, controls=[title, *rows])
 
 
+def _playlist(shell, model: DetailModel, width: float) -> list[ft.Control]:
+    if not model.is_hanime or not model.state.recent:
+        return []
+    title = tr("Also in this playlist", "同一播放列表", "同じプレイリスト")
+    controls = [ft.Text(title, style=text_style(TYPE.label), expand=True)]
+    if shell.caps.downloads:
+        async def queue() -> None:
+            await shell.downloads.stage_videos(list(model.recent.values()), rule_id=page_rule_id("detail"), label=title)
+
+        controls.append(ft.IconButton(icon=AppIcon.DOWNLOAD,
+                                      tooltip=tr("Queue the other videos", "加入列表中的其他视频", "他の動画をキューに追加"),
+                                      on_click=lambda _e: shell.page.run_task(queue)))
+    return [ft.Row(controls=controls), *[RelatedRow(c, model, min(128, width * 0.36), key=f"recent:{c.key}")
+                                       for c in model.state.recent]]
+
+
 def _sidebar(shell, model: DetailModel, width: float) -> ft.Control:
     state = model.state
     cover_width = min(128, width * 0.36)
     controls: list[ft.Control] = []
-    if state.author is not None and model.kind == "video":
+    if model.is_hanime:
+        controls.extend(_playlist(shell, model, width))
+    elif state.author is not None and model.kind == "video":
         username = state.author.username
         controls.append(ft.Row(spacing=Space.XS, controls=[
             ft.Text(tr("From this author", "作者最近视频", "作者の新着動画"), style=text_style(TYPE.label), expand=True),
@@ -416,7 +468,7 @@ def DetailBody(model: DetailModel):
     available = view.body_width(CONTENT_MAX_WIDTH)
     side_gap = Space.LG
     candidate = sidebar_width(available, side_gap)
-    recent_enabled = bool(candidate and model.kind == "video" and state.author)
+    recent_enabled = bool(candidate and model.kind == "video" and state.author and not model.is_hanime)
     # Reserve the side column before the author and related posts arrive: opening it
     # later shrank the stage, so the cover first filled a tablet screen and then jumped.
     side = candidate if model.kind == "video" or state.loading or state.related else 0
@@ -432,7 +484,9 @@ def DetailBody(model: DetailModel):
         await model.start(shell.details.previews.get(model.item_id))
 
     def leave() -> None:
-        state.playing = False
+        # Phone layout changes replace the widget, even when still on this video.
+        if shell.state.path != routes.route(routes.DETAIL, model.kind, model.item_id):
+            state.playing = False
 
     ft.use_effect(start, [model.kind, model.item_id], cleanup=leave)
 
@@ -473,9 +527,10 @@ def DetailBody(model: DetailModel):
             main.append(block)
     if model.description():
         main.append(linked_text(model.description(), text_style(TYPE.body), palette.primary))
-    main.append(ft.Divider())
-    main.append(_comments(shell, model))
+    if not model.is_hanime:
+        main.extend([ft.Divider(), _comments(shell, model)])
     if not side:
+        main.extend(_playlist(shell, model, main_width))
         related = _related(shell, model, main_width)
         if related is not None:
             main += [ft.Divider(), related]
@@ -492,7 +547,13 @@ def DetailPage(destination: str, path: str):
     route = routes.parse(path)
     kind = route.parts[0] if route.parts else "video"
     item_id = route.parts[1] if len(route.parts) > 1 else ""
+    if hanime1.native_id(item_id) and not shell.search.hanime_available():
+        message = tr("Hanime1 is unavailable in SFW mode.", "SFW 分级下不可浏览 Hanime1。",
+                     "SFW では Hanime1 を閲覧できません。") if shell.state.rating == "general" else hanime1.disabled_message()
+        return PageFrame(title="Hanime1", body=ft.Container(
+            expand=True, alignment=ft.Alignment.CENTER, content=ft.Text(message, text_align=ft.TextAlign.CENTER)))
     model = shell.details.model(kind, item_id)
     title = tr("Image", "图片", "画像") if model.kind == "image" else tr("Video", "视频", "動画")
-    return PageFrame(title=title, body=DetailBody(model, key=f"{model.kind}:{model.item_id}"),
+    epoch = 0 if model.is_hanime else shell.state.iwara_login_epoch
+    return PageFrame(title=title, body=DetailBody(model, key=f"{model.kind}:{model.item_id}:{epoch}"),
                      max_width=CONTENT_MAX_WIDTH, compact_header=shell.state.layout.is_mobile)

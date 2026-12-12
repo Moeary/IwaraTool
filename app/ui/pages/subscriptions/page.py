@@ -307,8 +307,10 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
 def _toolbar(shell) -> ft.Control:
     store = shell.subscriptions
     state = store.state
+    hint = (tr("Search", "搜索订阅", "購読を検索") if shell.state.layout.content_width < 410
+            else sub_text.source_search_placeholder())
     return ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-        ft.TextField(value=state.query, hint_text=sub_text.source_search_placeholder(), prefix_icon=AppIcon.SEARCH,
+        ft.TextField(value=state.query, hint_text=hint, prefix_icon=AppIcon.SEARCH,
                      dense=True, expand=True, on_change=lambda e: store.set_query(e.control.value or "")),
         _choice_menu(sub_text.source_sort_choices(), state.sort, store.set_sort, AppIcon.SORT),
     ])
@@ -394,6 +396,21 @@ def _list_row(shell, source: dict, selected: bool) -> ft.Control:
     )
 
 
+def likes_button(shell) -> ft.Control:
+    from ..collection import likes_title
+
+    def show_likes(_event):
+        shell.open(routes.route(routes.SUBSCRIPTIONS, "likes"))
+
+    view = shell.state.layout
+    if view.width_class == layout.WIDTH_COMPACT:
+        if view.content_width < 360:
+            return ft.IconButton(icon=StateIcon.LIKE.active, tooltip=likes_title(), on_click=show_likes)
+        return ft.TextButton(content=tr("Likes", "点赞", "いいね"), icon=StateIcon.LIKE.active,
+                             tooltip=likes_title(), on_click=show_likes)
+    return ft.OutlinedButton(content=likes_title(), icon=StateIcon.LIKE.active, on_click=show_likes)
+
+
 @ft.component
 def SubscriptionsOverview():
     shell = use_shell()
@@ -413,7 +430,9 @@ def SubscriptionsOverview():
     add = (ft.IconButton(icon=AppIcon.ADD, tooltip=sub_text.add_title(), on_click=lambda _e: shell.page.run_task(_add, shell))
            if compact else
            ft.FilledButton(content=sub_text.add_title(), icon=AppIcon.ADD, on_click=lambda _e: shell.page.run_task(_add, shell)))
-    title = routes.label(routes.SUBSCRIPTIONS)
+    title = (routes.short_label(routes.SUBSCRIPTIONS) if compact and view.content_width < 460
+             else routes.label(routes.SUBSCRIPTIONS))
+    actions = [likes_button(shell), add, menu]
     sources = store.visible_sources()
     progress = _progress(shell)
     top: list[ft.Control] = []
@@ -426,7 +445,7 @@ def SubscriptionsOverview():
         top.append(ft.Text(f"{sub_text.load_failed_text()} {state.error}", max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
                            style=text_style(TYPE.meta, color=palette_for(shell.page).danger.fg)))
     if not store.sources:
-        return PageFrame(title=title, body=ft.Column(expand=True, controls=[*top, _empty(shell)]), actions=[add, menu])
+        return PageFrame(title=title, body=ft.Column(expand=True, controls=[*top, _empty(shell)]), actions=actions)
 
     if view.two_pane:
         selected = state.selected_source
@@ -444,14 +463,14 @@ def SubscriptionsOverview():
                 left, pane, total_width=view.body_width(layout.MAX_WIDTH_GRID), store_key=LIST_PANE_KEY,
                 default=LIST_PANE, low=LIST_PANE_RANGE[0], high=LIST_PANE_RANGE[1], key="subscriptions")),
         ])
-        return PageFrame(title=title, body=body, actions=[add, menu], max_width=layout.MAX_WIDTH_GRID)
+        return PageFrame(title=title, body=body, actions=actions, max_width=layout.MAX_WIDTH_GRID)
 
     body = ft.Column(expand=True, spacing=Space.MD, controls=[
         *top, _toolbar(shell),
         ft.ListView(expand=True, spacing=Space.MD, padding=ft.Padding.only(bottom=Space.XL),
                     controls=[SourceCard(s, key=f"source:{s.get('id')}:{state.revision}") for s in sources]),
     ])
-    return PageFrame(title=title, body=body, actions=[add, menu])
+    return PageFrame(title=title, body=body, actions=actions)
 
 
 @ft.component
@@ -473,6 +492,10 @@ def SourcePage(source_id: int):
 def SubscriptionsPage(destination: str, path: str):
     shell = use_shell()
     route = routes.parse(path)
+    if route.parts == ("likes",):
+        from ..collection import LikedVideos
+
+        return LikedVideos()
     if route.parts and route.parts[0].isdigit():
         source_id = int(route.parts[0])
         if shell.state.layout.two_pane:

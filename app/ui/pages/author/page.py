@@ -11,7 +11,8 @@ import asyncio
 
 import flet as ft
 
-from ....core import site as sites
+from ....core import hanime1, site as sites
+from ....i18n import tr
 from ....core.home.loading import call_with_client
 from ....core.search.normalize import avatar_url
 from ....presentation.author import page as author_page
@@ -96,6 +97,15 @@ def AuthorBody(username: str):
                 on_select=lambda _e, tab_id=tab.id: set_tab_id(tab_id))
         for tab in section.tabs
     ])
+    if shell.search.hanime_available():
+        def find_hanime(_event):
+            shell.search.search_for(hanime1.SOURCE, name)
+            shell.select(routes.SEARCH)
+
+        tabs.controls.append(ft.TextButton(
+            content="Hanime1", icon=AppIcon.SEARCH, on_click=find_hanime,
+            tooltip=tr("Find creator on Hanime1", "在 Hanime1 查找作者", "Hanime1 で作者を検索")))
+        tabs.scroll = ft.ScrollMode.AUTO
     return ft.Column(expand=True, spacing=Space.SM if collapsed else Space.MD, controls=[
         full, slim, tabs,
         ft.Container(expand=True, content=FeedGrid(section, tab_id, shell.state.rating, SCOPE, on_scroll,

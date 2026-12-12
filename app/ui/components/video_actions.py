@@ -12,12 +12,14 @@ from typing import Any
 
 import flet as ft
 
+from ...core import hanime1, site as sites
 from ...core.download.history_actions import remote_unreachable_message
 from ...core.download.locations import FileLocation
 from ...core.playback import video_player
 from ...core.rules import page_rule_id
 from ...core.search.models import SearchVideo
 from ...core.download.quality_upgrade import BEST_QUALITY, quality_rank
+from ...i18n import tr
 from ...presentation.media import detail_info
 from ...presentation.media import video_actions as va
 from ...presentation.media.cards import KIND_IMAGE, CardView
@@ -39,6 +41,8 @@ _ICONS = {
     va.NAS_FOLDER: AppIcon.FOLDER_OPEN,
     va.COPY_NAS_PATH: AppIcon.COPY,
     va.DOWNLOAD: AppIcon.DOWNLOAD,
+    va.WATCH_LATER: StateIcon.SAVED.rest,
+    va.REMOVE_LATER: StateIcon.SAVED.active,
     va.OPEN_BROWSER: AppIcon.BROWSER,
     va.COPY_LINK: AppIcon.LINK,
     va.AUTHOR_PAGE: AppIcon.AUTHOR,
@@ -60,6 +64,7 @@ class VideoMenu:
         download: bool = True,
         play_here: Callable[[CardView], None] | None = None,
         upgrade: bool = False,
+        watch_later_list: bool = False,
     ):
         """``play_here``: play a downloaded file in this page's own player instead of on the post's page."""
         self.shell = shell
@@ -69,6 +74,7 @@ class VideoMenu:
         self.on_select = on_select
         self.download = download  # False on the library: its records are downloaded already
         self.upgrade = upgrade  # the library: download a lower-quality file again in a better one
+        self.watch_later_list = watch_later_list
 
     @property
     def manager(self):
@@ -87,20 +93,34 @@ class VideoMenu:
         location = FileLocation()
         if history_id and not image:
             location = await asyncio.to_thread(va.record_location, self.manager, history_id)
-        url = detail_info.page_url(self._kind(card), history_id) if history_id else str(video.source_url or "")
+        site = sites.site_of_item(video)
+        url = detail_info.page_url(self._kind(card), history_id, site) if history_id else str(video.source_url or "")
+        online = not hanime1.native_id(history_id) or self.shell.search.hanime_available()
+        watch_later = None
+        if online and hanime1.native_id(history_id) and self.shell.state.hanime:
+            session = self.shell.hanime_account
+            if session.signed_in and session.allowed:
+                # A card menu should not fetch a private watch page just to check its state.
+                # The Watch Later grid is the only place we know that removal is appropriate.
+                remove = self.watch_later_list
+                label = tr("Remove from Watch later", "从稍后观看移除", "後で見るから削除") if remove else tr(
+                    "Save to Watch later", "收藏到稍后观看", "後で見るに保存")
+                watch_later = va.VideoAction(va.REMOVE_LATER if remove else va.WATCH_LATER, label,
+                                             va.GROUP_DOWNLOAD, str(session.state.epoch))
         actions = va.video_actions(
             location,
             url=url,
-            detail=bool(history_id),
-            can_stream=bool(history_id) and not image and video.downloadable,
-            download=self.download and self.shell.caps.downloads and card.selectable and not image,
-            author=video.author_username,
+            detail=bool(history_id) and online,
+            can_stream=bool(history_id) and not image and video.downloadable and online,
+            download=self.download and self.shell.caps.downloads and card.selectable and not image and online,
+            author=video.author_username if online else "",
             select=touch and self.on_select is not None and card.selectable,
             open_folder=self.shell.caps.open_downloads,
             external_default=self._external_default(location),
             save_to_device=self.shell.caps.save_to_device,
+            watch_later=watch_later,
         )
-        if (self.upgrade and history_id and not image and (location.local_path or self.shell.remote)
+        if (self.upgrade and online and history_id and not image and (location.local_path or self.shell.remote)
                 and not location.is_remote):
             record = await asyncio.to_thread(self.manager.history.get_record, history_id) or {}
             quality = str(record.get("quality", "") or "")
@@ -174,8 +194,17 @@ class VideoMenu:
             await ft.UrlLauncher().launch_url(action.value)
         elif action.id == va.DOWNLOAD and isinstance(video, SearchVideo):
             await shell.downloads.stage_videos([video], rule_id=page_rule_id(self.scope), label=video.title or video.video_id)
+        elif action.id in (va.WATCH_LATER, va.REMOVE_LATER) and hanime1.native_id(card.history_id):
+            from .hanime_account import watch_later
+
+            if action.value == str(shell.hanime_account.state.epoch):
+                await watch_later(shell, shell.hanime_account.state.epoch, card.history_id, action.id == va.WATCH_LATER)
         elif action.id == va.AUTHOR_PAGE:
-            shell.open(routes.route(routes.AUTHOR, action.value))
+            if hanime1.native_id(card.history_id):
+                shell.search.search_for(hanime1.SOURCE, action.value)
+                shell.select(routes.SEARCH)
+            else:
+                shell.open(routes.route(routes.AUTHOR, action.value))
         elif action.id == va.SELECT and self.on_select is not None:
             self.on_select(card)
         elif action.id == va.UPGRADE and card.history_id:

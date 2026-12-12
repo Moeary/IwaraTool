@@ -24,11 +24,12 @@ import flet as ft
 import flet_video as ftv
 
 from ...config import app_config
-from ...core import site as sites
+from ...core import hanime1, site as sites
 from ...core.playback import positions, preview_stream, snapshots, video_player
 from ...i18n import tr
 from ...logging_setup import get_logger
 from ...presentation.formatting import _format_duration
+from .. import routes
 from ..icons import AppIcon
 from ..platform.capabilities import HOST_BROWSER, current_host
 from ..services.media_urls import browser_src
@@ -82,11 +83,13 @@ def resolve_source(manager, video_id: str, site: str, quality: str | None = None
             return PlaySource(nas, local=True)
         with sites.site_scope(site):
             url, name, _title, offered = preview_stream.resolve_file_url(
-                manager.api, video_id, quality or preview_stream.preview_quality())
+                manager.api, video_id, quality or preview_stream.default_quality(video_id))
         return PlaySource(url, quality=str(name), qualities=offered)
     if quality is None:
         local = video_player.downloaded_target(video_id, manager)
         if local:
+            if hanime1.native_id(video_id):
+                return PlaySource(local, local=True)
             signed_in = preview_stream.logged_in(manager.api)
             return PlaySource(local, local=True, qualities=preview_stream.allowed_qualities(signed_in))
     with sites.site_scope(site):
@@ -302,13 +305,16 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             held.current = []
             if last.current:
                 positions.remember(video_id, *last.current)
+            rebuilding = shell.state.path == routes.route(routes.DETAIL, "video", video_id)
             if (handoff and playing_now.current and not closing.current and last.current
-                    and app_config.playback_mini_player_enabled):
-                # The page was left while it played: on in the corner, from this second.
+                    and (rebuilding or app_config.playback_mini_player_enabled)):
+                # A resize can remount the player on the same page. Only a real
+                # route change should transfer playback to the corner.
                 shell.handoff_positions[video_id] = last.current[0]
                 if chosen.current:
                     shell.handoff_quality[video_id] = chosen.current
-                shell.loop.call_soon(shell.start_mini, video_id, title, site)
+                if not rebuilding:
+                    shell.loop.call_soon(shell.start_mini, video_id, title, site)
             player.current = None
             shell.set_video_fullscreen(False)
 
@@ -489,7 +495,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         if play.local:
             quality_items.append(ft.PopupMenuItem(content=tr("Downloaded copy", "已下载的文件", "ダウンロード済みファイル"),
                                                   checked=True))
-        for quality in preview_stream.PREVIEW_QUALITIES:
+        choices = play.qualities if hanime1.native_id(video_id) else preview_stream.PREVIEW_QUALITIES
+        for quality in choices:
             offered = quality in play.qualities
             label = quality_label(quality)
             if quality == "Source" and not signed_in:

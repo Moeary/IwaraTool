@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import flet as ft
 
-from ...core import site as sites
-from ...core.rating import RATINGS, rating_label
 from ...i18n import tr
 from ...presentation import preferences
 from ...version import __version__
@@ -19,7 +17,9 @@ from ..stores.app_state import use_shell
 from ..theme import text_style
 from ..tokens import TYPE, Size, Space
 from .cover import Cover
+from .hanime_account import mine_buttons, open_login
 from .navigation import DESTINATION_ICONS, current_entry, overflow_items
+from .site_switcher import site_button
 
 
 def _section(title: str, control: ft.Control) -> ft.Control:
@@ -48,13 +48,13 @@ def _segments(selected: str, options: list[tuple[str, str, ft.IconData | None]],
 def panel_content(shell, *, closable: bool = False) -> ft.Control:
     """``closable``: a close button in the header (the phone sheet, which otherwise only closes by a swipe)."""
     state = shell.state
-    logged_in = state.logged_in
+    logged_in = bool(state.hanime_name) if state.hanime else state.logged_in
     narrow = state.layout.width_class == layout.WIDTH_COMPACT  # icons would wrap the theme labels
 
     def theme_icon(icon):
         return None if narrow else icon
 
-    profile = state.profile if logged_in else {}
+    profile = {"name": state.hanime_name} if state.hanime else (state.profile if logged_in else {})
     if logged_in and not profile:
         shell.page.run_task(shell.load_profile)  # fetched once per sign-in; shown when it lands
     avatar: ft.Control = (
@@ -64,6 +64,16 @@ def panel_content(shell, *, closable: bool = False) -> ft.Control:
     )
     name = profile.get("name") or (tr("Signed in", "已登录", "ログイン済み") if logged_in else tr("Not signed in", "未登录", "未ログイン"))
     handle = f"@{profile['username']}" if profile.get("username") else tr("Iwara account", "Iwara 账号", "Iwara アカウント")
+    if state.hanime:
+        handle = tr("Hanime1 account", "Hanime1 账号", "Hanime1 アカウント")
+
+    def manage(_e):
+        shell.close_account()
+        if state.hanime and not logged_in:
+            open_login(shell)
+        else:
+            shell.open(routes.route(routes.SETTINGS, "account"))
+
     account = ft.Row(
         spacing=Space.MD,
         controls=[
@@ -79,7 +89,7 @@ def panel_content(shell, *, closable: bool = False) -> ft.Control:
             ft.TextButton(
                 content=tr("Account settings", "账号设置", "アカウント設定") if logged_in else tr("Sign in", "登录", "ログイン"),
                 icon=AppIcon.LOGIN if not logged_in else None,
-                on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "account")),
+                on_click=manage,
             ),
             ft.IconButton(icon=AppIcon.CLOSE, tooltip=tr("Close", "关闭", "閉じる"),
                           on_click=lambda _e: shell.close_account()) if closable else None,
@@ -88,15 +98,9 @@ def panel_content(shell, *, closable: bool = False) -> ft.Control:
     account.controls = [c for c in account.controls if c is not None]
     controls: list[ft.Control] = [
         account,
+        *([ft.Row(wrap=True, controls=mine_buttons(shell))] if state.hanime else []),
         ft.Divider(height=1),
-        _section(
-            tr("Site", "站点", "サイト"),
-            _segments(state.site, [(key, sites.SITES[key].label, None) for key in (sites.SITE_TV, sites.SITE_AI)], shell.set_site),
-        ),
-        _section(
-            tr("Content filter", "内容分级", "コンテンツ区分"),
-            _segments(state.rating, [(value, rating_label(value), None) for value in RATINGS], shell.set_rating),
-        ),
+        _section(tr("Site and content filter", "站点与分级", "サイトとコンテンツ区分"), site_button(shell)),
         _section(
             tr("Theme", "主题", "テーマ"),
             _segments(

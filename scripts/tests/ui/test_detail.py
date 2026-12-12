@@ -179,6 +179,63 @@ class DetailStoreTests(unittest.TestCase):
         shown.assert_called_once()
         self.assertEqual(self.manager.likes, [])
 
+    def test_liked_preview_is_preserved_until_detail_knows_and_unlike_updates_list(self):
+        from app.core.search.normalize import normalize_video
+
+        store = self.make()
+        model = store.model("video", "v1")
+        self.shell.likes = SimpleNamespace(key=("likes", model.site, "all", 0), changed=mock.Mock())
+        self.manager.info.pop("liked")
+        load = model._load_iwara
+
+        async def delayed_load():
+            self.assertTrue(model.state.liked and model.state.loading)
+            await model.toggle_like()
+            self.assertFalse(self.manager.likes)
+            await load()
+
+        with mock.patch.object(model, "_load_iwara", delayed_load):
+            asyncio.run(model.start(normalize_video(info(liked=True))))
+        self.assertTrue(model.state.liked)
+        asyncio.run(model.toggle_like())
+        self.assertFalse(model.state.liked)
+        self.shell.likes.changed.assert_called_once_with("v1", removed=True)
+        self.assertEqual(model.state.video.likes, 9)
+        model.discard()
+        asyncio.run(model.toggle_like())
+        self.assertEqual(self.manager.likes, [("video", "v1", False)])
+
+    def test_creator_insert_and_playback_keep_the_link_controls_identifiable(self):
+        from app.ui import layout
+        from app.ui.icons import AppIcon
+        from app.ui.pages.detail import page
+
+        model = self.make().model("video", "v1")
+        shell = self.shell
+        shell.state.layout = SimpleNamespace(width_class=layout.WIDTH_LARGE)
+        shell.search = SimpleNamespace(hanime_available=lambda: True)
+        shell.caps = SimpleNamespace(downloads=True)
+
+        def toolbar():
+            buttons = page._actions(shell, model, mock.Mock()).controls
+            self.assertTrue(all(button.key for button in buttons))
+            self.assertEqual(len(set(button.key for button in buttons)), len(buttons))
+            return {c.icon: c for c in buttons}
+
+        loading = toolbar()
+        self.assertNotIn(AppIcon.SEARCH, loading)
+        model._on_info(info(), "")
+        loaded = toolbar()
+        with mock.patch.object(page, "_find") as search:
+            loaded[AppIcon.SEARCH].on_click(None)
+        search.assert_called_once_with(shell, "hanime1", "Ann", "videos")
+        model.state.playing = True
+        playing = toolbar()
+        self.assertNotIn(AppIcon.PLAY, playing)
+        for icon in (AppIcon.LINK, AppIcon.BROWSER, AppIcon.DOWNLOAD):
+            self.assertEqual(loading[icon].key, loaded[icon].key)
+            self.assertEqual(loaded[icon].key, playing[icon].key)
+
     def test_like_updates_count(self):
         store = self.make()
         model = store.model("video", "v1")
