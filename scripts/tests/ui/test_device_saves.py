@@ -73,6 +73,45 @@ class DeviceSavesTests(unittest.IsolatedAsyncioTestCase):
         await self.local.visit_saved()
         self.assertEqual([c.history_id for c in grid.cards], ["adult"])
 
+    async def test_a_save_change_during_search_keeps_matching_videos_without_reopening_the_list(self):
+        first, other = clip("match1"), clip("match2")
+        await self.local.change_many((first, other, clip("unrelated")), True)
+        await self.local.visit_saved()
+        grid = self.local.saved
+        grid.filter("match")
+        self.assertTrue(grid.state.loading)
+        await self.local.change(first, False)
+        await asyncio.gather(*self.tasks)
+        self.assertEqual(list(grid.videos), ["match2"])
+        self.assertEqual(grid.state.query, "match")
+        self.assertFalse(grid.state.loading or grid.stale)
+
+    async def test_undo_during_a_database_read_ignores_the_old_snapshot(self):
+        first, restored = clip("match1"), clip("match2")
+        await self.local.change(first, True)
+        await self.local.visit_saved()
+        grid = self.local.saved
+        original = self.local.records.saved
+        captured, resume = threading.Event(), threading.Event()
+
+        def delayed_read(*args, **kwargs):
+            snapshot = original(*args, **kwargs)
+            if not captured.is_set():
+                captured.set()
+                resume.wait(3)
+            return snapshot
+
+        with patch.object(self.local.records, "saved", side_effect=delayed_read):
+            grid.filter("match")
+            try:
+                self.assertTrue(await asyncio.to_thread(captured.wait, 2))
+                await self.local.change(restored, True)
+            finally:
+                resume.set()
+                await asyncio.gather(*self.tasks)
+        self.assertEqual(list(grid.videos), ["match2", "match1"])
+        self.assertFalse(grid.state.loading or grid.stale)
+
     async def test_searches_past_page_one_and_ignores_late_query_results(self):
         for n in range(64):
             self.local.records.save(clip(f"item{n}"), True)

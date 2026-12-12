@@ -149,14 +149,17 @@ class CollectionStore(VideoListActions):
         if self.paged_filter and self._loader is not None:
             # Invalidate older pages immediately, including when the user clears the field.
             # Only a local database loader supports filtering before pagination.
-            self._generation += 1
             self.next_page = None
             self.state.error = ""
-            self.state.loading = self.stale = True
             self.videos.clear()
             self.statuses.clear()
-            self.shell.page.run_task(self._reload_query, self._generation)
+            self._queue_query()
         self._rebuild()
+
+    def _queue_query(self) -> None:
+        self._generation += 1
+        self.state.loading = self.stale = True
+        self.shell.page.run_task(self._reload_query, self._generation)
 
     async def _reload_query(self, generation: int) -> None:
         if self.state.query:
@@ -181,6 +184,11 @@ class CollectionStore(VideoListActions):
     def changed(self, video_id: str, *, removed: bool) -> None:
         """Do not leave an unliked or unsaved item selectable when returning from details."""
         if self.state.loading:
+            if self.paged_filter and not self.videos:
+                # A save or Undo can finish during the debounce or the first database read.
+                # Keep the current filter alive even if the mounted list is never revisited.
+                self._queue_query()
+                return
             # The outstanding page may still contain the removed video.
             self.stale = True
             self._generation += 1
