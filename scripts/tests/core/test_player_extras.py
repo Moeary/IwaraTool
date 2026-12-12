@@ -89,10 +89,25 @@ class AndroidWiringTests(unittest.TestCase):
             flet_build.install_android_playback(android)
             flet_build.install_android_playback(android)  # a later build over the same project
             self.assertEqual(sorted(p.name for p in kotlin.iterdir()),
-                             ["MainActivity.kt", "PlaybackBridge.kt", "PlaybackService.kt"])
+                             ["HanimeSignInActivity.kt", "MainActivity.kt", "PlaybackBridge.kt", "PlaybackService.kt"])
             for file in kotlin.iterdir():
                 self.assertTrue(file.read_text(encoding="utf-8").startswith("package io.example.app\n"), file.name)
             self.assertEqual(manifest.read_text(encoding="utf-8").count('android:supportsPictureInPicture="true"'), 1)
+            self.assertEqual(manifest.read_text(encoding="utf-8").count('android:process=":hanime_login"'), 1)
+            self.assertIn('android:exported="false"', manifest.read_text(encoding="utf-8"))
+
+    def test_native_sign_in_is_registered_once_in_apk(self):
+        import flet_build
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "lib").mkdir()
+            dart = root / "lib/flet_generated.dart"
+            dart.write_text("import 'package:flet/flet.dart';\nList<FletExtension> extensions = [\n];\n")
+            flet_build.wire_android_login(root)
+            flet_build.wire_android_login(root)
+            self.assertTrue((dart.parent / "hanime_login.dart").is_file())
+            self.assertEqual(dart.read_text().count("HanimeLoginExtension(),"), 1)
 
     def test_an_unknown_activity_stops_the_build(self):
         import flet_build
