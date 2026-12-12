@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import flet as ft
 
-from ....core.rules import page_rule_id
 from ....i18n import tr
 from ....presentation.media.cards import CardView
 from ... import layout, routes
@@ -52,7 +51,8 @@ def playlist_section(shell, model: DetailModel, width: float) -> list[ft.Control
     controls = [ft.Text(title, style=text_style(TYPE.label), expand=True)]
     if shell.caps.downloads:
         async def queue() -> None:
-            await shell.downloads.stage_videos(list(model.recent.values()), rule_id=page_rule_id("detail"), label=title)
+            await shell.downloads.stage_videos(list(model.recent.values()), rule_id=shell.downloads.page_rule("detail"),
+                                               label=title)
 
         controls.append(ft.IconButton(icon=AppIcon.DOWNLOAD,
                                       tooltip=tr("Queue the other videos", "加入列表中的其他视频", "他の動画をキューに追加"),

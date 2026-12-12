@@ -47,13 +47,18 @@ class DownloadService:
 
     async def load_remote_rules(self) -> None:
         """Read the NAS's rules for the rule pickers (the NAS downloads with its own rules)."""
+        manager = self.manager
+        self.remote_rules = {}
         if not self.remote:
-            self.remote_rules = {}
             return
         try:
-            self.remote_rules = await asyncio.to_thread(self.manager.rules)
-        except Exception:
-            logger.warning("Could not read the NAS's rules", exc_info=True)
+            rules = await asyncio.to_thread(manager.rules)
+        except Exception as exc:
+            logger.warning("Could not read the NAS's rules (%s)", type(exc).__name__)
+            return
+        if self.manager is manager:
+            self.remote_rules = rules
+            self.shell.state.download_rules_revision += 1
 
     def _remote_rule(self, rule_id: str) -> dict[str, Any] | None:
         return next((r for r in self.remote_rules.get("rules") or [] if r.get("id") == rule_id), None)
@@ -93,6 +98,12 @@ class DownloadService:
     def rule_payload(self, rule_id: str) -> dict[str, Any]:
         rule = self._remote_rule(rule_id) if self.remote else rule_store.find(rule_id)
         return normalize_rule_payload(rule.get("payload") if rule else None)
+
+    def page_action(self, scope: str, *, compact: bool = False) -> tuple[str, str]:
+        rule_id = self.page_rule(scope)
+        # Don't claim the NAS will record a file before its rule list arrives.
+        known = not self.remote or self._remote_rule(rule_id) is not None
+        return submission.download_action(self.rule_payload(rule_id) if known else None, compact=compact)
 
     def preview_subscription_items(self, local_manager: Any, video_ids: list[str], *, rule_id: str, label: str):
         """Subscription videos (listed on this device) as a waiting-list preview: on the NAS when connected."""

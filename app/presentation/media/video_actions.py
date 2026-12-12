@@ -186,6 +186,7 @@ def video_actions(
     detail: bool = True,
     can_stream: bool = True,
     download: bool = True,
+    download_text: str = "",
     author: str = "",
     select: bool = False,
     open_folder: bool = True,
@@ -225,7 +226,7 @@ def video_actions(
             actions.append(VideoAction(SAVE_TO_DEVICE, save_to_device_label(), GROUP_PLAY, location.file_path))
         actions.append(VideoAction(COPY_NAS_PATH, copy_path_label(remote=True), GROUP_PLAY, location.file_path))
     if download:
-        actions.append(VideoAction(DOWNLOAD, download_label(), GROUP_DOWNLOAD))
+        actions.append(VideoAction(DOWNLOAD, download_text or download_label(), GROUP_DOWNLOAD))
     if save_action is not None:
         actions.append(save_action)
     url = str(url or "").strip()

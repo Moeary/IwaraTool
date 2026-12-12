@@ -25,7 +25,7 @@ def shell():
     client = SimpleNamespace(remote=False, history=SimpleNamespace(get_records=Mock(return_value={})))
     owner = SimpleNamespace(state=AppState(provider="hanime1", logged_in=True, profile={"name": "Iwara"}),
                             page=SimpleNamespace(web=False), caps=Capabilities("macos"),
-                            downloads=SimpleNamespace(manager=client))
+                            downloads=SimpleNamespace(manager=client, page_action=Mock(return_value=("Download", ""))))
     owner.hanime_feeds = HanimeFeeds(owner, client)
     owner.hanime_bookmarks = BookmarkStore(owner, client, "hanime1", None)
     owner.hanime_home = Mock()

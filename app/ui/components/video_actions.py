@@ -16,7 +16,6 @@ from ...core import hanime1, site as sites
 from ...core.download.history_actions import remote_unreachable_message
 from ...core.download.locations import FileLocation
 from ...core.playback import video_player
-from ...core.rules import page_rule_id
 from ...core.search.models import SearchVideo
 from ...core.download.quality_upgrade import BEST_QUALITY, quality_rank
 from ...i18n import tr
@@ -125,12 +124,14 @@ class VideoMenu:
                     "Save to Watch later", "收藏到稍后观看", "後で見るに保存")
                 save_action = va.VideoAction(va.REMOVE_LATER if remove else va.WATCH_LATER, label,
                                              va.GROUP_DOWNLOAD, str(session.state.epoch))
+        download = self.download and self.shell.caps.downloads and card.selectable and not image and online
+        label = (await asyncio.to_thread(self.shell.downloads.page_action, self.scope))[0] if download else ""
         actions = va.video_actions(
             location,
             url=url,
             detail=bool(history_id) and online,
             can_stream=bool(history_id) and not image and video.downloadable and online,
-            download=self.download and self.shell.caps.downloads and card.selectable and not image and online,
+            download=download, download_text=label,
             author=video.author_username if online else "",
             select=touch and self.on_select is not None and card.selectable,
             open_folder=self.shell.caps.open_downloads,
@@ -212,7 +213,8 @@ class VideoMenu:
         elif action.id == va.OPEN_BROWSER:
             await ft.UrlLauncher().launch_url(action.value)
         elif action.id == va.DOWNLOAD and isinstance(video, SearchVideo):
-            await shell.downloads.stage_videos([video], rule_id=page_rule_id(self.scope), label=video.title or video.video_id)
+            await shell.downloads.stage_videos([video], rule_id=shell.downloads.page_rule(self.scope),
+                                               label=video.title or video.video_id)
         elif action.id in (va.BOOKMARK, va.UNBOOKMARK) and isinstance(video, SearchVideo):
             from .bookmarks import change
 

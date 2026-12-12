@@ -12,7 +12,6 @@ import flet as ft
 
 from ....core import hanime1
 from ....core.playback import video_player
-from ....core.rules import page_rule_id
 from ....core.search.models import SearchVideo
 from ....i18n import tr
 from ....presentation.media import detail_info
@@ -113,7 +112,7 @@ async def _play(shell, model: DetailModel, set_playing) -> None:
 # ── title, actions, author, description, tags ────────────────────────────────
 
 
-def _actions(shell, model: DetailModel, set_playing) -> ft.Control:
+def _actions(shell, model: DetailModel, set_playing, download=None) -> ft.Control:
     state = model.state
     video = state.video
     view = shell.state.layout
@@ -128,10 +127,12 @@ def _actions(shell, model: DetailModel, set_playing) -> ft.Control:
 
         async def queue() -> None:
             current = video or SearchVideo(video_id=model.item_id, title=model.item_id)
-            await shell.downloads.stage_videos([current], rule_id=page_rule_id("detail"), label=current.title or model.item_id)
+            await shell.downloads.stage_videos([current], rule_id=shell.downloads.page_rule("detail"),
+                                               label=current.title or model.item_id)
 
         if shell.caps.downloads:
-            controls.append(ft.OutlinedButton(key="download", content=tr("Download", "下载", "ダウンロード"), icon=AppIcon.DOWNLOAD,
+            label, hint = download or (tr("Download", "下载", "ダウンロード"), "")
+            controls.append(ft.OutlinedButton(key="download", content=label, tooltip=hint or None, icon=AppIcon.DOWNLOAD,
                                               disabled=video is not None and not video.downloadable,
                                               on_click=lambda _e: shell.page.run_task(queue)))
     if not model.is_hanime:
@@ -261,6 +262,14 @@ def DetailBody(model: DetailModel):
     # later shrank the stage, so the cover first filled a tablet screen and then jumped.
     side = candidate if model.kind == "video" or state.loading or state.related else 0
     main_width = available - side - side_gap if side else available
+    short_action = main_width < 390
+    download, set_download = ft.use_state(None)
+
+    async def describe_rule():
+        if model.kind == "video" and shell.caps.downloads:
+            set_download(await asyncio.to_thread(shell.downloads.page_action, "detail", compact=short_action))
+
+    ft.use_effect(describe_rule, [model.kind, shell.state.nas, shell.state.download_rules_revision, shell.state.language, short_action])
 
     async def start() -> None:
         mini = shell.state.mini
@@ -309,7 +318,7 @@ def DetailBody(model: DetailModel):
                             overflow=ft.TextOverflow.ELLIPSIS))
     if model.embedded():
         main.append(ft.Text(detail_info.embedded_text(), style=text_style(TYPE.body, color=palette.warning.fg)))
-    main.append(_actions(shell, model, set_playing))
+    main.append(_actions(shell, model, set_playing, download))
     for block in (_author(shell, model), _tags(shell, model)):
         if block is not None:
             main.append(block)
