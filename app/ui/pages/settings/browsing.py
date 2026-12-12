@@ -59,9 +59,9 @@ def ContentSourceCard():
         refresh()
 
     controls = [row(page, stext("site"), site_button(shell, width=200), compact=is_compact(shell),
-                    help=tr("Accounts and quality are site-specific. Both sites share appearance, proxies, folders and NAS.",
-                            "账号与画质跟随当前站点。外观、代理、下载目录和 NAS 两站共用。",
-                            "アカウントと画質はサイト別です。外観・プロキシ・保存先・NAS は共通です。"))]
+                    help=tr("Accounts, home rows and quality follow the site. Appearance, proxies, folders and NAS are shared.",
+                            "账号、首页栏目与画质跟随当前站点。外观、代理、下载目录和 NAS 各站共用。",
+                            "アカウント・ホームの行・画質はサイト別です。外観・プロキシ・保存先・NAS は共通です。"))]
     if hanime1.available():
         controls.append(switch_row(
             page, tr("Enable Hanime1 (18+)", "启用 Hanime1（18+）", "Hanime1 を有効にする（18+）"),

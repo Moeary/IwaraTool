@@ -8,6 +8,7 @@ from . import hanime1, site
 from .rating import RATING_ECCHI
 
 IWARA = "iwara"
+ORENO3D = "oreno3d"  # auxiliary search engine for the Iwara provider
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,23 @@ BROWSE_SITES = {
 }
 
 
+# A provider is a native source. A third-party index also belongs to that provider,
+# but has no separate account, library namespace or destination in the site menu.
+NATIVE_PROVIDERS = tuple(dict.fromkeys(item.provider for item in BROWSE_SITES.values()))
+_INDEXES = {IWARA: (ORENO3D,)}
+SEARCH_SOURCES = tuple(source for provider in NATIVE_PROVIDERS
+                       for source in (provider, *_INDEXES.get(provider, ())))
+
+
+def normalize_search_source(value: object) -> str:
+    source = str(value or "").strip().casefold()
+    return source if source in SEARCH_SOURCES else IWARA
+
+
+def multiple_providers() -> bool:
+    return len({item.provider for item in choices(enabled_only=True)}) > 1
+
+
 def for_provider(provider: str, iwara_site: str) -> BrowseSite:
     """Search engines such as Oreno3D share the selected Iwara host."""
     current = BROWSE_SITES[site.normalize(iwara_site)]
@@ -53,7 +71,9 @@ def for_provider(provider: str, iwara_site: str) -> BrowseSite:
 
 def search_provider(source: str) -> str:
     item = BROWSE_SITES.get(source)
-    return item.provider if item else IWARA
+    if item:
+        return item.provider
+    return source if source in NATIVE_PROVIDERS else IWARA
 
 
 def choices(*, enabled_only: bool = False) -> tuple[BrowseSite, ...]:

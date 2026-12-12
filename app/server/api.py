@@ -203,7 +203,7 @@ def routes(authenticator, throttle) -> list[Route]:
 
         data = {"version": __version__, "name": _server_name(), "downloads": True}
         if hanime1.enabled():
-            data["hanime1"] = True
+            data[hanime1.SOURCE] = True
             data["library_sources"] = list(SOURCE_SITES)
         return JSONResponse(data)
 

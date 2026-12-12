@@ -7,7 +7,7 @@ from pathlib import Path
 import flet as ft
 
 from ....config import app_config
-from ....core import hanime1
+from ....core import hanime1, providers
 from ....i18n import tr
 from ....presentation.settings.texts import stext
 from ... import layout
@@ -19,13 +19,13 @@ def is_compact(shell) -> bool:
 
 
 def shared_title(title: str) -> str:
-    if not hanime1.enabled():
+    if not providers.multiple_providers():
         return title
-    return title + " · " + tr("Both sites", "两站共用", "両サイト共通")
+    return title + " · " + tr("Shared across sites", "各站共用", "サイト共通")
 
 
 def iwara_title(title: str) -> str:
-    return f"Iwara · {title}" if hanime1.enabled() else title
+    return f"Iwara · {title}" if providers.multiple_providers() else title
 
 
 def emit_setting(name: str, *args) -> None:

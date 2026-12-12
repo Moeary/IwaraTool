@@ -118,7 +118,7 @@ class DownloadService:
                 self._notice("warning", tr("Could not check the NAS connection.", "无法检查 NAS 连接。",
                                            "NAS の接続を確認できません。"))
                 return False
-            if info.get("hanime1") is not True:
+            if info.get(hanime1.SOURCE) is not True:
                 self._notice("warning", tr("Update the NAS and enable Hanime1 there first.",
                                            "请先更新 NAS 端并在该端启用 Hanime1。",
                                            "NAS を更新し、NAS 側でも Hanime1 を有効にしてください。"))

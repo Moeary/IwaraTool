@@ -5,12 +5,12 @@ accepts which order live here, the widgets only show them.
 """
 from __future__ import annotations
 
-from ...core import hanime1, site as sites
+from ...core import hanime1, providers, site as sites
 from ...core.search.query_params import playlist_reference, profile_reference
 from ...i18n import tr
 
-SOURCE_IWARA = "iwara"
-SOURCE_ORENO3D = "oreno3d"
+SOURCE_IWARA = providers.IWARA
+SOURCE_ORENO3D = providers.ORENO3D
 
 
 def source_label(source: str, *, short: bool = False) -> str:

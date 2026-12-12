@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...config import app_config
-from ...core import site as sites
+from ...core import hanime1, site as sites
 from ...core.rating import RATING_ALL, UI_RATING_KEY, filter_by_rating, is_adult, normalize_rating
 from ...core.search.models import SearchVideo
 from ...core.search.normalize import avatar_url
@@ -47,7 +47,7 @@ def meta_text(video: SearchVideo, kind: str) -> str:
         tr(f"{_format_count(video.likes)} likes", f"{_format_count(video.likes)} 喜欢", f"{_format_count(video.likes)} いいね"),
         tr(f"{_format_count(video.comments)} comments", f"{_format_count(video.comments)} 评论", f"{_format_count(video.comments)} コメント"),
     ]
-    if video.source_kind == "hanime1":
+    if video.source_kind == hanime1.SOURCE:
         parts = ["Hanime1", *parts[:2]]  # comments are not loaded from this provider
     if kind == "video" and video.duration:
         parts.append(_format_duration(video.duration))

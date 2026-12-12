@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ...core import hanime1
 from ...core.search.models import IWARA_IMAGE_SOURCE_KIND, SearchAuthor, SearchPlaylist, SearchVideo
 from ...core.search.normalize import small_cover_url
 from ...i18n import tr
@@ -60,7 +61,7 @@ def author_line(username: str, name: str = "") -> str:
 
 
 def _video_stats(video: SearchVideo) -> str:
-    if video.source_kind != "hanime1":
+    if video.source_kind != hanime1.SOURCE:
         return stats_text(video.views, video.likes, video.published_at)
     parts = []
     if video.views:
@@ -84,7 +85,7 @@ def video_card(video: SearchVideo) -> CardView:
         key=f"video:{video.video_id}",
         kind=KIND_IMAGE if image else KIND_VIDEO,
         title=video.title or video.video_id,
-        subtitle=((video.author_name or video.author_username) if video.source_kind == "hanime1"
+        subtitle=((video.author_name or video.author_username) if video.source_kind == hanime1.SOURCE
                   else author_line(video.author_username, video.author_name)),
         meta=_video_stats(video),
         duration=_format_duration(video.duration) if video.duration else "",

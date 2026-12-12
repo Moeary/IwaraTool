@@ -6,7 +6,7 @@ import asyncio
 import flet as ft
 
 from ....config import app_config
-from ....core import hanime1, login_items
+from ....core import login_items, providers
 from ....i18n import tr
 from ....presentation import preferences
 from ....presentation.fonts import build_font_stack, current_platform
@@ -80,7 +80,7 @@ def LookCard():
         sv.set_font_family(value)
         refresh()
 
-    return card(page, shared_title(stext("appearance")) if hanime1.enabled() else "", [
+    return card(page, shared_title(stext("appearance")) if providers.multiple_providers() else "", [
         row(page, stext("theme"), dropdown(shell.state.theme_mode, themes, shell.set_theme_mode, width=200),
             help=stext("light_and_dark_modes_share_one"), compact=compact),
         ft.Divider(height=1),
