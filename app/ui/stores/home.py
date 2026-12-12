@@ -74,6 +74,17 @@ class RowControls:
         if not folded:
             self.store.run(self.reload)
 
+    @property
+    def cards(self) -> list[CardView]:
+        return self.state.cards
+
+    @property
+    def items(self) -> dict[str, SearchVideo]:
+        return self.videos
+
+    def select_shown(self, cards: list[CardView]) -> None:
+        self.state.selected = frozenset(card.key for card in cards if card.selectable)
+
     def toggle(self, card: CardView) -> None:
         if not card.selectable:
             return
@@ -89,8 +100,8 @@ class RowControls:
             self.apply_pending()
 
     def shown_videos(self) -> list[SearchVideo]:
-        keys = self.state.selected or [card.key for card in self.state.cards]
-        return [self.videos[key] for key in keys if key in self.videos]
+        selected = self.state.selected
+        return [self.videos[c.key] for c in self.state.cards if c.key in self.videos and (not selected or c.key in selected)]
 
     def queueable(self) -> list[SearchVideo]:
         ids = set(rules.queueable_ids(self.shown_videos()))
@@ -121,12 +132,15 @@ class HomeRow(RowControls):
         self.videos = videos
         self.state.pending = False
         self.state.cards = cards
+        self.state.selected = self.state.selected.intersection(videos)
         self.state.message = "" if cards else rules.empty_text()
         self.state.age = self.feed.age_text()
 
     def _clear(self) -> None:
         self.videos = {}
         self.state.cards = []
+        self.state.selected = frozenset()
+        self.state.pending = False
         self.feed.clear_shown()
 
     async def reload(self, force: bool = False) -> None:

@@ -67,7 +67,8 @@ async def edit_saves(local, store, selected, videos: tuple[SearchVideo, ...]) ->
 
 
 @ft.component
-def SelectionBar(store, scope: str, width: float | None = None):
+def SelectionBar(store, scope: str, width: float | None = None, *, on_download=None, can_download: bool = True,
+                 on_select_all=None):
     shell = use_shell()
     local = shell.bookmarks.current
     state = store.state
@@ -82,6 +83,9 @@ def SelectionBar(store, scope: str, width: float | None = None):
 
     def queue(_e) -> None:
         if not local.active or state.selected != selected:
+            return
+        if on_download is not None:
+            on_download()
             return
         values = store.selected_values()
 
@@ -114,7 +118,7 @@ def SelectionBar(store, scope: str, width: float | None = None):
         actions.append(ft.IconButton(**props) if available < 490 else ft.OutlinedButton(content=short, **props))
     if shell.caps.downloads:
         label = tr("Download", "下载", "ダウンロード")
-        props = dict(key="selection-download", icon=AppIcon.DOWNLOAD, tooltip=label, on_click=queue)
+        props = dict(key="selection-download", icon=AppIcon.DOWNLOAD, tooltip=label, on_click=queue, disabled=not can_download)
         actions.append(ft.FilledIconButton(**props) if available < 370 else ft.FilledButton(content=label, **props))
 
     palette = palette_for(shell.page)
@@ -127,7 +131,7 @@ def SelectionBar(store, scope: str, width: float | None = None):
             ft.Text(tr(f"{count} selected", f"已选 {count} 项", f"{count} 件選択"), style=text_style(TYPE.label),
                     expand=True),
             ft.IconButton(icon=AppIcon.SELECT_ALL, tooltip=tr("Select all", "全选", "すべて選択"),
-                          on_click=lambda _e: store.select_all()),
+                          on_click=lambda _e: (on_select_all or store.select_all)()),
             *actions,
         ]),
     )

@@ -21,6 +21,7 @@ from ...components.download_sheet import open_download_sheet
 from ...components.page_frame import PageFrame
 from ...components import bookmarks
 from ...components.status_badge import BadgeKind
+from ...components.selection_bar import SelectionBar
 from ...components.video_actions import VideoMenu
 from ...components.video_card import VideoCard, text_height
 from ...components.video_grid import VideoGrid
@@ -236,8 +237,11 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
         if not count:
             return
 
+        site, selected = shell.state.browse_site, state.selected
+
         async def confirmed(rule_id: str) -> None:
-            await store.download(model, rule_id=rule_id, only_new=only_new)
+            if site == shell.state.browse_site and selected == state.selected:
+                await store.download(model, rule_id=rule_id, only_new=only_new)
 
         open_download_sheet(shell, scope=SCOPE, title=sub_text.download_new_text(count) if only_new
                             else tr(f"Download ({count})", f"下载（{count}）", f"ダウンロード（{count}）"),
@@ -246,7 +250,8 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
     works = [
         ft.PopupMenuItem(content=sub_text.download_new_text(new_count), icon=AppIcon.NEW, disabled=new_count == 0,
                          on_click=lambda _e: queue(True)),
-        ft.PopupMenuItem(content=tr("Select all", "全选", "すべて選択"), icon=AppIcon.SELECT_ALL, on_click=lambda _e: model.select_all()),
+        *([] if state.selected else [ft.PopupMenuItem(content=tr("Select all", "全选", "すべて選択"),
+                                                      icon=AppIcon.SELECT_ALL, on_click=lambda _e: model.select_all())]),
         ft.PopupMenuItem(content=sub_text.mark_seen_text(), icon=AppIcon.CHECK,
                          on_click=lambda _e: shell.page.run_task(store.mark_seen, model)),
         ft.PopupMenuItem(content=sub_text.mark_moved_text(), icon=AppIcon.FOLDER, disabled=not state.selected,
@@ -255,13 +260,10 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
                          on_click=lambda _e: shell.page.run_task(store.restore_moved, model)),
     ]
     download = ft.FilledTonalButton(
-        content=(tr(f"Download selected ({download_count})", f"下载选中（{download_count}）", f"選択を保存（{download_count}）")
-                 if state.selected else tr(f"Download shown ({download_count})", f"下载当前（{download_count}）", f"表示中を保存（{download_count}）")),
+        content=tr(f"Download shown ({download_count})", f"下载当前（{download_count}）", f"表示中を保存（{download_count}）"),
         icon=AppIcon.DOWNLOAD, disabled=download_count == 0, on_click=lambda _e: queue(False),
         visible=shell.caps.downloads,
     )
-    clear = [ft.IconButton(icon=AppIcon.CLOSE, tooltip=tr("Clear selection", "取消选择", "選択を解除"),
-                           on_click=lambda _e: model.clear_selection())] if state.selected else []
     # One header row: who, how many, the download button and one menu (maintainer, 2026-11-26: fewer buttons).
     head = ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
         _avatar(source, AVATAR),
@@ -274,11 +276,15 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
             ft.Text(sub_text.source_stats_text(source), style=text_style(TYPE.meta, color=palette.on_surface_variant),
                     max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
         ]),
-        *([] if compact else [download]),
-        *clear,
+        *([] if compact or state.selected else [download]),
         _source_menu(shell, source, works),
     ])
-    head_controls: list[ft.Control] = [head, filters, *([download] if compact else [])]
+    head_controls: list[ft.Control] = [head, filters]
+    if state.selected:
+        head_controls.append(SelectionBar(model, SCOPE, width, on_download=lambda: queue(False),
+                                           can_download=download_count > 0))
+    elif compact:
+        head_controls.append(download)
     if state.loading and not model.cards:
         body: ft.Control = ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
     elif not model.cards:

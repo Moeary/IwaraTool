@@ -29,10 +29,6 @@ class HanimeRow(RowControls, VideoListActions):
         self._fetching = False
         self._pending: list[SearchVideo] | None = None
 
-    @property
-    def cards(self):
-        return self.state.cards
-
     def queueable(self) -> list[SearchVideo]:
         return [video for video in self.shown_videos() if video.downloadable and hanime1.native_id(video.video_id)]
 

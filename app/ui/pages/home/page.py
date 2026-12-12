@@ -18,6 +18,7 @@ from ...components.download_sheet import open_download_sheet
 from ...components.feed_grid import FeedGrid
 from ...components.cover_size import CoverSizeSlider
 from ...components.page_frame import PageFrame
+from ...components.selection_bar import SelectionBar
 from ...components.video_actions import VideoMenu
 from ...components.video_card import VideoCard, text_height
 from ...components.video_grid import cover_size_for
@@ -82,9 +83,14 @@ def queue_row(shell, row: RowControls) -> None:
     if not videos:
         return
 
+    site, selected = shell.state.browse_site, row.state.selected
+
     async def confirmed(rule_id: str) -> None:
-        await shell.downloads.stage_videos(videos, rule_id=rule_id, label=row.section.title)
-        row.clear_selection()
+        if site != shell.state.browse_site or selected != row.state.selected:
+            return
+        result = await shell.downloads.stage_videos(videos, rule_id=rule_id, label=row.section.title)
+        if (result.get("staged") or result.get("direct")) and selected == row.state.selected:
+            row.clear_selection()
 
     open_download_sheet(
         shell,
@@ -126,13 +132,10 @@ def _header(shell, row: RowControls, compact: bool) -> ft.Control:
         ft.PopupMenuItem(content=rules.refresh_tooltip(False), icon=AppIcon.REFRESH,
                          on_click=lambda _e: shell.page.run_task(row.reload, True)),
     ]
-    if row.feed.tab.kind == "video" and shell.caps.downloads:
+    if row.feed.tab.kind == "video" and shell.caps.downloads and not state.selected:
         count = len(_queueable(shell, row))
         menu_items.insert(0, ft.PopupMenuItem(content=rules.queue_text(len(state.selected), count), icon=AppIcon.DOWNLOAD,
                                               disabled=count == 0, on_click=lambda _e: queue_row(shell, row)))
-    if state.selected:
-        menu_items.append(ft.PopupMenuItem(content=tr("Clear selection", "取消选择", "選択を解除"), icon=AppIcon.CLOSE,
-                                           on_click=lambda _e: row.clear_selection()))
     trailing: list[ft.Control] = []
     if state.busy:
         trailing.append(ft.ProgressRing(width=Size.ICON_SM, height=Size.ICON_SM, stroke_width=2))
@@ -158,6 +161,9 @@ def _header(shell, row: RowControls, compact: bool) -> ft.Control:
                     on_select=lambda _e, tab_id=tab.id: row.select_tab(tab_id))
             for tab in tabs
         ]))
+    if state.selected:
+        rows.append(SelectionBar(row, SCOPE, on_download=lambda: queue_row(shell, row),
+                                 can_download=bool(row.queueable()), on_select_all=lambda: row.select_shown(_shown(shell, row))))
     return ft.Column(spacing=Space.XS, controls=rows)
 
 

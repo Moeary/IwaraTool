@@ -169,6 +169,17 @@ class HomeStoreTests(unittest.TestCase):
         row.toggle(row.state.cards[1])
         self.assertEqual([video.video_id for video in row.queueable()], ["v1"])
 
+    def test_select_all_only_uses_visible_cards_and_keeps_grid_order(self):
+        store = self.make()
+        row = store.row("hot_videos")
+        with mock.patch("app.ui.stores.home.load_feed_page", side_effect=lambda *a, **k: feed_result(k["token"])):
+            asyncio.run(row.reload())
+        row.select_shown(row.cards[:2])
+        self.assertEqual([v.video_id for v in row.queueable()], ["v0", "v1"])
+        self.assertNotIn(row.cards[2].key, row.state.selected)
+        row._clear()
+        self.assertFalse(row.state.selected or row.cards)
+
     def test_another_account_never_sees_the_old_subscriptions(self):
         store = self.make(logged_in=True)
         row = store.row("subscriptions")
