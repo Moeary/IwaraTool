@@ -88,15 +88,24 @@ Tools → Repair changes existing videos in five steps: folder → naming rule a
 
 ## Search
 
-Pick the source (Iwara / Oreno3D) and type keywords at the top; the scope chips below switch between videos, images, authors, tags and playlists, next to the sort, Filter and the cover size. The clock button in the header opens the search history.
+In Iwara Search, choose the source (Iwara or Oreno3D) and enter a keyword. The controls below switch between videos, images, authors, tags and playlists. They also let you change the sort order, filters and cover size.
 
-In the development build, paste a link to an Iwara video, image post or profile. If you have enabled Hanime1, you can also paste its video and search links. Press Enter or select the button naming the target site to open the link. After following a tag or creator search from a video, use Back to return to that video.
+In the development build, paste a link to an Iwara video, image post, profile or playlist. If you have enabled Hanime1, you can also paste its video and search links. Press Enter or select the button naming the target site to open the link. After following a tag or creator search from a video, use Back to return to that video.
 
-The window remembers your draft, filters, results page and scroll position separately for iwara.tv, iwara.ai and Hanime1. Choose **Manage search history** from the clock menu or go to **Settings → Search** to find, reuse or delete individual searches and clear the current site’s history. The limit applies across all sites. Older Iwara text searches without a site are listed under iwara.tv.
+The window keeps your draft, filters, results page and scroll position separately for iwara.tv, iwara.ai and Hanime1. Each site has its own saved searches and history. Older Iwara text searches without a site appear under iwara.tv.
 
 - **Keywords and tags**: Iwara's keyword and tag searches keep their own input and sort. Keywords sort by newest, relevance, views or likes; quote an exact phrase; leave it empty to browse. In the Tags scope, suggestions in Chinese, English and Japanese appear under the field; separate several tags with commas to find videos that have all of them.
 - **Download marks** come from the NAS’s records, files and tasks while connected to [IwaraTool on a NAS](./web_en.md). After disconnecting, they follow local history again. “Downloaded” means the file is present, “Moved” means its path is gone and “On NAS” means a remote aria2 saved it. Oreno3D results are checked once their Iwara ID is known.
 - **Authors**: author results open the author page in the app.
+
+### Quick search in the development build
+
+Select the magnifying glass with a star or select Search again in the navigation bar. On desktop, press `⌘K` on macOS or `Ctrl+K` elsewhere to open it from another page. Dismissing the dialog preserves your page and draft.
+
+- **Save** a query by choosing your filters in Search, opening Quick search and naming it under **Save current search**. You can also select the star beside a recent search. Iwara remembers the source, scope, sort order and local filters. Each run uses the current content rating. Hanime1 categories, charts and tag combinations work without a keyword.
+- **Run** a saved or recent search by selecting it. Filter the list by name, keyword or tag. Enter an exact saved name and press Enter to run it. Other text starts a new video search. On desktop, use ↑ and ↓ to pick a row before pressing Enter.
+- **Change keyword** in the **⋮** menu reuses the filters once with another keyword. The menu also lets you rename or remove a search or replace its filters with the current ones.
+- **Manage search history** from the clock in the dialog or **Settings → Search**. The history limit applies across sites. Clearing the current site's history or reducing the limit leaves saved searches intact. Saved searches stay on this device. In the web interface they last for the current session only.
 
 ### Hanime1 (18+, experimental)
 
@@ -104,7 +113,7 @@ In the development build, choose **Site → Hanime1 · 18+** from the sidebar to
 
 - **Home** shows All videos and Rankings by default. Switch between uploads and releases or daily, weekly and monthly rankings. More opens Search with the same filters. After sign-in, the Subscription updates row appears in its saved position if enabled. More on that row opens Subscriptions. Signing out preserves your layout.
 - **Customize Home** lets you reorder, hide or rename rows and add one by keyword, category and sort order. For a weekly MMD row, choose Custom search, select the weekly ranking and MMD, then select Done and Save. Back while editing cancels just that edit.
-- **Search** accepts keywords, creator names, individual links such as `https://hanime1.me/watch?v=<numeric ID>` and search links from the site. Wide screens show categories and sort orders directly. Narrow screens use a category button next to the sort menu. The clock opens previous searches. Each site retains its filters and page during the session. Cross-site creator search uses display names, which may identify different people.
+- **Search** accepts keywords, creator names, individual links such as `https://hanime1.me/watch?v=<numeric ID>` and search links from the site. Wide screens show categories and sort orders directly. Narrow screens use a category button next to the sort menu. Quick search lets you save and reuse these filters. Each site retains its filters and page during the session. Cross-site creator search uses display names, which may identify different people.
 - **Categories & tags** opens a dialog for date ranges, year and month, duration and multiple tags. All tags must match by default. Choose Match any tag to broaden the search. Apply updates the results. Closing the dialog discards the draft. Remove individual conditions above the results or clear the filters to keep the keyword and sort order.
 - The detail page plays public MP4 renditions and shows related videos. Change resolution in the player. The download button next to a playlist adds the other videos to the usual download flow. The Downloads page accepts individual video links.
 - The download button reflects the current page rule. **Temporary download** (**Temp** on small screens) saves the file outside the library. **Download** adds the file to the library when complete. **Mark only** records the download without saving a file.
