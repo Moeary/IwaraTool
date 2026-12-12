@@ -5,8 +5,12 @@
 Reads ``HANIME1_EMAIL`` and ``HANIME1_PASSWORD_FILE`` (a file holding only the
 password) from the environment or the repository's ignored ``.env``. Prints
 cookie names and lifetimes only, never their values. Read-only on the account:
-it signs in, reads the profile, saves and feeds, then signs in again with the
-stored form alone to confirm that it is enough. Uses a throw-away data folder.
+it signs in (asking Laravel to remember the login), reads the profile, saves
+and feeds, then signs in again with the stored form alone to confirm that it is
+enough. Uses a throw-away data folder.
+
+To see what the macOS sign-in window returns (names only), after one dev run:
+    build/dev-client/login-*/HanimeSignIn zh | tr ';' '\n' | cut -d= -f1
 """
 from __future__ import annotations
 
@@ -64,7 +68,9 @@ def main() -> int:
     if form.status_code != 200 or not token:
         print(f"Login page unavailable (HTTP {form.status_code}).")
         return 1
-    reply = web.post(SITE + "/login", data={"_token": token.group(1), "email": email, "password": password},
+    reply = web.post(SITE + "/login", data={"_token": token.group(1), "email": email, "password": password,
+                           # Laravel reads this even though the page has no checkbox for it.
+                           "remember": "on"},
                      headers={"Referer": SITE + "/login", "Origin": SITE}, allow_redirects=False, timeout=25)
     print(f"POST /login -> HTTP {reply.status_code}, Location path: "
           f"{reply.headers.get('Location', '').replace(SITE, '') or '-'}")
