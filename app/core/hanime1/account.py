@@ -54,10 +54,13 @@ def credentials(value: str) -> dict[str, str]:
     dropped and never stored or sent.
     """
     text = str(value or "").strip()
-    if ";" not in text and not _REMEMBER.match(text):
+    header = text[:7].lower() == "cookie:"
+    if header:
+        text = text[7:].strip()
+    elif ";" not in text and not _REMEMBER.match(text):
         return {COOKIE: session_value(text)}
     found: dict[str, str] = {}
-    for part in text.removeprefix("Cookie:").split(";"):
+    for part in text.split(";"):
         name, sep, raw = part.strip().partition("=")
         if sep and _login_cookie(name) and _VALUE.fullmatch(raw):
             found[name] = raw

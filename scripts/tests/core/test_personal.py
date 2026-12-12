@@ -76,6 +76,8 @@ class FormTests(unittest.TestCase):
         header = f"Cookie: _ga=GA1.private; {COOKIE}=sess%3Done; {remember}=long-lived%3D; XSRF-TOKEN=form-token"
         self.assertEqual(credentials(header), {COOKIE: "sess%3Done", remember: "long-lived%3D"})
         self.assertEqual(credentials(f"{remember}=only-remember"), {remember: "only-remember"})
+        self.assertEqual(credentials(f"cookie: {COOKIE}=lone-session"), {COOKIE: "lone-session"})
+        self.assertEqual(credentials(f"COOKIE: {remember}=long-lived"), {remember: "long-lived"})
         self.assertEqual(credentials("bare-session-value"), {COOKIE: "bare-session-value"})
         stored = stored_form(credentials(header))
         self.assertEqual(stored, f"{COOKIE}=sess%3Done; {remember}=long-lived%3D")
