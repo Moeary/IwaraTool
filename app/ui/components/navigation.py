@@ -156,10 +156,8 @@ def account_avatar(shell, size: float) -> ft.Control:
 
 def account_name(shell) -> str:
     state = shell.state
-    if state.hanime:
-        return state.hanime_name or tr("Guest", "游客模式", "ゲスト")
-    if not state.logged_in:
-        return tr("Not signed in", "未登录", "未ログイン")
+    if state.hanime or not state.logged_in:
+        return (state.hanime_name if state.hanime else "") or tr("Guest", "游客模式", "ゲスト")
     return state.profile.get("name") or tr("Signed in", "已登录", "ログイン済み")
 
 
@@ -179,7 +177,8 @@ def account_entry(shell, width: float | None = None, height: float | None = None
     palette = palette_for(shell.page)
     # Avatars at about the indicator's height (Cover makes a round picture 0.72 of the side given).
     avatar = account_avatar(shell, Size.NAV_INDICATOR_HEIGHT / 0.72)
-    color = palette.on_surface_variant if shell.state.hanime and not shell.state.hanime_name else palette.primary
+    signed_in = bool(shell.state.hanime_name) if shell.state.hanime else shell.state.logged_in
+    color = palette.primary if signed_in else palette.on_surface_variant
     return ft.Container(
         width=width,
         height=height,

@@ -16,7 +16,7 @@ import flet as ft
 
 from ...config import app_config
 from ...core.home.cache import owner_id, shared_cache
-from ...core.home.feed import HOME_PAGE_LIMIT, FeedSection, home_sections, load_specs
+from ...core.home.feed import HOME_PAGE_LIMIT, FeedSection, HomeSectionSpec, home_sections, load_specs, section_from_spec
 from ...core.home.loading import FeedResult, load_feed_page
 from ...core.search.models import SearchVideo
 from ...logging_setup import get_logger
@@ -205,6 +205,7 @@ class HomeRows:
         self.shell = shell
         self.manager = manager
         self.rows: list[RowControls] = []
+        self._fallback: list[RowControls] = []
         self.revision = 0
         self.rebuild()
 
@@ -224,8 +225,14 @@ class HomeRows:
     def row(self, section_id: str) -> RowControls | None:
         return next((row for row in self.rows if row.section.id == section_id), None)
 
+    def logged_in(self) -> bool:
+        raise NotImplementedError
+
     def visible_rows(self) -> list[RowControls]:
-        return self.rows
+        """Keep the configured order while hiding account feeds from guests."""
+        if self.logged_in():
+            return self.rows
+        return [row for row in self.rows if not row.feed.tab.needs_login] or self._fallback
 
     async def reload_all(self, force: bool = False) -> None:
         await asyncio.gather(*(row.reload(force) for row in self.visible_rows()), return_exceptions=True)
@@ -253,10 +260,13 @@ class HomeStore(HomeRows):
     def rebuild(self) -> None:
         """Rows from the saved layout (after Settings changed it)."""
         self.rows = [HomeRow(self, section) for section in self.sections()]
+        self._fallback = []
+        if all(row.feed.tab.needs_login for row in self.rows):
+            self._fallback.append(HomeRow(self, section_from_spec(HomeSectionSpec("hot_videos"))))
         self.revision += 1
 
     def set_rating(self, rating: str) -> None:
-        for row in self.rows:
+        for row in (*self.rows, *self._fallback):
             row.feed.set_rating(rating)
         self.run(self.reload_all)
 
@@ -277,6 +287,8 @@ class HomeStore(HomeRows):
             row.state.loading = row.state.busy = False
         if self.logged_in():
             self.cache.claim_account(owner_id(app_config.username))
+        else:
+            rows.extend(self._fallback)
         if rows:
             self.run(self._reload_rows, rows)
 

@@ -62,10 +62,9 @@ def panel_content(shell, *, closable: bool = False) -> ft.Control:
               icon=NavIcon.ACCOUNT.active, key=f"avatar:{profile['id']}")
         if profile.get("id") else ft.Icon(NavIcon.ACCOUNT.pick(logged_in), size=Size.AVATAR)
     )
-    name = profile.get("name") or (tr("Signed in", "已登录", "ログイン済み") if logged_in else tr("Not signed in", "未登录", "未ログイン"))
+    name = account_name(shell)
     handle = f"@{profile['username']}" if profile.get("username") else tr("Iwara account", "Iwara 账号", "Iwara アカウント")
     if state.hanime:
-        name = account_name(shell)
         handle = tr("Hanime1 account", "Hanime1 账号", "Hanime1 アカウント")
 
     def manage(_e):

@@ -158,7 +158,6 @@ class HanimeHomeStore(HomeRows):
 
     def __init__(self, shell, manager):
         self.slots = asyncio.Semaphore(3)
-        self._fallback: list[HanimeRow] = []
         super().__init__(shell, manager)
 
     def sections(self) -> list[FeedSection]:
@@ -174,11 +173,9 @@ class HanimeHomeStore(HomeRows):
             self._fallback.append(HanimeRow(self, latest.section()))
         self.revision += 1
 
-    def visible_rows(self) -> list[HanimeRow]:
+    def logged_in(self) -> bool:
         session = self.shell.hanime_account
-        if session.signed_in and session.allowed:
-            return self.rows
-        return [row for row in self.rows if not row.feed.tab.needs_login] or self._fallback
+        return session.signed_in and session.allowed
 
     def clear_private(self) -> None:
         for row in self.rows:

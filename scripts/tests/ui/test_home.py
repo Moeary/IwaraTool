@@ -81,6 +81,27 @@ class HomeStoreTests(unittest.TestCase):
         self.assertTrue(row.state.message)
         self.assertEqual(row.state.cards, [])
 
+    def test_guest_browses_public_rows_without_overwriting_the_signed_in_layout(self):
+        from app.core.home.feed import load_specs, save_specs
+
+        store = self.make()
+        self.assertEqual([r.section.id for r in store.visible_rows()], ["hot_videos", "hot_images"])
+        save_specs([load_specs()[0]])
+        store.sync_layout()
+        saved = load_specs()
+        private, = store.rows
+        fallback, = store.visible_rows()
+        self.assertTrue(private.feed.tab.needs_login)
+        self.assertEqual(fallback.section.id, "hot_videos")
+        with mock.patch("app.ui.stores.home.load_feed_page", return_value=feed_result(1)) as load:
+            asyncio.run(store.reload_all())
+            load.assert_called_once()
+            self.assertTrue(fallback.state.cards)
+            self.assertFalse(private.state.cards)
+        store.shell.state.logged_in = True
+        self.assertEqual(store.visible_rows(), [private])
+        self.assertEqual(load_specs(), saved)
+
     def test_cache_miss_fetches_and_shows_cards(self):
         store = self.make()
         row = store.row("hot_videos")
