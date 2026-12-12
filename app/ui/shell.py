@@ -93,12 +93,13 @@ class Shell(BrowsingActions, WindowActions):
         self.downloads = DownloadService(self, downloads_manager)
         self.tasks = TaskStore(downloads_manager)
         self.images = ImageService(download_manager)
-        self.search = SearchStore(self, download_manager, provider=selected.provider)
+        persistent = self.caps.native and not page.web
+        self.search = SearchStore(self, download_manager, provider=selected.provider, persistent=persistent)
         self.likes = CollectionStore(self, download_manager)
         self.hanime_feeds = HanimeFeeds(self, download_manager)
-        local_path = app_config.history_db_path if self.caps.native and not page.web else None
+        local_path = app_config.history_db_path if persistent else None
         self.bookmarks = BookmarkStores(self, download_manager, local_path)
-        self.progress = PlaybackProgress(persistent=local_path is not None)
+        self.progress = PlaybackProgress(persistent=persistent)
         self.hanime_account = HanimeSession(self)
         self.home = HomeStore(self, download_manager)
         self.hanime_home = HanimeHomeStore(self, download_manager)

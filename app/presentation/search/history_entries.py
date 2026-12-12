@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from ...core import hanime1
+from ...core import hanime1, providers, site as sites
 from ...core.hanime1.catalog import Refinements
 
 
@@ -25,8 +25,10 @@ def _normalize_search_history_entry(value: object) -> dict[str, str] | None:
         "scope": str(value.get("scope") or "videos").strip().lower(),
         "sort": str(value.get("sort") or "date").strip().lower(),
     }
-    if entry["source"] not in {"oreno3d", "iwara", hanime1.SOURCE}:
+    if entry["source"] not in providers.SEARCH_SOURCES:
         entry["source"] = "oreno3d"
+    if entry["source"] == providers.IWARA and str(value.get("site", "")) in sites.SITES:
+        entry["site"] = str(value["site"])
     if entry["source"] == hanime1.SOURCE:
         entry["scope"] = "videos"
         if value.get("genre") in hanime1.GENRES:
@@ -39,9 +41,19 @@ def _normalize_search_history_entry(value: object) -> dict[str, str] | None:
     return entry
 
 
+def history_site(item: dict[str, str]) -> str:
+    """Old text searches belong to the original host. Explicit web links carry their own host."""
+    source = item.get("source", "")
+    if source == providers.IWARA:
+        return sites.normalize(item.get("site") or sites.site_of_url(item.get("keyword", "")))
+    if source == providers.ORENO3D:
+        return sites.SITE_TV
+    return source if source in providers.BROWSE_SITES else ""
+
+
 def _history_key(item: dict[str, str]) -> tuple[str, ...]:
     fields = ("keyword", "source", "scope", "sort", "genre", "date", "duration", "broad")
-    return (*(item.get(field, "").casefold() for field in fields), *sorted(item.get("tags", "").splitlines()))
+    return (history_site(item), *(item.get(field, "").casefold() for field in fields), *sorted(item.get("tags", "").splitlines()))
 
 
 def _upsert_search_history(
@@ -112,22 +124,36 @@ def read_search_history() -> list[dict[str, str]]:
     return history[: app_config.search_history_limit]
 
 
+def remember_query(history: list[dict[str, str]], limit: int, keyword: str, source: str, scope: str,
+                   sort: str, genre: str = "", hanime: Refinements = Refinements()) -> list[dict[str, str]]:
+    entry = {"keyword": keyword.strip(), "source": source, "scope": scope, "sort": sort, "genre": genre,
+             **hanime.history()}
+    if source == providers.IWARA:
+        entry["site"] = sites.current_site()
+    return _upsert_search_history(history, entry, limit)
+
+
+def write_search_history(history: list[dict[str, str]]) -> None:
+    from ...config import app_config
+
+    app_config.set_ui_value(SEARCH_HISTORY_KEY, json.dumps(history, ensure_ascii=False, separators=(",", ":")))
+
+
 def record_search(keyword: str, source: str, scope: str, sort: str, genre: str = "",
                   hanime: Refinements = Refinements()) -> list[dict[str, str]]:
     """Put this query on top of the saved recent searches; returns the new list."""
-
-    import json
-
     from ...config import app_config
 
-    history = _upsert_search_history(
-        _decode_search_history(app_config.get_ui_value(SEARCH_HISTORY_KEY, "[]")),
-        {"keyword": str(keyword or "").strip(), "source": source, "scope": scope, "sort": sort, "genre": genre,
-         **hanime.history()},
-        app_config.search_history_limit,
-    )
-    app_config.set_ui_value(SEARCH_HISTORY_KEY, json.dumps(history, ensure_ascii=False, separators=(",", ":")))
+    history = remember_query(read_search_history(), app_config.search_history_limit,
+                             keyword, source, scope, sort, genre, hanime)
+    write_search_history(history)
     return history
+
+
+def without_searches(history: list[dict[str, str]], site: str, entry: dict[str, str] | None) -> list[dict[str, str]]:
+    """Remove exactly one set of filters, or all searches for this site."""
+    key = _history_key(entry) if entry is not None else None
+    return [row for row in history if history_site(row) != site or (key is not None and _history_key(row) != key)]
 
 
 def search_history_label(entry: dict[str, str]) -> str:
@@ -152,7 +178,9 @@ def search_history_label(entry: dict[str, str]) -> str:
                  date_label(filters.date) if filters.date else "", duration_label(filters.duration) if filters.duration else "",
                  sort, source]
         return " · ".join(part for part in parts if part)
-    return f"{keyword} · {scope} · {source}"
+    sort = next((label for label, key in sort_choices(source_key, entry.get("scope", "videos"), entry.get("keyword", ""))
+                 if key == entry.get("sort", "date")), "")
+    return " · ".join(part for part in (keyword, scope, sort, source) if part)
 
 
 def clear_search_history() -> None:

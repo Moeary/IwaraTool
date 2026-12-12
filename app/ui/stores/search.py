@@ -28,10 +28,10 @@ from ...presentation import clipboard_links, preferences
 from ...presentation.media.cards import CardView, card_for
 from ...presentation.search import options, tag_completion
 from ...presentation.search.download_status import SearchDownloadStatus
-from ...presentation.search.history_entries import read_search_history, record_search
 from ...presentation.search.request import PROBLEM_WARNING, ResultSet, page_size, request_problem
 from .oreno_links import OrenoLinks
 from .search_context import SavedSearch, SearchContext, SearchState
+from .search_history import SearchHistory
 from .video_list import VideoListActions
 
 AUTO_SEARCH_NEEDS_KEYWORD = frozenset({"authors", "tags", "playlists"})
@@ -40,7 +40,7 @@ logger = get_logger(__name__)
 
 
 class SearchStore(SearchContext, OrenoLinks, VideoListActions):
-    def __init__(self, shell, manager: Any, *, provider: str = providers.IWARA):
+    def __init__(self, shell, manager: Any, *, provider: str = providers.IWARA, persistent: bool = True):
         self.shell = shell
         self.manager = manager
         default = str(app_config.search_default_source or options.SOURCE_ORENO3D)
@@ -50,7 +50,9 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         if provider != providers.IWARA and self.source_allowed(provider):
             default = provider
         self.site_key = providers.for_provider(providers.search_provider(default), preferences.current_site()).key
-        self.state = SearchState(source=default, history=read_search_history())
+        self.state = SearchState(source=default)
+        self.history = SearchHistory(self.state, persistent=persistent)
+        self._session_auto: bool | None = None
         self.results = ResultSet()
         self.items: dict[str, Any] = {}  # card key -> SearchVideo / SearchAuthor / SearchPlaylist
         self.cards: list[CardView] = []
@@ -146,6 +148,16 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._fix_sort()
         self.auto_search()
 
+    @property
+    def auto_enabled(self) -> bool:
+        return app_config.search_auto_search_enabled if self._session_auto is None else self._session_auto
+
+    def set_auto(self, enabled: bool) -> None:
+        if self.history.persistent:
+            app_config.search_auto_search_enabled = enabled
+        else:
+            self._session_auto = enabled
+
     def auto_search(self) -> None:
         """Search at once, as the classic page does, when "auto search" is on (Settings → Search).
 
@@ -153,7 +165,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         tags and playlists wait for a keyword.  Empty-keyword searches stay out of
         the history.
         """
-        if not app_config.search_auto_search_enabled:
+        if not self.auto_enabled:
             return
         keyword = self.state.keyword.strip()
         if self.state.scope in AUTO_SEARCH_NEEDS_KEYWORD and not keyword:
@@ -256,8 +268,12 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._start_request(filters, state.scope, state.source)
         generation = self._generation
         if record:
-            state.history = await asyncio.to_thread(record_search, state.keyword, state.source, state.scope,
-                                                    state.sort, state.genre, state.hanime)
+            try:
+                await self.history.record(self.site_key, state.keyword, state.source, state.scope,
+                                          state.sort, state.genre, state.hanime)
+            except Exception:
+                # A failed preference write should never block a search or leak its query into logs.
+                logger.warning("Could not update the list of recent searches")
             if generation != self._generation:
                 return
         await self._run_page(0, replace=True)

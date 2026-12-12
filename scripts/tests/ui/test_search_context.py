@@ -51,7 +51,7 @@ class SearchContextTests(unittest.IsolatedAsyncioTestCase):
         store.set_keyword("old query")
         previous = SearchVideo("A3", "Previous")
         with patch("app.ui.stores.search.run_search", return_value=SearchPageResult("videos", videos=[previous])), \
-                patch("app.ui.stores.search.record_search") as record:
+                patch("app.ui.stores.search_history.record_search") as record:
             await store.search(record=False)
             store.set_keyword("https://hanime1.me/watch?v=314&tracking=ignore")
             await store._auto_search(True, store._generation)

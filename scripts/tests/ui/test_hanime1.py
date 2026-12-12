@@ -199,7 +199,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
             return SearchPageResult(scope, videos=[video()], current_page=page, next_page=page + 1, last_page=3)
 
         with patch("app.ui.stores.search.run_search", side_effect=search) as run, \
-                patch("app.ui.stores.search.record_search", return_value=[entry, iwara]) as remember:
+                patch("app.ui.stores.search_history.record_search", return_value=[entry, iwara]) as remember:
             store.set_options_open(False)
             store.browse_hanime(keyword="name", genre="MMD", sort="weekly", filters=filters)
             await asyncio.gather(*self.tasks)
@@ -294,7 +294,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
                                               "date": "2025 年", "page": "9", "tracking": "private"}, doseq=True)
         store = self.store
         with patch("app.ui.stores.search.run_search", return_value=SearchPageResult("videos")) as run, \
-                patch("app.ui.stores.search.record_search", return_value=[]) as remember, \
+                patch("app.ui.stores.search_history.record_search", return_value=[]) as remember, \
                 patch("app.ui.services.notify.notice"):
             store.set_keyword(url)
             await store.search()
@@ -317,7 +317,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_only_explicit_cross_site_search_forwards_a_creator_name(self):
         with patch("app.ui.stores.search.run_search", return_value=SearchPageResult("videos")) as run, \
-                patch("app.ui.stores.search.record_search", return_value=[]) as record, \
+                patch("app.ui.stores.search_history.record_search", return_value=[]) as record, \
                 patch("app.ui.services.notify.notice"):
             self.store.set_keyword(URL + "&tracking=private")
             await self.store.search()

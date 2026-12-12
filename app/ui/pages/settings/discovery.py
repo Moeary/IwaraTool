@@ -8,11 +8,13 @@ import flet as ft
 from ....config import app_config
 from ....core import hanime1
 from ....core.rules import rule_store
+from ....i18n import tr
 from ....presentation.settings import values as sv
 from ....presentation.settings.texts import stext
+from ...components.search_history import management_label, open_history
 from ...icons import AppIcon
 from ...services.notify import notice
-from ...stores.app_state import use_shell
+from ...stores.app_state import subscribe, use_shell
 from .common import emit_setting, is_compact
 from .rows import buttons, card, dropdown, number_field, row, switch_row, use_refresh
 
@@ -46,16 +48,29 @@ def SearchHistoryCard():
     tick, refresh = use_refresh()
 
     def auto(value: bool) -> None:
-        app_config.search_auto_search_enabled = value
+        shell.search.set_auto(value)
         refresh()
 
+    history = shell.search.history
+    subscribe(shell.search.state)
+
+    async def resize(value):
+        await history.resize(sv.parse_int(value, current=history.limit, low=1, high=100))
+        refresh()
+
+    info = (tr("The limit covers all sites. Each site shows only its own searches.",
+               "条数上限由所有站点共用。每个站点只显示自己的记录。",
+               "保存件数は全サイト合計です。履歴はサイト別に表示されます。") if history.persistent else
+            tr("Searches are kept only for this session, separately by site.",
+               "搜索记录按站点分开，仅在本次会话中保留。", "検索履歴はサイトごとに、今回のセッションでのみ保持されます。"))
     return card(page, stext("search_history"), [
         row(page, stext("remembered_searches"), number_field(
-            app_config.search_history_limit, lambda t: (sv.set_search_history_limit(
-                sv.parse_int(t, current=app_config.search_history_limit, low=1, high=100)), refresh()),
-            suffix=stext("items_1_100"), width=160, key=f"hist:{tick}"), compact=is_compact(shell)),
-        switch_row(page, stext("search_when_source_scope_or_sort"), app_config.search_auto_search_enabled, auto),
-    ], description=stext("keep_recent_search_conditions_available_from"))
+            history.limit, lambda t: page.run_task(resize, t), suffix=stext("items_1_100"),
+            width=160, key=f"hist:{tick}"), compact=is_compact(shell)),
+        buttons(ft.OutlinedButton(content=management_label(), icon=AppIcon.HISTORY,
+                                  disabled=not shell.search.recent(), on_click=lambda _e: open_history(shell))),
+        switch_row(page, stext("search_when_source_scope_or_sort"), shell.search.auto_enabled, auto),
+    ], description=info)
 
 
 @ft.component

@@ -11,6 +11,7 @@ from ...core.search.models import SearchFilters
 from ...core.search.post_filter import PostFilter
 from ...presentation import preferences
 from ...presentation.search import options
+from ...presentation.search.history_entries import history_site
 from ...presentation.search.request import ResultSet
 
 
@@ -84,11 +85,9 @@ class SearchContext:
         self._switch_context(source, site_key=target.key)
 
     def recent(self) -> list[dict[str, str]]:
-        """Auxiliary indexes share their provider's menu, never another provider's."""
-        current = providers.search_provider(self.state.source)
-        allowed = {source for source in providers.SEARCH_SOURCES
-                   if providers.search_provider(source) == current and self.source_allowed(source)}
-        return [item for item in self.state.history if item.get("source") in allowed]
+        """A host's auxiliary indexes stay with it when switching sites."""
+        allowed = {source for source in providers.SEARCH_SOURCES if self.source_allowed(source)}
+        return [item for item in self.state.history if item.get("source") in allowed and history_site(item) == self.site_key]
 
     def invalidate_results(self, provider: str) -> None:
         """Discard results for an old rating while preserving each host's draft."""

@@ -7,9 +7,9 @@ from ....core import hanime1, providers
 from ....i18n import tr
 from ....presentation.search import options
 from ....presentation.search import post_filter_text
-from ....presentation.search.history_entries import search_history_label
 from ... import layout
 from ...components.field_clear import clear_suffix
+from ...components.search_history import history_menu
 from ...components.filter_sheet import open_filter_sheet
 from ...components.cover_size import PerRowMenu
 from ...icons import AppIcon, StateIcon
@@ -100,17 +100,6 @@ def _pager(shell) -> ft.Control:
     )
 
 
-def _history_menu(shell) -> ft.Control:
-    store = shell.search
-    history = store.recent()
-    items = [
-        ft.PopupMenuItem(content=search_history_label(entry), icon=AppIcon.HISTORY,
-                         on_click=lambda _e, entry=entry: store.apply_history(entry))
-        for entry in history[:12]
-    ] or [ft.PopupMenuItem(content=tr("No recent searches", "还没有搜索记录", "検索履歴はありません"), disabled=True)]
-    return ft.PopupMenuButton(icon=AppIcon.HISTORY, tooltip=tr("Recent searches", "搜索记录", "検索履歴"), items=items)
-
-
 def _options_toggle(shell) -> ft.Control:
     store = shell.search
     open_ = store.state.options_open
@@ -150,12 +139,14 @@ def QueryBar():
                 tr("Keyword, creator or link…", "关键词、作者或链接…", "キーワード、作者、リンク…")
                 if state.source == hanime1.SOURCE else
                 tr("Keyword, title or link…", "关键词、标题或链接…", "キーワード、タイトル、リンク…"))
+    if compact and shell.state.layout.content_width < 360 and (state.scope == "videos" or state.source == hanime1.SOURCE):
+        hint = tr("Search or link", "关键词或链接", "検索・URL")
     field = ft.TextField(
         key="query-field",
         value=state.keyword,
         hint_text=hint,
         tooltip=options.scope_hint(state.scope, state.source),
-        prefix_icon=_history_menu(shell) if compact else AppIcon.SEARCH,
+        prefix_icon=history_menu(shell) if compact else AppIcon.SEARCH,
         dense=True,
         expand=True,
         on_change=lambda e: store.set_keyword(e.control.value or ""),
@@ -186,7 +177,7 @@ def QueryBar():
             *([_source_menu(shell)] if state.source != hanime1.SOURCE else []),
             field,
             search_button,
-            _history_menu(shell),
+            history_menu(shell),
             *([_pager(shell)] if paged else []),
             PerRowMenu(shell.state.layout.body_width(layout.MAX_WIDTH_GRID), key="per-row"),
             _options_toggle(shell),
