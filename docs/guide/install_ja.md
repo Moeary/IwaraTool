@@ -44,7 +44,7 @@ Get-ChildItem -Recurse | Unblock-File
 Ubuntu 24.04 で実行に必要なパッケージをインストールし、書き込み可能なフォルダーに ZIP を展開して `./IwaraTool` を実行します。
 
 ```sh
-sudo apt install libgtk-3-0t64 libmpv2 libgstreamer-plugins-base1.0-0 zenity
+sudo apt install libgtk-3-0t64 libmpv2 libgstreamer-plugins-base1.0-0 libsecret-1-0 zenity
 ```
 
 更新時は同じフォルダーに新版を展開し、中の `data/` フォルダーを残してください。

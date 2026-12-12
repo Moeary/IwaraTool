@@ -44,7 +44,7 @@ Get-ChildItem -Recurse | Unblock-File
 Install the runtime dependencies on Ubuntu 24.04, extract the ZIP into a writable directory and run `./IwaraTool`.
 
 ```sh
-sudo apt install libgtk-3-0t64 libmpv2 libgstreamer-plugins-base1.0-0 zenity
+sudo apt install libgtk-3-0t64 libmpv2 libgstreamer-plugins-base1.0-0 libsecret-1-0 zenity
 ```
 
 To update, extract the new version into the same directory and keep its `data/` folder.
