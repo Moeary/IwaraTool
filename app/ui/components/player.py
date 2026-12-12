@@ -192,7 +192,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             if play.proxied:
                 held.current.append(play.url)
             note_quality()
-            handed = shell.handoff_positions.pop(video_id, None)
+            # Expanding while the mini player buffers must keep the previous checkpoint.
+            handed = (shell.handoff_positions.get if mini else shell.handoff_positions.pop)(video_id, None)
             if handed is not None:  # from the other player: on from the same second, no "continuing" notice
                 initial.schedule(handed)
             else:

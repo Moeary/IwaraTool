@@ -7,7 +7,7 @@ from dataclasses import replace
 import flet as ft
 
 from ..config import app_config
-from ..core import hanime1
+from ..core import providers
 from ..logging_setup import get_logger
 from ..presentation import preferences
 from ..presentation.media import card_size
@@ -74,7 +74,10 @@ class WindowActions:
 
     def start_mini(self, video_id: str, title: str, site: str) -> None:
         """Keep a video playing in the corner after its page was left."""
-        if hanime1.native_id(video_id) and not self.search.hanime_available():
+        media = providers.media_site(video_id)
+        if media and not self.search.source_allowed(media.provider):
+            self.handoff_positions.pop(video_id, None)
+            self.handoff_quality.pop(video_id, None)
             return
         if video_id:
             self.state.mini = {"video_id": video_id, "title": title, "site": site}
@@ -94,7 +97,13 @@ class WindowActions:
         if not mini:
             return
         video_id = mini["video_id"]
+        target = providers.media_site(video_id) or providers.for_provider(providers.IWARA, mini["site"])
+        if not target.enabled() or not self.search.source_allowed(target.provider):
+            self.stop_mini()
+            return
         self.stop_mini(forget=False)  # its last reported position waits in handoff_positions
+        if target.key != self.state.browse_site.key:
+            self.set_site(target.key)
         self.details.model("video", video_id).state.playing = True
         self.open(routes.route(routes.DETAIL, "video", video_id))
 

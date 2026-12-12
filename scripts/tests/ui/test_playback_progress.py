@@ -7,7 +7,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.config import app_config
 from app.core.playback import positions
@@ -25,6 +25,43 @@ class ProgressTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(setattr, app_config, "playback_resume_enabled", app_config.playback_resume_enabled)
         app_config.playback_resume_enabled = True
         self.make = PlaybackProgress
+
+    def test_expanding_a_mini_player_returns_to_its_own_host(self):
+        from app.ui.stores.app_state import AppState
+        from app.ui.window import WindowActions
+
+        owner = WindowActions()
+        owner.search, owner.open, owner.set_site, owner.details = Mock(), Mock(), Mock(), Mock()
+        owner.handoff_positions, owner.handoff_quality = {}, {}
+        with patch.object(type(app_config), "hanime1_enabled", True):
+            for clip, target in (("item", "tv"), ("hanime1-52", "hanime1")):
+                owner.state = AppState(site="ai")
+                owner.handoff_positions[clip] = 42000
+                owner.start_mini(clip, "Title", "tv")
+                owner.expand_mini()
+                owner.set_site.assert_called_with(target)
+                owner.open.assert_called_with(f"/detail/video/{clip}")
+                self.assertTrue(owner.details.model("video", clip).state.playing)
+                self.assertEqual(owner.handoff_positions[clip], 42000)
+                self.assertFalse(owner.state.mini)
+
+    def test_late_mini_handoff_cannot_reenable_a_hidden_site(self):
+        from app.ui.stores.app_state import AppState
+        from app.ui.window import WindowActions
+
+        owner = WindowActions()
+        owner.state, owner.search = AppState(), Mock()
+        owner.set_site, owner.open = Mock(), Mock()
+        key = "hanime1-1"
+        owner.search.source_allowed.return_value = False
+        owner.handoff_positions, owner.handoff_quality = {key: 35000}, {key: "720"}
+        owner.start_mini(key, "Title", "tv")
+        self.assertFalse(owner.state.mini or owner.handoff_positions or owner.handoff_quality)
+        owner.state.mini = {"video_id": key, "title": "Title", "site": "tv"}
+        owner.expand_mini()
+        self.assertFalse(owner.state.mini)
+        owner.set_site.assert_not_called()
+        owner.open.assert_not_called()
 
     async def test_native_restart_toggle_end_and_clear(self):
         state = self.make(persistent=True)
