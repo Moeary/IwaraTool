@@ -11,6 +11,7 @@ from ...i18n import tr
 from .. import net_policy
 from ..html_dom import _Node, _parse_tree
 from ..search.models import SearchFilters, SearchPageResult
+from ..search.personal import CollectionPage
 from ..site import is_iwara_url
 from . import (GENRES, ROOT, SORTS, HanimeError, disabled_message, enabled, invalid_link, is_site_url, key_from_url,
                media_url, native_id, pick_quality, watch_url)
@@ -108,6 +109,19 @@ def search(filters: SearchFilters, page: int) -> SearchPageResult:
         params["query"] = text
     if filters.genre in GENRES:
         params["genre"] = filters.genre
+    return _search_page(params, page)
+
+
+def creator_videos(name: str, page: int) -> CollectionPage:
+    """The public author link is a literal search, which may also match unrelated titles."""
+    name = name.strip()
+    if not name:
+        return CollectionPage()
+    result = _search_page({"page": page + 1, "sort": SORTS["date"], "query": name}, page)
+    return CollectionPage([video for video in result.videos if video.author_name == name], result.next_page)
+
+
+def _search_page(params: dict, page: int) -> SearchPageResult:
     doc = _parse_tree(_page("/search", params))
     result = parse_search(doc, page)
     if time.monotonic() >= _catalog[0]:

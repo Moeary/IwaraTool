@@ -21,6 +21,22 @@ from scripts.tests.core.hanime_fixtures import ALT, COVER, DETAIL, DOWNLOAD, FIL
 
 
 class PageTests(unittest.TestCase):
+    def test_public_creator_search_only_returns_exact_credits_and_never_follows_links(self):
+        from scripts.tests.core.hanime_fixtures import card
+
+        other = card("/watch?v=151", "Creator").replace("<a>Creator</a>", "<a>Creator 2</a>")
+        html = SEARCH.replace('<div class="search-rows-wrapper">', '<div class="search-rows-wrapper">' + other)
+        with patch.object(client, "_page", return_value=html) as get:
+            result = client.creator_videos(" Creator ", 0)
+            self.assertEqual([v.video_id for v in result.videos], [KEY, "hanime1-99"])
+            self.assertEqual(result.next_page, 1)
+            self.assertFalse(client.creator_videos("", 0).videos)
+            get.assert_called_once_with("/search", {"page": 1, "sort": h.SORTS["date"], "query": "Creator"})
+            other = client.creator_videos(URL, 1)
+            get.assert_called_with("/search", {"page": 2, "sort": h.SORTS["date"], "query": URL})
+            self.assertFalse(other.videos)
+            self.assertEqual(other.next_page, 2)
+
     def test_strict_links_and_identity(self):
         for link in (URL, "http://www.hanime1.me/download?f=1&v=42#extra"):
             self.assertEqual(h.key_from_url(link), KEY)
