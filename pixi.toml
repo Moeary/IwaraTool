@@ -1,6 +1,6 @@
 [workspace]
 name = "IwaraTool"
-version = "1.4.0"
+version = "1.4.1"
 description = "Iwara browser and batch downloader (Flet: Windows, macOS, Linux, Android, Web)"
 authors = ["Moeary"]
 channels = ["conda-forge"]
