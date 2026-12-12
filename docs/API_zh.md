@@ -42,7 +42,7 @@
 
 ### 本人点赞的视频 — 参考
 
-开发版在登录后使用当前 Iwara 站点与账号发起 `GET /favorites/videos?page=0&limit=32`。程序读取每项中的 `video` 对象，也兼容直接返回的视频，跳过失效记录，按站点和分级筛选，按筛选前的响应判断是否翻页。列表仅保存在内存中，切换账号会清空。参考 [gallery-dl 的 Iwara 实现](https://github.com/mikf/gallery-dl/blob/master/gallery_dl/extractor/iwara.py)。测试使用模拟账号。
+登录后，应用使用当前 Iwara 站点与账号发起 `GET /favorites/videos?page=0&limit=32`。程序读取每项中的 `video` 对象，也兼容直接返回的视频，跳过失效记录，按站点和分级筛选，按筛选前的响应判断是否翻页。列表仅保存在内存中，切换账号会清空。参考 [gallery-dl 的 Iwara 实现](https://github.com/mikf/gallery-dl/blob/master/gallery_dl/extractor/iwara.py)。测试使用模拟账号。
 
 ### 列表：`/videos` 与 `/images` — 已验证
 `GET /videos` 与 `GET /images` 参数相同：
@@ -106,7 +106,7 @@
 | 搜索页 | `/videos`、`/images`、`/search`、`/profile/{username}`、`/playlist/{id}`（见第 6 节） |
 | 下载 | `/video/{id}` → `fileUrl` → 下载源（第 2 节） |
 
-## 5. 搜索下载（新增）
+## 5. 搜索下载
 
 程序已支持在下载输入框直接粘贴搜索 URL。
 

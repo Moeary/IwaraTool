@@ -10,9 +10,9 @@ On a wide window the sidebar on the left holds the five main pages at the top �
 
 Tools is a hub: download rules, the Repair Center, the upload compressor and the cover preview are listed on the left and the chosen one is shown on the right. Phones have no Repair or Tools; rules and settings open from the account panel as full-screen pages.
 
-In the development build, click the current site at the top of the sidebar. **Site** changes the site and **Content filter** changes the Iwara rating (All, SFW or NSFW). On phones, open the top-left menu. The account panel also offers sign-in, site selection and theme controls.
+Click the current site at the top of the sidebar. **Site** changes the site and **Content filter** changes the Iwara rating (All, SFW or NSFW). On phones, open the top-left menu. The account panel also offers sign-in, site selection and theme controls.
 
-## Guest mode in the development build
+## Guest mode
 
 You can browse public posts on Iwara and Hanime1 without signing in. Home hides account rows until you sign in, then restores their order. If your layout contains only account rows, Home shows a public feed while you browse as a guest.
 
@@ -46,7 +46,7 @@ Back (the arrow in the page header, Esc, Alt+←, the Mac trackpad swipe or a ph
 
 iwara.tv and iwara.ai share an account. Use the site name at the top of the sidebar or press Ctrl+Shift+S (⌘⇧S on Mac). On a phone, open the menu at the top left. The app starts with iwara.tv and remembers your last choice. Each site has its own Home cache. Oreno3D indexes only iwara.tv, so Search uses Iwara on iwara.ai.
 
-In the development build, switching sites closes video and creator pages from the previous site. Library entries and downloads keep their original site. You can subscribe to the same creator on each site. Subscriptions shows the current site’s list, and scheduled refreshes check each subscription on its own site.
+Switching sites closes video and creator pages from the previous site. Library entries and downloads keep their original site. You can subscribe to the same creator on each site. Subscriptions shows the current site’s list, and scheduled refreshes check each subscription on its own site.
 
 ## Downloads
 
@@ -56,7 +56,7 @@ The built-in downloader fetches files over 8 MiB from servers that support range
 
 ## Subscriptions
 
-In the development build, sign in to Iwara and select **Liked videos** in the header (**Likes** or the heart icon on a narrow screen). The list follows the current Iwara site and content filter. Filter loaded videos by title or creator, select several to download or open one to remove its like. The list updates when you return.
+Sign in to Iwara and select **Liked videos** in the header (**Likes** or the heart icon on a narrow screen). The list follows the current Iwara site and content filter. Filter loaded videos by title or creator, select several to download or open one to remove its like. The list updates when you return.
 
 Subscriptions holds authors and playlists (the account's feed is "My subscriptions" on Home). A wide window shows two panes: on the left the subscriptions (avatar, name, not-downloaded count and a "new" badge; searchable and sortable), on the right the chosen one's works as a grid with title search, a state filter, sort and cover size. "Download shown / Download selected" picks a rule in the download sheet; everything else (download new, select all, mark as seen, mark as moved, restore moved, refresh, author page, delete the subscription) is in the "⋮" menu. Drag the divider between the panes; its position is remembered. On phones an overview lists each subscription with its latest works; tap one to open it. The header adds subscriptions, refreshes all and imports the authors you follow on Iwara.
 
@@ -90,7 +90,7 @@ Tools → Repair changes existing videos in five steps: folder → naming rule a
 
 In Iwara Search, choose the source (Iwara or Oreno3D) and enter a keyword. The controls below switch between videos, images, authors, tags and playlists. They also let you change the sort order, filters and cover size.
 
-In the development build, paste a link to an Iwara video, image post, profile or playlist. If you have enabled Hanime1, you can also paste its video and search links. Press Enter or select the button naming the target site to open the link. After following a tag or creator search from a video, use Back to return to that video.
+Paste a link to an Iwara video, image post, profile or playlist. If you have enabled Hanime1, you can also paste its video and search links. Press Enter or select the button naming the target site to open the link. After following a tag or creator search from a video, use Back to return to that video.
 
 The window keeps your draft, filters, results page and scroll position separately for iwara.tv, iwara.ai and Hanime1. Each site has its own saved searches and history. Older Iwara text searches without a site appear under iwara.tv.
 
@@ -98,7 +98,7 @@ The window keeps your draft, filters, results page and scroll position separatel
 - **Download marks** come from the NAS’s records, files and tasks while connected to [IwaraTool on a NAS](./web_en.md). After disconnecting, they follow local history again. “Downloaded” means the file is present, “Moved” means its path is gone and “On NAS” means a remote aria2 saved it. Oreno3D results are checked once their Iwara ID is known.
 - **Authors**: author results open the author page in the app.
 
-### Quick search in the development build
+### Quick search
 
 Select the magnifying glass with a star or select Search again in the navigation bar. On desktop, press `⌘K` on macOS or `Ctrl+K` elsewhere to open it from another page. Dismissing the dialog preserves your page and draft.
 
@@ -109,7 +109,7 @@ Select the magnifying glass with a star or select Search again in the navigation
 
 ### Hanime1 (18+, experimental)
 
-In the development build, choose **Site → Hanime1 · 18+** from the sidebar to enable and open it. On phones, open the top-left menu first. This works even with SFW selected on Iwara. Hanime1 stays at 18+ and Iwara keeps its previous rating. The site shortcut cycles through enabled sites only. Turn off **Enable Hanime1** in **Settings → Browsing** to disable it and sign out on this device. The sites have separate accounts, Home layouts and playback and download quality settings. They share appearance, proxy, download folder and NAS connection.
+Choose **Site → Hanime1 · 18+** from the sidebar to enable and open it. On phones, open the top-left menu first. This works even with SFW selected on Iwara. Hanime1 stays at 18+ and Iwara keeps its previous rating. The site shortcut cycles through enabled sites only. Turn off **Enable Hanime1** in **Settings → Browsing** to disable it and sign out on this device. The sites have separate accounts, Home layouts and playback and download quality settings. They share appearance, proxy, download folder and NAS connection.
 
 - **Home** shows All videos and Rankings by default. Switch between uploads and releases or daily, weekly and monthly rankings. More opens Search with the same filters. After sign-in, the Subscription updates row appears in its saved position if enabled. More on that row opens Subscriptions. Signing out preserves your layout.
 - **Customize Home** lets you reorder, hide or rename rows and add one by keyword, category and sort order. For a weekly MMD row, choose Custom search, select the weekly ranking and MMD, then select Done and Save. Back while editing cancels just that edit.
@@ -139,7 +139,7 @@ In the development build, choose **Site → Hanime1 · 18+** from the sidebar to
 5. Select **Follow & subscribe** on a video. Choose **View feed** in the confirmation or open **Subscriptions** in the sidebar. Pick a creator on the left or above the videos on narrow screens. The app asks before unfollowing. Following creators on Hanime1 does not schedule downloads.
 6. Open **Subscriptions → Saved** for Watch later and Playlists. On narrow screens, use the Saved button or playlist icon. Back restores the selected creator. Both Subscriptions and Saved support filtering loaded videos and selecting multiple videos to download.
 
-Public search, playback and downloads use a separate anonymous session. The app reports verification requests, page changes and missing public files. The static WebAssembly app, standard offline demo and v1.4.1 release do not connect to Hanime1. Run `pixi run demo-guest` from source to try guest mode or `pixi run demo-dual` to try simulated accounts.
+Public search, playback and downloads use a separate anonymous session. The app reports verification requests, page changes and missing public files. The static WebAssembly app and the standard offline demo do not connect to Hanime1. Run `pixi run demo-guest` from source to try guest mode or `pixi run demo-dual` to try simulated accounts.
 
 ### Filtering after a search
 

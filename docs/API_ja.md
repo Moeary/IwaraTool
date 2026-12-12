@@ -42,7 +42,7 @@
 
 ### ログイン中のユーザーがいいねした動画 — 参考
 
-開発版は選択中の Iwara サイトとログイン情報で `GET /favorites/videos?page=0&limit=32` を呼び出します。各項目の `video` または動画オブジェクトを直接読み取り、無効な項目を除いてサイトと区分で絞り込みます。次のページの有無は絞り込む前の応答で判断します。一覧はメモリー内に保持し、アカウントを切り替えると消去します。[gallery-dl の Iwara 実装](https://github.com/mikf/gallery-dl/blob/master/gallery_dl/extractor/iwara.py) を参照し、模擬アカウントでテストしています。
+選択中の Iwara サイトとログイン情報で `GET /favorites/videos?page=0&limit=32` を呼び出します。各項目の `video` または動画オブジェクトを直接読み取り、無効な項目を除いてサイトと区分で絞り込みます。次のページの有無は絞り込む前の応答で判断します。一覧はメモリー内に保持し、アカウントを切り替えると消去します。[gallery-dl の Iwara 実装](https://github.com/mikf/gallery-dl/blob/master/gallery_dl/extractor/iwara.py) を参照し、模擬アカウントでテストしています。
 
 ### 一覧：`/videos` と `/images` — 検証済み
 `GET /videos` と `GET /images` は同じパラメーターを取ります。

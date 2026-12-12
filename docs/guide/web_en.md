@@ -16,7 +16,7 @@ IwaraTool's Docker image on a NAS or server is both:
 
 ## The server (Docker)
 
-The image is on GHCR as `ghcr.io/moeary/iwaratool`, for `linux/amd64` and `linux/arm64`. Tags: exact versions such as `1.4.0`, minor versions such as `1.4`, and `latest`, which follows the stable release (pre-releases get only their exact version). ffmpeg and aria2 are included.
+The image is on GHCR as `ghcr.io/moeary/iwaratool`, for `linux/amd64` and `linux/arm64`. Tags: exact versions such as `1.5.0`, minor versions such as `1.5`, and `latest`, which follows the stable release (pre-releases get only their exact version). ffmpeg and aria2 are included.
 
 1. Save the repository's [`docker-compose.yml`](../../docker-compose.yml) in an empty folder.
 2. Set `IWARATOOL_WEB_PASSWORD` to your own password. Adjust `PUID` / `PGID`, the port and the volumes as needed.
@@ -160,11 +160,11 @@ After connecting, the videos this device downloaded before stay in its own libra
 
 The NAS finds each video in its download folder by the video ID in the file name, or else by the same file name, and adds this device's title, author, tags, download and watch dates; it will not download those videos again. Records whose files are not on the NAS are left out. A video the NAS already has keeps the NAS's record and only takes the "watched" mark. Import again after copying more files.
 
-Development builds list the local record count for each site before import. A mixed library starts with only Iwara selected. Records from unchecked sites stay on the device. Enable Hanime1 on both the client and NAS and keep `hanime1-<ID>` in the filename. For a renamed file, keep identical filenames on both devices and a matching `.nfo` with the Hanime1 ID beside the NAS copy. A folder-wide `movie.nfo` cannot identify an individual file. The importer skips conflicting IDs and files assigned to other records. Older NAS versions and servers with Hanime1 disabled can still import Iwara records.
+Starting with v1.5.0, the import dialog lists the local record count for each site before import. A mixed library starts with only Iwara selected. Records from unchecked sites stay on the device. Enable Hanime1 on both the client and NAS and keep `hanime1-<ID>` in the filename. For a renamed file, keep identical filenames on both devices and a matching `.nfo` with the Hanime1 ID beside the NAS copy. A folder-wide `movie.nfo` cannot identify an individual file. The importer skips conflicting IDs and files assigned to other records. Older NAS versions and servers with Hanime1 disabled can still import Iwara records.
 
-The client checks which sites the NAS supports before import. If the Hanime1 box is unavailable, check the NAS version and enable the site on both devices.
+The client checks which sites the NAS supports before import. If the Hanime1 box is unavailable, update both the app and NAS to v1.5.0 or later and enable the site on both devices.
 
-In development builds, connecting a native client to a NAS sends information about the videos you select for download. Your Hanime1 sign-in stays on the client. When signing in directly in the web interface, use HTTPS or localhost. The IwaraTool server receives your session and keeps it in memory for the current tab. Only sign in on a server you trust. Sign out when you finish on a shared device.
+Connecting a native client to a NAS sends information about the videos you select for download. Your Hanime1 sign-in stays on the client. When signing in directly in the web interface, use HTTPS or localhost. The IwaraTool server receives your session and keeps it in memory for the current tab. Only sign in on a server you trust. Sign out when you finish on a shared device.
 
 Local Hanime1 saves and follows stay on the device and are excluded from library imports to a NAS. In the server web interface, both lists live only in server memory for the current tab.
 

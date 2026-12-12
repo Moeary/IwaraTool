@@ -42,7 +42,7 @@ Contents: [1 Conventions and authentication](#1-conventions-and-authentication) 
 
 ### Current user's liked videos — reference
 
-The development build requests `GET /favorites/videos?page=0&limit=32` with the current user's authorization and Iwara site. It reads the nested `video` object or a direct video object, skips unavailable rows and filters by site and rating. Paging uses the unfiltered response. The list stays in memory and clears on account changes. See [gallery-dl’s Iwara extractor](https://github.com/mikf/gallery-dl/blob/master/gallery_dl/extractor/iwara.py). Tests use simulated accounts.
+IwaraTool requests `GET /favorites/videos?page=0&limit=32` with the current user's authorization and Iwara site. It reads the nested `video` object or a direct video object, skips unavailable rows and filters by site and rating. Paging uses the unfiltered response. The list stays in memory and clears on account changes. See [gallery-dl’s Iwara extractor](https://github.com/mikf/gallery-dl/blob/master/gallery_dl/extractor/iwara.py). Tests use simulated accounts.
 
 ### Listings: `/videos` and `/images` — verified
 `GET /videos` and `GET /images` share the same parameters:
