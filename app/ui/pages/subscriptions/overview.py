@@ -7,14 +7,14 @@ from ... import layout, routes
 from ...components.list_detail import ListDetail
 
 
-def personal_button(shell, tab: str, title: str, short: str, icon) -> ft.Control:
+def personal_button(shell, tab: str, title: str, short: str, icon, *, icon_only: bool = False) -> ft.Control:
     def open_list(_e):
         shell.open(routes.route(routes.SUBSCRIPTIONS, tab))
 
     view = shell.state.layout
     if view.width_class != layout.WIDTH_COMPACT:
         return ft.OutlinedButton(content=title, icon=icon, on_click=open_list)
-    if view.content_width < 360:
+    if icon_only or view.content_width < 360:
         return ft.IconButton(icon=icon, tooltip=title, on_click=open_list)
     return ft.TextButton(content=short, icon=icon, tooltip=title, on_click=open_list)
 

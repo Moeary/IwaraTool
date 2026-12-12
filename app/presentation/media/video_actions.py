@@ -30,6 +30,8 @@ COPY_NAS_PATH = "copy_nas_path"
 DOWNLOAD = "download"
 WATCH_LATER = "watch_later"
 REMOVE_LATER = "remove_later"
+BOOKMARK = "bookmark"
+UNBOOKMARK = "unbookmark"
 OPEN_BROWSER = "open_browser"
 COPY_LINK = "copy_link"
 AUTHOR_PAGE = "author_page"
@@ -189,7 +191,7 @@ def video_actions(
     open_folder: bool = True,
     external_default: bool | None = None,
     save_to_device: bool = False,
-    watch_later: VideoAction | None = None,
+    save_action: VideoAction | None = None,
 ) -> list[VideoAction]:
     """The entries for one video, in menu order (``group`` marks the separators).
 
@@ -224,8 +226,8 @@ def video_actions(
         actions.append(VideoAction(COPY_NAS_PATH, copy_path_label(remote=True), GROUP_PLAY, location.file_path))
     if download:
         actions.append(VideoAction(DOWNLOAD, download_label(), GROUP_DOWNLOAD))
-    if watch_later is not None:
-        actions.append(watch_later)
+    if save_action is not None:
+        actions.append(save_action)
     url = str(url or "").strip()
     if url:
         actions.append(VideoAction(OPEN_BROWSER, open_browser_label(), GROUP_LINK, url))

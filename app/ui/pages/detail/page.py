@@ -174,7 +174,7 @@ def _actions(shell, model: DetailModel, set_playing) -> ft.Control:
         from .hanime import HanimeActions
 
         name = state.author.name if state.author else video.author_name
-        return HanimeActions(model.item_id, name, lambda _e: _find(shell, hanime1.SOURCE, name),
+        return HanimeActions(video, name, lambda _e: _find(shell, hanime1.SOURCE, name),
                              controls, links, key=f"hanime:{model.item_id}:{shell.hanime_account.state.epoch}")
     return ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=[*controls, *links])
 

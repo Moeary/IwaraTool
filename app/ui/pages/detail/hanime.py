@@ -8,8 +8,10 @@ import flet as ft
 from ....core.hanime1 import HanimeError
 from ....core.hanime1.account import Account
 from ....core.hanime1.social import SAVE, Actions, SaveOption, SignInRequired
+from ....core.search.models import SearchVideo
 from ....i18n import tr
-from ...components.hanime_account import feed_link, open_login
+from ...components.bookmarks import detail_buttons
+from ...components.hanime_account import feed_link
 from ...icons import AppIcon, StateIcon
 from ...services.dialogs import confirm, prompt_text
 from ...services.notify import notice
@@ -57,9 +59,11 @@ def _save_menu(actions: Actions, choose, create, *, icon_only: bool = False) -> 
 
 
 @ft.component
-def HanimeActions(video_id: str, author: str, find, primary: list[ft.Control], links: list[ft.Control]):
+def HanimeActions(video: SearchVideo, author: str, find, primary: list[ft.Control], links: list[ft.Control]):
     shell = use_shell()
     page, session = shell.page, shell.hanime_account
+    video_id = video.video_id
+    subscribe(shell.hanime_bookmarks.state)
     subscribe(session.state)
     epoch = session.state.epoch
     status, _ = ft.use_state(lambda: _Status())
@@ -108,6 +112,8 @@ def HanimeActions(video_id: str, author: str, find, primary: list[ft.Control], l
         status.error = ""
         if session.signed_in and session.allowed:
             await perform(Account.actions)
+        else:
+            await shell.hanime_bookmarks.prepare()
 
     ft.use_effect(load, [video_id, epoch])
 
@@ -148,12 +154,7 @@ def HanimeActions(video_id: str, author: str, find, primary: list[ft.Control], l
     if session.state.busy or (status.busy and not actions):
         save = ft.ProgressRing(width=Size.ICON, height=Size.ICON, stroke_width=2)
     elif not session.signed_in:
-        label = tr("Save", "收藏", "保存")
-        button = dict(icon=StateIcon.SAVED.rest, on_click=lambda _e: open_login(shell))
-        save = ft.IconButton(tooltip=label, **button) if icon_only else ft.OutlinedButton(content=label, **button)
-        if author:
-            creator_action = ft.OutlinedButton(content=follow_label, icon=StateIcon.SUBSCRIBE.rest,
-                                               on_click=lambda _e: open_login(shell))
+        save, creator_action = detail_buttons(shell, video, author, icon_only)
     elif actions and not status.error:
         if actions.options:
             save = _save_menu(actions, choose, create, icon_only=icon_only)

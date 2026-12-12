@@ -15,11 +15,11 @@ from scripts.tests.ui.hanime_fixtures import HAS_FLET, shell, video
 @unittest.skipUnless(HAS_FLET, "Flet required")
 class CollectionTests(unittest.IsolatedAsyncioTestCase):
     def test_picker_filters_long_lists_and_uses_ids_even_for_same_name(self):
-        from app.ui.pages.subscriptions.hanime import _dropdown
+        from app.ui.pages.subscriptions.choices import choice_field
 
         select = Mock()
         rows = [(f"list-{i}", f"List {i}") for i in range(9)] + [("another", "List 1")]
-        field = _dropdown(rows, "list-1", select, "Playlists").content.controls[0]
+        field = choice_field(rows, "list-1", select, "Playlists").content.controls[0]
         self.assertTrue(field.enable_filter and field.editable)
         self.assertNotEqual(field.options[1].text, field.options[-1].text)
         for key in ("List 1", "typed", None):
@@ -27,7 +27,7 @@ class CollectionTests(unittest.IsolatedAsyncioTestCase):
         select.assert_not_called()
         field.on_select(SimpleNamespace(control=SimpleNamespace(value=field.options[-1].key)))
         select.assert_called_once_with("another")
-        small = _dropdown([("", "All"), ("A", "A")], "A", select, "Creators").content.controls[0]
+        small = choice_field([("", "All"), ("A", "A")], "A", select, "Creators").content.controls[0]
         self.assertFalse(small.editable or small.enable_filter)
         small.on_select(SimpleNamespace(control=SimpleNamespace(value="")))
         select.assert_called_with("")

@@ -41,6 +41,8 @@ _ICONS = {
     va.NAS_FOLDER: AppIcon.FOLDER_OPEN,
     va.COPY_NAS_PATH: AppIcon.COPY,
     va.DOWNLOAD: AppIcon.DOWNLOAD,
+    va.BOOKMARK: StateIcon.SAVED.rest,
+    va.UNBOOKMARK: StateIcon.SAVED.active,
     va.WATCH_LATER: StateIcon.SAVED.rest,
     va.REMOVE_LATER: StateIcon.SAVED.active,
     va.OPEN_BROWSER: AppIcon.BROWSER,
@@ -71,7 +73,7 @@ class VideoMenu:
         play_here: Callable[[CardView], None] | None = None,
         on_external_play: Callable[[CardView], None] | None = None,
         upgrade: bool = False,
-        watch_later_list: bool = False,
+        collection: str = "",
     ):
         """``play_here``: play a downloaded file in this page's own player instead of on the post's page."""
         self.shell = shell
@@ -82,7 +84,7 @@ class VideoMenu:
         self.on_select = on_select
         self.download = download  # False on the library: its records are downloaded already
         self.upgrade = upgrade  # the library: download a lower-quality file again in a better one
-        self.watch_later_list = watch_later_list
+        self.collection = collection
 
     @property
     def manager(self):
@@ -104,16 +106,24 @@ class VideoMenu:
         site = sites.site_of_item(video)
         url = detail_info.page_url(self._kind(card), history_id, site) if history_id else str(video.source_url or "")
         online = not hanime1.native_id(history_id) or self.shell.search.hanime_available()
-        watch_later = None
+        save_action = None
         if online and hanime1.native_id(history_id) and self.shell.state.hanime:
             session = self.shell.hanime_account
-            if session.signed_in and session.allowed:
+            from . import bookmarks
+
+            if not session.signed_in or self.collection in (bookmarks.CREATORS, bookmarks.SAVED):
+                local = self.shell.hanime_bookmarks
+                if await local.prepare():
+                    saved = history_id in local.state.index.videos
+                    save_action = va.VideoAction(va.UNBOOKMARK if saved else va.BOOKMARK,
+                                                 bookmarks.save_label(local, saved), va.GROUP_DOWNLOAD, history_id)
+            elif session.allowed:
                 # A card menu should not fetch a private watch page just to check its state.
                 # The Watch Later grid is the only place we know that removal is appropriate.
-                remove = self.watch_later_list
+                remove = self.collection == "saves"
                 label = tr("Remove from Watch later", "从稍后观看移除", "後で見るから削除") if remove else tr(
                     "Save to Watch later", "收藏到稍后观看", "後で見るに保存")
-                watch_later = va.VideoAction(va.REMOVE_LATER if remove else va.WATCH_LATER, label,
+                save_action = va.VideoAction(va.REMOVE_LATER if remove else va.WATCH_LATER, label,
                                              va.GROUP_DOWNLOAD, str(session.state.epoch))
         actions = va.video_actions(
             location,
@@ -126,7 +136,7 @@ class VideoMenu:
             open_folder=self.shell.caps.open_downloads,
             external_default=self._external_default(location),
             save_to_device=self.shell.caps.save_to_device,
-            watch_later=watch_later,
+            save_action=save_action,
         )
         if (self.upgrade and online and history_id and not image and (location.local_path or self.shell.remote)
                 and not location.is_remote):
@@ -203,6 +213,11 @@ class VideoMenu:
             await ft.UrlLauncher().launch_url(action.value)
         elif action.id == va.DOWNLOAD and isinstance(video, SearchVideo):
             await shell.downloads.stage_videos([video], rule_id=page_rule_id(self.scope), label=video.title or video.video_id)
+        elif action.id in (va.BOOKMARK, va.UNBOOKMARK) and isinstance(video, SearchVideo):
+            from .bookmarks import change
+
+            if action.value == card.history_id == video.video_id:
+                await change(shell, video, action.id == va.BOOKMARK)
         elif action.id in (va.WATCH_LATER, va.REMOVE_LATER) and hanime1.native_id(card.history_id):
             from .hanime_account import watch_later
 

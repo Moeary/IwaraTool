@@ -97,7 +97,7 @@ def CollectionVideos(store, scope: str, empty: str, caption: str = "", width: fl
             on_open=open_video, on_toggle=store.toggle,
             on_end_reached=more if store.next_page is not None and not state.error and not state.query else None,
             menu=VideoMenu(shell, scope=scope, item_for=lambda c: store.items.get(c.key), on_select=store.toggle,
-                           watch_later_list=store.key[1:2] == ("saves",)),
+                           collection=store.key[1] if len(store.key) > 1 else ""),
             wide_touch_cover_size=True, scroll_key=store.scroll_key, key=store.scroll_key,
         ))
     elif state.query:
@@ -105,7 +105,7 @@ def CollectionVideos(store, scope: str, empty: str, caption: str = "", width: fl
                                  ft.OutlinedButton(content=tr("Clear filter", "清除筛选", "絞り込みを解除"),
                                                    on_click=lambda _e: store.filter(""))))
     elif store.next_page is not None:
-        controls.append(centered(AppIcon.SEARCH, tr(
+        controls.append(centered(AppIcon.SEARCH, empty if store.key[1:2] == ("creators",) else tr(
             "No videos match the current site and rating on these pages. Try loading more.",
             "已加载的页面中没有符合当前站点与分级的视频，可继续加载。",
             "このページには現在のサイトと区分に合う動画がありません。続きを読み込んでください。")))

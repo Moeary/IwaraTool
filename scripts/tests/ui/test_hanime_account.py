@@ -213,7 +213,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         row = video()
         card = video_card(row)
         menu = VideoMenu(owner, scope="home", item_for=lambda _: row)
-        saved_menu = VideoMenu(owner, scope="home", item_for=lambda _: row, watch_later_list=True)
+        saved_menu = VideoMenu(owner, scope="home", item_for=lambda _: row, collection="saves")
         self.enterContext(patch.object(va, "record_location", return_value=FileLocation()))
         changed = self.enterContext(patch.object(Account, "save", return_value=Actions()))
         notice = self.enterContext(patch("app.ui.components.hanime_account.notice"))
@@ -274,10 +274,10 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         confirm = self.enterContext(patch.object(ui, "confirm", new_callable=AsyncMock, side_effect=[False, True]))
 
         def render():
-            row, author = ui.HanimeActions.__wrapped__("hanime1-8", "Studio", Mock(), [], []).controls
+            row, author = ui.HanimeActions.__wrapped__(video(), "Studio", Mock(), [], []).controls
             return author.content.controls[0], row.controls[0], author.content.controls[1]
 
-        ui.HanimeActions.__wrapped__("hanime1-8", "Studio", Mock(), [], [])
+        ui.HanimeActions.__wrapped__(video(), "Studio", Mock(), [], [])
         await effects[0]()
         author, menu, button = render()
         self.assertTrue(menu.items[0].checked)

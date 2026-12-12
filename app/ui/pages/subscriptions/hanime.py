@@ -1,7 +1,6 @@
 """Hanime1's Watch Later, playlist and followed-creator pages."""
 from __future__ import annotations
 
-from collections import Counter
 from functools import partial
 
 import flet as ft
@@ -9,33 +8,16 @@ import flet as ft
 from ....core.hanime1.account import Account
 from ....i18n import tr
 from ... import layout, routes
-from ...components.hanime_account import sign_in_actions, sign_in_help, transport_help
+from ...components import bookmarks
 from ...components.page_frame import PageFrame
 from ...icons import AppIcon, StateIcon
 from ...stores.app_state import subscribe, use_shell
-from ...theme import palette_for, text_style
-from ...tokens import TYPE, Radius, Size, Space
-from ..collection import CollectionVideos, centered, page_actions
-from .overview import personal_button, split_view
+from ...tokens import Space
+from ..collection import CollectionVideos, page_actions
+from .choices import choice_field, creator_layout, list_tabs
+from .overview import personal_button
 
 SAVED_TABS = ("saves", "playlists")
-
-
-def _tabs(shell, tab):
-    def choose(e):
-        value = next(iter(e.control.selected or ()), tab)
-        if value in SAVED_TABS and value != tab:
-            shell.navigator.show(routes.route(routes.SUBSCRIPTIONS, value))
-
-    labels = (
-        tr("Watch later", "稍后观看", "後で見る"),
-        tr("Playlists", "播放清单", "再生リスト"),
-    )
-    return ft.Row(spacing=0, controls=[
-        ft.SegmentedButton(expand=True, show_selected_icon=False, selected=[tab], on_change=choose,
-                           style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=Space.XS)),
-                           segments=[ft.Segment(value=key, label=label) for key, label in zip(SAVED_TABS, labels)]),
-    ])
 
 
 def _empty(tab: str, has_lists: bool) -> str:
@@ -48,66 +30,6 @@ def _empty(tab: str, has_lists: bool) -> str:
         return tr("Save a video to Watch later to see it here.", "在视频详情中收藏到「稍后观看」，就能在这里找到它。",
                   "「後で見る」に保存した動画がここに表示されます。")
     return tr("This playlist is empty.", "这个播放清单还没有视频。", "この再生リストは空です。")
-
-
-def _dropdown(choices, selected: str, select, label: str):
-    # A typed filter is not a creator or a playlist ID. Only select actual entries.
-    values = dict(choices)
-    searchable = len(values) > 8
-    totals = Counter(values.values())
-    seen = Counter()
-    options = []
-    for key, name in values.items():
-        seen[name] += 1
-        text = f"{name} ({seen[name]})" if totals[name] > 1 else name
-        options.append(ft.DropdownOption(key=key, text=text))
-
-    def choose(event):
-        key = event.control.value
-        if key in values:
-            select(key)
-
-    if searchable:
-        label += " · " + tr("Type to filter", "输入名称筛选", "名前で絞り込み")
-    return ft.Container(padding=ft.Padding.only(top=Space.SM), content=ft.Row(controls=[ft.Dropdown(
-        expand=True, dense=True, label=label, value=selected,
-        enable_filter=searchable, editable=searchable, options=options, on_select=choose,
-    )]))
-
-
-@ft.component
-def CreatorList(choices, selected: str, select):
-    shell = use_shell()
-    palette = palette_for(shell.page)
-    query, set_query = ft.use_state("")
-    many = len(choices) > 9
-    term = query.strip().casefold() if many else ""
-    rows = []
-    for name, label in choices:
-        if name and term not in name.casefold():
-            continue
-        current = name == selected
-        rows.append(ft.Container(
-            border_radius=Radius.CONTROL, ink=True, bgcolor=palette.primary_container if current else None,
-            padding=Space.MD, on_click=lambda _e, value=name: select(value),
-            content=ft.Row(controls=[
-                ft.Icon(AppIcon.AUTHOR if name else AppIcon.AUTHORS, size=Size.ICON,
-                        color=palette.primary if current else palette.on_surface_variant),
-                ft.Text(label, style=text_style(TYPE.label), expand=True, max_lines=1,
-                        overflow=ft.TextOverflow.ELLIPSIS, tooltip=label),
-            ]),
-        ))
-    if term and len(rows) == 1:
-        rows.append(ft.Text(tr("No matching creators", "没有匹配的作者", "該当する作者がいません")))
-    count = len(choices) - 1
-    title = tr("Following", "我关注的作者", "フォロー中の作者")
-    controls = [ft.Text(f"{title} · {count}", style=text_style(TYPE.subtitle))]
-    if many:
-        controls.append(ft.TextField(value=query, dense=True, prefix_icon=AppIcon.SEARCH,
-                                     hint_text=tr("Find a creator", "查找作者", "作者を検索"),
-                                     on_change=lambda e: set_query(e.control.value or "")))
-    controls.append(ft.ListView(expand=True, spacing=2, controls=rows))
-    return ft.Column(expand=True, spacing=Space.MD, controls=controls)
 
 
 @ft.component
@@ -135,19 +57,11 @@ def Feed(tab: str, epoch: int):
     controls = []
     if tab == "playlists" and store.playlists:
         target = selection if selection in dict(store.playlists) else store.playlists[0][0]
-        controls.append(_dropdown(store.playlists, target, select, tr("Playlist", "播放清单", "再生リスト")))
+        controls.append(choice_field(store.playlists, target, select, tr("Playlist", "播放清单", "再生リスト")))
     if tab == "updates" and (store.creators or selection):
         names = list(dict.fromkeys((*store.creators, *([selection] if selection else []))))
         choices = [("", tr("All creators", "全部关注", "すべての作者")), *((name, name) for name in names)]
-        if view.two_pane:
-            return split_view(view, CreatorList(choices, selection, select), videos, default=248)
-        if len(names) > 8:
-            controls.append(_dropdown(choices, selection, select, tr("Creator", "关注的作者", "フォロー中の作者")))
-        else:
-            controls.append(ft.Row(scroll=ft.ScrollMode.AUTO, spacing=Space.SM, controls=[
-                ft.Chip(label=name, selected=value == selection, show_checkmark=False,
-                        on_select=lambda _e, value=value: select(value)) for value, name in choices
-            ]))
+        return creator_layout(view, choices, selection, select, videos)
     controls.append(videos())
     return ft.Column(expand=True, spacing=Space.MD, controls=controls)
 
@@ -155,8 +69,26 @@ def Feed(tab: str, epoch: int):
 @ft.component
 def HanimeSubscriptions(tab: str):
     shell = use_shell()
-    session = shell.hanime_account
+    session, local = shell.hanime_account, shell.hanime_bookmarks
     subscribe(session.state)
+    subscribe(local.state)
+
+    def prepare():
+        shell.page.run_task(local.prepare, True)
+
+    ft.use_effect(prepare, [session.state.epoch])
+    if not session.signed_in or tab in (bookmarks.CREATORS, bookmarks.SAVED):
+        from .local import LocalLists
+
+        return LocalLists(tab)
+    return AccountLists(tab, session.state.epoch, key=f"account:{session.state.epoch}:{tab}")
+
+
+@ft.component
+def AccountLists(tab: str, epoch: int):
+    shell = use_shell()
+    local = shell.hanime_bookmarks
+    subscribe(local.state)
     saved = tab in SAVED_TABS
     tab = tab if saved else "updates"
     store = shell.hanime_feeds[tab]
@@ -167,19 +99,21 @@ def HanimeSubscriptions(tab: str):
         title = routes.short_label(routes.SUBSCRIPTIONS)
     actions = []
     if not saved:
-        actions.append(personal_button(shell, "saves", saved_title, tr("Saved", "收藏", "保存"), AppIcon.PLAYLIST))
-    if session.signed_in:
-        split = not saved and shell.state.layout.two_pane and bool(store.creators)
-        actions.extend(page_actions(shell, store, split=split))
-        body = Feed(tab, session.state.epoch, key=f"{session.state.epoch}:{tab}")
-    elif session.state.busy:
-        body = ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
-    elif not session.allowed:
-        body = centered(AppIcon.INFO, transport_help())
-    else:
-        body = centered(AppIcon.PLAYLIST if saved else StateIcon.SUBSCRIBE.rest,
-                        session.state.error or sign_in_help(),
-                        ft.Column(tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                                  controls=sign_in_actions(shell)))
-    return PageFrame(title=title, actions=actions, below=_tabs(shell, tab) if saved else None, body=body,
+        index = local.state.index
+        has_local = bool(index and (index.creators or index.videos))
+        compact = has_local and shell.state.layout.content_width < 480
+        if has_local:
+            target = bookmarks.SAVED if index.videos else bookmarks.CREATORS
+            label = (tr("On device", "本机列表", "端末のリスト") if local.persistent else
+                     tr("This session", "本次会话", "今回のリスト"))
+            actions.append(personal_button(shell, target, label, label, StateIcon.SAVED.rest, icon_only=compact))
+        actions.append(personal_button(shell, "saves", saved_title, tr("Saved", "收藏", "保存"), AppIcon.PLAYLIST,
+                                       icon_only=compact))
+    split = not saved and shell.state.layout.two_pane and bool(store.creators)
+    actions.extend(page_actions(shell, store, split=split))
+    tabs = list_tabs(shell, tab, {
+        "saves": tr("Watch later", "稍后观看", "後で見る"),
+        "playlists": tr("Playlists", "播放清单", "再生リスト"),
+    }) if saved else None
+    return PageFrame(title=title, actions=actions, below=tabs, body=Feed(tab, epoch, key=f"{epoch}:{tab}"),
                      max_width=layout.MAX_WIDTH_GRID)
