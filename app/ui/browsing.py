@@ -35,6 +35,7 @@ class BrowsingActions:
         self.home.set_rating(rating)
         self.asmr_home.set_rating(rating)
         self.asmr_works.set_rating(rating)
+        self.audio.rating_changed(rating)
 
     def _sync_iwara_site(self) -> None:
         """Do this before opening a pasted link. A later site_changed must not close the new video."""

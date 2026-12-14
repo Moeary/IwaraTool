@@ -212,6 +212,16 @@ def work_and_nodes(record: dict[str, Any], present: Callable[[str], bool] = lamb
     # The age from work.json, else from the download records' rating (SFW plays all-ages works).
     ratings = {str(f.get("rating", "") or "") for f in record.get(FILES) or ()} | {str(record.get("rating", "") or "")}
     age = str(info.get("age", "") or "") or ("general" if ratings - {""} == {RATING_GENERAL} else "")
+    # Names that differ only in case (or Unicode form) are two tracks here too.
+    from dataclasses import replace
+
+    from ...core.asmr.models import same_name
+
+    groups: dict[tuple, set[str]] = {}
+    for node in nodes:
+        groups.setdefault((node.path, same_name(node.title)), set()).add(node.title)
+    nodes = [replace(node, clash=True) if len(groups[(node.path, same_name(node.title))]) > 1 else node
+             for node in nodes]
     work = Work(work_id=work_id, title=str(record.get("title", "") or ""), age=age,
                 cover=str(info.get("cover", "") or ""), code=str(info.get("code", "") or asmr.rj_code(work_id)))
     return work, tuple(nodes)

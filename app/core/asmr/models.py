@@ -190,6 +190,7 @@ class Node:
     # macOS they would be one file, so the saved name gets a tag.
     clash: bool = False
     clash_dirs: tuple[int, ...] = ()  # the folders of ``path`` that clash the same way (Voice / voice)
+    depth: int = 0  # how many folders deep the work's files go
 
     @property
     def ext(self) -> str:
@@ -232,7 +233,7 @@ def parse_tree(items: Any, path: tuple[str, ...] = (), depth: int = 0,
     for item in items:  # folders of this level whose names differ only in case
         if isinstance(item, dict) and _text(item.get("type")).lower() == FOLDER:
             title = _safe_part(_text(item.get("title")))
-            names.setdefault(title.casefold(), set()).add(title)
+            names.setdefault(same_name(title), set()).add(title)
     nodes = []
     for item in items:
         if not isinstance(item, dict):
@@ -242,7 +243,7 @@ def parse_tree(items: Any, path: tuple[str, ...] = (), depth: int = 0,
         if title in (".", ".."):
             continue
         if kind == FOLDER:
-            mine = (*clash_dirs, len(path)) if len(names.get(title.casefold(), ())) > 1 else clash_dirs
+            mine = (*clash_dirs, len(path)) if len(names.get(same_name(title), ())) > 1 else clash_dirs
             children = parse_tree(item.get("children"), (*path, title), depth + 1, mine)
             nodes.append(Node(FOLDER, title, path, children=children, clash_dirs=clash_dirs))
             continue
@@ -258,11 +259,31 @@ def parse_tree(items: Any, path: tuple[str, ...] = (), depth: int = 0,
     folded: dict[str, set[str]] = {}
     for node in nodes:
         if not node.is_folder:
-            folded.setdefault(node.title.casefold(), set()).add(node.title)
+            folded.setdefault(same_name(node.title), set()).add(node.title)
     from dataclasses import replace
 
-    return tuple(replace(node, clash=True) if not node.is_folder and len(folded[node.title.casefold()]) > 1 else node
-                 for node in nodes)
+    nodes = [replace(node, clash=True) if not node.is_folder and len(folded[same_name(node.title)]) > 1 else node
+             for node in nodes]
+    if depth == 0:  # every node learns how deep the work's folders go (its Windows path budget)
+        nodes = list(_with_depth(tuple(nodes), _deepest(tuple(nodes))))
+    return tuple(nodes)
+
+
+def same_name(title: str) -> str:
+    """Names one file system folds together: case (Windows, macOS) and Unicode forms (macOS)."""
+    import unicodedata
+
+    return unicodedata.normalize("NFC", title).casefold()
+
+
+def _deepest(nodes: tuple[Node, ...]) -> int:
+    return max((len(node.path) if not node.is_folder else _deepest(node.children) for node in nodes), default=0)
+
+
+def _with_depth(nodes: tuple[Node, ...], depth: int) -> tuple[Node, ...]:
+    from dataclasses import replace
+
+    return tuple(replace(node, depth=depth, children=_with_depth(node.children, depth)) for node in nodes)
 
 
 def files(nodes: tuple[Node, ...]) -> list[Node]:

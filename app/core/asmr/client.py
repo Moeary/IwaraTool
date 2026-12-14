@@ -141,7 +141,8 @@ def request(method: str, path: str, *, params: dict | None = None, body: Any = N
                     break
                 headers = {"Authorization": f"Bearer {token}"}
                 continue
-            if response.status_code >= 500:
+            if response.status_code >= 500 or response.status_code == 401:
+                # A server error, or still refused with a fresh guest token: the next mirror may answer.
                 last = _failure(status=response.status_code)
                 break
             if response.status_code != 200:

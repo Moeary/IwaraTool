@@ -86,6 +86,8 @@ class AudioSession:
         self._autoplay = True  # False once something paused the queue before it started
         self._jump_target = -1  # the track the listener jumped to: its change is not the queue moving on
         self._wanted = ""  # the track a queue being prepared starts at
+        self._adult = False  # the queue's work is not all-ages
+        self._offline = False  # the queue plays the downloaded files only
         self._starting = False  # the player reports its first track before it jumps to the chosen one
         self.requests = 0  # play requests so far (a work card's "Play" checks it is still the latest)
         self._session = 0
@@ -121,9 +123,13 @@ class AudioSession:
         current = self.track
         self.requests += 1  # a newer play request: an older one still loading must not start
         same = current and self.state.work_key == work.key and [t.key for t in tracks] == [t.key for t in self.state.tracks]
-        if same and not (offline and self._held):
-            if self.ref.current is None and self.state.loading:
-                self._wanted = tracks[index].key  # still being prepared: it starts at the newer choice
+        if same and offline == self._offline:  # (an online queue is rebuilt from the downloads, and back)
+            if self.ref.current is None:
+                # Not playing yet (being prepared, or the player not mounted): it starts at the newer choice.
+                self._wanted = tracks[index].key
+                if not self.state.loading:
+                    self.state.start_index = next((i for i, t in enumerate(self.state.tracks) if t.key == self._wanted),
+                                                  self.state.start_index)
                 return
             await self.jump(index)  # the same queue: move within it
             return
@@ -158,13 +164,31 @@ class AudioSession:
                 raise FileNotFoundError(key)
             return PlaySource(local, local=True)
 
+        def nas_copies() -> set[str] | None:
+            """Tracks the paired NAS has (one request), or None when no NAS is paired. An NAS
+            that cannot be reached has none: the queue streams instead of waiting on each track."""
+            from ...core.remote import connection
+
+            remote = connection.active()
+            if remote is None or offline:
+                return None
+            try:
+                states = remote.download_states([track.key for track in tracks])
+            except Exception:
+                logger.info("The NAS did not answer: the queue streams from the site", exc_info=True)
+                return set()
+            return {key for key, value in states.items() if str((value or {}).get("status", "")) == "downloaded"}
+
         def resolve_all() -> list[tuple[Track, str]]:
             found = []
+            on_nas = nas_copies()
             for track in tracks:
                 if abandoned.is_set():
                     break
+                # quality "" skips the copy lookup and streams (the NAS has no copy, or is away).
+                quality = "" if on_nas is not None and track.key not in on_nas else None
                 try:
-                    play = offline_source(track.key) if offline else resolve_source(manager, track.key, "", None)
+                    play = offline_source(track.key) if offline else resolve_source(manager, track.key, "", quality)
                 except Exception:
                     if offline:
                         logger.info("Leaving a missing download out of the queue", exc_info=True)
@@ -203,6 +227,7 @@ class AudioSession:
             return
         from ...core import asmr
 
+        self._adult, self._offline = work.adult, offline
         sfw = work.adult and getattr(self.shell.state, "rating", "") == "general"
         if session != self._session or held and not asmr.enabled() or sfw or not found:
             # Gone, ASMR.one was turned off (or the rating went SFW) while the streams were being
@@ -228,6 +253,11 @@ class AudioSession:
         self._register()
         await self._prepare_track(index)
         self.shell.page.run_task(self._follow, session)
+
+    def rating_changed(self, rating: str) -> None:
+        """SFW now: a work that is not all-ages stops (an all-ages one plays on)."""
+        if rating == "general" and self._adult and self.active:
+            self.stop()
 
     def stop_online(self) -> None:
         """ASMR.one was turned off: a queue streaming from it stops (downloaded files play on)."""

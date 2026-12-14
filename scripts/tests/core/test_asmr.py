@@ -313,6 +313,23 @@ class FileTests(unittest.TestCase):
         for node in tracks:
             self.assertEqual(files.path_from_info(files.metadata(WORK, node)["asmr"]), files.relative_path(WORK, node))
 
+    def test_a_deep_work_fits_windows_with_room_for_the_temp_files(self):
+        long = models.Work(1683351, "長" * 90, code="RJ01683351")
+        folder = lambda n: {"type": "folder", "title": "階層" * 30 + str(n), "children": []}
+        tree_data = [folder(1)]
+        level = tree_data[0]
+        for n in range(2, 6):
+            child = folder(n)
+            level["children"].append(child)
+            level = child
+        level["children"].append({"type": "audio", "title": "曲" * 80 + ".wav", "hash": "1/9"})
+        node = next(n for n in models.files(models.parse_tree(tree_data)) if not n.is_folder)
+        with patch.object(type(app_config), "download_dir", os.path.abspath(os.sep + "DL")):
+            path = files.relative_path(long, node)
+            base = os.path.abspath(app_config.download_dir)
+            self.assertLessEqual(len(os.path.join(base, path)) + len("_temp.resume.json"), 240)
+            self.assertEqual(files.path_from_info(files.metadata(long, node)["asmr"]), path)
+
     def test_a_folder_has_one_name_at_any_depth(self):
         folder = "ず" * 120
         with patch.object(type(app_config), "download_dir", "D:\\" + "d" * 60):

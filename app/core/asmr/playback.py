@@ -25,8 +25,11 @@ def queue(work_id: int, nodes: tuple[Node, ...], start: Node | None = None) -> t
         # The work's own "Play": every track once, each in the preferred format (a track only in
         # another format comes in that one), in the work's order.  A track picked by hand plays
         # with its own folder as it is.
-        tracks = [node for node in asmr_tree.default_selection(nodes, subtitles=False, texts=False, images=False)
-                  if node.is_audio]
+        # Online, a version without an address makes way for one with (offline nodes have none).
+        online = any(node.stream_url or node.download_url for node in asmr_tree.files(nodes))
+        usable = (lambda node: bool(node.stream_url or node.download_url)) if online else None
+        tracks = [node for node in asmr_tree.default_selection(nodes, subtitles=False, texts=False, images=False,
+                                                               usable=usable) if node.is_audio]
         # In track order, whichever format folder each one came from (WAV/03 after MP3/01, 02).
         tracks.sort(key=asmr_tree.track_order)
     else:

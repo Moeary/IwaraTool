@@ -151,11 +151,15 @@ def track_order(node: Node) -> tuple:
 
 
 def default_selection(nodes: tuple[Node, ...], *, order: tuple[str, ...] | None = None,
-                      subtitles: bool = True, texts: bool = True, images: bool = True) -> list[Node]:
+                      subtitles: bool = True, texts: bool = True, images: bool = True,
+                      usable=None) -> list[Node]:
     """Every track once (main folder first, best format otherwise) and its extras, in tree order."""
     order = order or format_order()
     main = main_folder(nodes, order)
     audio = [node for node in files(nodes) if node.is_audio]
+    if usable is not None:
+        # A version that cannot be used here (no address) makes way for one that can.
+        audio = [node for node in audio if usable(node)] or audio
     chosen: dict[str, Node] = {}
     # The preferred format first for each track (a track only in another format still comes in),
     # then the main folder among versions of the same format.
@@ -184,8 +188,10 @@ def recommended(nodes: tuple[Node, ...]) -> list[Node]:
     its "Recommended files" and a whole work queued from a card all agree."""
     from ...config import app_config
 
+    known = any(node.download_url for node in files(nodes))
     return default_selection(nodes, subtitles=bool(app_config.asmr_download_subtitles),
-                             texts=bool(app_config.asmr_download_texts), images=bool(app_config.asmr_download_images))
+                             texts=bool(app_config.asmr_download_texts), images=bool(app_config.asmr_download_images),
+                             usable=(lambda node: bool(node.download_url)) if known else None)
 
 
 def find(nodes: tuple[Node, ...], file_id: str) -> Node | None:

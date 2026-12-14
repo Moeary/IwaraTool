@@ -21,7 +21,8 @@ COVER_NAME = "folder.jpg"
 FOLDER_TOKENS = ("rjid", "title", "circle", "cv")
 _WORK_FOLDER_UNITS = 96
 _INNER_FOLDER_UNITS = 64  # a folder inside the work: the same for every file in it
-_INNER_DEPTH = 3  # folders inside a work the Windows budget is planned for
+_INNER_DEPTH = 3  # folders inside a work the Windows budget is planned for (at least)
+_WORKING_SUFFIX = "_temp.resume.json"  # beside a file while it downloads
 # ext4 and most Linux file systems allow 255 bytes of UTF-8 per name; a file being downloaded
 # also needs room for "_temp.resume.json" (17 bytes) beside it.
 _SEGMENT_BYTES = 236
@@ -99,14 +100,17 @@ def relative_path(work: Work, node: Node) -> str:
     work_base = os.path.join(os.path.abspath(app_config.download_dir), *folder)
     # The room left once the work folder and a shortest file name are in, shared by up to
     # _INNER_DEPTH folders: it depends on the work alone, so a folder has one name at any depth.
-    room = LIMIT - paths._windows_path_length(work_base) - MIN_UNITS - _INNER_DEPTH - 1
-    cap = max(8, min(_INNER_FOLDER_UNITS, room // _INNER_DEPTH))
+    # The work's own depth when it goes deeper than that (the same for all its files), and room
+    # for the downloader's "_temp.resume.json" beside the file.
+    depth = max(_INNER_DEPTH, node.depth, len(node.path))
+    room = LIMIT - paths._windows_path_length(work_base) - MIN_UNITS - len(_WORKING_SUFFIX) - depth - 1
+    cap = max(8, min(_INNER_FOLDER_UNITS, room // depth))
     folders = [_segment(part, cap, tag=i in node.clash_dirs, reserved=() if i else (COVER_NAME, WORK_INFO))
                for i, part in enumerate(node.path)]
     # The work's own folder.jpg or work.json must not meet the ones this app writes at its top.
     name = _segment(node.title, LIMIT, reserved=() if node.path else (COVER_NAME, WORK_INFO), tag=node.clash)
     base = os.path.join(work_base, *folders)
-    total = paths._windows_path_length(os.path.join(base, name))
+    total = paths._windows_path_length(os.path.join(base, name)) + len(_WORKING_SUFFIX)
     if total > LIMIT:
         length = paths._windows_path_length(name)
         name = _fit(name, max(MIN_UNITS, length - (total - LIMIT)))
@@ -131,7 +135,9 @@ def path_from_info(info: Any) -> str:
     work = Work(work_id, str(info.get("work_title") or info.get("code") or work_id), code=str(info.get("code") or ""),
                 circle=circle, vas=vas)
     dirs = tuple(i for i in info.get("clash_dirs") or () if isinstance(i, int))
-    return relative_path(work, Node("file", inner[-1], tuple(inner[:-1]), clash=bool(info.get("clash")), clash_dirs=dirs))
+    depth = info.get("depth") if isinstance(info.get("depth"), int) else 0
+    return relative_path(work, Node("file", inner[-1], tuple(inner[:-1]), clash=bool(info.get("clash")),
+                                    clash_dirs=dirs, depth=depth))
 
 
 def metadata(work: Work, node: Node) -> dict[str, Any]:
@@ -142,7 +148,8 @@ def metadata(work: Work, node: Node) -> dict[str, Any]:
     info["file"] = {"duration": int(node.duration or 0)}
     info["asmr"] = {**info["asmr"], "work_title": work.title, "path": node.relative_path, "kind": node.kind,
                     "size": node.size, **({"clash": True} if node.clash else {}),
-                    **({"clash_dirs": list(node.clash_dirs)} if node.clash_dirs else {})}
+                    **({"clash_dirs": list(node.clash_dirs)} if node.clash_dirs else {}),
+                    **({"depth": node.depth} if node.depth > _INNER_DEPTH else {})}
     return info
 
 

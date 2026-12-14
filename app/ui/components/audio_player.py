@@ -62,7 +62,7 @@ def _player(shell) -> ft.Control:
         await session.duration_known()
 
     loop = state.loop
-    if loop == "one" and sleep_choice(page) == SLEEP_END_OF_VIDEO:
+    if (loop == "one" or loop == "all" and len(state.sources) == 1) and sleep_choice(page) == SLEEP_END_OF_VIDEO:
         loop = "off"  # "end of this track" waits for the track to end: looping it would never end it
     mode = {"one": ftv.PlaylistMode.SINGLE, "all": ftv.PlaylistMode.LOOP}.get(loop, ftv.PlaylistMode.NONE)
     video = PlayerVideo(
