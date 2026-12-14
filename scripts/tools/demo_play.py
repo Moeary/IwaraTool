@@ -55,6 +55,17 @@ async def play(shell, route: str) -> None:
                 # Queue the recommended files, confirm the batch and watch it on the Downloads page.
                 await shell.downloads.stage_work(model.state.work, model.chosen(), rule_id="")
                 await shell.downloads.confirm_staged()
+                if os.environ.get("IWARATOOL_DEMO_PAGE") == "library":
+                    await asyncio.sleep(4)  # the demo files finish in a moment
+                    shell.select(routes.LIBRARY)
+                    await asyncio.sleep(2)
+                    from app.ui.pages.library.record import open_record
+
+                    open_record(shell, model.state.work.key)  # the side panel, or its page on a phone
+                    if os.environ.get("IWARATOOL_DEMO_LIBRARY_PLAY"):
+                        await asyncio.sleep(1)
+                        shell.library.play(model.state.work.key + "-6")  # 02 Ear cleaning.mp3
+                    return
                 shell.open(routes.route(routes.DOWNLOADS))
                 return
             await shell.audio.play(model.state.work, model.state.nodes, None)

@@ -80,7 +80,7 @@ def _player(shell) -> ft.Control:
         on_track_change=track_changed,
         on_duration_change=duration,
         on_complete=completed,
-        on_error=lambda e: setattr(state, "error", str(e.data or "")),
+        on_error=lambda e: session.player_error(str(e.data or "")),
     )
     session.ref.current = video
     return ft.Container(width=1, height=1, opacity=0, content=video)
@@ -129,7 +129,7 @@ def _bar(shell, width: float) -> ft.Control:
     state = session.state
     palette = palette_for(shell.page)
     track = session.track
-    progress = state.position / state.duration if state.duration else 0
+    progress = min(1.0, max(0.0, state.position / state.duration)) if state.duration > 0 else 0
     if state.loading:
         subtitle = tr("Loading…", "正在加载…", "読み込み中…")
     elif state.error:
@@ -226,7 +226,7 @@ def SeekBar():
     state = session.state
     dragging, set_dragging = ft.use_state(None)
     duration = max(1, state.duration)
-    value = dragging if dragging is not None else min(state.position, duration)
+    value = dragging if dragging is not None else max(0, min(state.position, duration))
 
     async def done(e) -> None:
         target = int(float(e.control.value or 0))

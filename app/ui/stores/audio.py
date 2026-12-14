@@ -313,9 +313,17 @@ class AudioSession:
             self.state.lyrics = tuple(lines)
             self.state.lyric = asmr_lyrics.line_at(lines, self.state.position)
 
+    def player_error(self, message: str) -> None:
+        if message.lower().startswith(("can not open external file", "cannot open external file")):
+            # mpv tries the .lrc beside a downloaded track as a subtitle on its own; the track still plays
+            # (setting mpv_properties to stop it kept flet_video from reporting the playlist loaded).
+            logger.debug("Audio player: %s", message)
+            return
+        self.state.error = message
+
     def _set_position(self, position: int) -> None:
         state = self.state
-        state.position = position
+        state.position = position = max(0, position)  # media_kit reports a hair below 0 after a seek
         if state.lyrics:
             line = asmr_lyrics.line_at(list(state.lyrics), position)
             if line != state.lyric:
