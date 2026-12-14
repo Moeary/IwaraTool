@@ -101,7 +101,8 @@ def wire_player_android(extension: Path) -> None:
         ? PlayerAndroid.instance.attach(_player, _controller)
         : null;"""),
         ("    unawaited(_gestures.dispose());", "    _android?.dispose();\n    _android = null;\n    unawaited(_gestures.dispose());"),
-        ("    await defaultEnterNativeFullscreen();", "    await enterPlayerFullscreen(_player);"),
+        ("    await defaultEnterNativeFullscreen();",
+         "    await enterPlayerFullscreen(\n        _player, widget.control.getString('fullscreen_orientation', 'auto')!);"),
         ("""      default:
         throw Exception("Unknown Video method: $name");""",
          """      case "enter_picture_in_picture":

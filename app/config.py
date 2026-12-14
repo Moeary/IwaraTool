@@ -105,6 +105,7 @@ class AppConfig:
         "search_chinese_via_oreno3d": True,
         "media_click_action": "select",  # select / detail / play / none
         "media_double_click_action": "detail",
+        "hanime1_media_click_action": "detail",  # Hanime1 cards: a streaming site, so a click opens the video
         "aria2_rpc_enabled": False,
         "aria2_rpc_url": "http://127.0.0.1:6800/jsonrpc",
         "aria2_rpc_token": "",
@@ -154,6 +155,8 @@ class AppConfig:
         "playback_mini_player_enabled": True,  # leaving a playing video's page keeps it playing in a small window
         "playback_rate": 1.0,  # the built-in player's speed, kept for the next video
         "playback_auto_pip_enabled": True,  # Android: leaving the app during playback shrinks the video to a window
+        "playback_volume": 100,  # the built-in player's volume (desktop), kept for the next video
+        "playback_fullscreen_orientation": "auto",  # phones: auto (by the video's shape) / landscape / portrait
         "iwara_site": "tv",  # tv / ai: the site browsing follows, see core/site
         "ffmpeg_path": "",  # empty: find ffmpeg on PATH / usual install folders, see core/tools/ffmpeg
     }
@@ -496,6 +499,18 @@ class AppConfig:
         self._set("media_click_action", value if value in self.MEDIA_CLICK_ACTIONS else "select")
 
     @property
+    def hanime1_media_click_action(self) -> str:
+        """A click on a Hanime1 card (double clicks share ``media_double_click_action``)."""
+
+        value = str(self._get("hanime1_media_click_action") or "").strip().casefold()
+        return value if value in self.MEDIA_CLICK_ACTIONS else "detail"
+
+    @hanime1_media_click_action.setter
+    def hanime1_media_click_action(self, v: str):
+        value = str(v or "").strip().casefold()
+        self._set("hanime1_media_click_action", value if value in self.MEDIA_CLICK_ACTIONS else "detail")
+
+    @property
     def media_double_click_action(self) -> str:
         value = str(self._get("media_double_click_action") or "").strip().casefold()
         return value if value in self.MEDIA_CLICK_ACTIONS else "detail"
@@ -653,6 +668,34 @@ class AppConfig:
     playback_mini_player_enabled = _Setting()
     playback_rate = _Setting()
     playback_auto_pip_enabled = _Setting()
+
+    FULLSCREEN_ORIENTATIONS = ("auto", "landscape", "portrait")
+
+    @property
+    def playback_volume(self) -> int:
+        try:
+            value = int(self._get("playback_volume"))
+        except (TypeError, ValueError):
+            return 100
+        return max(0, min(100, value))
+
+    @playback_volume.setter
+    def playback_volume(self, v):
+        try:
+            value = int(round(float(v)))
+        except (TypeError, ValueError):
+            value = 100
+        self._set("playback_volume", max(0, min(100, value)))
+
+    @property
+    def playback_fullscreen_orientation(self) -> str:
+        value = str(self._get("playback_fullscreen_orientation") or "").strip().casefold()
+        return value if value in self.FULLSCREEN_ORIENTATIONS else "auto"
+
+    @playback_fullscreen_orientation.setter
+    def playback_fullscreen_orientation(self, v: str):
+        value = str(v or "").strip().casefold()
+        self._set("playback_fullscreen_orientation", value if value in self.FULLSCREEN_ORIENTATIONS else "auto")
     ffmpeg_path = _Setting()
     iwara_site = _Setting()
 

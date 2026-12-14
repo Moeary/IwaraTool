@@ -151,9 +151,14 @@ def CardClicksCard():
         setattr(app_config, name, value)
         refresh()
 
+    rows = [row(page, stext("click"), dropdown(app_config.media_click_action, options, lambda v: put("media_click_action", v)),
+                compact=is_compact(shell))]
+    if app_config.hanime1_enabled:
+        rows.append(row(page, stext("hanime1_click"), dropdown(app_config.hanime1_media_click_action, options,
+                                                               lambda v: put("hanime1_media_click_action", v)),
+                        compact=is_compact(shell)))
     return card(page, stext("clicking_results"), [
-        row(page, stext("click"), dropdown(app_config.media_click_action, options, lambda v: put("media_click_action", v)),
-            compact=is_compact(shell)),
+        *rows,
         row(page, stext("double_click"), dropdown(app_config.media_double_click_action, options,
                                                   lambda v: put("media_double_click_action", v)), compact=is_compact(shell)),
     ], description=stext("for_the_search_page_subscriptions_and"))

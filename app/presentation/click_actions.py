@@ -35,7 +35,13 @@ def action_label(action: str) -> str:
     }.get(action, action)
 
 
-def click_action() -> str:
+def click_action(video_id: str = "") -> str:
+    """Hanime1 is browsed to watch, so its cards have their own click (opening the video by default)."""
+
+    from ..core import hanime1
+
+    if hanime1.native_id(video_id):
+        return app_config.hanime1_media_click_action
     return app_config.media_click_action
 
 

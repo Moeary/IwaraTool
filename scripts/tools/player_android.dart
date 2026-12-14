@@ -222,14 +222,19 @@ class PlayerSession {
 
 /// Fullscreen that keeps a portrait video upright on phones; media_kit's
 /// default always turns the screen to landscape.
-Future<void> enterPlayerFullscreen(Player player) async {
+///
+/// [orientation] is the player's choice (``PlayerVideo.fullscreen_orientation``):
+/// ``auto`` follows the video's shape, ``landscape`` / ``portrait`` force it.
+Future<void> enterPlayerFullscreen(Player player,
+    [String orientation = 'auto']) async {
   final width = player.state.width ?? 0;
   final height = player.state.height ?? 0;
-  final portrait = width > 0 && height > width;
-  if (!kIsWeb &&
-      portrait &&
+  final portrait = orientation == 'portrait' ||
+      (orientation == 'auto' && width > 0 && height > width);
+  final mobile = !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS)) {
+          defaultTargetPlatform == TargetPlatform.iOS);
+  if (mobile && portrait) {
     try {
       await Future.wait([
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky,

@@ -104,6 +104,17 @@ class ClickTests(unittest.TestCase):
         decider.click("a")
         self.assertEqual(self.done, [(ACTION_DETAIL, "a")])
 
+    def test_hanime1_cards_have_their_own_click_that_opens_the_video_by_default(self):
+        from unittest.mock import patch
+
+        from app.config import app_config
+        from app.presentation.click_actions import click_action
+
+        with patch.object(type(app_config), "_get", lambda _self, key: None):
+            self.assertEqual(click_action("hanime1-123"), ACTION_DETAIL)
+            self.assertEqual(click_action("abc"), ACTION_SELECT)
+            self.assertEqual(click_action(), ACTION_SELECT)
+
 
 class StagingTests(unittest.TestCase):
     def test_notices(self):

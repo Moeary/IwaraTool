@@ -96,6 +96,31 @@ class SecondaryPageTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
+class LeftByBackTests(unittest.TestCase):
+    def test_only_back_marks_the_page_it_left(self):
+        """The video page's player stops on Back and hands over to the mini player otherwise."""
+        from app.ui import routes
+        from app.ui.shell import Shell
+
+        video = routes.route(routes.DETAIL, "video", "abc")
+        shell = SimpleNamespace(
+            state=SimpleNamespace(destination=routes.SEARCH, path=video, can_back=True, account_open=False,
+                                  drawer_open=False),
+            _return_to=routes.HOME, _going_back=False, left_by_back="",
+        )
+        shell.navigator = SimpleNamespace(
+            can_go_back=lambda: False,
+            back=lambda: Shell._on_navigated(shell, routes.SEARCH, "/search") or True,
+        )
+        self.assertTrue(Shell.back(shell))
+        self.assertEqual(shell.left_by_back, video)
+        self.assertFalse(shell._going_back)
+        shell.state.path = video
+        Shell._on_navigated(shell, routes.HOME, "/home")  # the rail, a link: not Back
+        self.assertEqual(shell.left_by_back, "")
+
+
+@unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
 class RailDragTests(unittest.TestCase):
     def test_drag_widens_then_collapses_and_saves(self):
         from app.ui import layout, window
