@@ -188,5 +188,41 @@ class DownloadServiceTests(unittest.TestCase):
         self.assertEqual(self.notices[0][0], "warning")
 
 
+@unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
+class LinkBarTests(unittest.IsolatedAsyncioTestCase):
+    async def test_clearing_after_a_long_listing_does_not_touch_the_frozen_field(self):
+        """#50: an author link re-rendered the bar while it was listed; clearing the old field raised."""
+        import flet as ft
+
+        from app.ui.pages.downloads import page as ui
+
+        drafts = {"download_links": "https://www.iwara.tv/profile/ann"}
+        state = {"value": None}
+
+        def use_state(initial):
+            if state["value"] is None:
+                state["value"] = initial() if callable(initial) else initial
+            return state["value"], lambda value: state.__setitem__("value", value)
+
+        async def submit_links(text, *, rule_id):
+            self.assertEqual(text, "https://www.iwara.tv/profile/ann")
+            return True
+
+        shell = SimpleNamespace(drafts=drafts, page=Mock(), state=SimpleNamespace(layout=SimpleNamespace(width_class="wide")),
+                                downloads=SimpleNamespace(submit_links=submit_links))
+        sheet = self.enterContext(patch.object(ui, "open_download_sheet"))
+        self.enterContext(patch.object(ui, "use_shell", return_value=shell))
+        self.enterContext(patch.object(ft, "use_state", side_effect=use_state))
+        row = ui.LinkBar.__wrapped__()
+        field, button = row.controls
+        self.assertEqual(field.value, drafts["download_links"])
+        await button.on_click(None)
+        for control in (row, field, button):
+            object.__setattr__(control, "_frozen", True)
+        await sheet.call_args.kwargs["on_confirm"]("rule")
+        self.assertEqual((state["value"], drafts["download_links"]), ("", ""))
+        self.assertEqual(ui.LinkBar.__wrapped__().controls[0].value, "")
+
+
 if __name__ == "__main__":
     unittest.main()

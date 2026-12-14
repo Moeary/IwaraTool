@@ -57,8 +57,17 @@ def LinkBar():
     hint = (tr("Paste video, author or playlist links", "粘贴作品、作者或列表链接", "動画・作者・リストのリンク") if compact
             else tr("Paste one or more video, author or playlist links", "粘贴一个或多个作品、作者或播放列表链接",
                     "動画・作者・プレイリストのリンクを貼り付け（複数可）"))
+    # The text lives in state, not on the field: a long listing (an author or playlist) re-renders
+    # this bar before it returns, and the field captured here is then frozen (#50).
+    text, set_text = ft.use_state(lambda: drafts.get("download_links", ""))
+
+    def remember(value: str) -> None:
+        drafts["download_links"] = value
+        set_text(value)
+
     field = ft.TextField(
-        value=drafts.get("download_links", ""),
+        key="download-links",
+        value=text,
         hint_text=hint,
         hint_max_lines=1,
         multiline=True,
@@ -67,27 +76,24 @@ def LinkBar():
         expand=True,
         dense=True,
         suffix_icon=ft.IconButton(icon=AppIcon.PASTE, tooltip=tr("Paste", "粘贴", "貼り付け"), on_click=lambda e: e.page.run_task(paste, e)),
-        on_change=lambda e: drafts.__setitem__("download_links", e.control.value or ""),
+        on_change=lambda e: remember(e.control.value or ""),
     )
 
     async def paste(_e) -> None:
-        text = (await ft.Clipboard().get() or "").strip()
-        if text:
-            field.value = text
-            drafts["download_links"] = text
-            field.update()
+        pasted = (await ft.Clipboard().get() or "").strip()
+        if pasted:
+            remember(pasted)
 
     async def submit(_e) -> None:
-        text = str(field.value or "")
         if not text.strip():
             notice(shell.page, "warning", tr("Please input a valid URL first", "请先输入有效的 URL", "先に有効な URL を入力してください"))
             return
 
         async def confirmed(rule_id: str) -> None:
             if await shell.downloads.submit_links(text, rule_id=rule_id):
-                field.value = ""
-                drafts["download_links"] = ""
-                field.update()
+                # Only clear what was sent: the user may have typed more while the listing loaded.
+                if drafts.get("download_links", "") == text:
+                    remember("")
 
         open_download_sheet(
             shell,
