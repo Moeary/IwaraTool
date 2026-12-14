@@ -12,7 +12,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ...config import app_config
-from ...core import hanime1
+from ...core import asmr, hanime1
 from ...core.download.manager import download_manager
 from ...core.download.url_intake import normalized_link
 from ...core.remote.client import RemoteError
@@ -136,6 +136,41 @@ class DownloadService:
                 return False
         return self.manager is manager
 
+    async def _can_submit_asmr(self, manager) -> bool:
+        """A NAS has to know ASMR.one (a newer version with it enabled) to take its files."""
+        if not asmr.enabled():
+            self._notice("warning", asmr.disabled_message())
+            return False
+        if getattr(manager, "remote", False):
+            try:
+                info = await asyncio.to_thread(manager.client.info)
+            except RemoteError:
+                self._notice("warning", tr("Could not check the NAS connection.", "无法检查 NAS 连接。",
+                                           "NAS の接続を確認できません。"))
+                return False
+            if info.get(asmr.SOURCE) is not True:
+                self._notice("warning", tr("Update the NAS and enable ASMR.one there first.",
+                                           "请先更新 NAS 端并在该端启用 ASMR.one。",
+                                           "NAS を更新し、NAS 側でも ASMR.one を有効にしてください。"))
+                return False
+        return self.manager is manager
+
+    async def stage_work(self, work, nodes, *, rule_id: str) -> dict[str, Any]:
+        """Chosen files of an ASMR.one work as one batch on the waiting list."""
+        from ...core.asmr import files as asmr_files
+
+        payloads = asmr_files.payloads(work, nodes)
+        if not payloads:
+            self._notice("warning", tr("Choose files to download first.", "请先勾选要下载的文件。",
+                                       "ダウンロードするファイルを選んでください。"))
+            return {"staged": 0}
+        manager = self.manager
+        if not await self._can_submit_asmr(manager):
+            return {"staged": 0}
+        rule_id = self.resolve_rule(rule_id) if self.remote else rule_id
+        label = f"{work.code} {work.title}".strip()
+        return await self.stage_job(lambda: manager.preview_videos(payloads, rule_id=rule_id, label=label))
+
     async def stage_job(self, job: Callable[[], dict[str, Any]], *, allow_direct: bool = True, busy_text: str = "") -> dict[str, Any]:
         """Pre-check what ``job`` lists and put it on the waiting list; one at a time."""
 
@@ -169,6 +204,8 @@ class DownloadService:
             return {"staged": 0}
         manager = self.manager
         if any(hanime1.native_id(item["id"]) for item in payloads) and not await self._can_submit_hanime(manager):
+            return {"staged": 0}
+        if any(asmr.native_id(item["id"]) for item in payloads) and not await self._can_submit_asmr(manager):
             return {"staged": 0}
         rule_id = self.resolve_rule(rule_id) if self.remote else rule_id
         return await self.stage_job(lambda: manager.preview_videos(payloads, rule_id=rule_id, label=label))
@@ -205,6 +242,8 @@ class DownloadService:
             self._notice("warning", no_link_message(errors))
             return {"staged": 0}
         if any(map(hanime1.native_id, ids)) and not await self._can_submit_hanime(manager):
+            return {"staged": 0}
+        if any(map(asmr.native_id, ids)) and not await self._can_submit_asmr(manager):
             return {"staged": 0}
         if self.manager is not manager:
             return {"staged": 0}

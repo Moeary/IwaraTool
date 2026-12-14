@@ -102,7 +102,7 @@ class Work:
             comments=self.reviews, rating=RATING_GENERAL if self.age == "general" else RATING_ECCHI,
             tags=tuple(tag.name for tag in self.tags), characters=tuple(va.name for va in self.vas),
             thumbnail_url=self.thumbnail or self.cover, source_url=watch_url(self.key), slug=self.code,
-            source_kind=SOURCE, downloadable=True, raw=self.metadata(), likes_known=False,
+            source_kind=SOURCE, download_video_id=self.key, downloadable=True, raw=self.metadata(), likes_known=False,
         )
 
     def metadata(self) -> dict[str, Any]:
@@ -111,7 +111,8 @@ class Work:
         return {
             "id": self.key, "title": self.title, "source_url": watch_url(self.key), "provider": SOURCE,
             "createdAt": self.release, "rating": RATING_GENERAL if self.age == "general" else RATING_ECCHI,
-            "user": {"username": circle.person_id if circle else "", "name": circle.name if circle else ""},
+            # The circle's name in both: download rows, the library and file names show it.
+            "user": {"username": circle.name if circle else "", "name": circle.name if circle else ""},
             "numViews": self.downloads, "numLikes": None, "numComments": self.reviews,
             "tags": [tag.name for tag in self.tags], "file": {"duration": self.duration},
             "asmr": {

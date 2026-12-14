@@ -22,7 +22,7 @@ from ..models import DownloadTask, TaskStatus
 from ..rules import rule_store
 from .listing_preview import HAVE_FILE, HAVE_HISTORY, HAVE_QUEUED, HAVE_REMOTE
 from .. import site as sites
-from ..media_sources import disabled_reason
+from ..media_sources import disabled_reason, source_for
 
 
 STAGE_READY = "ready"
@@ -69,6 +69,9 @@ def _apply_item(task: DownloadTask, item: dict[str, Any], *, batch_id: str, labe
     task.stage_reason = reason
     task.stage_path = str(item.get("relative_path", "") or "")
     task.stage_raw_json = json.dumps(item.get("raw") or {"id": task.video_id}, ensure_ascii=False)
+    source = source_for(task.video_id)
+    if source and not task.thumbnail_url:
+        task.thumbnail_url = source.preview_cover(item.get("raw"))  # the row's cover before it resolves
 
 
 class StagingMixin:

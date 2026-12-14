@@ -137,7 +137,25 @@ class PresentationTests(unittest.TestCase):
         card = video_card(WORK.search_video())
         self.assertIn(WORK.code, card.meta)
         self.assertEqual(card.subtitle, WORK.circle.name)
-        self.assertFalse(card.selectable)  # a work downloads file by file from its page
+        self.assertTrue(card.selectable)  # a queued work stands for its recommended files
+        self.assertEqual(card.history_id, WORK.key)  # opens the work page, not an Iwara lookup
+
+
+class ExpandTests(unittest.TestCase):
+    def test_a_queued_work_becomes_its_recommended_files(self):
+        from app.core.media_sources import expand_items
+
+        nodes = models.parse_tree(fixture("tracks"))
+        with patch.object(client, "work", return_value=WORK), patch.object(client, "tracks", return_value=nodes):
+            items = expand_items([{"id": WORK.key, "title": WORK.title}, {"id": "abc123", "title": "iwara"}])
+        keys = [item["id"] for item in items]
+        self.assertEqual(keys[-1], "abc123")  # other sites' items stay as they are
+        files = keys[:-1]
+        self.assertTrue(files and all(key.startswith(WORK.key + "-") for key in files))
+        self.assertTrue(all(item["asmr"]["work_id"] == WORK.work_id for item in items[:-1]))
+        # one folder's tracks (no duplicate formats), their subtitles and the text
+        self.assertEqual(len({item["asmr"]["path"].split("/")[0] for item in items[:-1]
+                              if item["asmr"]["kind"] == "audio"}), 1)
 
 
 if __name__ == "__main__":

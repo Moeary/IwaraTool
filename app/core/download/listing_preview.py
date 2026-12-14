@@ -19,7 +19,7 @@ from .task_metadata import (
     _subscription_download_block_from_video_info,
 )
 from .. import site as sites
-from ..media_sources import disabled_reason, source_for
+from ..media_sources import SourceError, disabled_reason, expand_items, source_for
 
 
 HAVE_FILE = "file"  # the video file is on disk
@@ -76,6 +76,11 @@ class ListingPreviewMixin:
         disabled = disabled_reason(v["id"] for v in videos)
         if disabled:
             result["error"] = disabled
+            return result
+        try:
+            videos = expand_items(videos)
+        except SourceError as exc:
+            result["error"] = str(exc)
             return result
         if not videos:
             result["error"] = tr("Nothing to download in the selection.", "所选内容中没有可下载的作品。", "選択に保存できる動画がありません。")

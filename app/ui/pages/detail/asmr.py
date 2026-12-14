@@ -235,6 +235,12 @@ def _tracks(shell, model: WorkModel) -> ft.Control:
         ft.Text(text.tracks_title(), style=text_style(TYPE.section_title_compact)),
         ft.Text(text.selection_text(len(chosen), sum(max(0, n.size) for n in chosen)) if state.nodes else "",
                 style=text_style(TYPE.meta, color=palette.on_surface_variant), expand=True),
+        *([ft.FilledTonalButton(
+            key="download", content=tr(f"Download ({len(chosen)})", f"下载所选（{len(chosen)}）", f"ダウンロード（{len(chosen)}）"),
+            icon=AppIcon.DOWNLOAD, disabled=not chosen or state.work is None,
+            on_click=lambda _e: shell.page.run_task(
+                shell.downloads.stage_work, state.work, model.chosen(), rule_id=shell.downloads.page_rule("detail")),
+        )] if shell.caps.downloads else []),
         ft.PopupMenuButton(icon=AppIcon.SELECT_ALL, tooltip=tr("Select", "选择", "選択"), items=[
             ft.PopupMenuItem(content=tr("Recommended files", "推荐文件", "おすすめのファイル"),
                              on_click=lambda _e: model.select_default()),

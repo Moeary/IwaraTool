@@ -240,7 +240,7 @@ class TerminalStatesMixin:
             self._save_remote_artifacts(task, rule_payload)
         else:
             source = source_for(task.video_id)
-            if rule_payload["download_thumbnail"]:
+            if rule_payload["download_thumbnail"] or (source and source.keeps_cover):
                 self._download_thumbnail(task)
             if rule_payload["collect_nfo_info"] and (source is None or source.writes_nfo):
                 self._write_nfo(task)

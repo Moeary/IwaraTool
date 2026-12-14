@@ -61,9 +61,6 @@ class AsmrRow(RowControls):
         self._fetching = False
         self._pending: list[SearchVideo] | None = None
 
-    def queueable(self) -> list[SearchVideo]:
-        return []  # a work is downloaded file by file from its page
-
     def cancel(self) -> None:
         self._generation += 1
         self._fetching = False

@@ -132,7 +132,9 @@ class TaskQueueStore:
         payload = {name: getattr(task, name) for name in _TASK_FIELDS}
         source = source_for(task.video_id)
         if source and source.transient_links:
-            payload.update(download_url="", thumbnail_url="")  # short-lived, resolved again on restart
+            payload["download_url"] = ""  # short-lived, resolved again on restart
+            if not source.stable_covers:
+                payload["thumbnail_url"] = ""
         payload["status"] = task.status.value
         return payload
 

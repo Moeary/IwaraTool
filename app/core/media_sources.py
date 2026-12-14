@@ -14,7 +14,7 @@ from typing import Any, Callable
 from . import hanime1
 from .source_error import SourceError
 
-__all__ = ["SourceError", "MediaSource", "SOURCES", "source_for", "source_for_link", "source_for_media_url",
+__all__ = ["SourceError", "MediaSource", "SOURCES", "expand_items", "source_for", "source_for_link", "source_for_media_url",
            "disabled_reason", "is_foreign"]
 
 
@@ -25,6 +25,8 @@ class MediaSource:
     label = ""
     # Signed or short-lived links: never persisted, resolved again after a restart.
     transient_links = True
+    stable_covers = False  # cover addresses that outlive the session (kept with saved tasks)
+    keeps_cover = False  # save the cover even when the rule leaves covers off (one per work folder)
     # Iwara-style NFO next to each file; filename-template paths; quality upgrades.
     writes_nfo = True
     upgradeable = True
@@ -78,6 +80,11 @@ class MediaSource:
     def check_available(self, key: str) -> None:
         """Raise ``SourceError`` when no file could be downloaded now (diagnosis)."""
 
+    def expand(self, item: dict[str, Any]) -> list[dict[str, Any]] | None:
+        """The items a queued key stands for (a whole work → its files), or None to queue it as it is.
+        Blocking; raises ``SourceError``."""
+        return None
+
     def output_path(self, task, meta: dict[str, Any], quality: str) -> str:
         """A path relative to the download folder, or ``""`` to follow the rule's filename template."""
         return ""
@@ -101,6 +108,10 @@ class MediaSource:
 
     def cover_path(self, task) -> str:
         """Where a finished file's cover goes; ``""`` for beside the file with ``.jpg``."""
+        return ""
+
+    def preview_cover(self, raw: Any) -> str:
+        """A trusted cover address from a waiting-list item's stored fields, or ``""``."""
         return ""
 
     def after_download(self, task) -> None:
@@ -243,6 +254,8 @@ class AsmrSource(MediaSource):
     writes_nfo = False
     upgradeable = False
     rule_filters = False
+    stable_covers = True
+    keeps_cover = True  # one cover.jpg per work: the library and the player show it
 
     def owns(self, key: object) -> bool:
         from . import asmr
@@ -349,6 +362,12 @@ class AsmrSource(MediaSource):
 
         return asmr.https_url(task.thumbnail_url)
 
+    def preview_cover(self, raw: Any) -> str:
+        from . import asmr
+
+        info = raw.get("asmr") if isinstance(raw, dict) else None
+        return asmr.cover_url(info.get("cover")) if isinstance(info, dict) else ""
+
     def cover_path(self, task) -> str:
         from .asmr.files import work_folder_of
 
@@ -380,6 +399,23 @@ class AsmrSource(MediaSource):
         if not url:
             raise asmr.AsmrError(asmr.invalid_link())
         return url, quality or "", node.title, ("low",) if node.low_url else ()
+
+    def expand(self, item: dict[str, Any]) -> list[dict[str, Any]] | None:
+        from . import asmr
+        from .asmr import client, files, tree
+
+        key = str(item.get("id") or "")
+        if not asmr.is_work_key(key):
+            return None
+        work_id, _file = asmr.parse_key(key)
+        work = client.work(work_id)
+        nodes = client.tracks(work_id)
+        from ..config import app_config
+
+        chosen = tree.default_selection(nodes, subtitles=bool(app_config.asmr_download_subtitles),
+                                        texts=bool(app_config.asmr_download_texts),
+                                        images=bool(app_config.asmr_download_images))
+        return files.payloads(work, chosen)
 
     def stream_fetch(self, key: str) -> Callable | None:
         from .asmr import client
@@ -419,3 +455,16 @@ def disabled_reason(keys) -> str:
 
 def is_foreign(key: object) -> bool:
     return source_for(key) is not None
+
+
+def expand_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Queued items with whole works replaced by their files (blocking; raises ``SourceError``)."""
+    found: list[dict[str, Any]] = []
+    for item in items:
+        source = source_for(item.get("id"))
+        expanded = source.expand(item) if source else None
+        if expanded is None:
+            found.append(item)
+        else:
+            found.extend(expanded)
+    return found

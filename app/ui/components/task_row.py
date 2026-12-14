@@ -19,6 +19,7 @@ from ...presentation.downloads.task_text import priority_text, progress_ratio, t
 from .. import layout, routes
 from ...presentation.media.video_actions import save_to_device_label
 from ..services.media_urls import save_to_device
+from ...core import asmr
 from ..icons import AppIcon, NavIcon
 from ..stores.app_state import use_shell
 from ..services.notify import notice
@@ -160,7 +161,8 @@ def TaskRow(item: TaskItem):
         content=ft.Row(
             spacing=Space.MD,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=[Cover("video", task.video_id, task_cover_url(task), cover_width, task.thumbnail_path),
+            controls=[Cover("video", task.video_id, task_cover_url(task), cover_width, task.thumbnail_path,
+                            icon=AppIcon.AUDIO if asmr.native_id(task.video_id) else AppIcon.VIDEO),
                       text_column, *actions],
         ),
     )
