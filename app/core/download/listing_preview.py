@@ -19,7 +19,7 @@ from .task_metadata import (
     _subscription_download_block_from_video_info,
 )
 from .. import site as sites
-from ..media_sources import disabled_reason
+from ..media_sources import disabled_reason, source_for
 
 
 HAVE_FILE = "file"  # the video file is on disk
@@ -279,6 +279,9 @@ class ListingPreviewMixin:
 
         fields = self._preview_fields(video)
         file_info = _dict_or_empty(video.get("file"))
+        source = source_for(fields["video_id"])
+        if source and source.preview_path(video):
+            return source.preview_path(video)
         try:
             return self._build_output_relative_path(
                 title=fields["title"] or fields["video_id"],

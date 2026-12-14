@@ -111,6 +111,9 @@ def compact_video_raw_json(video_info: dict[str, Any]) -> str:
                 compact_user["profile"] = compact_profile
         if compact_user:
             compact["user"] = compact_user
+    for key in ("provider", "asmr"):  # another source's own stable fields (ASMR.one: the work and file)
+        if isinstance(video_info.get(key), (str, dict)) and video_info.get(key):
+            compact[key] = video_info[key]
 
     return json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
 

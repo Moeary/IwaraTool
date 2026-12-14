@@ -102,6 +102,14 @@ class AppConfig:
         "hanime1_remembered": False,  # only the opt-in flag; the OS owns the session
         "hanime1_download_quality": "Source",
         "hanime1_preview_quality": "Source",
+        # ASMR.one audio works (opt-in like Hanime1). "" picks the fastest working mirror.
+        "asmr_enabled": False,
+        "asmr_api_base": "",
+        "asmr_format_order": "mp3,flac,wav,m4a,opus,aac,ogg",
+        "asmr_download_subtitles": True,
+        "asmr_download_texts": True,
+        "asmr_download_images": True,
+        "asmr_folder_template": "ASMR/{rjid} {title}",
         "search_chinese_via_oreno3d": True,
         "media_click_action": "select",  # select / detail / play / none
         "media_double_click_action": "detail",
@@ -466,6 +474,14 @@ class AppConfig:
     hanime1_remembered = _Setting()
     hanime1_download_quality = _Setting()
     hanime1_preview_quality = _Setting()
+
+    asmr_enabled = _Setting()
+    asmr_api_base = _Setting()
+    asmr_format_order = _Setting()
+    asmr_download_subtitles = _Setting()
+    asmr_download_texts = _Setting()
+    asmr_download_images = _Setting()
+    asmr_folder_template = _Setting()
 
     @property
     def search_default_source(self) -> str:

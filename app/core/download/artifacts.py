@@ -270,7 +270,7 @@ class DownloadArtifactsMixin:
         if not thumb_url:
             return False
 
-        thumbnail_path = os.path.splitext(task.file_path)[0] + ".jpg"
+        thumbnail_path = (source.cover_path(task) if source else "") or os.path.splitext(task.file_path)[0] + ".jpg"
         temp_path = f"{thumbnail_path}_temp"
         os.makedirs(os.path.dirname(thumbnail_path), exist_ok=True)
         if os.path.exists(thumbnail_path) and os.path.getsize(thumbnail_path) > 0:

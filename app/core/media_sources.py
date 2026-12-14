@@ -8,6 +8,7 @@ so a check such as ``source_for(key)`` must come before any Iwara-only step.
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Callable
 
 from . import hanime1
@@ -81,6 +82,10 @@ class MediaSource:
         """A path relative to the download folder, or ``""`` to follow the rule's filename template."""
         return ""
 
+    def preview_path(self, video: dict[str, Any]) -> str:
+        """Where an item of the waiting list would land, from its own fields; ``""`` for the template."""
+        return ""
+
     def file_headers(self, key: str) -> dict[str, str]:
         return {}
 
@@ -93,6 +98,13 @@ class MediaSource:
     def cover_url(self, task) -> str:
         """A trusted cover address for a finished task, or ``""``."""
         return ""
+
+    def cover_path(self, task) -> str:
+        """Where a finished file's cover goes; ``""`` for beside the file with ``.jpg``."""
+        return ""
+
+    def after_download(self, task) -> None:
+        """Write the source's own sidecar files once a local file is complete."""
 
     def cover_session(self, key: str):
         """An object with ``get(url, timeout=…)`` for the shared image cache."""
@@ -223,7 +235,162 @@ class HanimeSource(MediaSource):
         return partial(fetch_media, key, video=True)
 
 
-SOURCES: tuple[MediaSource, ...] = (HanimeSource(),)
+class AsmrSource(MediaSource):
+    """ASMR.one: one queue task per file of a work, saved in the work's own folder tree."""
+
+    key = "asmr"
+    label = "ASMR.one"
+    writes_nfo = False
+    upgradeable = False
+    rule_filters = False
+
+    def owns(self, key: object) -> bool:
+        from . import asmr
+
+        return bool(asmr.native_id(key))
+
+    def enabled(self) -> bool:
+        from . import asmr
+
+        return asmr.enabled()
+
+    def disabled_message(self) -> str:
+        from . import asmr
+
+        return asmr.disabled_message()
+
+    def is_link(self, url: str) -> bool:
+        from . import asmr
+
+        return asmr.is_site_url(url)
+
+    def key_from_link(self, url: str) -> str:
+        from . import asmr
+
+        return asmr.key_from_url(url)
+
+    def invalid_link(self) -> str:
+        from . import asmr
+
+        return asmr.invalid_link()
+
+    def canonical_url(self, key: str) -> str:
+        from . import asmr
+
+        return asmr.watch_url(key)
+
+    def referer(self, key: str) -> str:
+        return "https://asmr.one/"
+
+    def download_quality(self) -> str:
+        return ""
+
+    def stream_quality(self) -> str:
+        return ""
+
+    def metadata(self, key: str) -> dict[str, Any]:
+        from . import asmr
+        from .asmr import client, files
+
+        if asmr.is_work_key(key):
+            return client.work(asmr.parse_key(key)[0]).metadata()
+        work, node = files.locate(key)
+        return files.metadata(work, node)
+
+    def task_info(self, task) -> dict[str, Any]:
+        from .asmr import files
+
+        work, node = files.locate(task.video_id)
+        task.url = files.task_url(task.video_id)
+        task.thumbnail_url = work.cover
+        return files.metadata(work, node)
+
+    def resolve(self, task, preferred: str) -> tuple[str, str]:
+        from . import asmr
+        from .asmr import files
+
+        _work, node = files.locate(task.video_id)
+        if not node.download_url:
+            raise asmr.AsmrError(asmr.invalid_link())
+        task.file_id = task.video_id  # the same file across mirrors and restarts
+        return node.download_url, node.ext.upper()
+
+    def check_available(self, key: str) -> None:
+        from .asmr import files
+
+        files.locate(key)
+
+    def output_path(self, task, meta: dict[str, Any], quality: str) -> str:
+        from .asmr import files
+
+        path = files.path_from_info(meta.get("asmr"))
+        if path:
+            return path
+        work, node = files.locate(task.video_id)
+        return files.relative_path(work, node)
+
+    def preview_path(self, video: dict[str, Any]) -> str:
+        from .asmr import files
+
+        return files.path_from_info(video.get("asmr"))
+
+    def open_file(self, task, headers: dict[str, str], proxies):
+        from .asmr import client
+
+        return client.open_file(task.download_url, headers=headers, proxies=proxies)
+
+    def open_cover(self, key: str, url: str, proxies):
+        from .asmr import client
+
+        return client.open_file(url, proxies=proxies, timeout=30)
+
+    def cover_url(self, task) -> str:
+        from . import asmr
+
+        return asmr.https_url(task.thumbnail_url)
+
+    def cover_path(self, task) -> str:
+        from .asmr.files import work_folder_of
+
+        folder = work_folder_of(task.file_path, task.raw_json)
+        return os.path.join(folder, "cover.jpg") if folder else ""
+
+    def after_download(self, task) -> None:
+        from .asmr.files import write_work_info
+
+        write_work_info(task.file_path, task.raw_json)
+
+    def cover_session(self, key: str):
+        from .asmr.client import CoverSession
+
+        return CoverSession()
+
+    def trusted_media_url(self, url: str) -> str:
+        from . import asmr
+
+        url = asmr.https_url(url)
+        return url if url and asmr.is_site_url(url) else ""
+
+    def stream(self, key: str, quality: str) -> tuple[str, str, str, tuple[str, ...]]:
+        from . import asmr
+        from .asmr import files
+
+        _work, node = files.locate(key)
+        url = node.low_url if quality == "low" and node.low_url else node.stream_url or node.download_url
+        if not url:
+            raise asmr.AsmrError(asmr.invalid_link())
+        return url, quality or "", node.title, ("low",) if node.low_url else ()
+
+    def stream_fetch(self, key: str) -> Callable | None:
+        from .asmr import client
+
+        def fetch(url, headers=None, proxies=None, **_kwargs):
+            return client.open_file(url, headers=headers, proxies=proxies)
+
+        return fetch
+
+
+SOURCES: tuple[MediaSource, ...] = (HanimeSource(), AsmrSource())
 
 
 def source_for(key: object) -> MediaSource | None:

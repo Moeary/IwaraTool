@@ -197,6 +197,7 @@ class ResolvingMixin:
             "duration": int(file_info.get("duration", 0) or 0),
             "comments": int(video_info.get("numComments", 0) or 0),
             "raw_tags": video_info.get("tags", []),
+            "asmr": video_info.get("asmr"),  # an ASMR.one file's work and place in it
         }
         with self._lock:
             task.likes_known = video_info.get("numLikes", 0) is not None
