@@ -204,7 +204,7 @@ def _queue(shell) -> ft.Control:
             padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XS),
             on_click=lambda _e, index=index: shell.page.run_task(session.jump, index),
             content=ft.Row(spacing=Space.SM, controls=[
-                ft.Icon(AppIcon.PLAY if active else AppIcon.AUDIO, size=Size.ICON_SM,
+                ft.Icon(AppIcon.NOW_PLAYING if active else AppIcon.AUDIO, size=Size.ICON_SM,
                         color=palette.primary if active else palette.on_surface_variant),
                 ft.Text(track.title, style=text_style(TYPE.body), expand=True, max_lines=1,
                         overflow=ft.TextOverflow.ELLIPSIS),

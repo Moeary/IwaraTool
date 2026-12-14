@@ -202,7 +202,7 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
         playing = audio.now.track_key == node.key(model.work_id)
         if node.is_audio and state.work is not None:
             lead: ft.Control = ft.IconButton(
-                icon=AppIcon.AUDIO if playing else AppIcon.PLAY, icon_size=Size.ICON, selected=playing,
+                icon=AppIcon.NOW_PLAYING if playing else AppIcon.PLAY, icon_size=Size.ICON, selected=playing,
                 icon_color=palette.primary, tooltip=tr("Play from here", "从这里播放", "ここから再生"),
                 style=ft.ButtonStyle(padding=0), width=Size.ICON + Space.SM, height=Size.ICON + Space.SM,
                 on_click=lambda _e, node=node: shell.page.run_task(audio.play, state.work, state.nodes, node))

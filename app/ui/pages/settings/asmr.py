@@ -126,6 +126,7 @@ def AsmrCard():
                 compact=compact),
         ]
     elif not asmr.available():
-        rows.append(hint(page, tr("Not available in the demo or the web app.", "演示模式和网页版不可用。",
-                                  "デモとウェブ版では使えません。")))
+        rows.append(hint(page, tr("Not available in the offline demo or the static WebAssembly page.",
+                                  "离线演示和静态网页演示页不可用。",
+                                  "オフラインデモと静的な WebAssembly ページでは使えません。")))
     return card(page, title(), rows)

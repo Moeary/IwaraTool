@@ -193,6 +193,7 @@ class AppIcon:
     # Audio works (ASMR.one)
     SUBTITLES = _I.SUBTITLES_OUTLINED
     AUDIO = _I.HEADPHONES_OUTLINED
+    NOW_PLAYING = _I.GRAPHIC_EQ_ROUNDED  # the track that is playing, in a list of tracks
     TEXT = _I.DESCRIPTION_OUTLINED
     RANDOM = _I.SHUFFLE_ROUNDED
     STAR = _I.STAR_OUTLINE_ROUNDED

@@ -89,7 +89,7 @@ def WorkRecordPanel(video_id: str, *, wide: bool = True):
         current = now.track_key == file_key
         return ft.ListTile(
             dense=True, content_padding=ft.Padding.symmetric(horizontal=Space.XS),
-            leading=ft.Icon(AppIcon.PLAY if current else _file_icon(name), size=Size.ICON_SM,
+            leading=ft.Icon(AppIcon.NOW_PLAYING if current else _file_icon(name), size=Size.ICON_SM,
                             color=palette.primary if current else palette.on_surface_variant),
             title=ft.Text(name, style=text_style(TYPE.body, color=None if present else palette.on_surface_variant),
                           max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
