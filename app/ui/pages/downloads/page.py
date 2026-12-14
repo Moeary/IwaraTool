@@ -85,6 +85,8 @@ def LinkBar():
             remember(pasted)
 
     async def submit(_e) -> None:
+        # The draft, not ``text``: on_change has written it even when this bar has not re-rendered yet.
+        text = drafts.get("download_links", "")
         if not text.strip():
             notice(shell.page, "warning", tr("Please input a valid URL first", "请先输入有效的 URL", "先に有効な URL を入力してください"))
             return

@@ -37,6 +37,7 @@ from ...i18n import tr
 from ...logging_setup import get_logger
 from .. import routes
 from ..icons import AppIcon
+from ..lifecycle import keeps_playing_hidden
 from ..platform.capabilities import HOST_BROWSER, current_host
 from ..services.media_urls import browser_src
 from ..services.notify import notice
@@ -309,7 +310,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                     return
                 initial.schedule(start, offer=True)
             # Loaded while the window is minimized or in the tray: wait for the user unless it may play there.
-            hidden = _WINDOW["hidden"] and not app_config.playback_background_enabled
+            hidden = _WINDOW["hidden"] and not keeps_playing_hidden()
             set_source({"play": play, "error": "", "autoplay": not hidden})
 
         async def track() -> None:
@@ -378,9 +379,10 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         last.current = None
         playing_now.current = False
         shell.progress.remember(video_id, 0, 0)
-        if _sleep_at_end():
+        stopped_at_end = _sleep_at_end()
+        if stopped_at_end:
             set_sleep_tick(_sleep_tick + 1)
-            if not mini:
+            if not mini or loop:
                 return  # no next video in the library's autoplay: the timer was for this one
         if not loop and on_complete is not None:
             on_complete()
@@ -559,7 +561,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                                                  "リスニングモード（画面オフ可、小窓なし）"),
                                       checked=listen, on_click=lambda _e: toggle_listen()))
         items += [ft.PopupMenuItem(), *sleep_items()]
-        if shell.caps.mobile and not mini:
+        if shell.caps.rotate and not mini:
             items += [ft.PopupMenuItem()] + [
                 ft.PopupMenuItem(content=label, checked=orientation == key,
                                  on_click=lambda _e, key=key: choose_orientation(key))
@@ -615,7 +617,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 icon=AppIcon.PICTURE_IN_PICTURE, icon_color=palette.on_cover_scrim,
                 tooltip=tr("Picture-in-picture", "画中画", "ピクチャー・イン・ピクチャー"),
                 on_click=lambda _e: page.run_task(picture_in_picture)))
-        if shell.caps.mobile and not mini:
+        if shell.caps.rotate and not mini:
             extras.append(ft.IconButton(
                 icon=AppIcon.ROTATE, icon_color=palette.on_cover_scrim,
                 tooltip=tr("Rotate the fullscreen video", "旋转全屏方向", "全画面の向きを切り替え"),
@@ -629,7 +631,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             playback_rate=rate,
             volume=start_volume,
             on_volume_change=lambda e: _volume_changed(e.data),
-            playlist_mode=ftv.PlaylistMode.SINGLE if loop else ftv.PlaylistMode.NONE,
+            playlist_mode=ftv.PlaylistMode.SINGLE if loop and sleep_choice() != SLEEP_END_OF_VIDEO else ftv.PlaylistMode.NONE,
             fullscreen=fullscreen,
             pause_upon_entering_background_mode=not (background or listen),  # minimized / tray (desktop), home or lock (Android)
             background_playback=pip and (background or listen),

@@ -71,5 +71,17 @@ class VolumeTests(unittest.TestCase):
         self.assertEqual(self.player._start_volume(), 100)
 
 
+@unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
+class VolumeEventTests(unittest.TestCase):
+    def test_flet_resolves_the_volume_event_payload(self):
+        """A postponed annotation left a string Flet cannot resolve: the event crashed the session."""
+        from flet.controls.control_event import Event, get_event_field_type
+
+        from app.ui.components.player_controls import PlayerVideo
+
+        kind = get_event_field_type(PlayerVideo(playlist=[]), "on_volume_change")
+        self.assertIs(getattr(kind, "__origin__", kind), Event)
+
+
 if __name__ == "__main__":
     unittest.main()

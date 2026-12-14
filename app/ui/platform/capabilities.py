@@ -58,6 +58,11 @@ class Capabilities:
         return self.host == HOST_NATIVE
 
     @property
+    def rotate(self) -> bool:
+        """The app can turn the screen (a phone or tablet app, not a phone's browser)."""
+        return self.mobile and self.native
+
+    @property
     def web(self) -> bool:
         """The interface is a browser page (server mode or WebAssembly)."""
         return not self.native

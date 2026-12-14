@@ -163,10 +163,15 @@ def window_focused(page: ft.Page) -> bool:
     return _FOCUSED.get(id(page), True)
 
 
+def keeps_playing_hidden() -> bool:
+    """Background playback or listen mode: a video goes on while the window is out of sight."""
+    return bool(app_config.playback_background_enabled or app_config.playback_listen_mode)
+
+
 def hiding_window() -> None:
     """Called before the app minimizes or hides its own window: a player finishing its load now
     must not start, even before ``pause_unless_background`` runs."""
-    if not app_config.playback_background_enabled:
+    if not keeps_playing_hidden():
         from .components.player import window_hidden
 
         window_hidden()
@@ -177,7 +182,7 @@ async def pause_unless_background() -> None:
 
     media_kit pauses only when the app is paused or detached, which a desktop window never is.
     """
-    if app_config.playback_background_enabled:
+    if keeps_playing_hidden():
         return
     from .components.player import pause_players
 

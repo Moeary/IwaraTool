@@ -1,5 +1,6 @@
 """Touch and desktop controls for the same built-in video player."""
-from __future__ import annotations
+# No ``from __future__ import annotations``: Flet reads ``on_volume_change``'s payload type at
+# runtime, and a string annotation crashes the session when the event arrives.
 
 from typing import Optional
 

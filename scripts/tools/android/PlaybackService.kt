@@ -90,6 +90,7 @@ class PlaybackService : Service() {
             } catch (error: RuntimeException) {
                 // Android 12+ refuses to start one while the app is in the background.
                 wanted = false
+                hold(context, false)  // no service will be there to release them
                 Log.w(TAG, "Starting background playback failed", error)
             }
         }

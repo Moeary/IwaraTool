@@ -223,6 +223,30 @@ class LinkBarTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((state["value"], drafts["download_links"]), ("", ""))
         self.assertEqual(ui.LinkBar.__wrapped__().controls[0].value, "")
 
+    async def test_download_sends_text_typed_just_before_the_click(self):
+        """The click can arrive before the re-render that would put the new text in state."""
+        import flet as ft
+
+        from app.ui.pages.downloads import page as ui
+
+        drafts = {"download_links": "https://www.iwara.tv/profile/ann"}
+        sent = []
+
+        async def submit_links(text, *, rule_id):
+            sent.append(text)
+            return True
+
+        shell = SimpleNamespace(drafts=drafts, page=Mock(), state=SimpleNamespace(layout=SimpleNamespace(width_class="wide")),
+                                downloads=SimpleNamespace(submit_links=submit_links))
+        sheet = self.enterContext(patch.object(ui, "open_download_sheet"))
+        self.enterContext(patch.object(ui, "use_shell", return_value=shell))
+        self.enterContext(patch.object(ft, "use_state", side_effect=lambda initial: (initial(), lambda _v: None)))
+        field, button = ui.LinkBar.__wrapped__().controls
+        drafts["download_links"] = "https://www.iwara.tv/profile/anna"  # on_change ran; no re-render yet
+        await button.on_click(None)
+        await sheet.call_args.kwargs["on_confirm"]("rule")
+        self.assertEqual(sent, ["https://www.iwara.tv/profile/anna"])
+
 
 if __name__ == "__main__":
     unittest.main()
