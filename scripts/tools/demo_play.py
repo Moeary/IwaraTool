@@ -55,6 +55,10 @@ async def play(shell, route: str) -> None:
                 # Queue the recommended files, confirm the batch and watch it on the Downloads page.
                 await shell.downloads.stage_work(model.state.work, model.chosen(), rule_id="")
                 await shell.downloads.confirm_staged()
+                if os.environ.get("IWARATOOL_DEMO_PAGE") == "home":
+                    await asyncio.sleep(4)
+                    shell.select(routes.HOME)
+                    return
                 if os.environ.get("IWARATOOL_DEMO_PAGE") == "library":
                     await asyncio.sleep(4)  # the demo files finish in a moment
                     shell.select(routes.LIBRARY)

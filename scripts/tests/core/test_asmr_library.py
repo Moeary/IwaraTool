@@ -71,5 +71,24 @@ class FoldTests(unittest.TestCase):
         self.assertEqual(tracks[0].subtitle.title, "01 Welcome.lrc")
 
 
+class WorkStatusTests(unittest.TestCase):
+    def test_a_work_card_is_downloaded_when_a_file_is(self):
+        from app.core.history import DownloadHistory
+        from app.presentation.search.download_status import SearchDownloadStatus, query_download_statuses
+
+        with tempfile.TemporaryDirectory() as folder:
+            history = DownloadHistory(os.path.join(folder, "history.db"))
+            track = os.path.join(folder, "01.mp3")
+            open(track, "wb").close()
+            history.upsert_downloaded({"video_id": "asmr-900104-4", "file_path": track, "title": "01.mp3"})
+            history.upsert_downloaded({"video_id": "asmr-900105-1", "file_path": os.path.join(folder, "gone.mp3")})
+            # a work whose number only starts the same must not count (asmr-90010 vs asmr-900104-…)
+            statuses = query_download_statuses(history, ["asmr-900104", "asmr-900105", "asmr-90010", "asmr-900106"])
+        self.assertEqual(statuses["asmr-900104"], SearchDownloadStatus.DOWNLOADED)
+        self.assertEqual(statuses["asmr-900105"], SearchDownloadStatus.MOVED)
+        self.assertEqual(statuses["asmr-90010"], SearchDownloadStatus.NOT_DOWNLOADED)
+        self.assertEqual(statuses["asmr-900106"], SearchDownloadStatus.NOT_DOWNLOADED)
+
+
 if __name__ == "__main__":
     unittest.main()
