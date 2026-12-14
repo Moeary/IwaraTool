@@ -29,6 +29,12 @@ class LyricsTests(unittest.TestCase):
         line = lyrics.parse(text, "ass")[0]
         self.assertEqual((line.start, line.end, line.text), (1500, 3000, "Four five"))
 
+    def test_gbk_text_is_not_read_as_shift_jis(self):
+        from app.core.asmr.lyrics import decode
+
+        self.assertEqual(decode("欢迎回来".encode("gb18030")), "欢迎回来")
+        self.assertEqual(decode("おかえりなさい".encode("shift_jis")), "おかえりなさい")
+
     def test_decode_falls_back_to_shift_jis(self):
         self.assertEqual(lyrics.decode("こんにちは".encode("shift_jis")), "こんにちは")
         self.assertEqual(lyrics.decode("﻿abc".encode("utf-8")), "abc")

@@ -59,7 +59,7 @@ def mirrors() -> tuple[str, ...]:
     if configured:
         return (configured,)
     with _state_lock:
-        first = list(_preferred)
+        first = [base for base in _preferred if base in MIRRORS]  # a custom one is not kept for "Automatic"
     return tuple(dict.fromkeys((*first, *MIRRORS)))
 
 

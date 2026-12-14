@@ -47,7 +47,7 @@ def _segment(raw: str, units: int, *, reserved: tuple[str, ...] = (), tag: bool 
     paths = _paths()
     safe = paths._sanitize_path_segment(raw)
     # Names the downloader gives its own files (01.mp3_temp, 01.mp3_temp.resume.json) are tagged too.
-    working = safe.casefold().endswith(("_temp", ".resume.json", ".aria2"))
+    working = safe.casefold().endswith(("_temp", ".resume.json", ".aria2", ".tmp", ".part"))
     if tag or working or safe != raw or safe.casefold() in reserved:
         stem, ext = os.path.splitext(safe)
         tag = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:6]

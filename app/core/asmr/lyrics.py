@@ -116,12 +116,34 @@ def decode(data: bytes) -> str:
     """Subtitle files come in UTF-8, UTF-16 or Shift-JIS / GBK."""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16", errors="replace")
-    for encoding in ("utf-8-sig", "shift_jis", "gb18030"):
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        pass
+    found = []
+    for encoding in ("shift_jis", "gb18030"):
         try:
-            return data.decode(encoding)
+            found.append(data.decode(encoding))
         except UnicodeDecodeError:
             continue
-    return data.decode("utf-8", errors="replace")
+    if not found:
+        return data.decode("utf-8", errors="replace")
+    # Chinese GBK text often decodes as Shift-JIS too, into half-width katakana and odd kanji:
+    # the reading with more kana and fewer half-width forms is the right one.
+    return max(found, key=_plausible)
+
+
+def _plausible(text: str) -> int:
+    score = 0
+    for char in text:
+        code = ord(char)
+        if 0x3040 <= code <= 0x30FF:  # hiragana, katakana: Japanese
+            score += 2
+        elif 0x4E00 <= code <= 0x9FFF:  # CJK ideographs: either
+            score += 1
+        elif 0xFF61 <= code <= 0xFF9F:  # half-width katakana: rare in real subtitles
+            score -= 3
+    return score
 
 
 def line_at(lines: list[Line], position_ms: int) -> int:

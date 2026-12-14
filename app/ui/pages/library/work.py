@@ -29,13 +29,15 @@ def play_work(shell, record: dict, file_key: str = "") -> None:
     work, nodes = asmr_works.work_and_nodes(record, lambda key: _playable(states, key))
     _work, file_id = asmr.parse_key(file_key)
     start = next((node for node in nodes if file_id and node.file_id == str(file_id)), None)
+
     async def play() -> None:
         await shell.audio.play(work, nodes, start, offline=True)
+        # Heard once it actually plays (not refused under SFW, not a work of subtitles only).
+        audio = shell.audio.state
+        if audio.work_key == work.key and audio.tracks and not str(record.get("watched_at", "") or ""):
+            await shell.library.set_watched([str(record.get("video_id", "") or "")], True)
 
     shell.page.run_task(play)
-    # Only a work with something to hear counts as heard (one of subtitles or images does not).
-    if any(node.is_audio for node in nodes) and not str(record.get("watched_at", "") or ""):
-        shell.page.run_task(shell.library.set_watched, [str(record.get("video_id", "") or "")], True)
 
 
 def _file_icon(name: str):

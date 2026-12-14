@@ -313,6 +313,11 @@ def WorkBody(model: WorkModel):
         await model.check_downloaded()
 
     ft.use_effect(recheck, [shell.state.download_marks_revision])
+    if shell.state.rating == "general" and state.work is None:
+        # SFW: nothing of the work (files, a cover from the card) shows before it is known all-ages.
+        failed = getattr(state, "error", "")
+        return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.Text(
+            failed, text_align=ft.TextAlign.CENTER) if failed else ft.ProgressRing())
     if state.work is not None and state.work.adult and shell.state.rating == "general":
         # A link opens the page directly: it keeps to the content rating like the lists do.
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.Text(

@@ -30,8 +30,13 @@ def queue(work_id: int, nodes: tuple[Node, ...], start: Node | None = None) -> t
         usable = (lambda node: bool(node.stream_url or node.download_url)) if online else None
         tracks = [node for node in asmr_tree.default_selection(nodes, subtitles=False, texts=False, images=False,
                                                                usable=usable) if node.is_audio]
-        # In track order, whichever format folder each one came from (WAV/03 after MP3/01, 02).
-        tracks.sort(key=asmr_tree.track_order)
+        # Content folders in the work's own order (Main before Bonus), and within one, track order
+        # whichever format folder each track came from (WAV/03 after MP3/01, 02).
+        groups: dict[str, int] = {}
+        for node in asmr_tree.files(nodes):
+            if node.is_audio:
+                groups.setdefault(asmr_tree.track_order(node)[0], len(groups))
+        tracks.sort(key=lambda node: (groups.get(asmr_tree.track_order(node)[0], 0), asmr_tree.track_order(node)[1]))
     else:
         tracks = asmr_tree.tracks_in(nodes, start.folder)
     tracks = tracks or [node for node in asmr_tree.files(nodes) if node.is_audio]

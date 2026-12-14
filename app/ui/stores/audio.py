@@ -92,6 +92,9 @@ class AudioSession:
         self.requests = 0  # play requests so far (a work card's "Play" checks it is still the latest)
         self._session = 0
         self._registered = False
+        from ..components.player import on_sleep
+
+        on_sleep(shell.page, self.pause)  # the timer also holds a queue that is still being prepared
 
     @property
     def active(self) -> bool:
@@ -137,6 +140,8 @@ class AudioSession:
         self._session += 1
         self._autoplay = True
         session = self._session
+        # Set with the session, before anything is awaited: a stale request never writes them.
+        self._adult, self._offline = work.adult, offline
         state = self.state
         state.work_key, state.work_title, state.cover = work.key, work.title, work.cover or work.thumbnail
         state.tracks, state.index, state.start_index = tuple(tracks), index, index
@@ -227,7 +232,6 @@ class AudioSession:
             return
         from ...core import asmr
 
-        self._adult, self._offline = work.adult, offline
         sfw = work.adult and getattr(self.shell.state, "rating", "") == "general"
         if session != self._session or held and not asmr.enabled() or sfw or not found:
             # Gone, ASMR.one was turned off (or the rating went SFW) while the streams were being

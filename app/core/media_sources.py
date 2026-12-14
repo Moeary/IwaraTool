@@ -348,7 +348,7 @@ class AsmrSource(MediaSource):
             # A work stands for its recommended files, as on the waiting list.
             work_id = asmr.parse_key(key)[0]
             client.work(work_id)
-            if not tree.recommended(client.tracks(work_id)):
+            if not [node for node in tree.recommended(client.tracks(work_id)) if node.download_url]:
                 raise asmr.AsmrError(tr("This work has no files to download.", "这部作品没有可下载的文件。",
                                         "この作品にはダウンロードできるファイルがありません。"))
             return

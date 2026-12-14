@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import weakref
 from dataclasses import dataclass
+from typing import Callable
 
 import flet as ft
 import flet_video as ftv
@@ -191,6 +192,15 @@ def set_sleep_timer(page, minutes: int) -> None:
         page.run_task(_sleep_after, page, timer["serial"], minutes * 60)
 
 
+_SLEEP_HOOKS: dict[int, Callable] = {}  # page -> what else pauses when the timer ends (the audio queue)
+
+
+def on_sleep(page, pause) -> None:
+    """``pause`` (a coroutine function) runs too when ``page``'s timer ends: a player that is not
+    registered yet (an audio queue still being prepared) must not start afterwards."""
+    _SLEEP_HOOKS[id(page)] = pause
+
+
 async def _sleep_after(page, serial: int, seconds: float) -> None:
     await asyncio.sleep(seconds)
     timer = _SLEEP.get(id(page))  # gone with a closed tab
@@ -198,6 +208,12 @@ async def _sleep_after(page, serial: int, seconds: float) -> None:
         return
     set_sleep_timer(page, 0)
     await _pause_all(page)
+    hook = _SLEEP_HOOKS.get(id(page))
+    if hook is not None:
+        try:
+            await hook()
+        except Exception:
+            logger.debug("Pausing on the sleep timer failed", exc_info=True)
     notice(page, "info", tr("Sleep timer: playback paused", "定时停止：已暂停播放", "スリープタイマー：再生を一時停止しました"))
 
 
