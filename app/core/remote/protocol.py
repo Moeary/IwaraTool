@@ -58,7 +58,9 @@ def encode(value: Any, *, light_tasks: bool = False) -> Any:
         data = {f.name: encode(getattr(value, f.name)) for f in dataclasses.fields(value)}
         source = source_for(value.video_id)
         if source and source.transient_links:
-            data["download_url"] = data["thumbnail_url"] = ""
+            data["download_url"] = ""
+            if not source.stable_covers:
+                data["thumbnail_url"] = ""
         if light_tasks:
             for name in HEAVY_TASK_FIELDS:
                 data[name] = ""

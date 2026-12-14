@@ -408,8 +408,13 @@ class LibraryStore(LibraryActions):
     def clear_selection(self) -> None:
         self.state.selected = frozenset()
 
+    @staticmethod
+    def row_id(video_id: str) -> str:
+        """The library row of a download: an ASMR.one file shows as its work."""
+        return asmr.work_of(video_id) if asmr.is_file_key(video_id) else video_id
+
     def focus(self, video_id: str) -> None:
-        self.state.focused = video_id
+        self.state.focused = self.row_id(video_id)
 
     def selected_moved(self) -> list[str]:
         return [i for i in self.state.selected if i in self.by_id and self.state_of(self.by_id[i])[1] == "moved"]

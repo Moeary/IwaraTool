@@ -415,12 +415,7 @@ class AsmrSource(MediaSource):
         work_id, _file = asmr.parse_key(key)
         work = client.work(work_id)
         nodes = client.tracks(work_id)
-        from ..config import app_config
-
-        chosen = tree.default_selection(nodes, subtitles=bool(app_config.asmr_download_subtitles),
-                                        texts=bool(app_config.asmr_download_texts),
-                                        images=bool(app_config.asmr_download_images))
-        return files.payloads(work, chosen)
+        return files.payloads(work, tree.recommended(nodes))
 
     def stream_fetch(self, key: str) -> Callable | None:
         from .asmr import client

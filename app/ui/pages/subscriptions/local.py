@@ -102,7 +102,8 @@ def LocalFeed(local, title, tabs, tab: str):
     # The root route can show saved videos without a /bookmarks suffix. Refresh
     # the mounted grid on Undo, even if another card kept the grid mounted.
     dependency = local.state.index.videos if saved else selected
-    ft.use_effect(visit, [local.saved_key if saved else local.records.site.key, dependency])
+    ft.use_effect(visit, [local.saved_key if saved else local.records.site.key, dependency,
+                          "" if saved else shell.state.rating])
     if not local.active:
         return ft.Container()
     actions = page_actions(shell, store, split=not saved and view.two_pane)

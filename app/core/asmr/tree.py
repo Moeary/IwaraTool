@@ -135,6 +135,15 @@ def default_selection(nodes: tuple[Node, ...], *, order: tuple[str, ...] | None 
     return [node for node in files(nodes) if node.file_id in picked]
 
 
+def recommended(nodes: tuple[Node, ...]) -> list[Node]:
+    """``default_selection`` with the extras the settings ask for: what a work page ticks first,
+    its "Recommended files" and a whole work queued from a card all agree."""
+    from ...config import app_config
+
+    return default_selection(nodes, subtitles=bool(app_config.asmr_download_subtitles),
+                             texts=bool(app_config.asmr_download_texts), images=bool(app_config.asmr_download_images))
+
+
 def find(nodes: tuple[Node, ...], file_id: str) -> Node | None:
     return next((node for node in files(nodes) if node.file_id == str(file_id)), None)
 

@@ -146,7 +146,10 @@ class BookmarkStore:
             async def load(page):
                 return await asyncio.to_thread(loader, name, page)
 
-            await self.creator.visit((self.records.site.key, "creators", name), load)
+            from ...presentation import preferences
+
+            # The rating is part of the list: a followed circle's works are fetched under it.
+            await self.creator.visit((self.records.site.key, "creators", name, preferences.current_rating()), load)
 
     async def refresh_statuses(self) -> None:
         for store in (self.saved, self.creator):

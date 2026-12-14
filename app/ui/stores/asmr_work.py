@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 
 import flet as ft
 
-from ...config import app_config
 from ...core import asmr
 from ...core.asmr import tree as asmr_tree
 from ...core.asmr.models import Node, Work
@@ -52,7 +51,8 @@ class WorkModel:
         self.key = asmr.work_key(work_id)
         self.state = WorkViewState()
         self.similar: dict[str, SearchVideo] = {}
-        self._similar_works: list = []  # as the site recommends them; shown under the current rating
+        self._similar_works: list = []
+        self._play_requested = False  # as the site recommends them; shown under the current rating
         self.started = False
         self._tasks: list[asyncio.Task] = []
         self._run: asyncio.Future | None = None
@@ -93,7 +93,21 @@ class WorkModel:
         self._tasks = [asyncio.create_task(self._load_work()), asyncio.create_task(self._load_tree()),
                        asyncio.create_task(self._load_similar())]
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        if self._play_requested:
+            self._play_requested = False
+            await self._play()
         await self.check_downloaded()
+
+    def request_play(self) -> None:
+        """Play the work once it has loaded (a card's "Play"), or now when it has."""
+        if self.state.work is not None and self.state.nodes:
+            self.store.shell.page.run_task(self._play)
+        else:
+            self._play_requested = True
+
+    async def _play(self) -> None:
+        if self.state.work is not None and self.state.nodes:
+            await self.store.shell.audio.play(self.state.work, self.state.nodes, None)
 
     def discard(self) -> None:
         for task in (*self._tasks, *([self._run] if self._run else [])):
@@ -127,9 +141,7 @@ class WorkModel:
             self.started = False
             return
         state.nodes, state.tree_error, state.tree_loading = nodes, "", False
-        selection = asmr_tree.default_selection(
-            nodes, subtitles=bool(app_config.asmr_download_subtitles), texts=bool(app_config.asmr_download_texts),
-            images=bool(app_config.asmr_download_images))
+        selection = asmr_tree.recommended(nodes)
         state.selected = frozenset(node.file_id for node in selection)
         main = asmr_tree.main_folder(nodes)
         opened = {""}
@@ -209,7 +221,7 @@ class WorkModel:
         self.state.selected = frozenset(node.file_id for node in self.files()) if selected else frozenset()
 
     def select_default(self) -> None:
-        selection = asmr_tree.default_selection(self.state.nodes)
+        selection = asmr_tree.recommended(self.state.nodes)
         self.state.selected = frozenset(node.file_id for node in selection)
 
 

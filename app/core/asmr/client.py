@@ -124,7 +124,13 @@ def request(method: str, path: str, *, params: dict | None = None, body: Any = N
                 last = _failure(exc)
                 break
             if response.status_code == 401 and attempt == 0:
-                token = _login(base)
+                try:
+                    token = _login(base)
+                except net_policy.RequestCancelled:
+                    raise
+                except Exception as exc:  # this mirror cannot sign in: try the next one
+                    last = _failure(exc)
+                    break
                 if token:
                     headers = {"Authorization": f"Bearer {token}"}
                     continue
