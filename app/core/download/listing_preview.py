@@ -18,7 +18,8 @@ from .task_metadata import (
     _dict_or_empty,
     _subscription_download_block_from_video_info,
 )
-from .. import hanime1, site as sites
+from .. import site as sites
+from ..media_sources import disabled_reason
 
 
 HAVE_FILE = "file"  # the video file is on disk
@@ -72,8 +73,9 @@ class ListingPreviewMixin:
 
         result, payload = self._preview_result(rule_id, kind="selection", label=label)
         videos = [v for v in videos if isinstance(v, dict) and str(v.get("id", "") or "").strip()]
-        if any(hanime1.native_id(v["id"]) for v in videos) and not hanime1.enabled():
-            result["error"] = hanime1.disabled_message()
+        disabled = disabled_reason(v["id"] for v in videos)
+        if disabled:
+            result["error"] = disabled
             return result
         if not videos:
             result["error"] = tr("Nothing to download in the selection.", "所选内容中没有可下载的作品。", "選択に保存できる動画がありません。")

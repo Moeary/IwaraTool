@@ -8,7 +8,8 @@ from urllib.parse import parse_qs, urlparse
 from ...config import app_config
 from ...i18n import tr
 from ...signal_bus import signal_bus
-from .. import hanime1, site as sites
+from .. import site as sites
+from ..media_sources import SourceError, source_for, source_for_link
 
 
 def normalized_link(raw: str) -> str:
@@ -16,13 +17,14 @@ def normalized_link(raw: str) -> str:
     url = raw.strip()
     if url.lower().startswith(("hanime1.me/", "www.hanime1.me/")):
         url = "https://" + url
-    if hanime1.is_site_url(url) or hanime1.native_id(url):
-        key = hanime1.key_from_url(url) or url
-        if not hanime1.native_id(key):
-            raise ValueError(hanime1.invalid_link())
-        if not hanime1.enabled():
-            raise ValueError(hanime1.disabled_message())
-        return hanime1.watch_url(key)
+    source = source_for_link(url) or source_for(url)
+    if source:
+        key = source.key_from_link(url) or url
+        if not source.owns(key):
+            raise ValueError(source.invalid_link())
+        if not source.enabled():
+            raise ValueError(source.disabled_message())
+        return source.canonical_url(key)
     if ("://" in url or url.startswith("//")) and not sites.is_iwara_url(url):
         raise ValueError(tr("Unsupported video link.", "暂不支持此视频链接。", "未対応の動画リンクです。"))
     return url
@@ -52,7 +54,8 @@ class UrlIntakeMixin:
         url = _checked_link(raw)
         if not url:
             return
-        key = hanime1.key_from_url(url)
+        source = source_for_link(url)
+        key = source.key_from_link(url) if source else ""
         if key:
             self._enqueue_video_id(key, url, rule_id=rule_id)
             return
@@ -150,13 +153,12 @@ class UrlIntakeMixin:
         url = _checked_link(url)
         if not url:
             return None
-        key = hanime1.key_from_url(url)
+        source = source_for_link(url)
+        key = source.key_from_link(url) if source else ""
         if key:
-            from ..hanime1.client import detail
-
             try:
-                return [detail(key).metadata()]
-            except hanime1.HanimeError as exc:
+                return [source.metadata(key)]
+            except SourceError as exc:
                 signal_bus.log_message.emit(str(exc))
                 return None
         parsed = self._parse_iwara_url(url)

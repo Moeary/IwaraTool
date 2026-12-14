@@ -11,6 +11,7 @@ import sys
 from urllib.parse import parse_qs, urlsplit
 
 from ...i18n import tr
+from ..source_error import SourceError
 
 SOURCE = "hanime1"
 ROOT = "https://hanime1.me"
@@ -27,7 +28,7 @@ GENRES = ("裏番", "泡麵番", "Motion Anime", "3DCG", "2.5D", "2D動畫", "AI
 QUALITY_CAPS = ("1080", "720", "480")
 
 
-class HanimeError(RuntimeError):
+class HanimeError(SourceError):
     """A short, displayable failure without a signed URL or a response body."""
 
 

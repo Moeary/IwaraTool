@@ -10,7 +10,7 @@ from typing import Any, Callable, Iterable
 
 from ...config import app_config
 from ..models import DownloadTask, TaskStatus
-from .. import hanime1
+from ..media_sources import source_for
 from .manager_state import AUTO_STALL_ORIGINS
 
 
@@ -130,7 +130,8 @@ class TaskQueueStore:
     @staticmethod
     def _task_to_payload(task: DownloadTask) -> dict[str, Any]:
         payload = {name: getattr(task, name) for name in _TASK_FIELDS}
-        if hanime1.native_id(task.video_id):
+        source = source_for(task.video_id)
+        if source and source.transient_links:
             payload.update(download_url="", thumbnail_url="")  # short-lived, resolved again on restart
         payload["status"] = task.status.value
         return payload

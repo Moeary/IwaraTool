@@ -8,7 +8,8 @@ from typing import Any
 from ...i18n import tr
 from ..api.client import IwaraAPI
 from ..download.task_metadata import _dict_or_empty, _iwara_image_url, _subscription_thumbnail_url
-from .. import hanime1, site as sites
+from .. import site as sites
+from ..media_sources import source_for, source_for_media_url
 
 
 class SubscriptionMediaCacheMixin:
@@ -41,13 +42,12 @@ class SubscriptionMediaCacheMixin:
             if reused:
                 return reused
 
-        if hanime1.native_id(video_id) or hanime1.media_url(thumbnail_url):
-            if not (hanime1.enabled() and hanime1.native_id(video_id) and hanime1.media_url(thumbnail_url)):
+        source = source_for(video_id) or source_for_media_url(thumbnail_url)
+        if source:
+            if not (source.enabled() and source.owns(video_id) and source.trusted_media_url(thumbnail_url)):
                 return ""
-            from ..hanime1.client import CoverSession
-
             return self.subscription_image_cache.get_or_fetch(
-                "video", video_id, thumbnail_url, session=CoverSession(video_id), force=force,
+                "video", video_id, thumbnail_url, session=source.cover_session(video_id), force=force,
             ) or ""
 
         # Author/feed list endpoints frequently return only a video stub.  In

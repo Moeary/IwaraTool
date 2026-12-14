@@ -19,7 +19,8 @@ from ..download.task_metadata import (
     _subscription_download_block_from_error,
     _subscription_download_block_from_video_info,
 )
-from .. import hanime1, site as sites
+from .. import site as sites
+from ..media_sources import is_foreign
 from ..download.media import download_quality, video_metadata
 
 
@@ -129,14 +130,14 @@ class SubscriptionSubmissionMixin:
         source_url = str(fallback_by_id.get(video_id, {}).get("source_url", "") or sites.video_url(video_id))
         video_info, err = video_metadata(video_id, self._api_call)
         if not video_info:
-            if hanime1.native_id(video_id):
+            if is_foreign(video_id):
                 result["failed"] = int(result["failed"]) + 1
                 signal_bus.log_message.emit(err)
                 return
             self._record_metadata_fetch_failure(video_id, source_url, err, fallback_by_id, result)
             return
 
-        unavailable_reason = "" if hanime1.native_id(video_id) else self._video_unavailable_reason(video_info)
+        unavailable_reason = "" if is_foreign(video_id) else self._video_unavailable_reason(video_info)
         if unavailable_reason:
             self._record_unavailable_metadata(video_id, source_url, video_info, unavailable_reason, fallback_by_id, result)
             return

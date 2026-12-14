@@ -18,7 +18,8 @@ from ...i18n import tr
 from ...signal_bus import signal_bus
 from ..models import DownloadTask, TaskStatus
 from ..rules import default_rule_payload
-from .. import hanime1, site as sites
+from .. import site as sites
+from ..media_sources import is_foreign, source_for
 from .locations import record_is_remote, remote_mode_enabled
 
 BEST_QUALITY = "Source"
@@ -53,7 +54,8 @@ class QualityUpgradeMixin:
             records = list(self.history.get_records(video_ids).values())
         ids = []
         for record in records:
-            if hanime1.native_id(record.get("video_id")) and not hanime1.enabled():
+            source = source_for(record.get("video_id"))
+            if source and not (source.enabled() and source.upgradeable):
                 continue
             path = str(record.get("file_path", "") or "")
             if (can_upgrade(str(record.get("quality", "") or "")) and not record_is_remote(record)
@@ -76,7 +78,11 @@ class QualityUpgradeMixin:
         removed: list[str] = []
         with self._lock:
             for video_id in dict.fromkeys(str(v or "").strip() for v in video_ids):
-                if hanime1.native_id(video_id) and not hanime1.enabled():
+                source = source_for(video_id)
+                if source and not source.upgradeable:
+                    summary["best"] += 1
+                    continue
+                if source and not source.enabled():
                     summary["disabled"] = summary.get("disabled", 0) + 1
                     continue
                 record = records.get(video_id)
@@ -129,7 +135,7 @@ class QualityUpgradeMixin:
         """An upgrade task whose best offer is no better than the file it would replace."""
         if not task.replace_path:
             return False
-        if hanime1.native_id(task.video_id):
+        if is_foreign(task.video_id):
             # The site reports actual heights, including 1440/2160. Never trade down.
             return not (quality.isdecimal() and task.replace_quality.isdecimal()
                         and int(quality) > int(task.replace_quality))

@@ -2,47 +2,44 @@
 from __future__ import annotations
 
 from ...config import app_config
-from .. import hanime1
+from ..media_sources import SourceError, source_for
 
 
 def download_quality(video_id: str) -> str:
-    return hanime1.preferred_quality() if hanime1.native_id(video_id) else app_config.preferred_quality
+    source = source_for(video_id)
+    return source.download_quality() if source else app_config.preferred_quality
 
 
 def video_metadata(video_id: str, api_call) -> tuple[dict | None, str]:
     """Look up stable fields for repair or diagnosis without persisting media links."""
-    if not hanime1.native_id(video_id):
+    source = source_for(video_id)
+    if source is None:
         return api_call("get_video_info", video_id)
-    from ..hanime1.client import detail
-
     try:
-        return detail(video_id).metadata(), ""
-    except hanime1.HanimeError as exc:
+        return source.metadata(video_id), ""
+    except SourceError as exc:
         return None, str(exc)
 
 
 def file_headers(manager, video_id: str) -> dict[str, str]:
-    if hanime1.native_id(video_id):
-        from ..hanime1.client import file_headers as public_headers
-
-        return public_headers(video_id)
+    source = source_for(video_id)
+    if source:
+        return source.file_headers(video_id)
     token = manager._current_token()
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 def open_video(manager, task, headers: dict[str, str]):
     proxies = manager._download_request_proxies()
-    if hanime1.native_id(task.video_id):
-        from ..hanime1.client import fetch_media
-
-        return fetch_media(task.video_id, task.download_url, video=True, headers=headers, proxies=proxies)
+    source = source_for(task.video_id)
+    if source:
+        return source.open_file(task, headers, proxies)
     return manager.api.scraper.get(task.download_url, headers={**file_headers(manager, task.video_id), **headers},
                                    stream=True, timeout=60, proxies=proxies)
 
 
 def open_cover(manager, video_id: str, url: str):
-    if hanime1.native_id(video_id):
-        from ..hanime1.client import fetch_media
-
-        return fetch_media(video_id, url, video=False, proxies=manager._download_request_proxies())
+    source = source_for(video_id)
+    if source:
+        return source.open_cover(video_id, url, manager._download_request_proxies())
     return manager.api.scraper.get(url, stream=True, timeout=60)

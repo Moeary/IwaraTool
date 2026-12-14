@@ -15,7 +15,7 @@ from ...i18n import tr
 from ...logging_setup import get_logger
 from ...signal_bus import signal_bus
 from ..models import DownloadTask
-from .. import hanime1
+from ..media_sources import source_for
 from .media import open_cover
 from ..nfo import build_nfo_text, parse_tags as parse_nfo_tags
 
@@ -258,18 +258,11 @@ class DownloadArtifactsMixin:
                     pass
 
     def _download_thumbnail(self, task: DownloadTask, *, require_video_file: bool = True) -> bool:
-        if hanime1.native_id(task.video_id):
+        source = source_for(task.video_id)
+        if source:
             if not task.file_path or (require_video_file and not os.path.isfile(task.file_path)):
                 return False
-            thumb_url = hanime1.media_url(task.thumbnail_url)
-            if not thumb_url and hanime1.enabled() and not task.file_id:
-                # Repair and metadata-only tasks restore stable fields, never a signed address.
-                from ..hanime1.client import detail
-
-                try:
-                    thumb_url = detail(task.video_id).video.thumbnail_url
-                except hanime1.HanimeError:
-                    return False
+            thumb_url = source.cover_url(task)
         else:
             host = self._thumbnail_host(task, require_video_file=require_video_file)
             index = max(0, int(task.thumbnail_index))

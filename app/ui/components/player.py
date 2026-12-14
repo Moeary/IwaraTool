@@ -32,7 +32,8 @@ import flet as ft
 import flet_video as ftv
 
 from ...config import app_config
-from ...core import hanime1, site as sites
+from ...core import site as sites
+from ...core.media_sources import is_foreign
 from ...core.playback import preview_stream, snapshots, video_player
 from ...i18n import tr
 from ...logging_setup import get_logger
@@ -80,7 +81,7 @@ def resolve_source(manager, video_id: str, site: str, quality: str | None = None
     if quality is None:
         local = video_player.downloaded_target(video_id, manager)
         if local:
-            if hanime1.native_id(video_id):
+            if is_foreign(video_id):
                 return PlaySource(local, local=True)
             signed_in = preview_stream.logged_in(manager.api)
             return PlaySource(local, local=True, qualities=preview_stream.allowed_qualities(signed_in))
@@ -566,7 +567,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         if play.local:
             quality_items.append(ft.PopupMenuItem(content=tr("Downloaded copy", "已下载的文件", "ダウンロード済みファイル"),
                                                   checked=True))
-        choices = play.qualities if hanime1.native_id(video_id) else preview_stream.PREVIEW_QUALITIES
+        choices = play.qualities if is_foreign(video_id) else preview_stream.PREVIEW_QUALITIES
         for quality in choices:
             offered = quality in play.qualities
             label = quality_label(quality)
