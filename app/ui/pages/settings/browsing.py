@@ -151,9 +151,14 @@ def CardClicksCard():
         setattr(app_config, name, value)
         refresh()
 
+    rows = [row(page, stext("click"), dropdown(app_config.media_click_action, options, lambda v: put("media_click_action", v)),
+                compact=is_compact(shell))]
+    if app_config.hanime1_enabled:
+        rows.append(row(page, stext("hanime1_click"), dropdown(app_config.hanime1_media_click_action, options,
+                                                               lambda v: put("hanime1_media_click_action", v)),
+                        compact=is_compact(shell)))
     return card(page, stext("clicking_results"), [
-        row(page, stext("click"), dropdown(app_config.media_click_action, options, lambda v: put("media_click_action", v)),
-            compact=is_compact(shell)),
+        *rows,
         row(page, stext("double_click"), dropdown(app_config.media_double_click_action, options,
                                                   lambda v: put("media_double_click_action", v)), compact=is_compact(shell)),
     ], description=stext("for_the_search_page_subscriptions_and"))
@@ -246,6 +251,14 @@ def PlaybackCard():
         lambda v: page.run_task(background, v),
         help=stext("keep_playing_in_the_background_help" if shell.caps.picture_in_picture
                    else "keep_playing_in_the_background_desktop_help")))
+
+    async def listen(value: bool) -> None:
+        put("playback_listen_mode", value)
+        if value and shell.caps.picture_in_picture:
+            await notification_access()
+
+    rows.append(switch_row(page, stext("listen_mode"), app_config.playback_listen_mode,
+                           lambda v: page.run_task(listen, v), help=stext("listen_mode_help")))
     if shell.caps.picture_in_picture:
         rows += [
             switch_row(page, stext("picture_in_picture_on_leaving"), app_config.playback_auto_pip_enabled,

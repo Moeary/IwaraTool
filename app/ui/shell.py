@@ -125,6 +125,7 @@ class Shell(BrowsingActions, WindowActions):
         self._pending_size: tuple[float, float] | None = None
         self._video_fullscreen = False  # the layout holds still meanwhile (see set_video_fullscreen)
         self._video_fullscreen_ended = float("-inf")
+        self._last_layout = float("-inf")  # when a resize last rebuilt the layout (see _schedule_layout)
 
     # ── navigation ───────────────────────────────────────────────────────────
 

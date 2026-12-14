@@ -1,5 +1,8 @@
 """Touch and desktop controls for the same built-in video player."""
-from __future__ import annotations
+# No ``from __future__ import annotations``: Flet reads ``on_volume_change``'s payload type at
+# runtime, and a string annotation crashes the session when the event arrives.
+
+from typing import Optional
 
 import flet as ft
 import flet_video as ftv
@@ -20,6 +23,9 @@ class PlayerVideo(ftv.Video):
 
     background_playback: bool = False
     auto_picture_in_picture: bool = False
+    fullscreen_orientation: str = "auto"  # auto (by the video's shape) / landscape / portrait
+    on_volume_change: Optional[ft.ControlEventHandler["PlayerVideo"]] = None
+    """The player's volume (0–100) changed: its own button, a gesture or a key (packaged clients only)."""
 
     async def enter_picture_in_picture(self) -> bool:
         """Shrink the app to a floating window showing this video; False where unsupported."""

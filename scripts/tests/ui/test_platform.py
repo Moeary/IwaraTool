@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import os
 import unittest
 from types import SimpleNamespace
 from unittest import mock
+from unittest.mock import patch
 
 HAS_FLET = importlib.util.find_spec("flet") is not None
 
@@ -350,6 +352,89 @@ class VideoFullscreenTests(unittest.TestCase):
         later.pop()()
         self.assertEqual((shell.state.layout.width, shell.state.layout.height), (400, 800), "the layout never left portrait")
         self.assertEqual(applied, [])
+
+
+    def _phone(self, mode: str):
+        from app.ui.shell import Shell
+
+        asked: list = []
+
+        async def allow(orientations):
+            asked.append(orientations)
+
+        shell = SimpleNamespace(
+            _video_fullscreen=False, _resize_handle=None, _pending_size=None, caps=SimpleNamespace(mobile=True),
+            loop=SimpleNamespace(time=lambda: 1, call_later=lambda *_a: SimpleNamespace(cancel=lambda: None)),
+            page=SimpleNamespace(set_allowed_device_orientations=allow,
+                                 run_task=lambda fn, *args: asyncio.run(fn(*args))),
+        )
+        shell._allow_orientations = lambda value: Shell._allow_orientations(shell, value)
+        from app.ui import window
+
+        self.config = SimpleNamespace(playback_fullscreen_orientation=mode)
+        self.enterContext(patch.object(window, "app_config", self.config))
+        return shell, asked
+
+    def test_auto_fullscreen_leaves_the_turn_to_the_player_and_frees_it_on_exit(self):
+        """A portrait video went upright and was then forced back to landscape (tablet report)."""
+        import flet as ft
+
+        from app.ui.shell import Shell
+
+        shell, asked = self._phone("auto")
+        Shell.set_video_fullscreen(shell, True)
+        self.assertEqual(asked, [])
+        Shell.set_video_fullscreen(shell, False)
+        self.assertEqual(asked, [[]])
+        shell, asked = self._phone("portrait")
+        Shell.set_video_fullscreen(shell, True)
+        self.assertEqual(asked, [[ft.DeviceOrientation.PORTRAIT_UP]])
+
+    def test_rotating_during_fullscreen_applies_at_once(self):
+        import flet as ft
+
+        from app.ui.shell import Shell
+
+        shell, asked = self._phone("auto")
+        shell._video_fullscreen = True
+        Shell.set_fullscreen_orientation(shell, "landscape")
+        self.assertEqual(self.config.playback_fullscreen_orientation, "landscape")
+        Shell.set_fullscreen_orientation(shell, "auto")
+        self.assertEqual(asked, [[ft.DeviceOrientation.LANDSCAPE_LEFT, ft.DeviceOrientation.LANDSCAPE_RIGHT], []])
+
+
+@unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
+class ResizeBurstTests(unittest.TestCase):
+    def test_a_stream_of_sizes_rebuilds_at_most_every_interval_and_ends_on_the_last(self):
+        from app.ui import window
+        from app.ui.shell import Shell
+
+        clock = [0.0]
+        timers: list = []  # [due, callback]
+        built: list = []
+        shell = SimpleNamespace(_video_fullscreen=False, _resize_handle=None, _pending_size=None, _last_layout=float("-inf"))
+        shell.loop = SimpleNamespace(time=lambda: clock[0],
+                                     call_later=lambda delay, fn: timers.append([clock[0] + delay, fn]) or object())
+        shell.state = SimpleNamespace(layout=(0, 0))
+        shell._layout = lambda w, h: (w, h)
+        shell._sync_notice_frame = lambda: built.append(shell.state.layout)
+        shell._apply_size = lambda: Shell._apply_size(shell)
+        shell._schedule_layout = lambda: Shell._schedule_layout(shell)
+
+        def run_due() -> None:
+            for timer in [t for t in timers if t[0] <= clock[0] + 1e-9]:
+                timers.remove(timer)
+                timer[1]()
+
+        for frame in range(30):  # a fullscreen animation: a new size every frame for half a second
+            clock[0] = frame / 60
+            run_due()
+            Shell.on_resize(shell, SimpleNamespace(width=800 + frame * 20, height=600 + frame * 10))
+        clock[0] += 1
+        run_due()
+        self.assertEqual(built[-1], (800 + 29 * 20, 600 + 29 * 10))
+        self.assertLessEqual(len(built), 1 + int(0.5 / window.RESIZE_BURST_INTERVAL) + 1)
+        self.assertGreaterEqual(len(built), 3, "the page still follows along during the animation")
 
 
 class ImageCacheRootTests(unittest.TestCase):

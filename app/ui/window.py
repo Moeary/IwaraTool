@@ -23,6 +23,7 @@ logger = get_logger(__name__)
 RAIL_EXTENDED_KEY = "flet_rail_extended"
 RAIL_WIDTH_KEY = "flet_rail_width"
 RESIZE_SETTLE = 0.016  # one frame: dragging the window edge does not rebuild on every pixel
+RESIZE_BURST_INTERVAL = 0.12  # during a stream of sizes (macOS fullscreen animation, edge drags) rebuild at most this often
 FULLSCREEN_EXIT_SETTLE = 0.6  # leaving a fullscreen video: the turn back to portrait reports its size meanwhile
 
 def platform_name(page: ft.Page) -> str:
@@ -56,8 +57,15 @@ class WindowActions:
         self._schedule_layout()
 
     def _schedule_layout(self) -> None:
+        """The first size of a burst applies after a frame; later ones at most every ``RESIZE_BURST_INTERVAL``.
+
+        Each layout rebuilds the whole page in Python and sends the diff, so following the
+        30-odd sizes of a macOS fullscreen animation one by one made it stutter. The last
+        size always applies: a later event finds the handle gone and schedules another.
+        """
         if self._resize_handle is None:
-            self._resize_handle = self.loop.call_later(RESIZE_SETTLE, self._apply_size)
+            delay = max(RESIZE_SETTLE, getattr(self, "_last_layout", float("-inf")) + RESIZE_BURST_INTERVAL - self.loop.time())
+            self._resize_handle = self.loop.call_later(delay, self._apply_size)
 
     def _apply_size(self) -> None:
         self._resize_handle = None
@@ -68,6 +76,7 @@ class WindowActions:
         current = self.state.layout
         updated = self._layout(width, height)
         if current != updated:
+            self._last_layout = self.loop.time()
             self.state.layout = updated
             self._sync_notice_frame()
 
@@ -130,11 +139,28 @@ class WindowActions:
                 if self._resize_handle is not None:
                     self._resize_handle.cancel()
                 self._resize_handle = self.loop.call_later(FULLSCREEN_EXIT_SETTLE, self._apply_size)
-        if self.caps.mobile:
-            self.page.run_task(self._allow_orientations, on)
+        if self.caps.mobile and (not on or app_config.playback_fullscreen_orientation != "auto"):
+            # "auto" leaves entering to the player, which keeps a portrait video upright
+            # (scripts/tools/player_android.dart); asking for landscape here undid that.
+            self.page.run_task(self._allow_orientations, app_config.playback_fullscreen_orientation if on else "")
 
-    async def _allow_orientations(self, landscape: bool) -> None:
-        orientations = [ft.DeviceOrientation.LANDSCAPE_LEFT, ft.DeviceOrientation.LANDSCAPE_RIGHT] if landscape else []
+    def screen_portrait(self) -> bool:
+        """The screen as it is now (the layout holds still during fullscreen, the latest size does not)."""
+        width, height = self._pending_size or (self.state.layout.width, self.state.layout.height)
+        return height > width
+
+    def set_fullscreen_orientation(self, mode: str) -> None:
+        """The player's rotate button or menu: remembered, and applied now when a video is fullscreen."""
+        app_config.playback_fullscreen_orientation = mode
+        if self.caps.mobile and self._video_fullscreen:
+            self.page.run_task(self._allow_orientations, mode)  # back to "auto": the screen may turn freely
+
+    async def _allow_orientations(self, mode: str) -> None:
+        """``landscape`` / ``portrait`` lock the screen that way; anything else lets it turn freely."""
+        orientations = {
+            "landscape": [ft.DeviceOrientation.LANDSCAPE_LEFT, ft.DeviceOrientation.LANDSCAPE_RIGHT],
+            "portrait": [ft.DeviceOrientation.PORTRAIT_UP],
+        }.get(mode, [])
         try:
             await self.page.set_allowed_device_orientations(orientations)
         except Exception:

@@ -22,6 +22,14 @@ Iwara と Oreno3D、検索範囲、並び順、検索後の絞り込み、ダウ
 
 ![Search](./panel_view/iwaratool_search_panel.jpg)
 
+## Hanime1 (optional, 18+) · Hanime1（可选，18+）· Hanime1（任意、18+）
+
+Switch sites from the sidebar: Hanime1's own Home rows, categories and rankings.<br>
+在侧栏切换站点：Hanime1 有自己的首页栏目、分类与排行。<br>
+サイドバーでサイトを切り替え：Hanime1 独自のホーム欄、カテゴリー、ランキング。
+
+![Hanime1](./panel_view/iwaratool_hanime_panel.jpg)
+
 ## Video details · 视频详情 · 動画の詳細
 
 The built-in player, likes, the author card, tags, related posts and comments.<br>
@@ -62,13 +70,13 @@ Filename template with a live sample, presets, fields and metadata filters.<br>
 
 ![Download rules](./panel_view/iwaratool_rule_panel.jpg)
 
-## Tools: cover preview · 工具：封面预览 · ツール：カバープレビュー
+## Tools: upload compressor · 工具：上传压缩 · ツール：アップロード用圧縮
 
-The 16 cover choices Iwara will offer after an upload.<br>
-上传后 Iwara 会提供的 16 张封面候选。<br>
-アップロード後に Iwara が示す 16 枚のカバー候補。
+Fit a video under Iwara's upload size limit as H.264 + AAC MP4.<br>
+把视频压到 Iwara 的上传大小限制内（H.264 + AAC MP4）。<br>
+動画を Iwara のアップロード上限に収まる H.264 + AAC の MP4 に変換します。
 
-![Cover preview](./panel_view/iwaratool_tools_panel.jpg)
+![Upload compressor](./panel_view/iwaratool_tools_panel.jpg)
 
 ## Settings · 设置 · 設定
 

@@ -13,11 +13,19 @@ window and keeps playing in the background (``scripts/tools/player_android.dart`
 
 Leaving a video's page while it plays hands it to the mini player in the
 corner (``handoff``; ``components/mini_player.py``), which plays on from the
-same second; its enlarge button hands it back.
+same second and at the same volume; its enlarge button hands it back.
+
+The player reports its volume (``on_volume_change``, added to flet-video by
+``scripts/tools/flet_build.py``): the next player starts there, so the mini
+player keeps what was set on the video page, and it is remembered like the
+speed.  "Listen mode" keeps the sound going with the screen off or the app left,
+without a picture-in-picture window; a sleep timer pauses every player after
+some minutes or at the end of the video.
 """
 from __future__ import annotations
 
 import asyncio
+import weakref
 from dataclasses import dataclass
 
 import flet as ft
@@ -30,6 +38,7 @@ from ...i18n import tr
 from ...logging_setup import get_logger
 from .. import routes
 from ..icons import AppIcon
+from ..lifecycle import keeps_playing_hidden
 from ..platform.capabilities import HOST_BROWSER, current_host
 from ..services.media_urls import browser_src
 from ..services.notify import notice
@@ -88,6 +97,18 @@ def release(url: str) -> None:
             logger.debug("Releasing a stream failed", exc_info=True)
 
 
+def listen_text(on: bool, phone: bool) -> tuple[str, str]:
+    if not on:
+        return tr("Listen mode off", "已关闭听音模式", "リスニングモードをオフにしました"), ""
+    return (tr("Listen mode on", "已开启听音模式", "リスニングモードをオンにしました"),
+            tr("The sound goes on when you lock the screen or leave the app; the notification pauses or stops it.",
+               "锁屏或离开应用后继续播放声音，可在通知栏暂停或停止。",
+               "画面をロックしたりアプリを離れても音声の再生を続けます。通知から一時停止・停止できます。") if phone else
+            tr("Minimizing the window or closing it to the tray keeps the sound going.",
+               "最小化窗口或关闭到托盘后继续播放声音。",
+               "ウィンドウを最小化したりトレイに閉じても音声の再生を続けます。"))
+
+
 def quality_label(quality: str) -> str:
     return tr("Source", "原画", "ソース") if quality == "Source" else f"{quality}p"
 
@@ -100,8 +121,120 @@ def _saved_rate() -> float:
     return value if value in PLAYBACK_RATES else 1
 
 
-_PLAYERS: set = set()  # refs to the mounted Video controls, for pause_players()
+# Per page: in server mode every browser tab is a page of its own, and one tab's timer must not
+# pause another's videos.  Keyed by id, dropped when the page goes away.
+_PLAYERS: dict[int, set] = {}  # refs to each page's mounted Video controls
 _WINDOW = {"hidden": False}  # desktop: minimized or in the tray (a player loading then does not start)
+SLEEP_MINUTES = (15, 30, 60)  # few: the menu is also the fullscreen one, and a dialog would open behind it
+SLEEP_END_OF_VIDEO = -1
+# One timer per page, not per player: it outlives the video page's player when the mini player takes over.
+_SLEEP: dict[int, dict] = {}
+_VOLUME: dict = {"level": None}  # what the last player reported (0–100); None before any
+
+
+def _start_volume() -> float:
+    level = _VOLUME["level"]
+    return float(level if level is not None else app_config.playback_volume)
+
+
+def _volume_changed(data) -> None:
+    try:
+        level = float(data)
+    except (TypeError, ValueError):
+        return
+    _VOLUME["level"] = max(0.0, min(100.0, level))
+
+
+def _keep_volume() -> None:
+    """A player closed: remember its volume for the next session (not a mute)."""
+    level = _VOLUME["level"]
+    if level:
+        app_config.playback_volume = level
+
+
+def _for_page(table: dict, page, empty):
+    """``table``'s entry for ``page``, created (and dropped with the page) on first use."""
+    key = id(page)
+    if key not in table:
+        table[key] = empty()
+        try:
+            weakref.finalize(page, table.pop, key, None)
+        except TypeError:  # an object without weak references (tests)
+            pass
+    return table[key]
+
+
+def _timer(page) -> dict:
+    return _for_page(_SLEEP, page, lambda: {"minutes": 0, "deadline": 0.0, "serial": 0})
+
+
+def sleep_choice(page) -> int:
+    """The page's running timer: minutes, ``SLEEP_END_OF_VIDEO``, or 0 when off."""
+    return int(_timer(page)["minutes"])
+
+
+def sleep_minutes_left(page, now: float) -> int:
+    timer = _timer(page)
+    return max(1, round((timer["deadline"] - now) / 60)) if timer["minutes"] > 0 else 0
+
+
+def set_sleep_timer(page, minutes: int) -> None:
+    """Start (or with 0 cancel) the page's timer; ``SLEEP_END_OF_VIDEO`` waits for the playing video to end."""
+    timer = _timer(page)
+    timer["serial"] += 1
+    timer["minutes"] = minutes
+    timer["deadline"] = 0.0
+    if minutes > 0:
+        loop = asyncio.get_running_loop()
+        timer["deadline"] = loop.time() + minutes * 60
+        page.run_task(_sleep_after, page, timer["serial"], minutes * 60)
+
+
+async def _sleep_after(page, serial: int, seconds: float) -> None:
+    await asyncio.sleep(seconds)
+    timer = _SLEEP.get(id(page))  # gone with a closed tab
+    if timer is None or timer["serial"] != serial:
+        return
+    set_sleep_timer(page, 0)
+    await _pause_all(page)
+    notice(page, "info", tr("Sleep timer: playback paused", "定时停止：已暂停播放", "スリープタイマー：再生を一時停止しました"))
+
+
+def _sleep_at_end(page) -> bool:
+    """A video ended: True (and the page's timer is spent) when the timer was waiting for it."""
+    timer = _timer(page)
+    if timer["minutes"] != SLEEP_END_OF_VIDEO:
+        return False
+    timer["serial"] += 1
+    timer["minutes"] = 0
+    return True
+
+
+def forget_page(page) -> None:
+    """The page's session ended: drop its players and timer (an expired browser tab never unmounts
+    its player, which keeps the page alive, so the weak reference would not do it)."""
+    _PLAYERS.pop(id(page), None)
+    _SLEEP.pop(id(page), None)
+
+
+def _register_player(page, ref) -> None:
+    _for_page(_PLAYERS, page, set).add(ref)
+
+
+def _unregister_player(page, ref) -> None:
+    _PLAYERS.get(id(page), set()).discard(ref)
+
+
+async def _pause_all(page=None) -> None:
+    """Pause ``page``'s players (every page's without one: the desktop window has just the one)."""
+    refs = _PLAYERS.get(id(page), set()) if page is not None else set().union(*_PLAYERS.values())
+    for ref in list(refs):
+        video = ref.current
+        if video is not None:
+            try:
+                await video.pause()
+            except Exception:
+                logger.debug("Pausing a player failed", exc_info=True)
 
 
 def window_shown() -> None:
@@ -115,13 +248,7 @@ def window_hidden() -> None:
 async def pause_players() -> None:
     """Desktop: the window was minimized or hidden while background playback is off."""
     _WINDOW["hidden"] = True
-    for ref in list(_PLAYERS):
-        video = ref.current
-        if video is not None:
-            try:
-                await video.pause()
-            except Exception:
-                logger.debug("Pausing a player failed", exc_info=True)
+    await _pause_all()
 
 
 @ft.component
@@ -139,6 +266,10 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     crop, set_crop = ft.use_state(False)
     fullscreen, set_fullscreen = ft.use_state(False)
     background, set_background = ft.use_state(lambda: bool(app_config.playback_background_enabled))
+    listen, set_listen = ft.use_state(lambda: bool(app_config.playback_listen_mode))
+    start_volume, _ = ft.use_state(_start_volume)  # later changes stay in the player (see _volume_changed)
+    orientation, set_orientation = ft.use_state(lambda: app_config.playback_fullscreen_orientation)
+    _sleep_tick, set_sleep_tick = ft.use_state(0)  # re-render the menu after the timer changes
     player = ft.use_ref(None)
     alive = ft.use_ref(None)  # this mount's session token; None once left
     held = ft.use_ref(None)  # proxy entries this player owns
@@ -152,6 +283,23 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     def set_rate(value: float) -> None:
         set_rate_state(value)
         app_config.playback_rate = value
+
+    def choose_sleep(minutes: int) -> None:
+        set_sleep_timer(page, 0 if minutes == sleep_choice(page) else minutes)
+        set_sleep_tick(_sleep_tick + 1)
+
+    def rotate() -> None:
+        """Phones: turn a fullscreen video the other way (entering fullscreen first if needed)."""
+        current = orientation
+        if current == "auto":
+            current = "portrait" if shell.screen_portrait() else "landscape"
+        choose_orientation("landscape" if current == "portrait" else "portrait")
+        if not fullscreen:
+            change_fullscreen(True)
+
+    def choose_orientation(mode: str) -> None:
+        set_orientation(mode)
+        shell.set_fullscreen_orientation(mode)
 
     def close() -> None:
         closing.current = True
@@ -202,7 +350,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                     return
                 initial.schedule(start, offer=True)
             # Loaded while the window is minimized or in the tray: wait for the user unless it may play there.
-            hidden = _WINDOW["hidden"] and not app_config.playback_background_enabled
+            hidden = _WINDOW["hidden"] and not keeps_playing_hidden()
             set_source({"play": play, "error": "", "autoplay": not hidden})
 
         async def track() -> None:
@@ -234,7 +382,9 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             held.current = []
             if last.current:
                 shell.progress.remember(video_id, *last.current)
-            rebuilding = shell.state.path == routes.route(routes.DETAIL, "video", video_id)
+            _keep_volume()
+            own_page = routes.route(routes.DETAIL, "video", video_id)
+            rebuilding = shell.state.path == own_page
             if (handoff and playing_now.current and not closing.current and last.current
                     and (rebuilding or app_config.playback_mini_player_enabled)):
                 # A resize can remount the player on the same page. Only a real
@@ -252,8 +402,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     ft.use_effect(prepare, [video_id, site])
 
     def register():
-        _PLAYERS.add(player)
-        return lambda: _PLAYERS.discard(player)
+        _register_player(page, player)
+        return lambda: _unregister_player(page, player)
 
     ft.use_effect(register, [])
 
@@ -269,6 +419,11 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         last.current = None
         playing_now.current = False
         shell.progress.remember(video_id, 0, 0)
+        stopped_at_end = _sleep_at_end(page)
+        if stopped_at_end:
+            set_sleep_tick(_sleep_tick + 1)
+            if not mini or loop:
+                return  # no next video in the library's autoplay: the timer was for this one
         if not loop and on_complete is not None:
             on_complete()
 
@@ -370,6 +525,17 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                       "可能在系统设置中关闭了 IwaraTool 的画中画权限。",
                       "システム設定で IwaraTool のピクチャー・イン・ピクチャーがオフになっている可能性があります。"))
 
+    def toggle_listen() -> None:
+        """Listen mode (ASMR): background playback without picture-in-picture, the screen may turn off."""
+        value = not listen
+        set_listen(value)
+        app_config.playback_listen_mode = value
+        if value and pip:
+            from ..platform.storage import notification_access
+
+            page.run_task(notification_access)
+        notice(page, "info", *listen_text(value, pip))
+
     def toggle_background() -> None:
         value = not background
         set_background(value)
@@ -378,6 +544,21 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             from ..platform.storage import notification_access
 
             page.run_task(notification_access)
+
+    def sleep_items() -> list[ft.PopupMenuItem]:
+        chosen_sleep = sleep_choice(page)
+        left = sleep_minutes_left(page, asyncio.get_running_loop().time()) if chosen_sleep > 0 else 0
+        items = []
+        for minutes in SLEEP_MINUTES:
+            label = tr(f"Sleep timer: {minutes} min", f"定时停止：{minutes} 分钟", f"スリープタイマー：{minutes} 分")
+            if chosen_sleep == minutes:
+                label += tr(f" ({left} left)", f"（剩 {left} 分钟）", f"（残り {left} 分）")
+            items.append(ft.PopupMenuItem(content=label, checked=chosen_sleep == minutes,
+                                          on_click=lambda _e, minutes=minutes: choose_sleep(minutes)))
+        items.append(ft.PopupMenuItem(
+            content=tr("Sleep timer: end of this video", "定时停止：播完本集", "スリープタイマー：この動画の終わり"),
+            checked=chosen_sleep == SLEEP_END_OF_VIDEO, on_click=lambda _e: choose_sleep(SLEEP_END_OF_VIDEO)))
+        return items  # choosing the checked one again turns the timer off
 
     def settings_menu(play: PlaySource) -> ft.Control:
         signed_in = shell.state.logged_in
@@ -414,7 +595,22 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                              on_click=lambda _e: set_crop(not crop)),
         ]
         items.append(ft.PopupMenuItem(content=tr("Keep playing in the background", "后台播放", "バックグラウンド再生"),
-                                      checked=background, on_click=lambda _e: toggle_background()))
+                                      checked=background or listen, disabled=listen,
+                                      on_click=lambda _e: toggle_background()))
+        items.append(ft.PopupMenuItem(content=tr("Listen mode (screen off, no small window)", "听音模式（可锁屏，不弹小窗）",
+                                                 "リスニングモード（画面オフ可、小窓なし）"),
+                                      checked=listen, on_click=lambda _e: toggle_listen()))
+        items += [ft.PopupMenuItem(), *sleep_items()]
+        if shell.caps.rotate and not mini:
+            items += [ft.PopupMenuItem()] + [
+                ft.PopupMenuItem(content=label, checked=orientation == key,
+                                 on_click=lambda _e, key=key: choose_orientation(key))
+                for key, label in (
+                    ("auto", tr("Fullscreen: by the video's shape", "全屏方向：跟随视频", "全画面の向き：動画に合わせる")),
+                    ("landscape", tr("Fullscreen: always landscape", "全屏方向：始终横屏", "全画面の向き：常に横")),
+                    ("portrait", tr("Fullscreen: always portrait", "全屏方向：始终竖屏", "全画面の向き：常に縦")),
+                )
+            ]
         items += [
             ft.PopupMenuItem(),
             ft.PopupMenuItem(content=tr("Save this frame", "截图", "スクリーンショット"), icon=AppIcon.SCREENSHOT,
@@ -461,6 +657,11 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 icon=AppIcon.PICTURE_IN_PICTURE, icon_color=palette.on_cover_scrim,
                 tooltip=tr("Picture-in-picture", "画中画", "ピクチャー・イン・ピクチャー"),
                 on_click=lambda _e: page.run_task(picture_in_picture)))
+        if shell.caps.rotate and not mini:
+            extras.append(ft.IconButton(
+                icon=AppIcon.ROTATE, icon_color=palette.on_cover_scrim,
+                tooltip=tr("Rotate the fullscreen video", "旋转全屏方向", "全画面の向きを切り替え"),
+                on_click=lambda _e: rotate()))
         content = PlayerVideo(
             playlist=[ftv.VideoMedia(browser_src(page, play.url))],
             title=title,
@@ -468,11 +669,15 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             fill_color=palette.scrim,
             fit=ft.BoxFit.COVER if crop else ft.BoxFit.CONTAIN,
             playback_rate=rate,
-            playlist_mode=ftv.PlaylistMode.SINGLE if loop else ftv.PlaylistMode.NONE,
+            volume=start_volume,
+            on_volume_change=lambda e: _volume_changed(e.data),
+            playlist_mode=ftv.PlaylistMode.SINGLE if loop and sleep_choice(page) != SLEEP_END_OF_VIDEO else ftv.PlaylistMode.NONE,
             fullscreen=fullscreen,
-            pause_upon_entering_background_mode=not background,  # minimized / tray (desktop), home or lock (Android)
-            background_playback=pip and background,
-            auto_picture_in_picture=pip and bool(app_config.playback_auto_pip_enabled),
+            pause_upon_entering_background_mode=not (background or listen),  # minimized / tray (desktop), home or lock (Android)
+            background_playback=pip and (background or listen),
+            auto_picture_in_picture=pip and not listen and bool(app_config.playback_auto_pip_enabled),
+            wakelock=not listen,  # listening: the screen may go dark on its own
+            fullscreen_orientation=orientation,
             controls=player_controls(shell.caps.mobile, width, palette.primary, extras, seek, mini=mini),
             expand=True,
             on_error=lambda e: failed(str(e.data or "")),

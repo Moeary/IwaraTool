@@ -137,7 +137,12 @@ def VideoCard(
         def stop_timer() -> None:
             timing[1] += 1
 
-        clicks.current = (click_actions.ClickDecider(perform, start_timer=start_timer, stop_timer=stop_timer), timing)
+        def single() -> str:
+            now_card = latest.current[0]
+            return click_actions.click_action(now_card.history_id or now_card.cover_key)
+
+        clicks.current = (click_actions.ClickDecider(perform, start_timer=start_timer, stop_timer=stop_timer,
+                                                     single=single), timing)
 
     uses_setting = (not touch and menu is not None and menu.scope in CLICK_SETTING_SCOPES
                     and card.kind not in (KIND_AUTHOR, KIND_PLAYLIST))
