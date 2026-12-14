@@ -54,6 +54,7 @@ class WorkModel:
         self.similar: dict[str, SearchVideo] = {}
         self.started = False
         self._tasks: list[asyncio.Task] = []
+        self._run: asyncio.Future | None = None
 
     # ── what the page shows ──────────────────────────────────────────────────
 
@@ -78,20 +79,26 @@ class WorkModel:
     # ── loading ──────────────────────────────────────────────────────────────
 
     async def start(self, preview: SearchVideo | None = None) -> None:
-        if self.started or self.store.closed:
+        """Load once; a page that remounts (and cancels its effect) does not cancel the loading."""
+        if self.store.closed:
             return
-        self.started = True
-        if self.state.work is None and preview is not None:
-            self.state.loading = True
+        if not self.started:
+            self.started = True
+            self._run = asyncio.ensure_future(self._load_all())
+        if self._run is not None:
+            await asyncio.shield(self._run)
+
+    async def _load_all(self) -> None:
         self._tasks = [asyncio.create_task(self._load_work()), asyncio.create_task(self._load_tree()),
                        asyncio.create_task(self._load_similar())]
         await asyncio.gather(*self._tasks, return_exceptions=True)
         await self.check_downloaded()
 
     def discard(self) -> None:
-        for task in self._tasks:
+        for task in (*self._tasks, *([self._run] if self._run else [])):
             task.cancel()
-        self._tasks = []
+        self._tasks, self._run = [], None
+        self.started = False
 
     async def _load_work(self) -> None:
         from ...core.asmr import client

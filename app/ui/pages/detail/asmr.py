@@ -314,7 +314,8 @@ def WorkBody(model: WorkModel):
     if similar is not None:
         controls += [ft.Divider(), similar]
     compact = view.width_class == layout.WIDTH_COMPACT
-    return ft.ListView(expand=True, padding=ft.Padding.only(bottom=Space.XL), key="work", controls=[
+    clearance = 72 if shell.audio.now.work_key else 0  # the audio bar sits over the page's end
+    return ft.ListView(expand=True, padding=ft.Padding.only(bottom=Space.XL + clearance), key="work", controls=[
         ft.Column(spacing=Space.MD if compact else Space.LG, controls=controls),
     ])
 

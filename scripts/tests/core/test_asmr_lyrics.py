@@ -43,3 +43,43 @@ class PlayerRefTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkModelTests(unittest.TestCase):
+    def test_a_cancelled_page_effect_does_not_cancel_loading(self):
+        import asyncio
+        import json
+        import threading
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from app.core.asmr import client, models
+        from app.ui.stores.asmr_work import AsmrWorks
+
+        fixtures = Path(__file__).with_name("asmr_fixtures")
+        work = models.parse_work(json.loads((fixtures / "work.json").read_text(encoding="utf-8")))
+        nodes = models.parse_tree(json.loads((fixtures / "tracks.json").read_text(encoding="utf-8")))
+        gate = threading.Event()
+
+        def slow_work(_work_id):
+            gate.wait(5)
+            return work
+
+        async def run():
+            store = AsmrWorks(SimpleNamespace(downloads=None), None)
+            model = store.model(work.work_id)
+            first = asyncio.ensure_future(model.start())
+            await asyncio.sleep(0.05)
+            first.cancel()  # the page remounted: Flet cancels the effect that started loading
+            await asyncio.gather(first, return_exceptions=True)
+            gate.set()
+            await model.start()  # the remounted page waits for the same load
+            return model
+
+        with patch.object(client, "work", side_effect=slow_work), \
+                patch.object(client, "tracks", return_value=nodes), \
+                patch.object(client, "similar", return_value=client.WorksPage([], 0, 1, 20)):
+            model = asyncio.run(run())
+        self.assertIs(model.state.work, work)
+        self.assertTrue(model.state.nodes)

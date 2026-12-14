@@ -45,10 +45,12 @@ async def play(shell, route: str) -> None:
         if work_id:
             # ASMR.one: play the work's queue (IWARATOOL_DEMO_STEP=expanded opens the full view).
             model = shell.asmr_works.model(work_id)
-            for _ in range(80):
+            for _ in range(300):
                 if model.state.work is not None and model.state.nodes:
                     break
                 await asyncio.sleep(0.1)
+            else:
+                return
             await shell.audio.play(model.state.work, model.state.nodes, None)
             if os.environ.get("IWARATOOL_DEMO_STEP") == "expanded":
                 await asyncio.sleep(1.5)
