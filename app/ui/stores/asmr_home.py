@@ -61,6 +61,10 @@ class AsmrRow(RowControls):
         self._fetching = False
         self._pending: list[SearchVideo] | None = None
 
+    def queueable(self) -> list[SearchVideo]:
+        # A work stands for its recommended files: the waiting list expands it (AsmrSource.expand).
+        return [video for video in self.shown_videos() if video.downloadable and asmr.is_work_key(video.video_id)]
+
     def cancel(self) -> None:
         self._generation += 1
         self._fetching = False

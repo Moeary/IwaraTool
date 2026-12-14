@@ -127,7 +127,8 @@ class VideoMenu:
             detail=bool(history_id) and online,
             can_stream=bool(history_id) and not image and video.downloadable and online,
             download=download, download_text=label,
-            author=video.author_username if online else "",
+            # An ASMR.one card's author is its circle: the entry lists the circle's works.
+            author=(video.author_name if asmr.native_id(history_id) else video.author_username) if online else "",
             select=touch and self.on_select is not None and card.selectable,
             open_folder=self.shell.caps.open_downloads,
             external_default=self._external_default(location),
@@ -223,6 +224,11 @@ class VideoMenu:
         elif action.id == va.AUTHOR_PAGE:
             if hanime1.native_id(card.history_id):
                 shell.search.search_for(hanime1.SOURCE, action.value)
+                shell.open(routes.route(routes.SEARCH))
+            elif asmr.native_id(card.history_id):
+                from ...core.asmr import search as asmr_search
+
+                shell.search.browse_asmr(keyword=asmr_search.condition("circle", action.value), scope="videos")
                 shell.open(routes.route(routes.SEARCH))
             else:
                 shell.open(routes.route(routes.AUTHOR, action.value))

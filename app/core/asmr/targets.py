@@ -35,7 +35,7 @@ def _global(address: str, *, resolved: bool = False) -> bool:
     return ip.is_global and not ip.is_multicast
 
 
-def public_host(host: str) -> bool:
+def public_host(host: str, *, proxied: bool = False) -> bool:
     """False for loopback, private, link-local and other non-public hosts."""
     host = str(host or "").strip().strip("[]").lower().rstrip(".")
     if not host or host == "localhost" or host.endswith(_LOCAL_SUFFIXES) or "." not in host and ":" not in host:
@@ -54,8 +54,8 @@ def public_host(host: str) -> bool:
     try:
         addresses = {info[4][0] for info in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)}
     except (OSError, UnicodeError):
-        # Not resolvable here (a proxy may resolve it): only a name that is plainly public gets this far.
-        return True
+        # Not resolvable here: only a proxy, which resolves it on its own side, could reach it.
+        return proxied
     verdict = bool(addresses) and all(_global(str(address), resolved=True) for address in addresses)
     with _lock:
         if len(_cache) > 256:
@@ -64,10 +64,11 @@ def public_host(host: str) -> bool:
     return verdict
 
 
-def allowed(url: str) -> bool:
-    """An HTTPS address on a public host."""
+def allowed(url: str, *, proxied: bool = False) -> bool:
+    """An HTTPS address on a public host (``proxied``: a proxy connects, so a name this machine
+    cannot resolve is let through to it)."""
     try:
         parts = urlsplit(str(url or ""))
     except ValueError:
         return False
-    return parts.scheme == "https" and bool(parts.hostname) and public_host(parts.hostname or "")
+    return parts.scheme == "https" and bool(parts.hostname) and public_host(parts.hostname or "", proxied=proxied)

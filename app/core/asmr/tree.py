@@ -96,7 +96,10 @@ def subtitle_for(nodes: tuple[Node, ...], track: Node) -> Node | None:
     if not candidates:
         return None
     same_folder = [node for node in candidates if node.folder == track.folder]
-    pool = same_folder or candidates
+    # Subtitles kept apart (Subtitles/Disc 2) go with the track on the same disc.
+    disc = _disc(track.folder)
+    same_disc = [node for node in candidates if _disc(node.folder) == disc] if disc else []
+    pool = same_folder or same_disc or candidates
     # A timed format first: LRC and VTT scroll, SRT too; ASS last.
     return min(pool, key=lambda node: SUBTITLE_EXTENSIONS.index(node.ext))
 

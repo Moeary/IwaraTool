@@ -271,7 +271,8 @@ class DownloadArtifactsMixin:
             return False
 
         thumbnail_path = (source.cover_path(task) if source else "") or os.path.splitext(task.file_path)[0] + ".jpg"
-        temp_path = f"{thumbnail_path}_temp"
+        # Files of one work share a cover and may finish together: each writes its own temp file.
+        temp_path = f"{thumbnail_path}.{task.task_id[:8]}_temp"
         os.makedirs(os.path.dirname(thumbnail_path), exist_ok=True)
         if os.path.exists(thumbnail_path) and os.path.getsize(thumbnail_path) > 0:
             task.thumbnail_path = thumbnail_path

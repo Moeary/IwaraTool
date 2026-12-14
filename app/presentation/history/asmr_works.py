@@ -99,6 +99,13 @@ def fold(records: list[dict[str, Any]], states: dict[str, tuple]) -> tuple[list[
                 WORK: info, FILES: [],
             }
             out.append(work)
+        info = record.get(WORK)
+        if isinstance(info, dict) and info.get("work_title") and not work[WORK].get("work_title"):
+            # A file only marked as downloaded carries no work fields: another file's fill them in.
+            work[WORK] = info
+            work["title"] = str(info["work_title"])
+            work["author"] = work["author"] or str(info.get("circle", "") or "")
+            work["published_at"] = work["published_at"] or str(info.get("release", "") or "")
         work[FILES].append(dict(record))
     for work in works.values():
         _place(work)
@@ -186,7 +193,11 @@ def work_and_nodes(record: dict[str, Any], present: Callable[[str], bool] = lamb
             continue
         _work, file_id = asmr.parse_key(str(file.get("video_id", "") or ""))
         parts = str(file.get("path", "") or "").split("/")
-        name = parts[-1] or str(file.get("title", "") or "")
+        # The record's title is the site's own file name: a long track and its subtitle are
+        # shortened apart on disk, but match by their original names.  (Folders keep one saved
+        # name for all their files, so the saved ones match.)
+        title = str(file.get("title", "") or "")
+        name = title if "/" not in title and asmr.extension(title) == asmr.extension(parts[-1]) else parts[-1] or title
         nodes.append(Node(kind=AUDIO if _is_audio(name) else OTHER, title=name, path=tuple(parts[:-1]),
                           file_id=str(file_id)))
     work = Work(work_id=work_id, title=str(record.get("title", "") or ""),

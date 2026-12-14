@@ -134,6 +134,15 @@ def _response(status=200, data=None):
     return Mock(status_code=status, json=Mock(return_value=data))
 
 
+class DiscSubtitleTests(unittest.TestCase):
+    def test_subtitles_kept_apart_go_with_the_same_disc(self):
+        nodes = (models.Node("audio", "Track01.mp3", ("Disc 1",), "1"), models.Node("audio", "Track01.mp3", ("Disc 2",), "2"),
+                 models.Node("text", "Track01.lrc", ("Subtitles", "Disc 1"), "3"),
+                 models.Node("text", "Track01.lrc", ("Subtitles", "Disc 2"), "4"))
+        self.assertEqual(tree.subtitle_for(nodes, nodes[0]).file_id, "3")
+        self.assertEqual(tree.subtitle_for(nodes, nodes[1]).file_id, "4")
+
+
 class ClientTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(type(app_config), "asmr_enabled", True))
@@ -223,6 +232,23 @@ class FileTests(unittest.TestCase):
         info = files.metadata(WORK, node)
         self.assertEqual(files.path_from_info(info["asmr"]), files.relative_path(WORK, node))
         self.assertEqual(files.path_from_info({"path": "a.mp3"}), "")
+
+    def test_names_made_safe_differently_stay_apart(self):
+        names = ("Scene: 01.mp3", "Scene? 01.mp3", "Scene- 01.mp3")
+        paths = {files.relative_path(WORK, models.Node("audio", name, ("MP3",), str(i))) for i, name in enumerate(names)}
+        self.assertEqual(len(paths), 3)
+        self.assertTrue(any(p.endswith(os.path.join("MP3", "Scene- 01.mp3")) for p in paths))  # a safe name is kept
+        own = files.relative_path(WORK, models.Node("image", files.COVER_NAME, (), "9"))
+        self.assertNotEqual(os.path.basename(own), files.COVER_NAME)
+        inner = files.relative_path(WORK, models.Node("image", files.COVER_NAME, ("Art",), "8"))
+        self.assertEqual(os.path.basename(inner), files.COVER_NAME)
+
+    def test_a_folder_has_one_name_at_any_depth(self):
+        folder = "ず" * 120
+        with patch.object(type(app_config), "download_dir", "D:\\" + "d" * 60):
+            near = files.relative_path(WORK, models.Node("audio", "1.mp3", (folder,), "1"))
+            deep = files.relative_path(WORK, models.Node("text", "1.vtt", (folder, "Sub", "JP"), "2"))
+        self.assertEqual(near.split(os.sep)[2], deep.split(os.sep)[2])
 
     def test_bad_templates_fall_back(self):
         for value in ("", "/abs/{title}", "C:/x", "../.."):

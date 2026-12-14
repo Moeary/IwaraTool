@@ -21,6 +21,7 @@ COVER_NAME = "folder.jpg"
 FOLDER_TOKENS = ("rjid", "title", "circle", "cv")
 _WORK_FOLDER_UNITS = 96
 _INNER_FOLDER_UNITS = 64  # a folder inside the work: the same for every file in it
+_INNER_DEPTH = 3  # folders inside a work the Windows budget is planned for
 _SEGMENT_BYTES = 240  # ext4 and most Linux file systems allow 255 bytes of UTF-8 per name
 
 
@@ -32,6 +33,21 @@ def _fit(segment: str, units: int) -> str:
         units -= 8
         fitted = paths._shorten_path_segment(segment, units)
     return fitted
+
+
+def _segment(raw: str, units: int, *, reserved: tuple[str, ...] = ()) -> str:
+    """A safe name for ``raw``.  When making it safe changed it (``Scene: 01`` and ``Scene? 01``
+    would both become ``Scene- 01``), or it would take a name this app writes itself, a short tag
+    from the original name keeps it apart, the same on every run."""
+    import hashlib
+
+    paths = _paths()
+    safe = paths._sanitize_path_segment(raw)
+    if safe != raw or safe.casefold() in reserved:
+        stem, ext = os.path.splitext(safe)
+        tag = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:6]
+        safe = f"{stem} ~{tag}{ext}"
+    return _fit(safe, units)
 
 
 def _paths():
@@ -74,14 +90,13 @@ def relative_path(work: Work, node: Node) -> str:
     # Folders inside the work get a fixed cap, never one that depends on a file's name: every
     # file of a folder must land in the same place.  Only the file name is shortened further.
     work_base = os.path.join(os.path.abspath(app_config.download_dir), *folder)
-    cap = _INNER_FOLDER_UNITS
-    if node.path:
-        # The room left once the work folder and a shortest file name are in: shared by the
-        # folders, so it depends on the folder depth alone.
-        room = LIMIT - paths._windows_path_length(work_base) - MIN_UNITS - len(node.path) - 1
-        cap = max(8, min(_INNER_FOLDER_UNITS, room // len(node.path)))
-    folders = [_fit(paths._sanitize_path_segment(part), cap) for part in node.path]
-    name = _fit(paths._sanitize_path_segment(node.title), LIMIT)
+    # The room left once the work folder and a shortest file name are in, shared by up to
+    # _INNER_DEPTH folders: it depends on the work alone, so a folder has one name at any depth.
+    room = LIMIT - paths._windows_path_length(work_base) - MIN_UNITS - _INNER_DEPTH - 1
+    cap = max(8, min(_INNER_FOLDER_UNITS, room // _INNER_DEPTH))
+    folders = [_segment(part, cap) for part in node.path]
+    # The work's own folder.jpg or work.json must not meet the ones this app writes at its top.
+    name = _segment(node.title, LIMIT, reserved=() if node.path else (COVER_NAME, WORK_INFO))
     base = os.path.join(work_base, *folders)
     total = paths._windows_path_length(os.path.join(base, name))
     if total > LIMIT:

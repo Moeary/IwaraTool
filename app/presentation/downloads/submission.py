@@ -18,8 +18,11 @@ def is_mark_only(payload: dict[str, Any]) -> bool:
     return bool(payload.get("mark_submitted_as_downloaded")) or not payload.get("download_video_file", True)
 
 
-def download_action(payload: dict[str, Any] | None, *, compact: bool = False) -> tuple[str, str]:
-    """Label the actual rule outcome, including a user-edited temporary rule."""
+def download_action(payload: dict[str, Any] | None, *, compact: bool = False,
+                    always_recorded: bool = False) -> tuple[str, str]:
+    """Label the actual rule outcome, including a user-edited temporary rule.
+
+    ``always_recorded``: the site's downloads join the library whatever the rule says (ASMR.one)."""
     label = tr("Download", "下载", "ダウンロード")
     if payload is None:
         return label, ""
@@ -27,6 +30,10 @@ def download_action(payload: dict[str, Any] | None, *, compact: bool = False) ->
         return (tr("Mark only", "仅标记", "記録のみ"),
                 tr("Mark as downloaded without saving the file.", "仅标记为已下载，不会保存视频文件。",
                    "ファイルを保存せず、ダウンロード済みとして記録します。"))
+    if not payload.get("record_to_history", True) and always_recorded:
+        return label, tr("ASMR.one works always join the library, even under a temporary rule.",
+                         "ASMR.one 作品即使用临时规则也会加入资料库。",
+                         "ASMR.one の作品は一時ルールでもライブラリに追加されます。")
     if not payload.get("record_to_history", True):
         return (tr("Temp", "暂存", "一時") if compact else tr("Temporary download", "临时下载", "一時ダウンロード"),
                 tr("Save the file without adding it to the library.", "保存文件，不加入资料库。",

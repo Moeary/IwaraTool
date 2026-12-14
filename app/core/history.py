@@ -415,10 +415,10 @@ class DownloadHistory:
                 with closing(_sqlite_connect(self._db_path)) as conn:
                     conn.row_factory = sqlite3.Row
                     for key in keys:
-                        pattern = key.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "-%"
+                        # A range on the primary key ("-" is followed by "."): an index search, not a scan.
                         rows = conn.execute(
                             "SELECT video_id, file_path, storage, remote_path FROM downloaded "
-                            "WHERE video_id LIKE ? ESCAPE '\\'", (pattern,)).fetchall()
+                            "WHERE video_id >= ? AND video_id < ?", (key + "-", key + ".")).fetchall()
                         if rows:
                             result[key] = [dict(row) for row in rows]
             except sqlite3.OperationalError as exc:

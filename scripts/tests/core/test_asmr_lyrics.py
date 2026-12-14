@@ -98,6 +98,9 @@ class _FakeVideo:
     async def seek(self, position):
         self.calls.append(("seek", position))
 
+    async def get_duration(self):
+        return 20_000
+
 
 class AudioSessionTests(unittest.TestCase):
     def _session(self, resume=0):

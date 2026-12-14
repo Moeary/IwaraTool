@@ -17,15 +17,16 @@ from ...tokens import TYPE, Radius, Size, Space
 
 
 
+def _playable(states: dict, key: str) -> bool:
+    """A file this machine can read: still there (even after the download folder moved) or on the NAS."""
+    state = states.get(key)
+    return not state or state[1] == "remote" or bool(state[3])
+
+
 def play_work(shell, record: dict, file_key: str = "") -> None:
     """The work's downloaded tracks in the audio player, from ``file_key`` when given."""
     states = shell.library.states
-
-    def present(key: str) -> bool:
-        state = states.get(key)
-        return not state or state[1] in ("ok", "remote")
-
-    work, nodes = asmr_works.work_and_nodes(record, present)
+    work, nodes = asmr_works.work_and_nodes(record, lambda key: _playable(states, key))
     _work, file_id = asmr.parse_key(file_key)
     start = next((node for node in nodes if file_id and node.file_id == str(file_id)), None)
     shell.page.run_task(shell.audio.play, work, nodes, start)
@@ -90,7 +91,7 @@ def WorkRecordPanel(video_id: str, *, wide: bool = True):
         name = path.rsplit("/", 1)[-1]
         file_key = str(file.get("video_id", "") or "")
         state = store.states.get(file_key)
-        present = not state or state[1] in ("ok", "remote")
+        present = _playable(store.states, file_key)
         audio = asmr.extension(name) in asmr.AUDIO_EXTENSIONS
         current = now.track_key == file_key
         return ft.ListTile(
@@ -107,7 +108,7 @@ def WorkRecordPanel(video_id: str, *, wide: bool = True):
     buttons: list[ft.Control] = [
         ft.FilledButton(content=tr("Now playing", "正在播放", "再生中") if playing_here else tr("Play", "播放", "再生"),
                         icon=AppIcon.AUDIO if playing_here else AppIcon.PLAY,
-                        disabled=key not in ("ok", "remote"),
+                        disabled=not any(_playable(store.states, k) for k in asmr_works.file_ids(record)),
                         on_click=lambda _e: (shell.audio.set_expanded(True) if playing_here else play_work(shell, record))),
         ft.OutlinedButton(content=tr("Work page", "作品页", "作品ページ"), icon=AppIcon.INFO,
                           on_click=lambda _e: shell.open(routes.route(routes.DETAIL, "video", video_id))),

@@ -42,7 +42,9 @@ def _find(shell, keyword: str, scope: str = "videos") -> None:
 def _person(shell, kind: str, name: str) -> ft.Control:
     """A circle or voice actor: a tap lists their works, the trailing icon follows them on this device."""
     local = shell.bookmarks.current
-    index = local.state.index if local.active else None
+    # Follows belong to ASMR.one's own list: a work opened while browsing another site (from the
+    # library or the audio bar) offers no bell, rather than writing into that site's list.
+    index = local.state.index if local.active and local.records.site.key == asmr.SOURCE else None
     value = asmr_search.follow_name(kind, name)
     following = index is not None and value in index.creators
     follow = {}

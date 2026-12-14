@@ -327,11 +327,19 @@ class AsmrSource(MediaSource):
         from .asmr import targets
 
         _work, node = files.locate(task.video_id)
-        # The downloader (or aria2) fetches it: the address must point at a public host.
-        if not node.download_url or not targets.allowed(node.download_url):
+        # The address must point at a public host.  The built-in downloader checks every redirect
+        # (client.open_file); aria2 follows them itself, so it gets the end of the chain, checked here.
+        url = node.download_url
+        if not url or not targets.allowed(url, proxied=True):
             raise asmr.AsmrError(asmr.invalid_link())
+        from ..config import app_config
+
+        if app_config.aria2_rpc_enabled:
+            from .asmr.client import final_url
+
+            url = final_url(url)
         task.file_id = task.video_id  # the same file across mirrors and restarts
-        return node.download_url, node.ext.upper()
+        return url, node.ext.upper()
 
     def check_available(self, key: str) -> None:
         from .asmr import files

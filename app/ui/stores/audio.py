@@ -12,6 +12,7 @@ queue stops the video mini player.  The sleep timer pauses it like a video.
 from __future__ import annotations
 
 import asyncio
+import threading
 from dataclasses import dataclass, field
 
 import flet as ft
@@ -82,7 +83,7 @@ class AudioSession:
         self._pending_seek: tuple[int, int] | None = None
         self._duration_for = -1  # the track whose duration the player reported
         self._autoplay = True  # False once something paused the queue before it started
-        self._jumping = False  # the next track change is the listener's, not the queue moving on
+        self._jump_target = -1  # the track the listener jumped to: its change is not the queue moving on
         self._session = 0
         self._registered = False
 
@@ -125,18 +126,31 @@ class AudioSession:
         manager = self.manager
 
         held: list[str] = []  # streams registered so far, released when anything fails
+        abandoned = threading.Event()  # the caller was cancelled: the worker releases what it makes
 
         def resolve_all() -> list[str]:
             urls = []
             for track in tracks:
+                if abandoned.is_set():
+                    break
                 play = resolve_source(manager, track.key, "", None)
                 if play.proxied:
+                    if abandoned.is_set():
+                        release(play.url)
+                        break
                     held.append(play.url)
                 urls.append(play.url)
             return urls
 
         try:
             urls = await asyncio.to_thread(resolve_all)
+        except asyncio.CancelledError:
+            abandoned.set()
+            for url in list(held):
+                release(url)
+            if session == self._session:
+                self.stop()  # no bar left loading forever
+            raise
         except Exception as exc:
             for url in held:
                 release(url)
@@ -175,7 +189,7 @@ class AudioSession:
         self.ref.current = None
         self._pending_seek = None
         self._duration_for = -1
-        self._jumping = False
+        self._jump_target = -1
         state = self.state
         state.tracks, state.sources, state.work_key = (), (), ""
         self.now.work_key = self.now.track_key = ""
@@ -214,12 +228,12 @@ class AudioSession:
             return
         self._remember()
         self._autoplay = True
-        self._jumping = True
+        self._jump_target = index if index != self.state.index else -1  # (the same track sends no change)
         try:
             await video.jump_to(index)
             await video.play()
         except Exception:
-            self._jumping = False
+            self._jump_target = -1
             logger.debug("Jumping in the queue failed", exc_info=True)
 
     async def step(self, offset: int) -> None:
@@ -262,9 +276,11 @@ class AudioSession:
             return
         try:
             if start:
-                await video.jump_to(start)
+                await video.jump_to(start)  # media_kit starts playing on a jump
             if self._autoplay:
                 await video.play()
+            else:
+                await video.pause()  # something paused the queue while it was being prepared
         except Exception:
             logger.debug("Starting the queue failed", exc_info=True)
 
@@ -273,8 +289,8 @@ class AudioSession:
 
         if not 0 <= index < len(self.state.tracks) or index == self.state.index and self.state.position:
             return
-        moved_on = not self._jumping and index != self.state.index
-        self._jumping = False
+        moved_on = index != self._jump_target and index != self.state.index
+        self._jump_target = -1
         self._remember()
         await self._prepare_track(index)
         # mpv moves to the next track itself: "end of this track" stops there.
@@ -282,6 +298,15 @@ class AudioSession:
             await self.pause()
 
     async def duration_known(self) -> None:
+        from ..components.initial_seek import milliseconds
+
+        video = self.ref.current
+        try:
+            duration = milliseconds(await video.get_duration()) if video is not None else 0
+        except Exception:
+            duration = 0
+        if duration <= 0:
+            return  # a player opening the queue may report 0 first: the resume waits for a real length
         self._duration_for = self.state.index
         await self._apply_pending_seek()
 

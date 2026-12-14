@@ -131,9 +131,11 @@ def request(method: str, path: str, *, params: dict | None = None, body: Any = N
                 except Exception as exc:  # this mirror cannot sign in: try the next one
                     last = _failure(exc)
                     break
-                if token:
-                    headers = {"Authorization": f"Bearer {token}"}
-                    continue
+                if not token:  # no guest token from this mirror: try the next one
+                    last = _failure(status=response.status_code)
+                    break
+                headers = {"Authorization": f"Bearer {token}"}
+                continue
             if response.status_code >= 500:
                 last = _failure(status=response.status_code)
                 break
@@ -286,7 +288,7 @@ def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = N
     from . import targets
 
     url = https_url(url)
-    if not url or not targets.allowed(url):
+    if not url or not targets.allowed(url, proxied=bool(file_proxies(url, proxies))):
         raise AsmrError(invalid_file())
     request_headers = {"Referer": "https://asmr.one/"}
     if headers and "Range" in headers:
@@ -305,9 +307,21 @@ def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = N
         location = str(response.headers.get("Location") or "")
         response.close()
         url = https_url(urljoin(url, location)) if location else ""
-        if not url or not targets.allowed(url):
+        if not url or not targets.allowed(url, proxied=bool(file_proxies(url, proxies))):
             raise AsmrError(invalid_file())
     raise AsmrError(tr("Too many redirects from ASMR.one", "ASMR.one 重定向次数过多", "ASMR.one のリダイレクトが多すぎます"))
+
+
+def final_url(url: str, *, proxies: dict | None = None) -> str:
+    """Where ``url`` ends up, every redirect checked on the way (for a downloader that follows
+    redirects itself, such as aria2).  Raises ``AsmrError``."""
+    response = open_file(url, proxies=proxies, timeout=30)
+    try:
+        if response.status_code >= 400:
+            raise _failure(status=response.status_code)
+        return str(response.url or url)
+    finally:
+        response.close()
 
 
 def invalid_file() -> str:

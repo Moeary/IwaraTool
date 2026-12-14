@@ -57,7 +57,11 @@ async def _open_output(shell, task: DownloadTask, open_file: bool | None = None)
     if open_file is None:
         open_file = str(app_config.completed_task_click_action or "folder").lower() == "player"
     if open_file and asmr.native_id(task.video_id):
-        shell.open(routes.route(routes.DETAIL, "video", asmr.work_of(task.video_id)))  # tracks play from the work
+        # The downloaded copy plays from the library's work row (offline too), from this track;
+        # before the library has loaded, its row opens with the Play button.
+        if asmr.work_of(task.video_id) in shell.library.by_id:
+            shell.library.play(task.video_id)
+        shell.open(routes.route(routes.LIBRARY, task.video_id))
         return
     if open_file and video_player.player_mode() == video_player.MODE_BUILTIN and task.video_id:
         # The built-in player lives in the library (or, for a download kept out of

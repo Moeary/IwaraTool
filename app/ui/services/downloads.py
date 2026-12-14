@@ -103,7 +103,8 @@ class DownloadService:
         rule_id = self.page_rule(scope)
         # Don't claim the NAS will record a file before its rule list arrives.
         known = not self.remote or self._remote_rule(rule_id) is not None
-        return submission.download_action(self.rule_payload(rule_id) if known else None, compact=compact)
+        return submission.download_action(self.rule_payload(rule_id) if known else None, compact=compact,
+                                          always_recorded=bool(getattr(self.shell.state, "asmr", False)))
 
     def preview_subscription_items(self, local_manager: Any, video_ids: list[str], *, rule_id: str, label: str):
         """Subscription videos (listed on this device) as a waiting-list preview: on the NAS when connected."""
