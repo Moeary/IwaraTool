@@ -325,6 +325,9 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         manager = shell.home.manager
         if not mini:
             shell.stop_mini()  # one video at a time: a page's player replaces the corner one
+        audio = getattr(shell, "audio", None)
+        if audio is not None and audio.active:
+            page.run_task(audio.pause)  # and a video pauses the audio queue
 
         async def resolve() -> None:
             try:

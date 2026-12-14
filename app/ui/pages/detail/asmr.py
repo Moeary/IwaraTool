@@ -87,6 +87,17 @@ def _actions(shell, model: WorkModel) -> ft.Control:
         notice(shell.page, "success", detail_info.link_copied_title(), model.page_url, duration_ms=2000)
 
     controls: list[ft.Control] = []
+    audio = shell.audio
+    here = audio.now.work_key == model.key
+    if work is not None:
+        if here:
+            controls.append(ft.FilledButton(content=tr("Now playing", "正在播放", "再生中"), icon=AppIcon.AUDIO,
+                                            on_click=lambda _e: audio.set_expanded(True)))
+        else:
+            controls.append(ft.FilledButton(
+                key="play", content=tr("Play", "播放", "再生"), icon=AppIcon.PLAY,
+                disabled=not any(node.is_audio for node in model.files()),
+                on_click=lambda _e: shell.page.run_task(audio.play, work, model.state.nodes, None)))
     if work is not None:
         save, _ = bookmarks.detail_buttons(shell, work.search_video(), "", icon_only=False)
         if save is not None:
@@ -187,6 +198,16 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
                 _rows(shell, model, node.children, depth + 1, out)
             continue
         done = node.key(model.work_id) in state.downloaded
+        audio = shell.audio
+        playing = audio.now.track_key == node.key(model.work_id)
+        if node.is_audio and state.work is not None:
+            lead: ft.Control = ft.IconButton(
+                icon=AppIcon.AUDIO if playing else AppIcon.PLAY, icon_size=Size.ICON, selected=playing,
+                icon_color=palette.primary, tooltip=tr("Play from here", "从这里播放", "ここから再生"),
+                style=ft.ButtonStyle(padding=0), width=Size.ICON + Space.SM, height=Size.ICON + Space.SM,
+                on_click=lambda _e, node=node: shell.page.run_task(audio.play, state.work, state.nodes, node))
+        else:
+            lead = ft.Container(width=Size.ICON)
         out.append(ft.Container(
             border_radius=Radius.CONTROL, on_click=lambda _e, file_id=node.file_id: model.toggle_file(file_id),
             padding=ft.Padding.only(right=Space.SM),
@@ -194,9 +215,10 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
                 indent,
                 ft.Checkbox(value=node.file_id in state.selected,
                             on_change=lambda _e, file_id=node.file_id: model.toggle_file(file_id)),
-                ft.Container(width=Size.ICON),
+                lead,
                 ft.Icon(_file_icon(node), size=Size.ICON, color=palette.on_surface_variant),
-                ft.Text(node.title, style=text_style(TYPE.body), expand=True, max_lines=2,
+                ft.Text(node.title, style=text_style(TYPE.body, color=palette.primary if playing else None), expand=True,
+                        max_lines=2,
                         overflow=ft.TextOverflow.ELLIPSIS, tooltip=node.relative_path),
                 *([ft.Icon(AppIcon.WATCHED, size=Size.ICON_SM, color=palette.success.fg,
                            tooltip=tr("Downloaded", "已下载", "ダウンロード済み"))] if done else []),
@@ -269,6 +291,7 @@ def WorkBody(model: WorkModel):
     subscribe(state)
     local = shell.bookmarks.current
     subscribe(local.state)
+    subscribe(shell.audio.now)
     ft.use_effect(lambda: shell.page.run_task(local.prepare), [local])
     view = shell.state.layout
     width = view.body_width(CONTENT_MAX_WIDTH)

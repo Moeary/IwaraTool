@@ -11,7 +11,7 @@ import re
 import shutil
 import subprocess
 import threading
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import demo_fixture as demo
 
@@ -59,7 +59,7 @@ WORKS = tuple(_work(i) for i in range(30))
 
 def _file(work_id: int, folder: str, title: str, kind: str, file_id: int, seconds: float = 0, size: int = 0) -> dict:
     path = f"{work_id}/{folder}/{title}".replace("//", "/")
-    url = f"https://{HOST}/media/{path}"
+    url = f"https://{HOST}/media/{quote(path)}"
     item = {"type": kind, "hash": f"{work_id}/{file_id}", "title": title, "work": {"id": work_id},
             "mediaStreamUrl": url, "mediaDownloadUrl": url, "size": size}
     if seconds:

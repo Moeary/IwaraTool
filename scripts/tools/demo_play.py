@@ -38,6 +38,22 @@ async def play(shell, route: str) -> None:
             import demo_dual
 
             await shell.hanime_account.sign_in(demo_dual.SESSION, False)
+    if destination == routes.DETAIL and os.environ.get("IWARATOOL_DEMO_PLAY") and len(parsed.parts) > 1:
+        from app.core import asmr
+
+        work_id = int(asmr.native_id(parsed.parts[1]) or 0)
+        if work_id:
+            # ASMR.one: play the work's queue (IWARATOOL_DEMO_STEP=expanded opens the full view).
+            model = shell.asmr_works.model(work_id)
+            for _ in range(80):
+                if model.state.work is not None and model.state.nodes:
+                    break
+                await asyncio.sleep(0.1)
+            await shell.audio.play(model.state.work, model.state.nodes, None)
+            if os.environ.get("IWARATOOL_DEMO_STEP") == "expanded":
+                await asyncio.sleep(1.5)
+                shell.audio.set_expanded(True)
+            return
     if destination == routes.DETAIL and os.environ.get("IWARATOOL_DEMO_PLAY"):
         from app.core.playback import video_player
 

@@ -1,0 +1,359 @@
+"""The audio player's session: one work's queue playing on across pages (``components/audio_player.py``).
+
+``play(work, nodes, start)`` builds the queue (the start track's folder),
+resolves every track to its downloaded copy or a loopback stream, and hands
+the list to the one hidden player the host mounts.  The host reports the
+player; this store moves through the queue, follows the position (subtitle
+line, resume point) and releases the streams when the queue stops.
+
+One thing plays at a time: a video page's player pauses the queue, and the
+queue stops the video mini player.  The sleep timer pauses it like a video.
+"""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+
+import flet as ft
+
+from ...core.asmr import lyrics as asmr_lyrics
+from ...core.asmr.models import Node, Work
+from ...core.asmr.playback import Track, queue, subtitle_lines
+from ...i18n import tr
+from ...logging_setup import get_logger
+
+logger = get_logger(__name__)
+
+POLL_SECONDS = 0.5
+SAVE_EVERY = 10  # polls between progress checkpoints
+RESUME_MIN_MS = 5000
+
+
+@ft.observable
+@dataclass
+class AudioState:
+    work_key: str = ""
+    work_title: str = ""
+    cover: str = ""
+    tracks: tuple[Track, ...] = ()
+    sources: tuple[str, ...] = ()  # one playable address per track
+    index: int = 0
+    serial: int = 0  # a new queue: the host mounts a new player
+    loading: bool = False
+    error: str = ""
+    playing: bool = False
+    position: int = 0  # ms
+    duration: int = 0
+    lyrics: tuple[asmr_lyrics.Line, ...] = ()
+    lyric: int = -1
+    expanded: bool = False
+    start_index: int = 0
+    loop: str = "off"  # off / one / all
+    revision: int = field(default=0)
+
+
+@ft.observable
+@dataclass
+class NowPlaying:
+    """Changes only with the track: pages that mark the playing file subscribe to this, not to the
+    position updates twice a second."""
+    work_key: str = ""
+    track_key: str = ""
+
+
+class PlayerRef:
+    """Holds the mounted player; hashable by identity, as the sleep timer keeps refs in a set."""
+
+    __slots__ = ("current", "__weakref__")
+
+    def __init__(self):
+        self.current = None
+
+
+class AudioSession:
+    def __init__(self, shell, manager):
+        self.shell = shell
+        self.manager = manager
+        self.state = AudioState()
+        self.now = NowPlaying()
+        self.ref = PlayerRef()  # the mounted player (the sleep timer pauses it)
+        self._held: list[str] = []
+        self._lyrics: dict[str, list] = {}
+        self._pending_seek: tuple[int, int] | None = None
+        self._session = 0
+        self._registered = False
+
+    @property
+    def active(self) -> bool:
+        return bool(self.state.tracks)
+
+    @property
+    def track(self) -> Track | None:
+        tracks = self.state.tracks
+        return tracks[self.state.index] if 0 <= self.state.index < len(tracks) else None
+
+    # ── starting and stopping ────────────────────────────────────────────────
+
+    async def play(self, work: Work, nodes: tuple[Node, ...], start: Node | None = None) -> None:
+        from ..components.player import _pause_all, release, resolve_source  # one player module owns streams
+
+        tracks, index = queue(work.work_id, nodes, start)
+        if not tracks:
+            from ..services.notify import notice
+
+            notice(self.shell.page, "warning", tr("Nothing to play", "没有可播放的音轨", "再生できるトラックがありません"))
+            return
+        current = self.track
+        if current and self.state.work_key == work.key and [t.key for t in tracks] == [t.key for t in self.state.tracks]:
+            await self.jump(index)  # the same queue: move within it
+            return
+        self.stop()
+        self._session += 1
+        session = self._session
+        state = self.state
+        state.work_key, state.work_title, state.cover = work.key, work.title, work.cover or work.thumbnail
+        state.tracks, state.index, state.start_index = tuple(tracks), index, index
+        state.loading, state.error, state.sources = True, "", ()
+        state.position = state.duration = 0
+        state.lyrics, state.lyric = (), -1
+        self.shell.stop_mini()
+        await _pause_all(self.shell.page)
+        manager = self.manager
+
+        def resolve_all() -> tuple[list[str], list[str]]:
+            urls, held = [], []
+            for track in tracks:
+                play = resolve_source(manager, track.key, "", None)
+                urls.append(play.url)
+                if play.proxied:
+                    held.append(play.url)
+            return urls, held
+
+        try:
+            urls, held = await asyncio.to_thread(resolve_all)
+        except Exception as exc:
+            if session == self._session:
+                logger.warning("Could not prepare the queue", exc_info=True)
+                state.loading, state.error = False, str(exc)
+            return
+        if session != self._session:
+            for url in held:
+                release(url)
+            return
+        self._held = held
+        state.sources = tuple(urls)
+        state.loading = False
+        state.serial += 1
+        self._register()
+        await self._prepare_track(index)
+        self.shell.page.run_task(self._follow, session)
+
+    def stop(self) -> None:
+        from ..components.player import _keep_volume, _unregister_player, release
+
+        self._remember()
+        self._session += 1
+        for url in self._held:
+            release(url)
+        self._held = []
+        if self._registered:
+            _unregister_player(self.shell.page, self.ref)
+            self._registered = False
+        _keep_volume()
+        self.ref.current = None
+        self._pending_seek = None
+        state = self.state
+        state.tracks, state.sources, state.work_key = (), (), ""
+        self.now.work_key = self.now.track_key = ""
+        state.playing = state.loading = state.expanded = False
+        state.lyrics, state.lyric, state.error = (), -1, ""
+
+    def _register(self) -> None:
+        from ..components.player import _register_player
+
+        if not self._registered:
+            _register_player(self.shell.page, self.ref)
+            self._registered = True
+
+    # ── the player's controls ────────────────────────────────────────────────
+
+    async def toggle(self) -> None:
+        video = self.ref.current
+        if video is not None:
+            try:
+                await video.play_or_pause()
+            except Exception:
+                logger.debug("Play / pause failed", exc_info=True)
+
+    async def pause(self) -> None:
+        video = self.ref.current
+        if video is not None and self.state.playing:
+            try:
+                await video.pause()
+            except Exception:
+                logger.debug("Pausing the queue failed", exc_info=True)
+
+    async def jump(self, index: int) -> None:
+        video = self.ref.current
+        if video is None or not 0 <= index < len(self.state.tracks):
+            return
+        self._remember()
+        try:
+            await video.jump_to(index)
+            await video.play()
+        except Exception:
+            logger.debug("Jumping in the queue failed", exc_info=True)
+
+    async def step(self, offset: int) -> None:
+        index = self.state.index + offset
+        if offset < 0 and self.state.position > 3000:
+            await self.seek_to(0)  # like any player: back first restarts the track
+            return
+        if 0 <= index < len(self.state.tracks):
+            await self.jump(index)
+
+    async def seek_by(self, offset_ms: int) -> None:
+        await self.seek_to(max(0, self.state.position + offset_ms))
+
+    async def seek_to(self, position_ms: int) -> None:
+        video = self.ref.current
+        if video is None:
+            return
+        duration = self.state.duration
+        target = max(0, min(int(position_ms), duration - 500 if duration else int(position_ms)))
+        try:
+            await video.seek(target)
+        except Exception:
+            logger.debug("Seeking failed", exc_info=True)
+            return
+        self._set_position(target)
+
+    def set_loop(self, mode: str) -> None:
+        self.state.loop = mode if mode in ("off", "one", "all") else "off"
+
+    def set_expanded(self, expanded: bool) -> None:
+        self.state.expanded = bool(expanded) and self.active
+
+    # ── events from the host ─────────────────────────────────────────────────
+
+    async def loaded(self) -> None:
+        """The player is ready: start at the chosen track (the playlist opens at its first)."""
+        video = self.ref.current
+        start = self.state.start_index
+        if video is None:
+            return
+        try:
+            if start:
+                await video.jump_to(start)
+            await video.play()
+        except Exception:
+            logger.debug("Starting the queue failed", exc_info=True)
+
+    async def track_changed(self, index: int) -> None:
+        if not 0 <= index < len(self.state.tracks) or index == self.state.index and self.state.position:
+            return
+        self._remember()
+        await self._prepare_track(index)
+
+    async def duration_known(self) -> None:
+        pending = self._pending_seek
+        if pending is None or pending[0] != self.state.index:
+            return
+        self._pending_seek = None
+        await self.seek_to(pending[1])
+
+    async def completed(self) -> None:
+        """The last track ended (or one track, at the sleep timer's "end of this track")."""
+        from ..components.player import _sleep_at_end
+
+        self.shell.progress.remember(self.track.key if self.track else "", 0, 0)
+        if _sleep_at_end(self.shell.page):
+            await self.pause()
+
+    # ── following the position ───────────────────────────────────────────────
+
+    async def _prepare_track(self, index: int) -> None:
+        state = self.state
+        state.index, state.position, state.duration = index, 0, 0
+        state.lyrics, state.lyric = (), -1
+        track = self.track
+        if track is None:
+            return
+        self.now.work_key, self.now.track_key = state.work_key, track.key
+        resume = await self.shell.progress.resume_position(track.key)
+        if resume >= RESUME_MIN_MS and (not track.duration or resume < track.duration * 1000 - 5000):
+            self._pending_seek = (index, resume)
+        else:
+            self._pending_seek = None
+        if track.subtitle is not None:
+            self.shell.page.run_task(self._load_lyrics, index, track)
+
+    async def _load_lyrics(self, index: int, track: Track) -> None:
+        from ...core.asmr import parse_key
+        from ...core.playback import video_player
+
+        node = track.subtitle
+        work_id, _file = parse_key(track.key)
+        key = f"{work_id}/{node.file_id}"
+        lines = self._lyrics.get(key)
+        if lines is None:
+            def work():
+                local = video_player.downloaded_copy(f"asmr-{work_id}-{node.file_id}", self.manager)
+                return subtitle_lines(work_id, node, local if local and not video_player.is_url(local) else "")
+
+            try:
+                lines = await asyncio.to_thread(work)
+            except Exception:
+                logger.debug("Subtitles did not load", exc_info=True)
+                lines = []
+            self._lyrics[key] = lines
+            if len(self._lyrics) > 64:
+                self._lyrics.pop(next(iter(self._lyrics)))
+        if self.state.index == index and self.track is track:
+            self.state.lyrics = tuple(lines)
+            self.state.lyric = asmr_lyrics.line_at(lines, self.state.position)
+
+    def _set_position(self, position: int) -> None:
+        state = self.state
+        state.position = position
+        if state.lyrics:
+            line = asmr_lyrics.line_at(list(state.lyrics), position)
+            if line != state.lyric:
+                state.lyric = line
+
+    async def _follow(self, session: int) -> None:
+        from ..components.initial_seek import milliseconds
+
+        polls = 0
+        while session == self._session:
+            await asyncio.sleep(POLL_SECONDS)
+            video = self.ref.current
+            if session != self._session or video is None:
+                continue
+            try:
+                position = milliseconds(await video.get_current_position())
+                duration = milliseconds(await video.get_duration())
+                playing = bool(await video.is_playing())
+            except Exception:
+                continue
+            if session != self._session:
+                return
+            state = self.state
+            if playing != state.playing:
+                state.playing = playing
+            if duration and duration != state.duration:
+                state.duration = duration
+            if self._pending_seek is None:
+                self._set_position(position)
+            polls += 1
+            if polls % SAVE_EVERY == 0 and playing:
+                self._remember()
+
+    def _remember(self) -> None:
+        track = self.track
+        state = self.state
+        if track is not None and state.duration and state.position:
+            self.shell.progress.remember(track.key, state.position, state.duration)
+
+    def close(self) -> None:
+        self.stop()

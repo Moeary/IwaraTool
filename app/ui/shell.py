@@ -39,6 +39,7 @@ from .stores.collection import CollectionStore, HanimeFeeds
 from .stores.detail import DetailStore
 from .stores.asmr_home import AsmrHomeStore
 from .stores.asmr_work import AsmrWorks
+from .stores.audio import AudioSession
 from .stores.hanime import HanimeSession
 from .stores.hanime_home import HanimeHomeStore
 from .stores.home import HomeStore
@@ -109,6 +110,7 @@ class Shell(BrowsingActions, WindowActions):
         self.homes = {providers.IWARA: self.home, hanime1.SOURCE: self.hanime_home, providers.ASMR: self.asmr_home}
         self.details = DetailStore(self, download_manager)
         self.asmr_works = AsmrWorks(self, download_manager)
+        self.audio = AudioSession(self, download_manager)
         self.subscriptions = SubscriptionStore(self, download_manager)
         self.library = LibraryStore(self, downloads_manager)
         self.apply_downloads_routes()
@@ -327,6 +329,7 @@ class Shell(BrowsingActions, WindowActions):
         self.bookmarks.close()
         self.details.close()
         self.asmr_works.close()
+        self.audio.close()
         self.repair.close()
         self.notices.close()
         self.tools.close()

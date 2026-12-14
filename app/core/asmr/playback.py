@@ -1,0 +1,63 @@
+"""What the audio player needs from a work: its queue and each track's subtitle lines (blocking)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+from . import file_key
+from . import tree as asmr_tree
+from .lyrics import MAX_BYTES, Line, decode, parse
+from .models import Node
+
+
+@dataclass(frozen=True, slots=True)
+class Track:
+    key: str
+    title: str
+    duration: float = 0.0
+    subtitle: Node | None = None
+    folder: str = ""
+
+
+def queue(work_id: int, nodes: tuple[Node, ...], start: Node | None = None) -> tuple[list[Track], int]:
+    """The tracks to play and where to start: the folder of ``start``, else the main folder."""
+    if start is not None and start.is_audio:
+        folder = start.folder
+    else:
+        main = asmr_tree.main_folder(nodes)
+        folder = main.path if main else ""
+    tracks = asmr_tree.tracks_in(nodes, folder) or [node for node in asmr_tree.files(nodes) if node.is_audio]
+    found = [Track(file_key(work_id, node.file_id), node.title, node.duration, asmr_tree.subtitle_for(nodes, node),
+                   node.folder) for node in tracks]
+    index = next((i for i, node in enumerate(tracks) if start is not None and node.file_id == start.file_id), 0)
+    return found, index
+
+
+def subtitle_lines(work_id: int, node: Node, local_path: str = "") -> list[Line]:
+    """The subtitle's timed lines: from the downloaded copy when there is one, else from the site."""
+    data = b""
+    if local_path and os.path.isfile(local_path):
+        with open(local_path, "rb") as handle:
+            data = handle.read(MAX_BYTES + 1)
+    else:
+        from .client import open_file
+
+        url = node.download_url or node.stream_url
+        if not url:
+            return []
+        response = open_file(url, timeout=30)
+        try:
+            if response.status_code >= 400:
+                return []
+            chunks, size = [], 0
+            for chunk in response.iter_content(64 * 1024):
+                chunks.append(chunk)
+                size += len(chunk)
+                if size > MAX_BYTES:
+                    return []
+            data = b"".join(chunks)
+        finally:
+            response.close()
+    if len(data) > MAX_BYTES:
+        return []
+    return parse(decode(data), node.ext)
