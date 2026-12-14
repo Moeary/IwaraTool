@@ -11,13 +11,16 @@ current frame.  "Background playback" keeps a minimized window playing; on
 Android the packaged client also shrinks the video to a picture-in-picture
 window and keeps playing in the background (``scripts/tools/player_android.dart``).
 
-Leaving a video's page for another page while it plays hands it to the mini
-player in the corner (``handoff``; ``components/mini_player.py``), which plays
-on from the same second; its enlarge button hands it back.  Going Back stops it.
+Leaving a video's page while it plays hands it to the mini player in the
+corner (``handoff``; ``components/mini_player.py``), which plays on from the
+same second and at the same volume; its enlarge button hands it back.
 
-The volume is the app's own (a slider on desktop, remembered like the speed);
-phones keep the system volume.  A sleep timer pauses every player after some
-minutes or at the end of the video, for listening with the screen off.
+The player reports its volume (``on_volume_change``, added to flet-video by
+``scripts/tools/flet_build.py``): the next player starts there, so the mini
+player keeps what was set on the video page, and it is remembered like the
+speed.  "Listen mode" keeps the sound going with the screen off or the app left,
+without a picture-in-picture window; a sleep timer pauses every player after
+some minutes or at the end of the video.
 """
 from __future__ import annotations
 
@@ -92,6 +95,18 @@ def release(url: str) -> None:
             logger.debug("Releasing a stream failed", exc_info=True)
 
 
+def listen_text(on: bool, phone: bool) -> tuple[str, str]:
+    if not on:
+        return tr("Listen mode off", "已关闭听音模式", "リスニングモードをオフにしました"), ""
+    return (tr("Listen mode on", "已开启听音模式", "リスニングモードをオンにしました"),
+            tr("The sound goes on when you lock the screen or leave the app; the notification pauses or stops it.",
+               "锁屏或离开应用后继续播放声音，可在通知栏暂停或停止。",
+               "画面をロックしたりアプリを離れても音声の再生を続けます。通知から一時停止・停止できます。") if phone else
+            tr("Minimizing the window or closing it to the tray keeps the sound going.",
+               "最小化窗口或关闭到托盘后继续播放声音。",
+               "ウィンドウを最小化したりトレイに閉じても音声の再生を続けます。"))
+
+
 def quality_label(quality: str) -> str:
     return tr("Source", "原画", "ソース") if quality == "Source" else f"{quality}p"
 
@@ -110,6 +125,27 @@ SLEEP_MINUTES = (15, 30, 60)  # few: the menu is also the fullscreen one, and a 
 SLEEP_END_OF_VIDEO = -1
 # One timer for the app, not per player: it outlives the video page's player when the mini player takes over.
 _SLEEP: dict = {"minutes": 0, "deadline": 0.0, "serial": 0}
+_VOLUME: dict = {"level": None}  # what the last player reported (0–100); None before any
+
+
+def _start_volume() -> float:
+    level = _VOLUME["level"]
+    return float(level if level is not None else app_config.playback_volume)
+
+
+def _volume_changed(data) -> None:
+    try:
+        level = float(data)
+    except (TypeError, ValueError):
+        return
+    _VOLUME["level"] = max(0.0, min(100.0, level))
+
+
+def _keep_volume() -> None:
+    """A player closed: remember its volume for the next session (not a mute)."""
+    level = _VOLUME["level"]
+    if level:
+        app_config.playback_volume = level
 
 
 def sleep_choice() -> int:
@@ -189,8 +225,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     crop, set_crop = ft.use_state(False)
     fullscreen, set_fullscreen = ft.use_state(False)
     background, set_background = ft.use_state(lambda: bool(app_config.playback_background_enabled))
-    volume, set_volume_state = ft.use_state(lambda: app_config.playback_volume)
-    muted, set_muted = ft.use_state(False)
+    listen, set_listen = ft.use_state(lambda: bool(app_config.playback_listen_mode))
+    start_volume, _ = ft.use_state(_start_volume)  # later changes stay in the player (see _volume_changed)
     orientation, set_orientation = ft.use_state(lambda: app_config.playback_fullscreen_orientation)
     _sleep_tick, set_sleep_tick = ft.use_state(0)  # re-render the menu after the timer changes
     player = ft.use_ref(None)
@@ -206,12 +242,6 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     def set_rate(value: float) -> None:
         set_rate_state(value)
         app_config.playback_rate = value
-
-    def set_volume(value: float, *, keep: bool = False) -> None:
-        set_volume_state(int(round(value)))
-        set_muted(False)
-        if keep:
-            app_config.playback_volume = value
 
     def choose_sleep(minutes: int) -> None:
         set_sleep_timer(page, 0 if minutes == sleep_choice() else minutes)
@@ -311,10 +341,10 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             held.current = []
             if last.current:
                 shell.progress.remember(video_id, *last.current)
+            _keep_volume()
             own_page = routes.route(routes.DETAIL, "video", video_id)
             rebuilding = shell.state.path == own_page
-            backed_out = shell.left_by_back == own_page  # Back means done with it: no corner player
-            if (handoff and playing_now.current and not closing.current and last.current and not backed_out
+            if (handoff and playing_now.current and not closing.current and last.current
                     and (rebuilding or app_config.playback_mini_player_enabled)):
                 # A resize can remount the player on the same page. Only a real
                 # route change should transfer playback to the corner.
@@ -453,6 +483,17 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                       "可能在系统设置中关闭了 IwaraTool 的画中画权限。",
                       "システム設定で IwaraTool のピクチャー・イン・ピクチャーがオフになっている可能性があります。"))
 
+    def toggle_listen() -> None:
+        """Listen mode (ASMR): background playback without picture-in-picture, the screen may turn off."""
+        value = not listen
+        set_listen(value)
+        app_config.playback_listen_mode = value
+        if value and pip:
+            from ..platform.storage import notification_access
+
+            page.run_task(notification_access)
+        notice(page, "info", *listen_text(value, pip))
+
     def toggle_background() -> None:
         value = not background
         set_background(value)
@@ -476,22 +517,6 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             content=tr("Sleep timer: end of this video", "定时停止：播完本集", "スリープタイマー：この動画の終わり"),
             checked=chosen_sleep == SLEEP_END_OF_VIDEO, on_click=lambda _e: choose_sleep(SLEEP_END_OF_VIDEO)))
         return items  # choosing the checked one again turns the timer off
-
-    def volume_control() -> ft.Control:
-        """Desktop: the app's own volume, always visible (media_kit's appears only on hover) and remembered."""
-        level = 0 if muted else volume
-        icon = AppIcon.VOLUME_OFF if level == 0 else AppIcon.VOLUME_LOW if level < 50 else AppIcon.VOLUME
-        return ft.Container(padding=ft.Padding.only(right=Space.MD), content=ft.Row(
-            spacing=0, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-            ft.IconButton(icon=icon, icon_color=palette.on_cover_scrim,
-                          tooltip=tr("Mute", "静音", "ミュート") if level else tr("Unmute", "取消静音", "ミュート解除"),
-                          on_click=lambda _e: set_muted(not muted) if volume else set_volume(100, keep=True)),
-            ft.Slider(value=level, min=0, max=100, divisions=20, width=56 if width < 380 else 88,
-                      active_color=palette.on_cover_scrim, thumb_color=palette.on_cover_scrim,
-                      label="{value}%", padding=ft.Padding.symmetric(horizontal=Space.XS),
-                      on_change=lambda e: set_volume(float(e.control.value or 0)),
-                      on_change_end=lambda e: set_volume(float(e.control.value or 0), keep=True)),
-        ]))
 
     def settings_menu(play: PlaySource) -> ft.Control:
         signed_in = shell.state.logged_in
@@ -528,7 +553,11 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                              on_click=lambda _e: set_crop(not crop)),
         ]
         items.append(ft.PopupMenuItem(content=tr("Keep playing in the background", "后台播放", "バックグラウンド再生"),
-                                      checked=background, on_click=lambda _e: toggle_background()))
+                                      checked=background or listen, disabled=listen,
+                                      on_click=lambda _e: toggle_background()))
+        items.append(ft.PopupMenuItem(content=tr("Listen mode (screen off, no small window)", "听音模式（可锁屏，不弹小窗）",
+                                                 "リスニングモード（画面オフ可、小窓なし）"),
+                                      checked=listen, on_click=lambda _e: toggle_listen()))
         items += [ft.PopupMenuItem(), *sleep_items()]
         if shell.caps.mobile and not mini:
             items += [ft.PopupMenuItem()] + [
@@ -598,15 +627,16 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             fill_color=palette.scrim,
             fit=ft.BoxFit.COVER if crop else ft.BoxFit.CONTAIN,
             playback_rate=rate,
-            volume=100 if shell.caps.mobile else 0 if muted else volume,
+            volume=start_volume,
+            on_volume_change=lambda e: _volume_changed(e.data),
             playlist_mode=ftv.PlaylistMode.SINGLE if loop else ftv.PlaylistMode.NONE,
             fullscreen=fullscreen,
-            pause_upon_entering_background_mode=not background,  # minimized / tray (desktop), home or lock (Android)
-            background_playback=pip and background,
-            auto_picture_in_picture=pip and bool(app_config.playback_auto_pip_enabled),
+            pause_upon_entering_background_mode=not (background or listen),  # minimized / tray (desktop), home or lock (Android)
+            background_playback=pip and (background or listen),
+            auto_picture_in_picture=pip and not listen and bool(app_config.playback_auto_pip_enabled),
+            wakelock=not listen,  # listening: the screen may go dark on its own
             fullscreen_orientation=orientation,
-            controls=player_controls(shell.caps.mobile, width, palette.primary, extras, seek, mini=mini,
-                                     volume=None if shell.caps.mobile else volume_control()),
+            controls=player_controls(shell.caps.mobile, width, palette.primary, extras, seek, mini=mini),
             expand=True,
             on_error=lambda e: failed(str(e.data or "")),
             on_complete=completed,

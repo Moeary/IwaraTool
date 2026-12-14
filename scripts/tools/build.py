@@ -120,6 +120,7 @@ extract_packages = ["cloudscraper"]
 "android.permission.FOREGROUND_SERVICE" = true
 "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" = true
 "android.permission.POST_NOTIFICATIONS" = true
+"android.permission.WAKE_LOCK" = true
 
 [tool.flet.android.service.".PlaybackService"]
 exported = false

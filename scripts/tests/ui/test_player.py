@@ -1,4 +1,4 @@
-"""The built-in player's app-wide sleep timer (no window)."""
+"""The built-in player's app-wide sleep timer and volume hand-over (no window)."""
 from __future__ import annotations
 
 import asyncio
@@ -41,6 +41,34 @@ class SleepTimerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.player._sleep_at_end())
         self.assertFalse(self.player._sleep_at_end())
         self.assertEqual(self.player.sleep_choice(), 0)
+
+
+
+@unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
+class VolumeTests(unittest.TestCase):
+    def setUp(self):
+        from app.ui.components import player
+
+        self.player = player
+        self.config = SimpleNamespace(playback_volume=100)
+        self.enterContext(patch.object(player, "app_config", self.config))
+        self.enterContext(patch.dict(player._VOLUME, {"level": None}))
+
+    def test_the_mini_player_starts_at_the_volume_set_on_the_video_page(self):
+        """Turned down to 50% on the page, the corner player came back at 100%."""
+        self.assertEqual(self.player._start_volume(), 100)
+        self.player._volume_changed(50.0)
+        self.player._volume_changed("oops")
+        self.assertEqual(self.player._start_volume(), 50)
+        self.player._keep_volume()  # the page's player closes before the mini player opens
+        self.assertEqual(self.config.playback_volume, 50)
+
+    def test_a_mute_is_handed_on_but_not_remembered_for_later_sessions(self):
+        self.player._volume_changed(0)
+        self.player._keep_volume()
+        self.assertEqual((self.player._start_volume(), self.config.playback_volume), (0, 100))
+        self.player._volume_changed(250)
+        self.assertEqual(self.player._start_volume(), 100)
 
 
 if __name__ == "__main__":

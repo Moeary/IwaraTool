@@ -8,14 +8,19 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 
 /**
  * Keeps the app alive while a video plays in the background, with a
  * notification to pause, resume or stop it (PlaybackBridge.kt starts and
  * stops it). Without it the system freezes or ends a hidden app.
+ *
+ * While it plays it also holds the CPU and Wi-Fi awake: a stream comes through
+ * the app's own loopback proxy, which stalls once a locked phone sleeps.
  */
 class PlaybackService : Service() {
     companion object {
@@ -32,10 +37,39 @@ class PlaybackService : Service() {
         private var running = false
         private var title = ""
         private var playing = false
+        private var cpu: PowerManager.WakeLock? = null
+        private var wifi: WifiManager.WifiLock? = null
+
+        /** Awake only while playing: a paused player lets the phone sleep. */
+        @Synchronized
+        private fun hold(context: Context, awake: Boolean) {
+            try {
+                if (awake) {
+                    val app = context.applicationContext
+                    val lock = cpu ?: app.getSystemService(PowerManager::class.java)
+                        ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IwaraTool:playback")
+                        ?.also { it.setReferenceCounted(false); cpu = it }
+                    // Released when playback pauses or stops (hold(false)), so no timeout.
+                    @Suppress("WakelockTimeout")
+                    lock?.let { if (!it.isHeld) it.acquire() }
+                    @Suppress("DEPRECATION")
+                    val network = wifi ?: (app.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+                        ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "IwaraTool:playback")
+                        ?.also { it.setReferenceCounted(false); wifi = it }
+                    network?.let { if (!it.isHeld) it.acquire() }
+                } else {
+                    cpu?.takeIf { it.isHeld }?.release()
+                    wifi?.takeIf { it.isHeld }?.release()
+                }
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Changing the playback wake lock failed", error)
+            }
+        }
 
         fun show(context: Context, title: String, playing: Boolean) {
             this.title = title
             this.playing = playing
+            hold(context, playing)
             if (running) {
                 try {
                     context.getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION, build(context))
@@ -63,6 +97,7 @@ class PlaybackService : Service() {
         fun stop(context: Context) {
             val started = running
             wanted = false
+            hold(context, false)
             // A service still starting stops itself once it is in the foreground (onStartCommand).
             if (started) context.stopService(Intent(context, PlaybackService::class.java))
         }
@@ -171,6 +206,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         running = false
+        hold(this, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {

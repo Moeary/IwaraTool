@@ -251,6 +251,14 @@ def PlaybackCard():
         lambda v: page.run_task(background, v),
         help=stext("keep_playing_in_the_background_help" if shell.caps.picture_in_picture
                    else "keep_playing_in_the_background_desktop_help")))
+
+    async def listen(value: bool) -> None:
+        put("playback_listen_mode", value)
+        if value and shell.caps.picture_in_picture:
+            await notification_access()
+
+    rows.append(switch_row(page, stext("listen_mode"), app_config.playback_listen_mode,
+                           lambda v: page.run_task(listen, v), help=stext("listen_mode_help")))
     if shell.caps.picture_in_picture:
         rows += [
             switch_row(page, stext("picture_in_picture_on_leaving"), app_config.playback_auto_pip_enabled,

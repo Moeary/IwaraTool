@@ -1,6 +1,8 @@
 """Touch and desktop controls for the same built-in video player."""
 from __future__ import annotations
 
+from typing import Optional
+
 import flet as ft
 import flet_video as ftv
 
@@ -21,6 +23,8 @@ class PlayerVideo(ftv.Video):
     background_playback: bool = False
     auto_picture_in_picture: bool = False
     fullscreen_orientation: str = "auto"  # auto (by the video's shape) / landscape / portrait
+    on_volume_change: Optional[ft.ControlEventHandler["PlayerVideo"]] = None
+    """The player's volume (0–100) changed: its own button, a gesture or a key (packaged clients only)."""
 
     async def enter_picture_in_picture(self) -> bool:
         """Shrink the app to a floating window showing this video; False where unsupported."""
@@ -28,8 +32,7 @@ class PlayerVideo(ftv.Video):
 
 
 def player_controls(mobile: bool, width: float, accent: str, extras: list[ft.Control], seek,
-                    *, mini: bool = False, volume: ft.Control | None = None) -> ftv.VideoControls:
-    """``volume``: the desktop bar's volume control (the player's own, so it is remembered)."""
+                    *, mini: bool = False) -> ftv.VideoControls:
     def jump(icon, label, offset, size=None):
         async def click(_event):
             await seek(offset)
@@ -81,8 +84,7 @@ def player_controls(mobile: bool, width: float, accent: str, extras: list[ft.Con
             jump(AppIcon.REPLAY_FIVE, tr("Back 5 seconds (←)", "后退 5 秒（←）", "5 秒戻る（←）"), -SEEK_STEP),
             jump(AppIcon.FORWARD_FIVE, tr("Forward 5 seconds (→)", "前进 5 秒（→）", "5 秒進む（→）"), SEEK_STEP),
         ],
-        bottom_button_bar=[ftv.VideoPlayOrPauseButton(),
-                           volume or ftv.VideoVolumeButton(slider_width=48 if width < 380 else None),
+        bottom_button_bar=[ftv.VideoPlayOrPauseButton(), ftv.VideoVolumeButton(slider_width=48 if width < 380 else None),
                            ftv.VideoPositionIndicator(),
                            ftv.VideoSpacer(), *extras, ftv.VideoFullscreenButton()],
     )

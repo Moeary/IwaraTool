@@ -58,6 +58,19 @@ def wire_player_gestures(extension: Path) -> None:
           : (_) => const SizedBox.shrink(),"""),
         ("wrapVideoControlsTheme(video, controls, Theme.of(context));",
          "wrapVideoControlsTheme(video, controls, Theme.of(context), _gestures.bind);"),
+        # The volume set with the player's own button, a gesture or a key: Python hands it on to the next player.
+        ("  StreamSubscription<Duration>? _durationSub;",
+         "  StreamSubscription<Duration>? _durationSub;\n  StreamSubscription<double>? _volumeSub;"),
+        ("""    if (control.hasEventHandler("duration_change")) {""",
+         """    if (control.hasEventHandler("volume_change")) {
+      _volumeSub = _player.stream.volume.listen((volume) {
+        control.triggerEvent("volume_change", volume);
+      });
+    }
+
+    if (control.hasEventHandler("duration_change")) {"""),
+        ("    _durationSub?.cancel();\n    _durationSub = null;",
+         "    _durationSub?.cancel();\n    _durationSub = null;\n    _volumeSub?.cancel();\n    _volumeSub = null;"),
     ):
         source = replace(source, old, new)
 

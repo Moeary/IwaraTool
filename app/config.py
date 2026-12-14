@@ -155,6 +155,7 @@ class AppConfig:
         "playback_mini_player_enabled": True,  # leaving a playing video's page keeps it playing in a small window
         "playback_rate": 1.0,  # the built-in player's speed, kept for the next video
         "playback_auto_pip_enabled": True,  # Android: leaving the app during playback shrinks the video to a window
+        "playback_listen_mode": False,  # listen mode: sound goes on with the screen off or the app left, no picture-in-picture
         "playback_volume": 100,  # the built-in player's volume (desktop), kept for the next video
         "playback_fullscreen_orientation": "auto",  # phones: auto (by the video's shape) / landscape / portrait
         "iwara_site": "tv",  # tv / ai: the site browsing follows, see core/site
@@ -668,6 +669,8 @@ class AppConfig:
     playback_mini_player_enabled = _Setting()
     playback_rate = _Setting()
     playback_auto_pip_enabled = _Setting()
+
+    playback_listen_mode = _Setting()
 
     FULLSCREEN_ORIENTATIONS = ("auto", "landscape", "portrait")
 

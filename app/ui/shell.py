@@ -126,14 +126,10 @@ class Shell(BrowsingActions, WindowActions):
         self._video_fullscreen = False  # the layout holds still meanwhile (see set_video_fullscreen)
         self._video_fullscreen_ended = float("-inf")
         self._last_layout = float("-inf")  # when a resize last rebuilt the layout (see _schedule_layout)
-        self._going_back = False
-        self.left_by_back = ""  # the page the latest navigation left by Back ("" when it went forward)
 
     # ── navigation ───────────────────────────────────────────────────────────
 
     def _on_navigated(self, destination: str, path: str) -> None:
-        backing = getattr(self, "_going_back", False)  # tests drive this with stand-in shells
-        self.left_by_back = self.state.path if backing and path != self.state.path else ""
         if destination not in routes.PRIMARY and self.state.destination in routes.PRIMARY:
             self._return_to = self.state.destination
         self.state.destination = destination
@@ -191,12 +187,8 @@ class Shell(BrowsingActions, WindowActions):
         if self.state.drawer_open:
             self.state.drawer_open = False
             return True
-        self._going_back = True
-        try:
-            if self.navigator.back():
-                return True
-        finally:
-            self._going_back = False
+        if self.navigator.back():
+            return True
         if self.secondary_page():
             self.navigator.switch(self._return_to)
             return True
