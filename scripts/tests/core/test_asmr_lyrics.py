@@ -1,6 +1,7 @@
 """Subtitle parsing for the audio player, and the player reference the sleep timer keeps."""
 from __future__ import annotations
 
+import asyncio
 import unittest
 
 from app.core.asmr import lyrics
@@ -41,10 +42,6 @@ class PlayerRefTests(unittest.TestCase):
         self.assertIn(ref, {ref})  # an unhashable ref crashed the app when playback started
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class WorkModelTests(unittest.TestCase):
     def test_a_cancelled_page_effect_does_not_cancel_loading(self):
         import asyncio
@@ -83,3 +80,77 @@ class WorkModelTests(unittest.TestCase):
             model = asyncio.run(run())
         self.assertIs(model.state.work, work)
         self.assertTrue(model.state.nodes)
+
+
+class _FakeVideo:
+    def __init__(self):
+        self.calls = []
+
+    async def jump_to(self, index):
+        self.calls.append(("jump", index))
+
+    async def play(self):
+        self.calls.append(("play",))
+
+    async def pause(self):
+        self.calls.append(("pause",))
+
+    async def seek(self, position):
+        self.calls.append(("seek", position))
+
+
+class AudioSessionTests(unittest.TestCase):
+    def _session(self, resume=0):
+        from types import SimpleNamespace
+
+        from app.core.asmr.playback import Track
+        from app.ui.stores.audio import AudioSession
+
+        async def resume_position(_key):
+            await asyncio.sleep(0)
+            return resume
+
+        tasks = []
+        page = SimpleNamespace(run_task=lambda fn, *a: tasks.append((fn, a)))
+        shell = SimpleNamespace(page=page, progress=SimpleNamespace(resume_position=resume_position,
+                                                                    remember=lambda *a: None))
+        session = AudioSession(shell, None)
+        session.state.tracks = (Track("asmr-1-1", "01.mp3"), Track("asmr-1-2", "02.mp3"))
+        session.ref.current = video = _FakeVideo()
+        return session, video
+
+    def test_a_pause_while_loading_keeps_the_queue_from_starting(self):
+        session, video = self._session()
+
+        async def run():
+            await session.pause()  # a video opened while the queue was still being prepared
+            await session.loaded()
+
+        asyncio.run(run())
+        self.assertNotIn(("play",), video.calls)
+
+    def test_the_resume_point_applies_when_the_duration_came_first(self):
+        session, video = self._session(resume=60_000)
+
+        async def run():
+            session.state.index = 0
+            preparing = asyncio.ensure_future(session._prepare_track(0))
+            await asyncio.sleep(0)
+            await session.duration_known()  # the player reports the duration during the lookup
+            await preparing
+
+        asyncio.run(run())
+        self.assertIn(("seek", 60_000), video.calls)
+
+    def test_end_of_track_stops_when_the_queue_moves_on(self):
+        from unittest.mock import patch
+
+        session, video = self._session()
+        session.state.playing = True
+        with patch("app.ui.components.player._sleep_at_end", return_value=True):
+            asyncio.run(session.track_changed(1))
+        self.assertIn(("pause",), video.calls)
+
+
+if __name__ == "__main__":
+    unittest.main()

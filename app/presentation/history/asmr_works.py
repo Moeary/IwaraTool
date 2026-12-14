@@ -172,14 +172,18 @@ def work_state(states: list[tuple | None]) -> tuple:
                                    "作品のファイルはすべて移動または欠落"), False)
 
 
-def work_and_nodes(record: dict[str, Any]):
-    """A ``Work`` and its downloaded files as ``Node``s, enough to play them without the site."""
+def work_and_nodes(record: dict[str, Any], present: Callable[[str], bool] = lambda _key: True):
+    """A ``Work`` and its downloaded files as ``Node``s, enough to play them without the site.
+
+    Files ``present`` rejects (moved or missing) are left out: the queue then plays what is here."""
     from ...core.asmr.models import AUDIO, OTHER, Node, Work
 
     info = record.get(WORK) if isinstance(record.get(WORK), dict) else {}
     work_id = int(record.get("native_id") or 0)
     nodes = []
     for file in record.get(FILES) or ():
+        if not present(str(file.get("video_id", "") or "")):
+            continue
         _work, file_id = asmr.parse_key(str(file.get("video_id", "") or ""))
         parts = str(file.get("path", "") or "").split("/")
         name = parts[-1] or str(file.get("title", "") or "")

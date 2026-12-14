@@ -18,7 +18,7 @@ import flet as ft
 
 from ...core.asmr import lyrics as asmr_lyrics
 from ...core.asmr.models import Node, Work
-from ...core.asmr.playback import Track, queue, subtitle_lines
+from ...core.asmr.playback import Track, queue, subtitle_lines, subtitle_lines_at
 from ...i18n import tr
 from ...logging_setup import get_logger
 
@@ -80,6 +80,9 @@ class AudioSession:
         self._held: list[str] = []
         self._lyrics: dict[str, list] = {}
         self._pending_seek: tuple[int, int] | None = None
+        self._duration_for = -1  # the track whose duration the player reported
+        self._autoplay = True  # False once something paused the queue before it started
+        self._jumping = False  # the next track change is the listener's, not the queue moving on
         self._session = 0
         self._registered = False
 
@@ -109,6 +112,7 @@ class AudioSession:
             return
         self.stop()
         self._session += 1
+        self._autoplay = True
         session = self._session
         state = self.state
         state.work_key, state.work_title, state.cover = work.key, work.title, work.cover or work.thumbnail
@@ -120,21 +124,29 @@ class AudioSession:
         await _pause_all(self.shell.page)
         manager = self.manager
 
-        def resolve_all() -> tuple[list[str], list[str]]:
-            urls, held = [], []
+        held: list[str] = []  # streams registered so far, released when anything fails
+
+        def resolve_all() -> list[str]:
+            urls = []
             for track in tracks:
                 play = resolve_source(manager, track.key, "", None)
-                urls.append(play.url)
                 if play.proxied:
                     held.append(play.url)
-            return urls, held
+                urls.append(play.url)
+            return urls
 
         try:
-            urls, held = await asyncio.to_thread(resolve_all)
+            urls = await asyncio.to_thread(resolve_all)
         except Exception as exc:
+            for url in held:
+                release(url)
             if session == self._session:
                 logger.warning("Could not prepare the queue", exc_info=True)
-                state.loading, state.error = False, str(exc)
+                self.stop()  # nothing half-made: playing the work again starts over
+                from ..services.notify import notice
+
+                notice(self.shell.page, "error", tr("Could not play the work", "无法播放该作品", "作品を再生できません"),
+                       str(exc))
             return
         if session != self._session:
             for url in held:
@@ -162,6 +174,8 @@ class AudioSession:
         _keep_volume()
         self.ref.current = None
         self._pending_seek = None
+        self._duration_for = -1
+        self._jumping = False
         state = self.state
         state.tracks, state.sources, state.work_key = (), (), ""
         self.now.work_key = self.now.track_key = ""
@@ -186,6 +200,7 @@ class AudioSession:
                 logger.debug("Play / pause failed", exc_info=True)
 
     async def pause(self) -> None:
+        self._autoplay = False  # a queue still being prepared must not start on its own later
         video = self.ref.current
         if video is not None and self.state.playing:
             try:
@@ -198,10 +213,13 @@ class AudioSession:
         if video is None or not 0 <= index < len(self.state.tracks):
             return
         self._remember()
+        self._autoplay = True
+        self._jumping = True
         try:
             await video.jump_to(index)
             await video.play()
         except Exception:
+            self._jumping = False
             logger.debug("Jumping in the queue failed", exc_info=True)
 
     async def step(self, offset: int) -> None:
@@ -245,19 +263,32 @@ class AudioSession:
         try:
             if start:
                 await video.jump_to(start)
-            await video.play()
+            if self._autoplay:
+                await video.play()
         except Exception:
             logger.debug("Starting the queue failed", exc_info=True)
 
     async def track_changed(self, index: int) -> None:
+        from ..components.player import _sleep_at_end
+
         if not 0 <= index < len(self.state.tracks) or index == self.state.index and self.state.position:
             return
+        moved_on = not self._jumping and index != self.state.index
+        self._jumping = False
         self._remember()
         await self._prepare_track(index)
+        # mpv moves to the next track itself: "end of this track" stops there.
+        if moved_on and _sleep_at_end(self.shell.page):
+            await self.pause()
 
     async def duration_known(self) -> None:
+        self._duration_for = self.state.index
+        await self._apply_pending_seek()
+
+    async def _apply_pending_seek(self) -> None:
+        """Seek to the resume point once both it and the track's duration are known (either comes first)."""
         pending = self._pending_seek
-        if pending is None or pending[0] != self.state.index:
+        if pending is None or pending[0] != self.state.index or self._duration_for != self.state.index:
             return
         self._pending_seek = None
         await self.seek_to(pending[1])
@@ -274,6 +305,8 @@ class AudioSession:
 
     async def _prepare_track(self, index: int) -> None:
         state = self.state
+        if state.index != index:
+            self._duration_for = -1
         state.index, state.position, state.duration = index, 0, 0
         state.lyrics, state.lyric = (), -1
         track = self.track
@@ -283,6 +316,8 @@ class AudioSession:
         resume = await self.shell.progress.resume_position(track.key)
         if resume >= RESUME_MIN_MS and (not track.duration or resume < track.duration * 1000 - 5000):
             self._pending_seek = (index, resume)
+            if self.state.index == index:
+                await self._apply_pending_seek()  # the duration may have come while this was read
         else:
             self._pending_seek = None
         if track.subtitle is not None:
@@ -298,8 +333,14 @@ class AudioSession:
         lines = self._lyrics.get(key)
         if lines is None:
             def work():
-                local = video_player.downloaded_copy(f"asmr-{work_id}-{node.file_id}", self.manager)
-                return subtitle_lines(work_id, node, local if local and not video_player.is_url(local) else "")
+                from ...core.remote import connection
+
+                # The copy the track itself plays from: on the NAS while one is paired, else here.
+                copy = video_player.downloaded_target(f"asmr-{work_id}-{node.file_id}", self.manager)
+                remote = connection.active()
+                if copy and video_player.is_url(copy) and remote is not None:
+                    return subtitle_lines_at(remote.client.session, copy, node.ext)
+                return subtitle_lines(work_id, node, copy if copy and not video_player.is_url(copy) else "")
 
             try:
                 lines = await asyncio.to_thread(work)

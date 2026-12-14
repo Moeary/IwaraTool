@@ -45,19 +45,28 @@ def subtitle_lines(work_id: int, node: Node, local_path: str = "") -> list[Line]
         url = node.download_url or node.stream_url
         if not url:
             return []
-        response = open_file(url, timeout=30)
-        try:
-            if response.status_code >= 400:
-                return []
-            chunks, size = [], 0
-            for chunk in response.iter_content(64 * 1024):
-                chunks.append(chunk)
-                size += len(chunk)
-                if size > MAX_BYTES:
-                    return []
-            data = b"".join(chunks)
-        finally:
-            response.close()
+        data = _bounded(open_file(url, timeout=30))
     if len(data) > MAX_BYTES:
         return []
     return parse(decode(data), node.ext)
+
+
+def subtitle_lines_at(session, url: str, ext: str) -> list[Line]:
+    """The lines of a subtitle the paired NAS serves (its signed media address)."""
+    return parse(decode(_bounded(session.get(url, stream=True, timeout=30))), ext)
+
+
+def _bounded(response) -> bytes:
+    """The body, or ``b""`` for an error or one over ``MAX_BYTES``."""
+    try:
+        if response.status_code >= 400:
+            return b""
+        chunks, size = [], 0
+        for chunk in response.iter_content(64 * 1024):
+            chunks.append(chunk)
+            size += len(chunk)
+            if size > MAX_BYTES:
+                return b""
+        return b"".join(chunks)
+    finally:
+        response.close()

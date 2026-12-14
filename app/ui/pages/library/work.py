@@ -19,7 +19,13 @@ from ...tokens import TYPE, Radius, Size, Space
 
 def play_work(shell, record: dict, file_key: str = "") -> None:
     """The work's downloaded tracks in the audio player, from ``file_key`` when given."""
-    work, nodes = asmr_works.work_and_nodes(record)
+    states = shell.library.states
+
+    def present(key: str) -> bool:
+        state = states.get(key)
+        return not state or state[1] in ("ok", "remote")
+
+    work, nodes = asmr_works.work_and_nodes(record, present)
     _work, file_id = asmr.parse_key(file_key)
     start = next((node for node in nodes if file_id and node.file_id == str(file_id)), None)
     shell.page.run_task(shell.audio.play, work, nodes, start)
