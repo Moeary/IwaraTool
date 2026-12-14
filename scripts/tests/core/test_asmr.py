@@ -143,6 +143,35 @@ class DiscSubtitleTests(unittest.TestCase):
         self.assertEqual(tree.subtitle_for(nodes, nodes[1]).file_id, "4")
 
 
+class PeerTests(unittest.TestCase):
+    def test_a_private_peer_is_refused(self):
+        from app.core.asmr import targets
+
+        def response(address):
+            sock = SimpleNamespace(getpeername=lambda: (address, 443))
+            return SimpleNamespace(raw=SimpleNamespace(connection=SimpleNamespace(sock=sock)))
+
+        self.assertTrue(targets.peer_public(response("93.184.216.34")))
+        self.assertTrue(targets.peer_public(response("198.18.0.144")))  # a proxy's fake-IP
+        self.assertFalse(targets.peer_public(response("192.168.1.10")))
+        self.assertFalse(targets.peer_public(response("127.0.0.1")))
+        self.assertFalse(targets.peer_public(SimpleNamespace(raw=None)))
+
+
+class VariantTests(unittest.TestCase):
+    def test_content_folders_keep_same_named_tracks(self):
+        nodes = (models.Node("audio", "01.mp3", ("本編",), "1"), models.Node("audio", "01.mp3", ("特典",), "2"),
+                 models.Node("audio", "01.wav", ("WAV", "本編"), "3"), models.Node("audio", "01.mp3", ("SEなし", "特典"), "4"))
+        picked = {node.file_id for node in tree.default_selection(nodes, order=("mp3", "wav"))}
+        self.assertEqual(picked, {"1", "2"})
+
+    def test_a_subtitle_of_another_disc_is_not_used(self):
+        nodes = (models.Node("audio", "01.mp3", ("Disc 2",), "1"), models.Node("text", "01.lrc", ("Subtitles", "Disc 1"), "2"),
+                 models.Node("audio", "02.mp3", ("Disc 2",), "3"), models.Node("text", "02.lrc", ("Subtitles",), "4"))
+        self.assertIsNone(tree.subtitle_for(nodes, nodes[0]))
+        self.assertEqual(tree.subtitle_for(nodes, nodes[2]).file_id, "4")
+
+
 class ClientTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(type(app_config), "asmr_enabled", True))
@@ -267,6 +296,7 @@ class DownloadTests(unittest.TestCase):
         from app.core.asmr import targets
 
         self.enterContext(patch.object(targets, "public_host", return_value=True))  # no DNS in tests
+        self.enterContext(patch.object(targets, "peer_public", return_value=True))
         client.clear_cache()
         self.addCleanup(client.clear_cache)
         self.manager = mgr = DownloadManager()

@@ -152,6 +152,8 @@ def request(method: str, path: str, *, params: dict | None = None, body: Any = N
 
 
 def _cached(key: tuple, seconds: float, load):
+    if not enabled():  # a cached answer does not outlive turning ASMR.one off
+        raise AsmrError(disabled_message())
     now = time.monotonic()
     with _cache_lock:
         hit = _cache.get(key)
@@ -302,6 +304,10 @@ def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = N
             raise
         except Exception as exc:
             raise _failure(exc) from None
+        # Without a proxy this machine connected itself: the address it reached must be public too.
+        if not file_proxies(url, proxies) and not targets.peer_public(response):
+            response.close()
+            raise AsmrError(invalid_file())
         if response.status_code not in (301, 302, 303, 307, 308):
             return response
         location = str(response.headers.get("Location") or "")

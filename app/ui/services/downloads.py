@@ -285,9 +285,10 @@ class DownloadService:
             label = " · ".join(item["title"] for item in items[:3]) + (" …" if len(items) > 3 else "")
             result = await self.stage_job(lambda: manager.preview_videos(items, rule_id=rule_id, label=label),
                                           allow_direct=False)
-            if not result.get("staged") or not urls or self.manager is not manager:
-                # Nothing more goes out when the works failed: the field keeps every link to retry.
-                return bool(result.get("staged")) and not urls
+            # Works already on the waiting list are no failure; a real one keeps every link in the field.
+            ok = bool(result.get("staged") or result.get("in_list"))
+            if not ok or not urls or self.manager is not manager:
+                return ok and not urls
         listing = await asyncio.to_thread(submission.needs_listing_preview, manager, urls)
         if self.manager is not manager:
             return False

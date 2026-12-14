@@ -224,7 +224,10 @@ def install():
 
     import os
 
+    from app.core.asmr import targets
+
     asmr.available = lambda: True
+    targets.peer_public = lambda _response: True  # answers come from here, not over a socket
     app_config.asmr_enabled = True
     if os.environ.get("IWARATOOL_DEMO_SITE") == asmr.SOURCE:
         app_config.set_ui_value("browse_source", asmr.SOURCE)

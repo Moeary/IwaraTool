@@ -205,10 +205,18 @@ class AudioSession:
 
     # ── the player's controls ────────────────────────────────────────────────
 
+    async def _quiet_others(self) -> None:
+        """Audio and a video never play together: resuming the queue pauses the page's videos."""
+        from ..components.player import _pause_all
+
+        await _pause_all(self.shell.page, keep=self.ref)
+
     async def toggle(self) -> None:
         video = self.ref.current
         if video is not None:
             try:
+                if not self.state.playing:
+                    await self._quiet_others()
                 await video.play_or_pause()
             except Exception:
                 logger.debug("Play / pause failed", exc_info=True)
@@ -230,6 +238,7 @@ class AudioSession:
         self._autoplay = True
         self._jump_target = index if index != self.state.index else -1  # (the same track sends no change)
         try:
+            await self._quiet_others()
             await video.jump_to(index)
             await video.play()
         except Exception:
@@ -417,7 +426,14 @@ class AudioSession:
                 state.playing = playing
             if duration and duration != state.duration:
                 state.duration = duration
-            if self._pending_seek is None:
+            pending = self._pending_seek
+            if pending is not None and pending[0] != state.index:
+                self._pending_seek = pending = None  # left over from another track
+            if pending is not None and duration > 0:
+                # Tracks of the same length send no duration change: the poll has the length too.
+                self._duration_for = state.index
+                await self._apply_pending_seek()
+            elif pending is None:
                 self._set_position(position)
             polls += 1
             if polls % SAVE_EVERY == 0 and playing:

@@ -18,6 +18,16 @@ __all__ = ["SourceError", "MediaSource", "SOURCES", "expand_items", "source_for"
            "disabled_reason", "is_foreign"]
 
 
+def _download_proxies() -> dict[str, str | None]:
+    """The download proxy the downloaders use (as ``DownloadManager._download_request_proxies``)."""
+    from ..config import app_config
+
+    proxy_url = (app_config.download_proxy_url or "").strip()
+    if app_config.download_proxy_enabled and proxy_url:
+        return {"http": proxy_url, "https": proxy_url}
+    return {"http": None, "https": None}
+
+
 class MediaSource:
     """A source's answers for the shared queue, history, player and file tools."""
 
@@ -337,7 +347,7 @@ class AsmrSource(MediaSource):
         if app_config.aria2_rpc_enabled:
             from .asmr.client import final_url
 
-            url = final_url(url)
+            url = final_url(url, proxies=_download_proxies())
         task.file_id = task.video_id  # the same file across mirrors and restarts
         return url, node.ext.upper()
 

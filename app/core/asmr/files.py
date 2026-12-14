@@ -22,7 +22,9 @@ FOLDER_TOKENS = ("rjid", "title", "circle", "cv")
 _WORK_FOLDER_UNITS = 96
 _INNER_FOLDER_UNITS = 64  # a folder inside the work: the same for every file in it
 _INNER_DEPTH = 3  # folders inside a work the Windows budget is planned for
-_SEGMENT_BYTES = 240  # ext4 and most Linux file systems allow 255 bytes of UTF-8 per name
+# ext4 and most Linux file systems allow 255 bytes of UTF-8 per name; a file being downloaded
+# also needs room for "_temp.resume.json" (17 bytes) beside it.
+_SEGMENT_BYTES = 236
 
 
 def _fit(segment: str, units: int) -> str:
@@ -72,7 +74,10 @@ def work_folder(work: Work, template: str | None = None) -> list[str]:
         "cv": "、".join(va.name for va in work.vas[:3]),
     }
     parts = []
-    for part in (template or folder_template()).split("/"):
+    template = template or folder_template()
+    if "{rjid}" not in template:
+        template += " {rjid}"  # two works of the same title must not share a folder (or a work.json)
+    for part in template.split("/"):
         for token, value in values.items():
             part = part.replace("{" + token + "}", str(value).replace("/", "-").replace("\\", "-"))
         part = " ".join(part.split())
@@ -195,14 +200,19 @@ def write_work_info(file_path: str, raw_json: str) -> str:
     keep = ("work_id", "code", "work_title", "circle", "circle_id", "vas", "rating", "rate_count", "age",
             "has_subtitle", "release", "cover")
     payload = {"source": "asmr.one", **{key: info[key] for key in keep if key in info}}
-    temp = path + ".tmp"
+    import tempfile
+
+    temp = ""
     try:
-        with open(temp, "w", encoding="utf-8") as stream:
+        # A temp file of its own: never one of the work's files (a work may ship "work.json.tmp").
+        handle, temp = tempfile.mkstemp(prefix=".work-", suffix=".json", dir=folder)
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
             json.dump(payload, stream, ensure_ascii=False, indent=1)
         os.replace(temp, path)
     except OSError:
         try:
-            os.remove(temp)
+            if temp:
+                os.remove(temp)
         except OSError:
             pass
         return ""

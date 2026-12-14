@@ -72,3 +72,14 @@ def allowed(url: str, *, proxied: bool = False) -> bool:
     except ValueError:
         return False
     return parts.scheme == "https" and bool(parts.hostname) and public_host(parts.hostname or "", proxied=proxied)
+
+
+def peer_public(response) -> bool:
+    """Whether the connection ``response`` came over ends at a public address: the name was checked
+    before connecting, but it may resolve differently when the connection is made."""
+    try:
+        sock = response.raw.connection.sock
+        address = sock.getpeername()[0] if sock is not None else ""
+    except (AttributeError, OSError, IndexError, TypeError):
+        return False
+    return bool(address) and _global(str(address), resolved=True)

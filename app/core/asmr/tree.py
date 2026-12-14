@@ -99,7 +99,11 @@ def subtitle_for(nodes: tuple[Node, ...], track: Node) -> Node | None:
     # Subtitles kept apart (Subtitles/Disc 2) go with the track on the same disc.
     disc = _disc(track.folder)
     same_disc = [node for node in candidates if _disc(node.folder) == disc] if disc else []
-    pool = same_folder or same_disc or candidates
+    # Never a subtitle that plainly belongs to another disc; a shared one without a disc is fine.
+    fallback = [node for node in candidates if not _disc(node.folder) or _disc(node.folder) == disc]
+    pool = same_folder or same_disc or fallback
+    if not pool:
+        return None
     # A timed format first: LRC and VTT scroll, SRT too; ASS last.
     return min(pool, key=lambda node: SUBTITLE_EXTENSIONS.index(node.ext))
 
@@ -113,6 +117,16 @@ def _disc(folder: str) -> str:
     return "/".join(part.casefold() for part in folder.split("/") if _DISC.search(part))
 
 
+# Folders that hold another version of the same tracks: a format, a bit depth, with or without
+# sound effects or music.  Folders apart from these (本編 / 特典) hold different tracks.
+_VARIANT = re.compile(r"(?i)(?<![a-z])(?:mp3|wav|flac|m4a|aac|ogg|opus|alac|ape|wma|hi-?res|se|bgm|sfx|"
+                      r"\d+\s*(?:k?hz|bit|kbps))(?![a-z])|ハイレゾ|高音質|効果音|效果音|音效")
+
+
+def _without_variants(folder: str) -> str:
+    return "/".join(part.casefold() for part in folder.split("/") if part and not _VARIANT.search(part))
+
+
 def default_selection(nodes: tuple[Node, ...], *, order: tuple[str, ...] | None = None,
                       subtitles: bool = True, texts: bool = True, images: bool = True) -> list[Node]:
     """Every track once (main folder first, best format otherwise) and its extras, in tree order."""
@@ -122,8 +136,8 @@ def default_selection(nodes: tuple[Node, ...], *, order: tuple[str, ...] | None 
     chosen: dict[str, Node] = {}
     for node in sorted(audio, key=lambda n: (0 if main and n.folder == main.path else 1, _rank(n.title, order))):
         # Same-named tracks in two formats (or with / without effects) are one track; on two
-        # discs they are two.
-        chosen.setdefault((_disc(node.folder), stem(node.title)), node)
+        # discs, or in two content folders (本編 / 特典), they are two.
+        chosen.setdefault((_without_variants(node.folder), stem(node.title)), node)
     picked = {node.file_id for node in chosen.values()}
     if subtitles:
         for node in chosen.values():

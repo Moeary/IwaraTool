@@ -30,7 +30,8 @@ def play_work(shell, record: dict, file_key: str = "") -> None:
     _work, file_id = asmr.parse_key(file_key)
     start = next((node for node in nodes if file_id and node.file_id == str(file_id)), None)
     shell.page.run_task(shell.audio.play, work, nodes, start)
-    if not str(record.get("watched_at", "") or ""):
+    # Only a work with something to hear counts as heard (one of subtitles or images does not).
+    if any(node.is_audio for node in nodes) and not str(record.get("watched_at", "") or ""):
         shell.page.run_task(shell.library.set_watched, [str(record.get("video_id", "") or "")], True)
 
 
@@ -108,7 +109,9 @@ def WorkRecordPanel(video_id: str, *, wide: bool = True):
     buttons: list[ft.Control] = [
         ft.FilledButton(content=tr("Now playing", "正在播放", "再生中") if playing_here else tr("Play", "播放", "再生"),
                         icon=AppIcon.AUDIO if playing_here else AppIcon.PLAY,
-                        disabled=not any(_playable(store.states, k) for k in asmr_works.file_ids(record)),
+                        disabled=not any(_playable(store.states, str(f.get("video_id", "") or ""))
+                                         and asmr.extension(str(f.get("path", "") or "")) in asmr.AUDIO_EXTENSIONS
+                                         for f in record.get(asmr_works.FILES) or ()),
                         on_click=lambda _e: (shell.audio.set_expanded(True) if playing_here else play_work(shell, record))),
         ft.OutlinedButton(content=tr("Work page", "作品页", "作品ページ"), icon=AppIcon.INFO,
                           on_click=lambda _e: shell.open(routes.route(routes.DETAIL, "video", video_id))),

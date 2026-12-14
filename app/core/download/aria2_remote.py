@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import posixpath
 
 from ...config import app_config
 from ...i18n import tr
@@ -146,9 +147,15 @@ class Aria2RemoteMixin:
 
         mapped = mapped_local_path(task.remote_path)
         mounted = bool(mapped) and os.path.isfile(mapped)
-        mapped_cover = os.path.splitext(mapped)[0] + ".jpg" if mapped else ""
+        # A source with its own cover place (an ASMR.one work's folder.jpg) keeps it on the host too:
+        # the cover sits at the same place relative to the file, never over a file of the work.
+        source = source_for(task.video_id)
+        own = source.cover_path(task) if source and task.file_path else ""
+        relative = os.path.relpath(own, os.path.dirname(task.file_path)).replace(os.sep, "/") if own else ""
+        mapped_cover = ((os.path.normpath(os.path.join(os.path.dirname(mapped), relative)) if relative
+                         else os.path.splitext(mapped)[0] + ".jpg") if mapped else "")
 
-        if rule_payload.get("download_thumbnail") and cover_url:
+        if (rule_payload.get("download_thumbnail") or (source and source.keeps_cover)) and cover_url:
             if mounted and cached:
                 if self._copy_cached_image(cached, mapped_cover):
                     signal_bus.log_message.emit(tr(
@@ -157,13 +164,14 @@ class Aria2RemoteMixin:
                         f"  [サムネイル] マウント経由で保存: {mapped_cover}",
                     ))
             else:
-                remote_cover = remote_sidecar_path(task.remote_path, ".jpg")
+                remote_cover = (posixpath.normpath(posixpath.join(posixpath.dirname(task.remote_path.replace("\\", "/")),
+                                                                   relative)) if relative
+                                else remote_sidecar_path(task.remote_path, ".jpg"))
                 save_dir, filename = split_remote_path(remote_cover)
                 options = {
                     "dir": save_dir, "out": filename, "auto-file-renaming": "false",
                     "allow-overwrite": "false", "max-tries": "3",
                 }
-                source = source_for(task.video_id)
                 if source and source.referer(task.video_id):
                     options["referer"] = source.referer(task.video_id)
                 if app_config.download_proxy_enabled and app_config.download_proxy_url:

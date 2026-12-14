@@ -146,10 +146,13 @@ class BookmarkStore:
             async def load(page):
                 return await asyncio.to_thread(loader, name, page)
 
-            from ...presentation import preferences
+            await self.creator.visit(self.creator_key(name), load)
 
-            # The rating is part of the list: a followed circle's works are fetched under it.
-            await self.creator.visit((self.records.site.key, "creators", name, preferences.current_rating()), load)
+    def creator_key(self, name: str) -> tuple:
+        """The list a followed creator shows: its works are fetched under the rating, so it is part of it."""
+        from ...presentation import preferences
+
+        return self.records.site.key, "creators", name, preferences.current_rating()
 
     async def refresh_statuses(self) -> None:
         for store in (self.saved, self.creator):

@@ -226,10 +226,13 @@ def _unregister_player(page, ref) -> None:
     _PLAYERS.get(id(page), set()).discard(ref)
 
 
-async def _pause_all(page=None) -> None:
-    """Pause ``page``'s players (every page's without one: the desktop window has just the one)."""
+async def _pause_all(page=None, keep=None) -> None:
+    """Pause ``page``'s players (every page's without one: the desktop window has just the one),
+    except ``keep``'s."""
     refs = _PLAYERS.get(id(page), set()) if page is not None else set().union(*_PLAYERS.values())
     for ref in list(refs):
+        if ref is keep:
+            continue
         video = ref.current
         if video is not None:
             try:

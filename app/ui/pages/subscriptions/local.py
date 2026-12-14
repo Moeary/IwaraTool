@@ -124,7 +124,7 @@ def LocalFeed(local, title, tabs, tab: str):
                 local.state.selected = name
 
         def videos(width=None):
-            if store.key[2:] != (selected,):
+            if store.key != local.creator_key(selected):
                 return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
             empty = tr("No public videos matched this creator name.", "没有找到署名与该作者一致的公开作品。",
                        "この作者名に一致する公開作品がありません。")

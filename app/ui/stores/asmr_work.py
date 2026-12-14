@@ -92,10 +92,12 @@ class WorkModel:
     async def _load_all(self) -> None:
         self._tasks = [asyncio.create_task(self._load_work()), asyncio.create_task(self._load_tree()),
                        asyncio.create_task(self._load_similar())]
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        # A play request waits for the work and its files only, not for the similar works.
+        await asyncio.gather(*self._tasks[:2], return_exceptions=True)
         if self._play_requested:
             self._play_requested = False
             await self._play()
+        await asyncio.gather(*self._tasks[2:], return_exceptions=True)
         await self.check_downloaded()
 
     def request_play(self) -> None:
