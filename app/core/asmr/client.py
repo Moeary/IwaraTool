@@ -76,6 +76,10 @@ def _session(*, page: bool = True) -> requests.Session:
         session = requests.Session()
         session.trust_env = False  # never read credentials from .netrc
         session.headers.update({"User-Agent": "Mozilla/5.0 IwaraTool", "Referer": "https://asmr.one/"})
+        if not page:
+            from . import targets
+
+            session.mount("https://", targets.public_only_adapter())  # media may only reach public hosts
         if page:
             session.headers["Accept"] = "application/json"
             net_policy.install(session, min_interval=lambda: max(0.2, app_config.request_min_interval_ms / 1000),
@@ -304,10 +308,6 @@ def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = N
             raise
         except Exception as exc:
             raise _failure(exc) from None
-        # Without a proxy this machine connected itself: the address it reached must be public too.
-        if not file_proxies(url, proxies) and not targets.peer_public(response):
-            response.close()
-            raise AsmrError(invalid_file())
         if response.status_code not in (301, 302, 303, 307, 308):
             return response
         location = str(response.headers.get("Location") or "")
@@ -316,18 +316,6 @@ def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = N
         if not url or not targets.allowed(url, proxied=bool(file_proxies(url, proxies))):
             raise AsmrError(invalid_file())
     raise AsmrError(tr("Too many redirects from ASMR.one", "ASMR.one 重定向次数过多", "ASMR.one のリダイレクトが多すぎます"))
-
-
-def final_url(url: str, *, proxies: dict | None = None) -> str:
-    """Where ``url`` ends up, every redirect checked on the way (for a downloader that follows
-    redirects itself, such as aria2).  Raises ``AsmrError``."""
-    response = open_file(url, proxies=proxies, timeout=30)
-    try:
-        if response.status_code >= 400:
-            raise _failure(status=response.status_code)
-        return str(response.url or url)
-    finally:
-        response.close()
 
 
 def invalid_file() -> str:

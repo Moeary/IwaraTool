@@ -144,18 +144,23 @@ class DiscSubtitleTests(unittest.TestCase):
 
 
 class PeerTests(unittest.TestCase):
-    def test_a_private_peer_is_refused(self):
+    def test_a_direct_connection_to_a_private_address_is_refused(self):
+        import socket
+
+        import requests
+
         from app.core.asmr import targets
 
-        def response(address):
-            sock = SimpleNamespace(getpeername=lambda: (address, 443))
-            return SimpleNamespace(raw=SimpleNamespace(connection=SimpleNamespace(sock=sock)))
-
-        self.assertTrue(targets.peer_public(response("93.184.216.34")))
-        self.assertTrue(targets.peer_public(response("198.18.0.144")))  # a proxy's fake-IP
-        self.assertFalse(targets.peer_public(response("192.168.1.10")))
-        self.assertFalse(targets.peer_public(response("127.0.0.1")))
-        self.assertFalse(targets.peer_public(SimpleNamespace(raw=None)))
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        self.addCleanup(server.close)
+        session = requests.Session()
+        session.trust_env = False
+        session.mount("https://", targets.public_only_adapter())
+        with self.assertRaises(requests.ConnectionError) as caught:
+            session.get(f"https://127.0.0.1:{server.getsockname()[1]}/", timeout=5)
+        self.assertIn("non-public", str(caught.exception))
 
 
 class VariantTests(unittest.TestCase):
@@ -164,6 +169,9 @@ class VariantTests(unittest.TestCase):
                  models.Node("audio", "01.wav", ("WAV", "本編"), "3"), models.Node("audio", "01.mp3", ("SEなし", "特典"), "4"))
         picked = {node.file_id for node in tree.default_selection(nodes, order=("mp3", "wav"))}
         self.assertEqual(picked, {"1", "2"})
+        discs = (models.Node("audio", "01.wav", ("Disc 1 WAV",), "1"), models.Node("audio", "01.wav", ("Disc 2 WAV",), "2"),
+                 models.Node("audio", "01.mp3", ("Disc 1 MP3",), "3"))
+        self.assertEqual({node.file_id for node in tree.default_selection(discs, order=("wav", "mp3"))}, {"1", "2"})
 
     def test_a_subtitle_of_another_disc_is_not_used(self):
         nodes = (models.Node("audio", "01.mp3", ("Disc 2",), "1"), models.Node("text", "01.lrc", ("Subtitles", "Disc 1"), "2"),
@@ -272,6 +280,16 @@ class FileTests(unittest.TestCase):
         inner = files.relative_path(WORK, models.Node("image", files.COVER_NAME, ("Art",), "8"))
         self.assertEqual(os.path.basename(inner), files.COVER_NAME)
 
+    def test_names_that_differ_only_in_case_stay_apart(self):
+        nodes = models.parse_tree([{"type": "audio", "title": "Track01.wav", "hash": "1/1"},
+                                   {"type": "audio", "title": "track01.wav", "hash": "1/2"},
+                                   {"type": "audio", "title": "Track02.wav", "hash": "1/3"}])
+        paths = [files.relative_path(WORK, node) for node in nodes]
+        self.assertEqual(len({path.casefold() for path in paths}), 3)
+        self.assertTrue(paths[2].endswith("Track02.wav"))
+        for node in nodes:  # what is stored gives the same path back
+            self.assertEqual(files.path_from_info(files.metadata(WORK, node)["asmr"]), files.relative_path(WORK, node))
+
     def test_a_folder_has_one_name_at_any_depth(self):
         folder = "ず" * 120
         with patch.object(type(app_config), "download_dir", "D:\\" + "d" * 60):
@@ -296,7 +314,6 @@ class DownloadTests(unittest.TestCase):
         from app.core.asmr import targets
 
         self.enterContext(patch.object(targets, "public_host", return_value=True))  # no DNS in tests
-        self.enterContext(patch.object(targets, "peer_public", return_value=True))
         client.clear_cache()
         self.addCleanup(client.clear_cache)
         self.manager = mgr = DownloadManager()

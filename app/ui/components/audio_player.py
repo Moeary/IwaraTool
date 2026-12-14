@@ -169,8 +169,13 @@ def _lyrics(shell, height: float) -> ft.Control:
     lines = state.lyrics
     if not lines:
         track = shell.audio.track
-        text = (tr("Loading subtitles…", "正在加载字幕…", "字幕を読み込み中…") if track and track.subtitle
-                else tr("No subtitles for this track", "此音轨没有字幕", "このトラックには字幕がありません"))
+        if state.lyrics_state == "failed":
+            text = tr("Subtitles did not load. Play the track again to retry.", "字幕加载失败，重新播放该音轨可重试。",
+                      "字幕を読み込めませんでした。トラックを再生し直すと再試行します。")
+        elif track and track.subtitle and not state.lyrics_state:
+            text = tr("Loading subtitles…", "正在加载字幕…", "字幕を読み込み中…")
+        else:
+            text = tr("No subtitles for this track", "此音轨没有字幕", "このトラックには字幕がありません")
         return ft.Container(height=height, alignment=ft.Alignment.CENTER,
                             content=ft.Text(text, style=text_style(TYPE.meta, color=palette.on_surface_variant)))
     current = state.lyric if state.lyric >= 0 else next(

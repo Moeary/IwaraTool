@@ -36,13 +36,18 @@ class Progress:
         return self.position_ms / self.duration_ms
 
 
-def checkpoint(position_ms: int, duration_ms: int) -> Progress | None:
+AUDIO_MARGIN_MS = 5_000  # an audio track (often short): both ends are 5 seconds
+
+
+def checkpoint(position_ms: int, duration_ms: int, video_id: str = "") -> Progress | None:
     """Apply the same thresholds to a new checkpoint and to data restored from disk."""
+    audio = str(video_id).startswith("asmr-")
+    start, end = (AUDIO_MARGIN_MS, AUDIO_MARGIN_MS) if audio else (MIN_POSITION_MS, END_MARGIN_MS)
     try:
         position, duration = int(position_ms), int(duration_ms)
     except (TypeError, ValueError, OverflowError):
         return None
-    if position < MIN_POSITION_MS or position >= duration - END_MARGIN_MS or duration > 2**53:
+    if position < start or position >= duration - end or duration > 2**53:
         return None
     return Progress(position, duration)
 
@@ -79,15 +84,15 @@ def _write(entries: dict[str, dict]) -> bool:
         return False
 
 
-def _progress(entry: dict) -> Progress | None:
-    return checkpoint(entry.get("position_ms", 0), entry.get("duration_ms", 0))
+def _progress(entry: dict, video_id: str = "") -> Progress | None:
+    return checkpoint(entry.get("position_ms", 0), entry.get("duration_ms", 0), video_id)
 
 
 def snapshot() -> dict[str, Progress]:
     """One device read for the visible covers and the built-in player."""
     with _lock:
         entries = list(_load().items())[-KEEP:]
-    return {key: point for key, entry in entries if (point := _progress(entry))}
+    return {key: point for key, entry in entries if (point := _progress(entry, key))}
 
 
 def resume_position(video_id: str) -> int:
@@ -95,7 +100,7 @@ def resume_position(video_id: str) -> int:
     if not app_config.playback_resume_enabled or not video_id:
         return 0
     with _lock:
-        point = _progress(_load().get(str(video_id)) or {})
+        point = _progress(_load().get(str(video_id)) or {}, str(video_id))
     return point.position_ms if point else 0
 
 
@@ -103,7 +108,7 @@ def remember(video_id: str, position_ms: int, duration_ms: int) -> None:
     """Keep where ``video_id`` stopped; forget it when it barely started or (nearly) finished."""
     if not video_id:
         return
-    point = checkpoint(position_ms, duration_ms)
+    point = checkpoint(position_ms, duration_ms, video_id)
     with _lock:
         entries = _load()
         previous = entries.pop(str(video_id), None)

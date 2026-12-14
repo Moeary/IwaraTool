@@ -47,6 +47,7 @@ class AudioState:
     duration: int = 0
     lyrics: tuple[asmr_lyrics.Line, ...] = ()
     lyric: int = -1
+    lyrics_state: str = ""  # "" while loading, "none" (no lines in the file) or "failed"
     expanded: bool = False
     start_index: int = 0
     loop: str = "off"  # off / one / all
@@ -128,22 +129,30 @@ class AudioSession:
         held: list[str] = []  # streams registered so far, released when anything fails
         abandoned = threading.Event()  # the caller was cancelled: the worker releases what it makes
 
-        def resolve_all() -> list[str]:
-            urls = []
+        chosen = tracks[index]
+
+        def resolve_all() -> list[tuple[Track, str]]:
+            found = []
             for track in tracks:
                 if abandoned.is_set():
                     break
-                play = resolve_source(manager, track.key, "", None)
+                try:
+                    play = resolve_source(manager, track.key, "", None)
+                except Exception:
+                    if track is chosen:
+                        raise  # the track asked for must play; another one is just left out
+                    logger.info("Leaving a track out of the queue", exc_info=True)
+                    continue
                 if play.proxied:
                     if abandoned.is_set():
                         release(play.url)
                         break
                     held.append(play.url)
-                urls.append(play.url)
-            return urls
+                found.append((track, play.url))
+            return found
 
         try:
-            urls = await asyncio.to_thread(resolve_all)
+            found = await asyncio.to_thread(resolve_all)
         except asyncio.CancelledError:
             abandoned.set()
             for url in list(held):
@@ -167,12 +176,20 @@ class AudioSession:
                 release(url)
             return
         self._held = held
-        state.sources = tuple(urls)
+        tracks = [track for track, _url in found]
+        index = tracks.index(chosen)
+        state.tracks, state.index, state.start_index = tuple(tracks), index, index
+        state.sources = tuple(url for _track, url in found)
         state.loading = False
         state.serial += 1
         self._register()
         await self._prepare_track(index)
         self.shell.page.run_task(self._follow, session)
+
+    def stop_online(self) -> None:
+        """ASMR.one was turned off: a queue streaming from it stops (downloaded files play on)."""
+        if self._held:
+            self.stop()
 
     def stop(self) -> None:
         from ..components.player import _keep_volume, _unregister_player, release
@@ -224,7 +241,7 @@ class AudioSession:
     async def pause(self) -> None:
         self._autoplay = False  # a queue still being prepared must not start on its own later
         video = self.ref.current
-        if video is not None and self.state.playing:
+        if video is not None:  # (state.playing lags behind the player until the next poll)
             try:
                 await video.pause()
             except Exception:
@@ -237,6 +254,10 @@ class AudioSession:
         self._remember()
         self._autoplay = True
         self._jump_target = index if index != self.state.index else -1  # (the same track sends no change)
+        track = self.track
+        if index == self.state.index and track and track.subtitle and self.state.lyrics_state == "failed":
+            self.state.lyrics_state = ""
+            self.shell.page.run_task(self._load_lyrics, index, track)  # the same track again: retry
         try:
             await self._quiet_others()
             await video.jump_to(index)
@@ -342,7 +363,7 @@ class AudioSession:
         if state.index != index:
             self._duration_for = -1
         state.index, state.position, state.duration = index, 0, 0
-        state.lyrics, state.lyric = (), -1
+        state.lyrics, state.lyric, state.lyrics_state = (), -1, ""
         track = self.track
         if track is None:
             return
@@ -380,11 +401,14 @@ class AudioSession:
                 lines = await asyncio.to_thread(work)
             except Exception:
                 logger.debug("Subtitles did not load", exc_info=True)
-                lines = []
+                if self.state.index == index and self.track is track:
+                    self.state.lyrics_state = "failed"  # not kept: playing the track again retries
+                return
             self._lyrics[key] = lines
             if len(self._lyrics) > 64:
                 self._lyrics.pop(next(iter(self._lyrics)))
         if self.state.index == index and self.track is track:
+            self.state.lyrics_state = "" if lines else "none"
             self.state.lyrics = tuple(lines)
             self.state.lyric = asmr_lyrics.line_at(lines, self.state.position)
 
@@ -413,6 +437,7 @@ class AudioSession:
             video = self.ref.current
             if session != self._session or video is None:
                 continue
+            index = self.state.index  # a sample taken across a track change belongs to neither
             try:
                 position = milliseconds(await video.get_current_position())
                 duration = milliseconds(await video.get_duration())
@@ -422,6 +447,8 @@ class AudioSession:
             if session != self._session:
                 return
             state = self.state
+            if state.index != index:
+                continue
             if playing != state.playing:
                 state.playing = playing
             if duration and duration != state.duration:

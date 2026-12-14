@@ -37,7 +37,7 @@ def _fit(segment: str, units: int) -> str:
     return fitted
 
 
-def _segment(raw: str, units: int, *, reserved: tuple[str, ...] = ()) -> str:
+def _segment(raw: str, units: int, *, reserved: tuple[str, ...] = (), tag: bool = False) -> str:
     """A safe name for ``raw``.  When making it safe changed it (``Scene: 01`` and ``Scene? 01``
     would both become ``Scene- 01``), or it would take a name this app writes itself, a short tag
     from the original name keeps it apart, the same on every run."""
@@ -45,7 +45,7 @@ def _segment(raw: str, units: int, *, reserved: tuple[str, ...] = ()) -> str:
 
     paths = _paths()
     safe = paths._sanitize_path_segment(raw)
-    if safe != raw or safe.casefold() in reserved:
+    if tag or safe != raw or safe.casefold() in reserved:
         stem, ext = os.path.splitext(safe)
         tag = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:6]
         safe = f"{stem} ~{tag}{ext}"
@@ -101,7 +101,7 @@ def relative_path(work: Work, node: Node) -> str:
     cap = max(8, min(_INNER_FOLDER_UNITS, room // _INNER_DEPTH))
     folders = [_segment(part, cap) for part in node.path]
     # The work's own folder.jpg or work.json must not meet the ones this app writes at its top.
-    name = _segment(node.title, LIMIT, reserved=() if node.path else (COVER_NAME, WORK_INFO))
+    name = _segment(node.title, LIMIT, reserved=() if node.path else (COVER_NAME, WORK_INFO), tag=node.clash)
     base = os.path.join(work_base, *folders)
     total = paths._windows_path_length(os.path.join(base, name))
     if total > LIMIT:
@@ -127,7 +127,7 @@ def path_from_info(info: Any) -> str:
     vas = tuple(Person(str(name), str(name)) for name in info.get("vas") or () if isinstance(name, str))
     work = Work(work_id, str(info.get("work_title") or info.get("code") or work_id), code=str(info.get("code") or ""),
                 circle=circle, vas=vas)
-    return relative_path(work, Node("file", inner[-1], tuple(inner[:-1])))
+    return relative_path(work, Node("file", inner[-1], tuple(inner[:-1]), clash=bool(info.get("clash"))))
 
 
 def metadata(work: Work, node: Node) -> dict[str, Any]:
@@ -137,7 +137,7 @@ def metadata(work: Work, node: Node) -> dict[str, Any]:
     info["title"] = node.title
     info["file"] = {"duration": int(node.duration or 0)}
     info["asmr"] = {**info["asmr"], "work_title": work.title, "path": node.relative_path, "kind": node.kind,
-                    "size": node.size}
+                    "size": node.size, **({"clash": True} if node.clash else {})}
     return info
 
 

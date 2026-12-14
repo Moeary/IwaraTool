@@ -66,7 +66,7 @@ async def serve_stream(request: Request) -> Response:
     except Exception:
         logger.warning("Streaming failed", exc_info=True)
         return Response("Upstream failed", status_code=502)
-    headers = dict(relayed_headers(upstream))
+    headers = _isolated(dict(relayed_headers(upstream)))
     if head or upstream.status_code in (204, 304):
         upstream.close()
         return Response(status_code=upstream.status_code, headers=headers)
@@ -81,6 +81,23 @@ async def serve_stream(request: Request) -> Response:
 
     return StreamingResponse(chunks(), status_code=upstream.status_code, headers=headers,
                              background=BackgroundTask(upstream.close))
+
+
+_INLINE_TYPES = ("audio/", "video/", "image/", "text/plain", "text/vtt", "application/octet-stream",
+                 "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml")
+
+
+def _isolated(headers: dict[str, str]) -> dict[str, str]:
+    """A relayed body is media, never a page of this origin: an upstream that answers with HTML
+    (or script) gets it served as plain bytes in a sandbox."""
+    names = {name.lower(): name for name in headers}
+    kind = str(headers.get(names.get("content-type", ""), "") or "").split(";", 1)[0].strip().lower()
+    if not kind.startswith(_INLINE_TYPES) or kind in ("image/svg+xml",):
+        headers.pop(names.get("content-type", "content-type"), None)
+        headers["Content-Type"] = "application/octet-stream"
+    headers["X-Content-Type-Options"] = "nosniff"
+    headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+    return headers
 
 
 # ── relay ──────────────────────────────────────────────────────────────────

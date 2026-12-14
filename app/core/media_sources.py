@@ -11,21 +11,12 @@ from __future__ import annotations
 import os
 from typing import Any, Callable
 
+from ..i18n import tr
 from . import hanime1
 from .source_error import SourceError
 
 __all__ = ["SourceError", "MediaSource", "SOURCES", "expand_items", "source_for", "source_for_link", "source_for_media_url",
            "disabled_reason", "is_foreign"]
-
-
-def _download_proxies() -> dict[str, str | None]:
-    """The download proxy the downloaders use (as ``DownloadManager._download_request_proxies``)."""
-    from ..config import app_config
-
-    proxy_url = (app_config.download_proxy_url or "").strip()
-    if app_config.download_proxy_enabled and proxy_url:
-        return {"http": proxy_url, "https": proxy_url}
-    return {"http": None, "https": None}
 
 
 class MediaSource:
@@ -38,6 +29,7 @@ class MediaSource:
     stable_covers = False  # cover addresses that outlive the session (kept with saved tasks)
     keeps_cover = False  # save the cover even when the rule leaves covers off (one per work folder)
     always_recorded = False  # a rule that keeps downloads out of history still records these
+    native_only = False  # never handed to aria2
     # Iwara-style NFO next to each file; filename-template paths; quality upgrades.
     writes_nfo = True
     upgradeable = True
@@ -268,6 +260,9 @@ class AsmrSource(MediaSource):
     stable_covers = True
     keeps_cover = True  # one cover per work: the library and the player show it
     always_recorded = True  # files land in the work folder, never as temporary copies
+    # The built-in downloader only: it keeps every connection on public hosts, while aria2 would
+    # resolve names and follow redirects on its own (on a NAS, inside its network).
+    native_only = True
 
     def owns(self, key: object) -> bool:
         from . import asmr
@@ -337,23 +332,26 @@ class AsmrSource(MediaSource):
         from .asmr import targets
 
         _work, node = files.locate(task.video_id)
-        # The address must point at a public host.  The built-in downloader checks every redirect
-        # (client.open_file); aria2 follows them itself, so it gets the end of the chain, checked here.
+        # The address must point at a public host; the built-in downloader (the only one these
+        # files use, see native_only) checks every hop and connection again.
         url = node.download_url
         if not url or not targets.allowed(url, proxied=True):
             raise asmr.AsmrError(asmr.invalid_link())
-        from ..config import app_config
-
-        if app_config.aria2_rpc_enabled:
-            from .asmr.client import final_url
-
-            url = final_url(url, proxies=_download_proxies())
         task.file_id = task.video_id  # the same file across mirrors and restarts
         return url, node.ext.upper()
 
     def check_available(self, key: str) -> None:
-        from .asmr import files
+        from . import asmr
+        from .asmr import client, files, tree
 
+        if asmr.is_work_key(key):
+            # A work stands for its recommended files, as on the waiting list.
+            work_id = asmr.parse_key(key)[0]
+            client.work(work_id)
+            if not tree.recommended(client.tracks(work_id)):
+                raise asmr.AsmrError(tr("This work has no files to download.", "这部作品没有可下载的文件。",
+                                        "この作品にはダウンロードできるファイルがありません。"))
+            return
         files.locate(key)
 
     def output_path(self, task, meta: dict[str, Any], quality: str) -> str:

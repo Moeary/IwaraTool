@@ -227,7 +227,9 @@ def install():
     from app.core.asmr import targets
 
     asmr.available = lambda: True
-    targets.peer_public = lambda _response: True  # answers come from here, not over a socket
+    public_host = targets.public_host
+    # The made-up media host answers from here: no DNS lookup for it (offline demos too).
+    targets.public_host = lambda host, **kwargs: host == HOST or public_host(host, **kwargs)
     app_config.asmr_enabled = True
     if os.environ.get("IWARATOOL_DEMO_SITE") == asmr.SOURCE:
         app_config.set_ui_value("browse_source", asmr.SOURCE)

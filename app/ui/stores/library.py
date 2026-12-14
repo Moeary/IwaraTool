@@ -225,6 +225,12 @@ class LibraryStore(LibraryActions):
         try:
             records, states, tags, infos = await asyncio.to_thread(snapshot.read_from, self.manager)
             records, states = asmr_works.fold(records, dict(states))
+            tags = dict(tags)
+            for record in records:  # a work row carries the tags of its files
+                if asmr_works.is_work(record):
+                    merged = dict.fromkeys(tag for key in asmr_works.file_ids(record) for tag in tags.get(key, ()))
+                    if merged:
+                        tags[str(record.get("video_id", "") or "")] = tuple(merged)
         except Exception:
             logger.exception("Reading the download history failed")
             records, states, tags, infos = [], {}, {}, {}

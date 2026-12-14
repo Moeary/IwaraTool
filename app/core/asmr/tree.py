@@ -123,8 +123,19 @@ _VARIANT = re.compile(r"(?i)(?<![a-z])(?:mp3|wav|flac|m4a|aac|ogg|opus|alac|ape|
                       r"\d+\s*(?:k?hz|bit|kbps))(?![a-z])|ハイレゾ|高音質|効果音|效果音|音效")
 
 
+_LEFTOVER = re.compile(r"(?i)有り|あり|無し|なし|有|無|无|版|バージョン|(?<![a-z])(?:on|off|with|without|no|ver)(?![a-z])|[\s._\-()\[\]（）【】]+")
+
+
 def _without_variants(folder: str) -> str:
-    return "/".join(part.casefold() for part in folder.split("/") if part and not _VARIANT.search(part))
+    """The folder path with format and effects marks taken out of each name: ``Disc 1 WAV`` keeps
+    ``disc 1``, ``本編 MP3`` keeps ``本編``, ``SE有り`` goes."""
+    kept = []
+    for part in folder.split("/"):
+        if _VARIANT.search(part):
+            part = _LEFTOVER.sub(" ", _VARIANT.sub(" ", part)).strip()
+        if part:
+            kept.append(" ".join(part.casefold().split()))
+    return "/".join(kept)
 
 
 def default_selection(nodes: tuple[Node, ...], *, order: tuple[str, ...] | None = None,

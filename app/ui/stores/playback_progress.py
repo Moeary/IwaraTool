@@ -66,7 +66,7 @@ class PlaybackProgress:
                 self.state.revision += 1
                 return
         previous = self._points.pop(video_id, None)
-        point = positions.checkpoint(position_ms, duration_ms)
+        point = positions.checkpoint(position_ms, duration_ms, video_id)
         if point:
             self._points[video_id] = point
             while len(self._points) > positions.KEEP:

@@ -74,12 +74,35 @@ def allowed(url: str, *, proxied: bool = False) -> bool:
     return parts.scheme == "https" and bool(parts.hostname) and public_host(parts.hostname or "", proxied=proxied)
 
 
-def peer_public(response) -> bool:
-    """Whether the connection ``response`` came over ends at a public address: the name was checked
-    before connecting, but it may resolve differently when the connection is made."""
-    try:
-        sock = response.raw.connection.sock
-        address = sock.getpeername()[0] if sock is not None else ""
-    except (AttributeError, OSError, IndexError, TypeError):
-        return False
-    return bool(address) and _global(str(address), resolved=True)
+
+def public_only_adapter():
+    """A ``requests`` adapter whose direct HTTPS connections must reach a public address: checked
+    on the connected socket, before anything is sent, so a name that resolves differently by
+    then (or a redirect's next hop) cannot reach the local network.  Proxied requests connect to
+    the proxy, which resolves the name itself; they are left alone."""
+    from requests.adapters import HTTPAdapter
+    from urllib3.connection import HTTPSConnection
+    from urllib3.connectionpool import HTTPSConnectionPool
+    from urllib3.exceptions import NewConnectionError
+
+    class PublicConnection(HTTPSConnection):
+        def _new_conn(self):
+            sock = super()._new_conn()
+            try:
+                address = str(sock.getpeername()[0])
+            except (OSError, IndexError, TypeError):
+                address = ""
+            if not address or not _global(address, resolved=True):
+                sock.close()
+                raise NewConnectionError(self, f"Refused a connection to a non-public address ({address or '?'})")
+            return sock
+
+    class PublicPool(HTTPSConnectionPool):
+        ConnectionCls = PublicConnection
+
+    class PublicOnlyAdapter(HTTPAdapter):
+        def init_poolmanager(self, *args, **kwargs):
+            super().init_poolmanager(*args, **kwargs)
+            self.poolmanager.pool_classes_by_scheme = {**self.poolmanager.pool_classes_by_scheme, "https": PublicPool}
+
+    return PublicOnlyAdapter()

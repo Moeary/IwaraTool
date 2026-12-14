@@ -15,7 +15,7 @@ from ...i18n import tr
 
 WORK = "asmr_work"  # the work's fields on a file record (from the snapshot)
 FILES = "files"  # a work record's file records
-LEVELS = 4  # how far above a file its work folder may be (MP3/Disc 1/…)
+LEVELS = 12  # how far above a file its work folder may be (MP3/Disc 1/Version/Bonus/…)
 
 
 def work_folder(path: str, isfile: Callable[[str], bool]) -> str:

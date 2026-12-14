@@ -149,7 +149,6 @@ class AudioSessionTests(unittest.TestCase):
         from unittest.mock import patch
 
         session, video = self._session()
-        session.state.playing = True
         with patch("app.ui.components.player._sleep_at_end", return_value=True):
             asyncio.run(session.track_changed(1))
         self.assertIn(("pause",), video.calls)

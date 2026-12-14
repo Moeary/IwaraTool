@@ -46,6 +46,7 @@ def AsmrCard():
                 shell.set_site(providers.for_provider(providers.IWARA, preferences.current_site()).key)
             shell.asmr_home.close()
             shell.asmr_works.clear()
+            shell.audio.stop_online()
         refresh()
 
     def set_mirror(value: str) -> None:

@@ -186,6 +186,9 @@ class Node:
     download_url: str = ""
     low_url: str = ""
     children: tuple["Node", ...] = ()
+    # Another file of the folder differs only in case (Track01.wav / track01.wav): on Windows and
+    # macOS they would be one file, so the saved name gets a tag.
+    clash: bool = False
 
     @property
     def ext(self) -> str:
@@ -244,7 +247,14 @@ def parse_tree(items: Any, path: tuple[str, ...] = (), depth: int = 0) -> tuple[
             stream_url=https_url(item.get("mediaStreamUrl")), download_url=https_url(item.get("mediaDownloadUrl")),
             low_url=https_url(item.get("streamLowQualityUrl")),
         ))
-    return tuple(nodes)
+    folded: dict[str, set[str]] = {}
+    for node in nodes:
+        if not node.is_folder:
+            folded.setdefault(node.title.casefold(), set()).add(node.title)
+    from dataclasses import replace
+
+    return tuple(replace(node, clash=True) if not node.is_folder and len(folded[node.title.casefold()]) > 1 else node
+                 for node in nodes)
 
 
 def files(nodes: tuple[Node, ...]) -> list[Node]:
