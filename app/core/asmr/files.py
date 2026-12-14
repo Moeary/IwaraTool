@@ -16,8 +16,22 @@ from . import AsmrError, parse_key, watch_url
 from .models import Node, Work
 
 DEFAULT_FOLDER_TEMPLATE = "ASMR/{rjid} {title}"
+# The cover this app saves: not cover.jpg, which a work may ship itself (its own file keeps that name).
+COVER_NAME = "folder.jpg"
 FOLDER_TOKENS = ("rjid", "title", "circle", "cv")
 _WORK_FOLDER_UNITS = 96
+_INNER_FOLDER_UNITS = 64  # a folder inside the work: the same for every file in it
+_SEGMENT_BYTES = 240  # ext4 and most Linux file systems allow 255 bytes of UTF-8 per name
+
+
+def _fit(segment: str, units: int) -> str:
+    """``segment`` within ``units`` UTF-16 units (Windows) and ``_SEGMENT_BYTES`` bytes of UTF-8 (Linux)."""
+    paths = _paths()
+    fitted = paths._shorten_path_segment(segment, units)
+    while len(fitted.encode("utf-8")) > _SEGMENT_BYTES and units > 24:
+        units -= 8
+        fitted = paths._shorten_path_segment(segment, units)
+    return fitted
 
 
 def _paths():
@@ -47,7 +61,7 @@ def work_folder(work: Work, template: str | None = None) -> list[str]:
             part = part.replace("{" + token + "}", str(value).replace("/", "-").replace("\\", "-"))
         part = " ".join(part.split())
         if part:
-            parts.append(paths._shorten_path_segment(paths._sanitize_path_segment(part), _WORK_FOLDER_UNITS))
+            parts.append(_fit(paths._sanitize_path_segment(part), _WORK_FOLDER_UNITS))
     return parts or [paths._sanitize_path_segment(work.code or str(work.work_id))]
 
 
@@ -57,15 +71,23 @@ def relative_path(work: Work, node: Node) -> str:
 
     paths = _paths()
     folder = work_folder(work)
-    inner = [paths._sanitize_path_segment(part) for part in (*node.path, node.title)]
-    base = os.path.join(os.path.abspath(app_config.download_dir), *folder)
-    while (total := paths._windows_path_length(os.path.join(base, *inner))) > LIMIT:
-        longest = max(range(len(inner)), key=lambda i: paths._windows_path_length(inner[i]))
-        length = paths._windows_path_length(inner[longest])
-        if length <= MIN_UNITS:
-            break
-        inner[longest] = paths._shorten_path_segment(inner[longest], max(MIN_UNITS, length - (total - LIMIT)))
-    return os.path.join(*folder, *inner)
+    # Folders inside the work get a fixed cap, never one that depends on a file's name: every
+    # file of a folder must land in the same place.  Only the file name is shortened further.
+    work_base = os.path.join(os.path.abspath(app_config.download_dir), *folder)
+    cap = _INNER_FOLDER_UNITS
+    if node.path:
+        # The room left once the work folder and a shortest file name are in: shared by the
+        # folders, so it depends on the folder depth alone.
+        room = LIMIT - paths._windows_path_length(work_base) - MIN_UNITS - len(node.path) - 1
+        cap = max(8, min(_INNER_FOLDER_UNITS, room // len(node.path)))
+    folders = [_fit(paths._sanitize_path_segment(part), cap) for part in node.path]
+    name = _fit(paths._sanitize_path_segment(node.title), LIMIT)
+    base = os.path.join(work_base, *folders)
+    total = paths._windows_path_length(os.path.join(base, name))
+    if total > LIMIT:
+        length = paths._windows_path_length(name)
+        name = _fit(name, max(MIN_UNITS, length - (total - LIMIT)))
+    return os.path.join(*folder, *folders, name)
 
 
 def path_from_info(info: Any) -> str:
@@ -91,6 +113,7 @@ def path_from_info(info: Any) -> str:
 def metadata(work: Work, node: Node) -> dict[str, Any]:
     """The work's stable fields, titled after the file, plus where the file sits in the work."""
     info = work.metadata()
+    info["id"] = node.key(work.work_id) or info["id"]  # one record per file (marking files keeps them apart)
     info["title"] = node.title
     info["file"] = {"duration": int(node.duration or 0)}
     info["asmr"] = {**info["asmr"], "work_title": work.title, "path": node.relative_path, "kind": node.kind,

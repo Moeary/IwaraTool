@@ -374,10 +374,10 @@ class AsmrSource(MediaSource):
         return asmr.cover_url(info.get("cover")) if isinstance(info, dict) else ""
 
     def cover_path(self, task) -> str:
-        from .asmr.files import work_folder_of
+        from .asmr.files import COVER_NAME, work_folder_of
 
         folder = work_folder_of(task.file_path, task.raw_json)
-        return os.path.join(folder, "cover.jpg") if folder else ""
+        return os.path.join(folder, COVER_NAME) if folder else ""
 
     def after_download(self, task) -> None:
         from .asmr.files import write_work_info

@@ -298,7 +298,7 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(audio.status, TaskStatus.COMPLETED, audio.error_msg)
         self.assertEqual(Path(audio.file_path).read_bytes(), b"RIFF audio")
         work_dir = Path(audio.file_path).parent.parent
-        self.assertEqual((work_dir / "cover.jpg").read_bytes(), b"art")
+        self.assertEqual((work_dir / "folder.jpg").read_bytes(), b"art")
         self.assertFalse(Path(audio.file_path).with_suffix(".nfo").exists())
         info = json.loads((work_dir / files.WORK_INFO).read_text(encoding="utf-8"))
         self.assertEqual((info["code"], info["work_title"]), ("RJ401391", WORK.title))

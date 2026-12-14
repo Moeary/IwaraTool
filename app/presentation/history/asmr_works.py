@@ -7,6 +7,7 @@ into one record keyed by the work, which lists them under ``files``.
 from __future__ import annotations
 
 import os
+import posixpath
 from typing import Any, Callable
 
 from ...core import asmr
@@ -52,13 +53,24 @@ def annotate(records: list[dict[str, Any]], isfile: Callable[[str], bool]) -> No
         record[WORK] = infos[folder]
 
 
-def _relative(path: str, folder: str) -> str:
-    if not folder or not path:
-        return os.path.basename(path)
-    try:
-        return os.path.relpath(path, folder).replace(os.sep, "/")
-    except ValueError:  # another drive
-        return os.path.basename(path)
+def _slashed(path: str) -> str:
+    return str(path or "").replace("\\", "/").rstrip("/")
+
+
+def _place(work: dict[str, Any]) -> None:
+    """Each file's ``path`` inside the work: below its ``work.json`` folder, or (a file on an
+    aria2 host, which only has ``remote_path``) below the folder its files share."""
+    located = [_slashed(r.get("file_path") or r.get("remote_path") or "") for r in work[FILES]]
+    folder = _slashed(info_folder(work))
+    if not folder and any(located):
+        parents = [path.rpartition("/")[0] for path in located if path]
+        try:
+            folder = posixpath.commonpath(parents) if len(parents) > 1 else parents[0]
+        except ValueError:  # mixed absolute and relative paths
+            folder = ""
+    for record, path in zip(work[FILES], located):
+        inside = path[len(folder) + 1:] if folder and path.startswith(folder + "/") else path.rpartition("/")[2]
+        record["path"] = inside or str(record.get("title", "") or "")
 
 
 def fold(records: list[dict[str, Any]], states: dict[str, tuple]) -> tuple[list[dict[str, Any]], dict[str, tuple]]:
@@ -87,8 +99,9 @@ def fold(records: list[dict[str, Any]], states: dict[str, tuple]) -> tuple[list[
                 WORK: info, FILES: [],
             }
             out.append(work)
-        work[FILES].append({**record, "path": _relative(str(record.get("file_path", "") or ""), info_folder(work))})
+        work[FILES].append(dict(record))
     for work in works.values():
+        _place(work)
         # Folders with tracks first (the subtitle beside its track), then the rest by path.
         with_audio = {r["path"].rpartition("/")[0] for r in work[FILES] if _is_audio(r["path"])}
         files = sorted(work[FILES], key=lambda r: (r["path"].rpartition("/")[0] not in with_audio,

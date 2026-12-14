@@ -13,6 +13,8 @@ same folder and name first, then the same name anywhere in the work.
 """
 from __future__ import annotations
 
+import re
+
 import unicodedata
 from dataclasses import dataclass
 
@@ -99,6 +101,15 @@ def subtitle_for(nodes: tuple[Node, ...], track: Node) -> Node | None:
     return min(pool, key=lambda node: SUBTITLE_EXTENSIONS.index(node.ext))
 
 
+_DISC = re.compile(r"(?i)(?:\b(?:disc|disk|cd|dvd|vol(?:ume)?|part)[\s._-]*\d+\b|^d\d+$|"
+                   r"(?:ディスク|枚目|巻|卷)\s*\d*|\d+\s*(?:枚目|巻|卷))")
+
+
+def _disc(folder: str) -> str:
+    """The disc (or volume) parts of a folder path: ``Disc 2`` and ``CD2`` hold different tracks."""
+    return "/".join(part.casefold() for part in folder.split("/") if _DISC.search(part))
+
+
 def default_selection(nodes: tuple[Node, ...], *, order: tuple[str, ...] | None = None,
                       subtitles: bool = True, texts: bool = True, images: bool = True) -> list[Node]:
     """Every track once (main folder first, best format otherwise) and its extras, in tree order."""
@@ -107,7 +118,9 @@ def default_selection(nodes: tuple[Node, ...], *, order: tuple[str, ...] | None 
     audio = [node for node in files(nodes) if node.is_audio]
     chosen: dict[str, Node] = {}
     for node in sorted(audio, key=lambda n: (0 if main and n.folder == main.path else 1, _rank(n.title, order))):
-        chosen.setdefault(stem(node.title), node)
+        # Same-named tracks in two formats (or with / without effects) are one track; on two
+        # discs they are two.
+        chosen.setdefault((_disc(node.folder), stem(node.title)), node)
     picked = {node.file_id for node in chosen.values()}
     if subtitles:
         for node in chosen.values():

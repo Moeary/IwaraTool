@@ -220,6 +220,9 @@ class ListingPreviewMixin:
     def _preview_match(video: dict[str, Any], payload: dict[str, Any]) -> tuple[bool | None, str]:
         """``(True | False | None, reason)``; None: the rule needs data only the download will see."""
 
+        source = source_for(str(video.get("id", "") or ""))
+        if source is not None and not source.rule_filters:
+            return True, ""  # as when it downloads: the rule's filters do not apply to this source
         if video.get("_stats_known", True):
             passed, reason = matches_rule_video(video, payload)
             return bool(passed), reason

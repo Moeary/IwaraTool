@@ -114,5 +114,61 @@ class TargetTests(unittest.TestCase):
         targets._cache.clear()
 
 
+class SelectionTests(unittest.TestCase):
+    def test_discs_keep_their_same_named_tracks_but_formats_do_not(self):
+        from app.core.asmr import tree
+        from app.core.asmr.models import AUDIO, Node
+
+        def track(file_id, *path):
+            return Node(kind=AUDIO, title=path[-1], path=tuple(path[:-1]), file_id=str(file_id))
+
+        nodes = (track(1, "MP3", "Disc 1", "01.mp3"), track(2, "MP3", "Disc 2", "01.mp3"),
+                 track(3, "WAV", "Disc 1", "01.wav"), track(4, "WAV", "Disc 2", "01.wav"))
+        chosen = tree.default_selection(nodes, order=("mp3", "wav"), subtitles=False, texts=False, images=False)
+        self.assertEqual(sorted(n.file_id for n in chosen), ["1", "2"])
+        variants = (track(1, "SE有り", "01.wav"), track(2, "SE無し", "01.wav"))
+        chosen = tree.default_selection(variants, order=("wav",), subtitles=False, texts=False, images=False)
+        self.assertEqual(len(chosen), 1)
+
+    def test_files_of_one_folder_share_its_shortened_name(self):
+        from unittest.mock import patch
+
+        from app.config import app_config
+        from app.core.asmr import files
+        from app.core.asmr.models import AUDIO, Node, Work
+
+        work = Work(900104, "長" * 90, code="RJ900104")
+        folder = ("フォルダ" * 30,)
+        with patch.object(type(app_config), "download_dir", "/data/Downloads"):
+            short = files.relative_path(work, Node(AUDIO, "01.mp3", folder, "1"))
+            long = files.relative_path(work, Node(AUDIO, "長い名前" * 40 + ".mp3", folder, "2"))
+        self.assertEqual(os.path.dirname(short), os.path.dirname(long))
+        for part in long.split(os.sep):
+            self.assertLessEqual(len(part.encode("utf-8")), 240, part)
+
+
+class RemoteFoldTests(unittest.TestCase):
+    def test_files_on_an_aria2_host_keep_their_folders(self):
+        records = [
+            {"video_id": "asmr-900104-4", "title": "01.mp3", "file_path": "", "storage": "remote",
+             "remote_path": "/nas/ASMR/RJ900104 Tea/MP3/01.mp3"},
+            {"video_id": "asmr-900104-5", "title": "01.lrc", "file_path": "", "storage": "remote",
+             "remote_path": "/nas/ASMR/RJ900104 Tea/MP3/01.lrc"},
+            {"video_id": "asmr-900104-9", "title": "a.png", "file_path": "", "storage": "remote",
+             "remote_path": "/nas/ASMR/RJ900104 Tea/Images/a.png"},
+        ]
+        folded, _states = asmr_works.fold(records, {})
+        self.assertEqual([f["path"] for f in folded[0]["files"]], ["MP3/01.mp3", "MP3/01.lrc", "Images/a.png"])
+        self.assertEqual(folded[0]["duration"], 1)  # one track
+
+    def test_file_metadata_carries_the_file_key(self):
+        from app.core.asmr import files
+        from app.core.asmr.models import AUDIO, Node, Work
+
+        info = files.metadata(Work(900104, "Tea", code="RJ900104"), Node(AUDIO, "01.mp3", ("MP3",), "4"))
+        self.assertEqual(info["id"], "asmr-900104-4")
+        self.assertEqual(info["asmr"]["work_id"], 900104)
+
+
 if __name__ == "__main__":
     unittest.main()
