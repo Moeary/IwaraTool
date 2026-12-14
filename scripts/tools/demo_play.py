@@ -55,7 +55,7 @@ async def play(shell, route: str) -> None:
         return
     if destination == routes.SEARCH:
         store = shell.search
-        if not demo_fixture.DUAL:
+        if not demo_fixture.DUAL and not shell.state.asmr:
             store.set_source("iwara")
         if os.environ.get("IWARATOOL_DEMO_KEYWORD"):
             store.set_keyword(os.environ["IWARATOOL_DEMO_KEYWORD"])

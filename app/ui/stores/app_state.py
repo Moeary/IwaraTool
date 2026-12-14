@@ -50,6 +50,10 @@ class AppState:
     def hanime(self) -> bool:
         return self.provider == hanime1.SOURCE
 
+    @property
+    def asmr(self) -> bool:
+        return self.provider == providers.ASMR
+
 
 # Provides the ``Shell`` controller (state + actions) to every component below the root.
 ShellContext = ft.create_context(None)

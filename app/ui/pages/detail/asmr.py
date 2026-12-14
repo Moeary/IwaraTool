@@ -1,0 +1,309 @@
+"""An ASMR.one work: ``/detail/video/asmr-<id>``.
+
+The cover and the record (circle, voice actors, tags open searches), then the
+work's folders and files with a check box each (what Download takes), then
+similar works.
+"""
+from __future__ import annotations
+
+import flet as ft
+
+from ....core import asmr
+from ....core.asmr import search as asmr_search
+from ....core.asmr.models import IMAGE, TEXT, Node, files
+from ....i18n import tr
+from ....presentation import asmr as text
+from ....presentation.media import detail_info
+from ....presentation.media.cards import CardView
+from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH
+from ... import layout, routes
+from ...components import bookmarks
+from ...components.cover import Cover
+from ...components.page_frame import PageFrame
+from ...components.video_card import VideoCard, text_height
+from ...components.video_grid import cover_size_for
+from ...icons import AppIcon, StateIcon
+from ...services.notify import notice
+from ...stores.app_state import subscribe, use_shell
+from ...stores.asmr_work import WorkModel, folder_path
+from ...theme import palette_for, text_style
+from ...tokens import TYPE, Radius, Size, Space
+
+INDENT = 20
+COVER_ASPECT = 4 / 3
+
+
+def _find(shell, keyword: str, scope: str = "videos") -> None:
+    shell.search.browse_asmr(keyword=keyword, scope=scope)
+    shell.search.set_options_open(True)
+    shell.open(routes.route(routes.SEARCH))
+
+
+def _person(shell, kind: str, name: str) -> ft.Control:
+    """A circle or voice actor: a tap lists their works, the trailing icon follows them on this device."""
+    local = shell.bookmarks.current
+    index = local.state.index if local.active else None
+    value = asmr_search.follow_name(kind, name)
+    following = index is not None and value in index.creators
+    follow = {}
+    if index is not None:
+        follow = dict(
+            delete_icon=ft.Icon(StateIcon.SUBSCRIBE.pick(following), size=Size.ICON_SM),
+            delete_icon_tooltip=(tr("Unfollow", "取消关注", "フォロー解除") if following else
+                                 tr("Follow on this device", "在本机关注", "この端末でフォロー")),
+            on_delete=lambda _e: shell.page.run_task(bookmarks.change, local, value, not following),
+        )
+    return ft.Chip(label=name, leading=ft.Icon(AppIcon.AUTHORS if kind == "circle" else AppIcon.AUTHOR, size=Size.ICON_SM),
+                   tooltip=text.circle_tooltip() if kind == "circle" else text.va_tooltip(),
+                   on_click=lambda _e: _find(shell, asmr_search.condition(kind, name)), **follow)
+
+
+def _people(shell, model: WorkModel) -> list[ft.Control]:
+    work = model.state.work
+    if work is None:
+        return []
+    chips: list[ft.Control] = []
+    if work.circle:
+        chips.append(_person(shell, "circle", work.circle.name))
+    chips += [_person(shell, "va", va.name) for va in work.vas]
+    return chips
+
+
+def _tags(shell, model: WorkModel) -> ft.Control | None:
+    work = model.state.work
+    if work is None or not work.tags:
+        return None
+    return ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=[
+        ft.Chip(label=tag.name, on_click=lambda _e, name=tag.name: _find(shell, name, "tags"))
+        for tag in work.tags
+    ])
+
+
+def _actions(shell, model: WorkModel) -> ft.Control:
+    work = model.state.work
+
+    async def copy_link() -> None:
+        await ft.Clipboard().set(model.page_url)
+        notice(shell.page, "success", detail_info.link_copied_title(), model.page_url, duration_ms=2000)
+
+    controls: list[ft.Control] = []
+    if work is not None:
+        save, _ = bookmarks.detail_buttons(shell, work.search_video(), "", icon_only=False)
+        if save is not None:
+            controls.append(save)
+    controls += [
+        ft.OutlinedButton(content=tr("Open in browser", "在浏览器中打开", "ブラウザーで開く"), icon=AppIcon.BROWSER,
+                          on_click=lambda _e: shell.page.run_task(ft.UrlLauncher().launch_url, model.page_url)),
+        ft.IconButton(icon=AppIcon.LINK, tooltip=tr("Copy link", "复制链接", "リンクをコピー"),
+                      on_click=lambda _e: shell.page.run_task(copy_link)),
+    ]
+    if work is not None:
+        url = asmr.dlsite_url(work.work_id)
+        controls.append(ft.IconButton(icon=AppIcon.OPEN_IN_NEW, tooltip=tr("Open on DLsite", "在 DLsite 打开",
+                                                                           "DLsite で開く"),
+                                      on_click=lambda _e: shell.page.run_task(ft.UrlLauncher().launch_url, url)))
+    return ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=controls)
+
+
+def _header(shell, model: WorkModel, width: float) -> ft.Control:
+    state = model.state
+    work = state.work
+    palette = palette_for(shell.page)
+    side = width >= 640
+    cover_width = min(400.0, width * 0.42) if side else width
+    preview = shell.details.previews.get(model.key)
+    url = (work.cover or work.thumbnail) if work else (preview.thumbnail_url if preview else "")
+    cover = Cover("video", model.key, url, cover_width,
+                  aspect=COVER_ASPECT, radius=Radius.CARD, icon=AppIcon.AUDIO)
+    info: list[ft.Control] = []
+    if work is not None:
+        info += [
+            ft.Text(work.title, style=text_style(TYPE.section_title), selectable=True),
+            ft.Text(text.meta_text(work), style=text_style(TYPE.meta, color=palette.on_surface_variant),
+                    selectable=True),
+        ]
+        badges = [text.age_label(work.age)]
+        if work.has_subtitle:
+            badges.append(tr("Subtitles", "有字幕", "字幕あり"))
+        info.append(ft.Row(spacing=Space.XS, controls=[
+            ft.Container(padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=2), border_radius=Radius.BADGE,
+                         bgcolor=palette.primary_container,
+                         content=ft.Text(badge, style=text_style(TYPE.badge, color=palette.on_primary_container)))
+            for badge in badges
+        ]))
+        people = _people(shell, model)
+        if people:
+            info.append(ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=people))
+    elif state.loading:
+        info.append(ft.ProgressRing())
+    if state.error:
+        info.append(ft.Text(detail_info.load_failed_text(state.error), style=text_style(TYPE.body, color=palette.danger.fg),
+                            max_lines=4, overflow=ft.TextOverflow.ELLIPSIS, selectable=True))
+    info.append(_actions(shell, model))
+    column = ft.Column(spacing=Space.SM, expand=side, controls=info)
+    if side:
+        return ft.Row(spacing=Space.LG, vertical_alignment=ft.CrossAxisAlignment.START, controls=[cover, column])
+    return ft.Column(spacing=Space.MD, controls=[cover, column])
+
+
+def _file_icon(node: Node):
+    if node.is_audio:
+        return AppIcon.AUDIO
+    if node.is_subtitle:
+        return AppIcon.SUBTITLES
+    if node.kind == IMAGE:
+        return AppIcon.IMAGE
+    if node.kind == TEXT:
+        return AppIcon.TEXT
+    return AppIcon.FILE
+
+
+def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: list[ft.Control]) -> None:
+    state = model.state
+    palette = palette_for(shell.page)
+    for node in nodes:
+        indent = ft.Container(width=depth * INDENT)
+        if node.is_folder:
+            path = folder_path(node)
+            opened = path in state.expanded
+            inside = {item.file_id for item in files(node.children)}
+            chosen = len(inside & state.selected)
+            value = True if inside and chosen == len(inside) else (None if chosen else False)
+            out.append(ft.Container(
+                border_radius=Radius.CONTROL, on_click=lambda _e, path=path: model.toggle_folder(path),
+                padding=ft.Padding.only(right=Space.SM),
+                content=ft.Row(spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+                    indent,
+                    ft.Checkbox(value=value, tristate=True,
+                                on_change=lambda _e, node=node, value=value: model.set_folder_selected(node, value is not True)),
+                    ft.Icon(StateIcon.EXPAND.active if opened else AppIcon.CHEVRON_RIGHT, size=Size.ICON),
+                    ft.Icon(AppIcon.FOLDER_OPEN if opened else AppIcon.FOLDER, size=Size.ICON, color=palette.primary),
+                    ft.Text(node.title, style=text_style(TYPE.label), expand=True, max_lines=2,
+                            overflow=ft.TextOverflow.ELLIPSIS),
+                    ft.Text(text.folder_meta(node), style=text_style(TYPE.meta, color=palette.on_surface_variant)),
+                ]),
+            ))
+            if opened:
+                _rows(shell, model, node.children, depth + 1, out)
+            continue
+        done = node.key(model.work_id) in state.downloaded
+        out.append(ft.Container(
+            border_radius=Radius.CONTROL, on_click=lambda _e, file_id=node.file_id: model.toggle_file(file_id),
+            padding=ft.Padding.only(right=Space.SM),
+            content=ft.Row(spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+                indent,
+                ft.Checkbox(value=node.file_id in state.selected,
+                            on_change=lambda _e, file_id=node.file_id: model.toggle_file(file_id)),
+                ft.Container(width=Size.ICON),
+                ft.Icon(_file_icon(node), size=Size.ICON, color=palette.on_surface_variant),
+                ft.Text(node.title, style=text_style(TYPE.body), expand=True, max_lines=2,
+                        overflow=ft.TextOverflow.ELLIPSIS, tooltip=node.relative_path),
+                *([ft.Icon(AppIcon.WATCHED, size=Size.ICON_SM, color=palette.success.fg,
+                           tooltip=tr("Downloaded", "已下载", "ダウンロード済み"))] if done else []),
+                ft.Text(text.node_meta(node), style=text_style(TYPE.meta, color=palette.on_surface_variant)),
+            ]),
+        ))
+
+
+def _tracks(shell, model: WorkModel) -> ft.Control:
+    state = model.state
+    palette = palette_for(shell.page)
+    chosen = model.chosen()
+    head = ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+        ft.Text(text.tracks_title(), style=text_style(TYPE.section_title_compact)),
+        ft.Text(text.selection_text(len(chosen), sum(max(0, n.size) for n in chosen)) if state.nodes else "",
+                style=text_style(TYPE.meta, color=palette.on_surface_variant), expand=True),
+        ft.PopupMenuButton(icon=AppIcon.SELECT_ALL, tooltip=tr("Select", "选择", "選択"), items=[
+            ft.PopupMenuItem(content=tr("Recommended files", "推荐文件", "おすすめのファイル"),
+                             on_click=lambda _e: model.select_default()),
+            ft.PopupMenuItem(content=tr("All files", "全部文件", "すべてのファイル"), on_click=lambda _e: model.select_all(True)),
+            ft.PopupMenuItem(content=tr("None", "全不选", "選択解除"), on_click=lambda _e: model.select_all(False)),
+        ]),
+    ])
+    rows: list[ft.Control] = []
+    if state.tree_loading and not state.nodes:
+        rows.append(ft.Container(padding=Space.LG, alignment=ft.Alignment.CENTER, content=ft.ProgressRing()))
+    elif state.tree_error and not state.nodes:
+        rows.append(ft.Row(spacing=Space.SM, controls=[
+            ft.Text(detail_info.load_failed_text(state.tree_error), style=text_style(TYPE.body, color=palette.danger.fg),
+                    expand=True),
+            ft.OutlinedButton(content=tr("Retry", "重试", "再試行"), icon=AppIcon.REFRESH,
+                              on_click=lambda _e: shell.page.run_task(model.start)),
+        ]))
+    else:
+        _rows(shell, model, state.nodes, 0, rows)
+        if not rows:
+            rows.append(ft.Text(tr("This work lists no files.", "这部作品没有可用文件。", "この作品にはファイルがありません。"),
+                                style=text_style(TYPE.body, color=palette.on_surface_variant)))
+    return ft.Container(
+        padding=Space.MD, border_radius=Radius.CARD, bgcolor=palette.card,
+        content=ft.Column(spacing=2, controls=[head, *rows]),
+    )
+
+
+def _similar(shell, model: WorkModel, width: float) -> ft.Control | None:
+    cards = model.state.similar
+    if not cards:
+        return None
+    view = shell.state.layout
+
+    def open_work(card: CardView) -> None:
+        shell.details.remember(model.similar.get(card.key))
+        shell.open(routes.route(routes.DETAIL, "video", card.cover_key))
+
+    metrics = layout.grid_metrics(width, view.width_class, text_height=text_height(), cover_size=cover_size_for(shell))
+    rows = [
+        ft.Row(spacing=metrics.gap, vertical_alignment=ft.CrossAxisAlignment.START, controls=[
+            VideoCard(item, metrics.tile_width, shell.page, touch=view.is_touch, on_open=open_work, key=item.key)
+            for item in cards[start:start + metrics.columns]])
+        for start in range(0, len(cards), metrics.columns)
+    ]
+    return ft.Column(spacing=metrics.gap, controls=[
+        ft.Text(text.similar_title(), style=text_style(TYPE.section_title_compact)), *rows])
+
+
+@ft.component
+def WorkBody(model: WorkModel):
+    shell = use_shell()
+    state = model.state
+    subscribe(state)
+    local = shell.bookmarks.current
+    subscribe(local.state)
+    ft.use_effect(lambda: shell.page.run_task(local.prepare), [local])
+    view = shell.state.layout
+    width = view.body_width(CONTENT_MAX_WIDTH)
+
+    async def start() -> None:
+        await model.start(shell.details.previews.get(model.key))
+
+    ft.use_effect(start, [model.work_id])
+
+    async def recheck() -> None:
+        await model.check_downloaded()
+
+    ft.use_effect(recheck, [shell.state.download_marks_revision])
+    controls: list[ft.Control] = [_header(shell, model, width)]
+    tags = _tags(shell, model)
+    if tags is not None:
+        controls.append(tags)
+    controls.append(_tracks(shell, model))
+    similar = _similar(shell, model, width)
+    if similar is not None:
+        controls += [ft.Divider(), similar]
+    compact = view.width_class == layout.WIDTH_COMPACT
+    return ft.ListView(expand=True, padding=ft.Padding.only(bottom=Space.XL), key="work", controls=[
+        ft.Column(spacing=Space.MD if compact else Space.LG, controls=controls),
+    ])
+
+
+@ft.component
+def WorkPage(key_text: str):
+    shell = use_shell()
+    work_id, _file = asmr.parse_key(key_text)
+    if not asmr.enabled() or not work_id:
+        message = asmr.disabled_message() if not asmr.enabled() else asmr.invalid_link()
+        return PageFrame(title="ASMR.one", body=ft.Container(
+            expand=True, alignment=ft.Alignment.CENTER, content=ft.Text(message, text_align=ft.TextAlign.CENTER)))
+    model = shell.asmr_works.model(work_id)
+    return PageFrame(title=tr("Work", "作品", "作品"), body=WorkBody(model, key=f"work:{work_id}"),
+                     max_width=CONTENT_MAX_WIDTH, compact_header=shell.state.layout.is_mobile)

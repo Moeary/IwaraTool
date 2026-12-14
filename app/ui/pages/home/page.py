@@ -41,6 +41,12 @@ def open_card(shell, card: CardView, videos: dict | None = None) -> None:
 
 def show_more(shell, row: RowControls) -> None:
     tab = row.feed.tab
+    if getattr(shell.state, "asmr", False):
+        params = dict(tab.params)
+        shell.search.browse_asmr(sort=params.get("sort", "create_date"), subtitle=bool(params.get("subtitle")))
+        shell.search.set_options_open(True)
+        shell.open(routes.route(routes.SEARCH))
+        return
     if shell.state.hanime:
         if tab.needs_login:
             updates = shell.hanime_feeds["updates"]
@@ -286,6 +292,6 @@ def HomeBrowse(section_id: str, tab_id: str):
 def HomePage(destination: str, path: str):
     route = routes.parse(path)
     shell = use_shell()
-    if not shell.state.hanime and len(route.parts) >= 2:
+    if not shell.state.hanime and not shell.state.asmr and len(route.parts) >= 2:
         return HomeBrowse(route.parts[0], route.parts[1])
     return HomeFeed(key=shell.state.provider)

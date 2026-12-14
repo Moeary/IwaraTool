@@ -15,6 +15,7 @@ DEFAULT_SEARCH_HISTORY_LIMIT = 20
 
 
 MAX_SEARCH_HISTORY_LIMIT = 100
+SUBTITLED = "subtitle"  # ASMR.one passes "subtitles only" where Hanime1 passes its genre
 
 
 def normalize_entry(value: object) -> dict[str, str] | None:
@@ -40,6 +41,8 @@ def normalize_entry(value: object) -> dict[str, str] | None:
         if isinstance(value.get("genre"), str) and value["genre"] in hanime1.GENRES:
             entry["genre"] = value["genre"]
         entry.update(Refinements.from_history(value).history())
+    if entry["source"] == providers.ASMR and str(value.get("subtitle", "")) == "1":
+        entry["subtitle"] = "1"
     if entry["scope"] not in {"videos", "images", "authors", "tags", "playlists"}:
         entry["scope"] = "videos"
     if entry["source"] != hanime1.SOURCE and entry["scope"] != "authors" and any(
@@ -61,7 +64,7 @@ def history_site(item: dict[str, str]) -> str:
 
 
 def query_key(item: dict[str, str]) -> tuple[str, ...]:
-    fields = ("keyword", "source", "scope", "sort", "genre", "date", "duration", "broad")
+    fields = ("keyword", "source", "scope", "sort", "genre", "date", "duration", "broad", "subtitle")
     local = tuple(f"{key}={item[key].casefold()}" for key in sorted(item) if key.startswith("local_"))
     return (history_site(item), *(item.get(field, "").casefold() for field in fields),
             "\n".join(sorted(item.get("tags", "").splitlines())), *local)
@@ -144,6 +147,9 @@ def query_entry(site: str, keyword: str, source: str, scope: str, sort: str, gen
         entry.update(hanime.history())
         if genre:
             entry["genre"] = genre
+    elif source == providers.ASMR:
+        if genre == SUBTITLED:
+            entry["subtitle"] = "1"
     elif scope != "authors" and post_filter.is_active():
         entry.update(filter_fields(post_filter))
     return entry
@@ -189,10 +195,11 @@ def search_history_label(entry: dict[str, str]) -> str:
     from .options import scope_items, sort_choices, source_label
 
     keyword = entry.get("keyword", "")
-    scopes = dict((key, label) for label, key in scope_items())
-    scope = scopes.get(entry.get("scope", "videos"), entry.get("scope", "videos"))
     source_key = entry.get("source", "oreno3d")
-    source = source_label(source_key, short=True) if source_key in ("iwara", "oreno3d", hanime1.SOURCE) else source_key
+    scopes = dict((key, label) for label, key in scope_items(source_key))
+    scope = scopes.get(entry.get("scope", "videos"), entry.get("scope", "videos"))
+    source = (source_label(source_key, short=True)
+              if source_key in ("iwara", "oreno3d", hanime1.SOURCE, providers.ASMR) else source_key)
     if source_key == hanime1.SOURCE:
         from .hanime import date_label, duration_label, genre_label
 
@@ -209,6 +216,10 @@ def search_history_label(entry: dict[str, str]) -> str:
     sort = next((label for label, key in sort_choices(source_key, entry.get("scope", "videos"), entry.get("keyword", ""))
                  if key == entry.get("sort", "date")), "")
     local = filter_summary(local_filters(entry)) if any(k.startswith("local_") for k in entry) else ""
+    if entry.get("subtitle") == "1":
+        from ...i18n import tr
+
+        local = tr("Subtitles", "有字幕", "字幕あり")
     return " · ".join(part for part in (keyword, scope, sort, local, source) if part)
 
 

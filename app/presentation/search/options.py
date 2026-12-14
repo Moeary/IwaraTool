@@ -5,7 +5,7 @@ accepts which order live here, the widgets only show them.
 """
 from __future__ import annotations
 
-from ...core import hanime1, providers, site as sites
+from ...core import asmr, hanime1, providers, site as sites
 from ...core.search.query_params import playlist_reference, profile_reference
 from ...i18n import tr
 
@@ -14,6 +14,8 @@ SOURCE_ORENO3D = providers.ORENO3D
 
 
 def source_label(source: str, *, short: bool = False) -> str:
+    if source == asmr.SOURCE:
+        return "ASMR.one"
     if source == hanime1.SOURCE:
         return "Hanime1" if short else "Hanime1 (18+)"
     if source == SOURCE_ORENO3D:
@@ -32,7 +34,13 @@ def source_tooltip() -> str:
     return tr("Search source", "数据源", "検索ソース")
 
 
-def scope_items() -> list[tuple[str, str]]:
+def scope_items(source: str = "") -> list[tuple[str, str]]:
+    if source == asmr.SOURCE:
+        return [
+            (tr("Works", "作品", "作品"), "videos"),
+            (tr("Circles & voice actors", "社团与声优", "サークル・声優"), "authors"),
+            (tr("Tags", "标签", "タグ"), "tags"),
+        ]
     return [
         (tr("Videos", "视频", "動画"), "videos"),
         (tr("Images", "图片", "画像"), "images"),
@@ -46,6 +54,8 @@ def supported_scopes(source: str) -> set[str]:
     """Scopes the online source can answer."""
     if source == hanime1.SOURCE:
         return {"videos"}
+    if source == asmr.SOURCE:
+        return {"videos", "authors", "tags"}
     if source == SOURCE_ORENO3D:
         return {"videos", "tags"}
     return {"videos", "images", "authors", "tags", "playlists"}
@@ -70,6 +80,18 @@ def sort_choices(source: str, scope: str, keyword: str) -> list[tuple[str, str]]
             (tr("Top rated", "好评比例", "高評価率"), "ratio"),
             (tr("Longest", "时长最长", "再生時間順"), "duration"),
             (tr("Watching now", "大家在看", "視聴中の動画"), "watching"),
+        ]
+    if source == asmr.SOURCE:
+        if scope == "authors":
+            return [(tr("Most works", "作品最多", "作品数順"), "date")]
+        return [
+            (tr("Newly added", "最新收录", "新着収録"), "create_date"),
+            *([(tr("Popular", "热门推荐", "人気"), "popular")] if not keyword and scope == "videos" else []),
+            (tr("Release date", "发售日期", "発売日"), "release"),
+            (tr("Most downloaded", "销量最多", "販売数順"), "dl_count"),
+            (tr("Top rated", "评分最高", "評価順"), "rate_average_2dp"),
+            (tr("Most reviewed", "评论最多", "レビュー数順"), "review_count"),
+            (tr("Random", "随机", "ランダム"), "random"),
         ]
     if iwara and scope in {"images", "videos"} and keyword:
         return [newest, relevance, views, likes]  # native /search for videos and images
@@ -102,6 +124,19 @@ def keyword_placeholder(scope: str) -> str:
 def scope_hint(scope: str, source: str) -> str:
     """What the keyword box does for ``scope`` (a tooltip or a line under it)."""
 
+    if source == asmr.SOURCE:
+        if scope == "authors":
+            return tr("Find circles and voice actors by name; open one to list their works.",
+                      "按名称查找社团和声优，点开即可列出其作品。",
+                      "名前でサークルと声優を探します。開くと作品を一覧します。")
+        if scope == "tags":
+            return tr("Works with every tag entered (separate tags with commas). Pick a suggestion to fill in a name.",
+                      "查找同时带有所填标签的作品（多个标签用逗号分隔），可点候选补全名称。",
+                      "入力したすべてのタグを持つ作品を探します（カンマ区切り）。候補から名前を補完できます。")
+        return tr("Title, RJ code or ASMR.one link. Conditions such as $va:name$ or $-tag:name$ also work; "
+                  "leave blank to browse.",
+                  "输入标题、RJ 号或 ASMR.one 链接；也支持 $va:声优名$、$-tag:排除标签$ 等条件。留空可直接浏览。",
+                  "タイトル、RJ 番号、ASMR.one のリンクで検索します。$va:声優名$ や $-tag:除外タグ$ も使えます。空欄で一覧を表示します。")
     if source == hanime1.SOURCE:
         return tr("Enter a keyword, creator or Hanime1 video or search link. Leave blank to browse.",
                   "输入关键词、作者，或粘贴 Hanime1 视频、搜索页链接。留空可直接浏览。",
@@ -170,6 +205,8 @@ def found_text(scope: str, *, videos: int, authors: int, playlists: int, total: 
     if playlists:
         return tr(f"Found {playlists} playlist(s){suffix}", f"找到 {playlists} 个播放列表{suffix}", f"プレイリスト {playlists} 件{suffix}")
     filtered = tr(f" · {shown} after filtering", f" · 筛选后 {shown} 个", f" · 絞り込み後 {shown} 件") if shown is not None else ""
+    if scope == "works":
+        return tr(f"Found {videos} work(s){suffix}", f"找到 {videos} 部作品{suffix}", f"作品 {videos} 件{suffix}")
     if scope == "images":
         return tr(f"Found {videos} image post(s){suffix}", f"找到 {videos} 个图片作品{suffix}", f"画像 {videos} 件{suffix}") + filtered
     return tr(f"Found {videos} video(s){suffix}", f"找到 {videos} 个视频{suffix}", f"動画 {videos} 件{suffix}") + filtered
@@ -184,7 +221,7 @@ def keyword_route(keyword: str, scope: str, source: str, *, pinned: bool, auto_r
     from ...config import app_config
     from .keyword_language import is_chinese_keyword
 
-    if source == hanime1.SOURCE:
+    if source in (hanime1.SOURCE, asmr.SOURCE):
         return None, False
     if pinned or not oreno3d_available() or scope != "videos":
         return None, auto_routed

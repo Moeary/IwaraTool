@@ -9,6 +9,7 @@ from .rating import RATING_ECCHI
 
 IWARA = "iwara"
 ORENO3D = "oreno3d"  # auxiliary search engine for the Iwara provider
+ASMR = asmr.SOURCE
 
 
 @dataclass(frozen=True)

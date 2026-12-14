@@ -60,7 +60,24 @@ def author_line(username: str, name: str = "") -> str:
     return name or tr("Unknown author", "未知作者", "作者不明")
 
 
+def _work_stats(video: SearchVideo) -> str:
+    """ASMR.one: RJ code, average rating and release date."""
+    info = video.raw.get("asmr") if isinstance(video.raw, dict) else None
+    info = info if isinstance(info, dict) else {}
+    from ...core import asmr
+
+    parts = [video.slug or asmr.rj_code(asmr.native_id(video.video_id))]
+    if info.get("rating"):
+        parts.append(f"★{float(info['rating']):.2f}")
+    if info.get("has_subtitle"):
+        parts.append(tr("Subtitles", "字幕", "字幕"))
+    parts.append(video.published_at[:10])
+    return " · ".join(part for part in parts if part)
+
+
 def _video_stats(video: SearchVideo) -> str:
+    if video.source_kind == "asmr":
+        return _work_stats(video)
     if video.source_kind != hanime1.SOURCE:
         return stats_text(video.views, video.likes, video.published_at)
     parts = []
@@ -85,7 +102,7 @@ def video_card(video: SearchVideo) -> CardView:
         key=f"video:{video.video_id}",
         kind=KIND_IMAGE if image else KIND_VIDEO,
         title=video.title or video.video_id,
-        subtitle=((video.author_name or video.author_username) if video.source_kind == hanime1.SOURCE
+        subtitle=((video.author_name or video.author_username) if video.source_kind in (hanime1.SOURCE, "asmr")
                   else author_line(video.author_username, video.author_name)),
         meta=_video_stats(video),
         duration=_format_duration(video.duration) if video.duration else "",
@@ -104,7 +121,7 @@ def author_card(author: SearchAuthor) -> CardView:
         key=f"author:{author.author_id}",
         kind=KIND_AUTHOR,
         title=author.name or author.username,
-        subtitle=f"@{author.username}" if author.username else "",
+        subtitle=f"@{author.username}" if author.username else str(author.raw.get("role") or ""),
         meta=tr(f"{count} videos", f"{count} 个视频", f"動画 {count} 件") if count else (author.joined_at or "")[:10],
         cover_kind="avatar",
         cover_key=author.author_id,

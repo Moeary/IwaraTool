@@ -10,7 +10,7 @@ import asyncio
 
 import flet as ft
 
-from ....core import hanime1
+from ....core import asmr, hanime1
 from ....core.playback import video_player
 from ....core.search.models import SearchVideo
 from ....i18n import tr
@@ -366,6 +366,10 @@ def DetailPage(destination: str, path: str):
     route = routes.parse(path)
     kind = route.parts[0] if route.parts else "video"
     item_id = route.parts[1] if len(route.parts) > 1 else ""
+    if asmr.native_id(item_id):
+        from .asmr import WorkPage
+
+        return WorkPage(item_id, key=f"asmr:{asmr.work_of(item_id)}")
     if hanime1.native_id(item_id) and not shell.search.hanime_available():
         message = tr("Hanime1 is unavailable in SFW mode.", "SFW 分级下不可浏览 Hanime1。",
                      "SFW では Hanime1 を閲覧できません。") if shell.state.rating == "general" else hanime1.disabled_message()

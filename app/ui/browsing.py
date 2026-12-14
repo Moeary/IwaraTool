@@ -33,6 +33,7 @@ class BrowsingActions:
         self.likes.clear()
         self.page.run_task(self.search.rerun)
         self.home.set_rating(rating)
+        self.asmr_home.set_rating(rating)
 
     def _sync_iwara_site(self) -> None:
         """Do this before opening a pasted link. A later site_changed must not close the new video."""
@@ -57,6 +58,8 @@ class BrowsingActions:
             return
         if self.state.hanime:
             self.hanime_home.pause()
+        if self.state.asmr:
+            self.asmr_home.pause()
         self.state.provider = provider
         self.state.rating = self.state.browse_site.fixed_rating or preferences.current_rating()
         app_config.set_ui_value("browse_source", provider)
