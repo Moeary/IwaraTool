@@ -192,7 +192,8 @@ def set_sleep_timer(page, minutes: int) -> None:
 
 async def _sleep_after(page, serial: int, seconds: float) -> None:
     await asyncio.sleep(seconds)
-    if _timer(page)["serial"] != serial:
+    timer = _SLEEP.get(id(page))  # gone with a closed tab
+    if timer is None or timer["serial"] != serial:
         return
     set_sleep_timer(page, 0)
     await _pause_all(page)
@@ -207,6 +208,13 @@ def _sleep_at_end(page) -> bool:
     timer["serial"] += 1
     timer["minutes"] = 0
     return True
+
+
+def forget_page(page) -> None:
+    """The page's session ended: drop its players and timer (an expired browser tab never unmounts
+    its player, which keeps the page alive, so the weak reference would not do it)."""
+    _PLAYERS.pop(id(page), None)
+    _SLEEP.pop(id(page), None)
 
 
 def _register_player(page, ref) -> None:

@@ -144,7 +144,10 @@ async def web_main(page: ft.Page) -> None:
     await start_app(page)
 
     def closed(_event=None) -> None:
+        from app.ui.components.player import forget_page
+
         unregister_shell(shell)
+        forget_page(page)
         try:
             shell.close()
         except Exception:

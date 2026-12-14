@@ -58,6 +58,16 @@ class SleepTimerTests(unittest.IsolatedAsyncioTestCase):
         other_video.pause.assert_not_awaited()
         self.assertEqual(self.player.sleep_choice(other), self.player.SLEEP_END_OF_VIDEO)
 
+    async def test_a_closed_tab_leaves_nothing_behind_and_its_timer_never_fires(self):
+        with patch.object(self.player.asyncio, "sleep", AsyncMock()):
+            self.player.set_sleep_timer(self.page, 15)
+            self.player.forget_page(self.page)
+            await asyncio.gather(*self.tasks)
+        self.video.pause.assert_not_awaited()
+        self.notice.assert_not_called()
+        self.assertNotIn(id(self.page), self.player._SLEEP)
+        self.assertNotIn(id(self.page), self.player._PLAYERS)
+
 
 
 @unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
