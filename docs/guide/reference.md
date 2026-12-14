@@ -27,6 +27,8 @@ https://api.iwara.tv/videos?tags=2d&sort=date
 
 启用 Hanime1 后，搜索和下载都接受视频链接 `https://hanime1.me/watch?v=<数字编号>`。在搜索页点「分类与标签」可组合条件，宽屏也可直接点分类或排序。粘贴原站 `/search` 链接可还原条件。
 
+启用 ASMR.one 后，下载页接受作品链接 `https://asmr.one/work/RJ<编号>`，作品的推荐文件会先列在待下载列表里。在搜索页输入 RJ 号会直接找到该作品。
+
 `sort` 支持：`date`、`trending`、`popularity`、`views`、`likes`。
 
 `tags` 支持详见 [标签索引](../iwara_tags.md)。
@@ -77,6 +79,8 @@ pixi task list        # 列出全部任务
 
 `pixi run demo-guest` 直接以游客身份打开 Hanime1，退出后不保留演示中的收藏与关注。
 
+`pixi run demo-asmr` 打开 ASMR.one 离线演示：作品、社团和音轨都是虚构的，音轨是 FFmpeg 生成的提示音，带字幕、文本和图片，可试用播放、歌词、下载和资料库。
+
 在 macOS 上，`pixi run start` 会在 `build/dev-client/` 中生成带项目图标的开发客户端，首次启动可能稍慢。`pixi run demo-dual` 使用临时数据和两站的模拟账号。可切站、试用收藏和订阅、查看点赞，系统有 FFmpeg 和 libx264 时，还能播放及下载本机生成的 12 秒测试片。演示不需要真实凭据，退出后不要依赖演示数据继续工作。
 
 在 macOS 或 Linux 终端中，第一条命令打开 Hanime1 游客的本机列表。其余命令使用模拟账号，依次打开 Hanime1 首页、搜索、订阅和 Iwara 点赞。`demo-dual` 的订阅路径默认选择 Iwara。
@@ -87,6 +91,7 @@ pixi run demo-dual --route /home
 pixi run demo-dual --route /search
 IWARATOOL_DEMO_SITE=hanime1 pixi run demo-dual --route /subscriptions
 pixi run demo-dual --route /subscriptions/likes
+pixi run demo-asmr --route /detail/video/asmr-900104
 ```
 
 `pixi run build` 用 `flet build` 打包当前系统的桌面版（`--platform apk` 打包 Android，需要 Android SDK，平时由 CI 构建；`--platform web` 打包 WebAssembly 静态页面，`scripts/tools/web_smoke.py` 可在无头 Chrome 中试启动，见 [网页版](./web.md)）。服务器版用 `pixi run web` 运行。Android 发布版用同一把长期密钥签名：设置 `FLET_ANDROID_SIGNING_KEY_STORE`（.jks 路径）、`FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD` 与 `FLET_ANDROID_SIGNING_KEY_ALIAS` 后构建，脚本会核对 APK 证书与 `scripts/tools/build.py` 的 `RELEASE_CERT_SHA256` 一致；CI 从仓库 secrets `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 读取，打标签发版时缺少密钥会直接失败。

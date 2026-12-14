@@ -141,6 +141,20 @@ Choose **Site → Hanime1 · 18+** from the sidebar to enable and open it. On ph
 
 Public search, playback and downloads use a separate anonymous session. The app reports verification requests, page changes and missing public files. The static WebAssembly app and the standard offline demo do not connect to Hanime1. Run `pixi run demo-guest` from source to try guest mode or `pixi run demo-dual` to try simulated accounts.
 
+### ASMR.one audio works (optional)
+
+ASMR.one hosts doujin audio works and is off by default. Choose **Site → ASMR.one** from the sidebar to enable and open it. On phones, open the top-left menu first. You can also turn on **Enable ASMR.one** in **Settings → Browsing → ASMR.one audio works**. Works follow the current content rating: SFW shows all-ages works only, NSFW shows R-15 and R-18 works only, and All shows everything.
+
+- **Home** has five rows: Popular, Newest, Top rated, With subtitles and Something to listen to. Each row has its own sort tabs. **More in Search** keeps the sort.
+- **Search** covers Works, Circles & voice actors, and Tags. Sort works by date added, release date, sales, rating, reviews or at random. Choose **Subtitles only** to hide works without subtitles. Search for an RJ code such as `RJ01234567` to find that work directly.
+- **The work page** shows the cover, circle, voice actors, tags and rating. Tap a circle or voice actor to search for them, or the bell beside them to follow them on this device. Below is the work's own file tree. Tick files or whole folders and choose **Download (n)**, or play a track directly. Similar works are at the bottom.
+- **Playback** shows an audio bar at the bottom that keeps playing as you move between pages. Tap it for the full player with seeking, the queue, repeat one or all, and a sleep timer. When a work includes LRC, VTT, SRT or ASS subtitles, the lines follow the track; tap a line to jump to it. Each track remembers where you stopped (after 5 seconds) and resumes there. On phones, playback continues with the screen locked or the app in the background.
+- **Downloads** put the chosen files of a work in one batch, named after its RJ code and title. Files go into the **Work folder** template (default `ASMR/{rjid} {title}`), keeping the work's own subfolders. Each work folder also gets `cover.jpg` and `work.json`. When you queue whole works from Home or search results, the app takes the tracks in one format from **Preferred formats**, plus subtitles, texts and images as set.
+- **Library** shows each work as one row. Select it to play offline (lyrics come from the downloaded subtitles), open the work folder or open the work page. Removing the row removes the records of all its files. Downloads also accepts links such as `https://asmr.one/work/RJ…`.
+- **Subscriptions → Local saves / Local follows** list your saved works, and works by the circles and voice actors you follow, newest release first. These lists stay on this device.
+- In **Settings → Browsing → ASMR.one audio works**, choose a server. **Automatic** uses a mirror that answers; **Test mirrors** helps you pick one by hand. The same card holds the preferred formats, extra files, and the work folder template (`{rjid}`, `{title}`, `{circle}` and `{cv}` are replaced).
+- With a NAS, update both the app and the NAS to v1.6.0 or later and enable ASMR.one on both.
+
 ### Filtering after a search
 
 Iwara's search API cannot restrict likes, views or duration up front, so Search filters afterwards: click Filter once results are in and set ranges for likes, views and duration (minutes), the upload time (from 24 hours to a year), a minimum like ratio (likes ÷ views), the orientation (portrait / landscape, judged by the video's resolution) and tags to exclude, and re-sort by likes, views, like ratio, duration or upload time; empty means no limit.
