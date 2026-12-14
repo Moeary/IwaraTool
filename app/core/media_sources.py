@@ -437,6 +437,10 @@ class AsmrSource(MediaSource):
         from .asmr import client
 
         def fetch(url, headers=None, proxies=None, **_kwargs):
+            from . import asmr
+
+            if not asmr.enabled():  # turned off (in any window): queued streams stop here
+                raise asmr.AsmrError(asmr.disabled_message())
             return client.open_file(url, headers=headers, proxies=proxies)
 
         return fetch

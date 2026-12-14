@@ -207,6 +207,11 @@ def work_and_nodes(record: dict[str, Any], present: Callable[[str], bool] = lamb
         name = title if "/" not in title and asmr.extension(title) == asmr.extension(parts[-1]) else parts[-1] or title
         nodes.append(Node(kind=AUDIO if _is_audio(name) else OTHER, title=name, path=tuple(parts[:-1]),
                           file_id=str(file_id)))
-    work = Work(work_id=work_id, title=str(record.get("title", "") or ""),
+    from ...core.rating import RATING_GENERAL
+
+    # The age from work.json, else from the download records' rating (SFW plays all-ages works).
+    ratings = {str(f.get("rating", "") or "") for f in record.get(FILES) or ()} | {str(record.get("rating", "") or "")}
+    age = str(info.get("age", "") or "") or ("general" if ratings - {""} == {RATING_GENERAL} else "")
+    work = Work(work_id=work_id, title=str(record.get("title", "") or ""), age=age,
                 cover=str(info.get("cover", "") or ""), code=str(info.get("code", "") or asmr.rj_code(work_id)))
     return work, tuple(nodes)

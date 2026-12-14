@@ -104,6 +104,9 @@ def subtitle_for(nodes: tuple[Node, ...], track: Node) -> Node | None:
     pool = same_folder or same_disc or fallback
     if not pool:
         return None
+    # Track01.wav and track01.wav side by side: each takes the subtitle named exactly like it.
+    raw = {track.title, track.title.rsplit(".", 1)[0]}
+    pool = [node for node in pool if node.title.rsplit(".", 1)[0] in raw] or pool
     # A timed format first: LRC and VTT scroll, SRT too; ASS last.
     return min(pool, key=lambda node: SUBTITLE_EXTENSIONS.index(node.ext))
 
@@ -138,6 +141,13 @@ def _without_variants(folder: str) -> str:
         if part:
             kept.append(" ".join(part.casefold().split()))
     return "/".join(kept)
+
+
+def track_order(node: Node) -> tuple:
+    """Where a track goes in a work's play order: its content folder, then its name with numbers
+    compared as numbers."""
+    name = [int(part) if part.isdigit() else part.casefold() for part in re.split(r"(\d+)", stem(node.title))]
+    return _without_variants(node.folder), [(isinstance(part, int), part) for part in name]
 
 
 def default_selection(nodes: tuple[Node, ...], *, order: tuple[str, ...] | None = None,

@@ -227,7 +227,9 @@ class DownloadDiagnosisMixin:
         rule_id = self._normalize_rule_id(rule_id)
         rule = rule_store.find(rule_id) or {}
         name = str(rule.get("name", "") or rule_id)
-        passed, reason = matches_rule_video(video_info, self._rule_payload_for_id(rule_id))
+        # A source whose rule filters are skipped on the waiting list (ASMR.one) skips them here too.
+        passed, reason = (matches_rule_video(video_info, self._rule_payload_for_id(rule_id))
+                          if source is None or source.rule_filters else (True, ""))
         if not passed:
             return [_finding(BLOCK, tr(
                 f"The rule \"{name}\" filters it out: {reason}",

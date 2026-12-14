@@ -103,7 +103,7 @@ class WorkModel:
 
     def request_play(self) -> None:
         """Play the work once it has loaded (a card's "Play"), or now when it has."""
-        self._play_token = self.store.shell.audio.requests  # any later play request wins
+        self._play_token = self.store.shell.audio.claim()  # any later play request wins
         if self.state.work is not None and self.state.nodes:
             self.store.shell.page.run_task(self._play)
         else:

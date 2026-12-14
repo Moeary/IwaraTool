@@ -59,8 +59,9 @@ async def _open_output(shell, task: DownloadTask, open_file: bool | None = None)
     if open_file and asmr.native_id(task.video_id):
         # The downloaded copy plays from the library's work row (offline too), from this track;
         # before the library has loaded, its row opens with the Play button.
-        if asmr.work_of(task.video_id) in shell.library.by_id:
-            shell.library.play(task.video_id)
+        audio = asmr.extension(task.file_path or task.title or "") in asmr.AUDIO_EXTENSIONS
+        if audio and asmr.work_of(task.video_id) in shell.library.by_id:
+            shell.library.play(task.video_id)  # a track plays; an image or text opens its work's row
         shell.open(routes.route(routes.LIBRARY, task.video_id))
         return
     if open_file and video_player.player_mode() == video_player.MODE_BUILTIN and task.video_id:

@@ -180,6 +180,19 @@ class VariantTests(unittest.TestCase):
         self.assertEqual(tree.subtitle_for(nodes, nodes[2]).file_id, "4")
 
 
+class DefaultQueueTests(unittest.TestCase):
+    def test_each_track_plays_once_in_the_preferred_format_and_in_order(self):
+        from app.core.asmr import playback
+
+        nodes = (models.Node("audio", "01.mp3", ("MP3",), "1"), models.Node("audio", "02.mp3", ("MP3",), "2"),
+                 models.Node("audio", "01.wav", ("WAV",), "3"), models.Node("audio", "02.wav", ("WAV",), "4"),
+                 models.Node("audio", "03.wav", ("WAV",), "5"))
+        with patch.object(tree, "format_order", return_value=("mp3", "wav")):
+            tracks, index = playback.queue(1, nodes)
+        self.assertEqual([t.title for t in tracks], ["01.mp3", "02.mp3", "03.wav"])
+        self.assertEqual(index, 0)
+
+
 class ClientTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(type(app_config), "asmr_enabled", True))

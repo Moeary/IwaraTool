@@ -102,6 +102,11 @@ class AudioSession:
 
     # ── starting and stopping ────────────────────────────────────────────────
 
+    def claim(self) -> int:
+        """A number for a play request that starts later: it is stale once another request comes."""
+        self.requests += 1
+        return self.requests
+
     async def play(self, work: Work, nodes: tuple[Node, ...], start: Node | None = None, *,
                    offline: bool = False) -> None:
         """``offline``: the downloaded files (the library); a queue streaming the same tracks is rebuilt."""
@@ -140,6 +145,7 @@ class AudioSession:
         abandoned = threading.Event()  # the caller was cancelled: the worker releases what it makes
 
         chosen = tracks[index]
+        explicit = start is not None  # a track picked by hand; the work's "Play" starts at the first that works
         self._wanted = chosen.key
 
         def offline_source(key: str):
@@ -163,7 +169,7 @@ class AudioSession:
                     if offline:
                         logger.info("Leaving a missing download out of the queue", exc_info=True)
                         continue
-                    if track is chosen:
+                    if track is chosen and explicit:
                         raise  # the track asked for must play; another one is just left out
                     logger.info("Leaving a track out of the queue", exc_info=True)
                     continue
@@ -213,7 +219,7 @@ class AudioSession:
         self._held = held
         tracks = [track for track, _url in found]
         index = next((i for i, track in enumerate(tracks) if track.key == self._wanted),
-                     next((i for i, track in enumerate(tracks) if track.key == chosen.key), 0))
+                     next((i for i, track in enumerate(tracks) if track.key == chosen.key), 0) if tracks else 0)
         self._starting = index != 0  # the player opens at the first track, then jumps to this one
         state.tracks, state.index, state.start_index = tuple(tracks), index, index
         state.sources = tuple(url for _track, url in found)
@@ -379,6 +385,8 @@ class AudioSession:
     async def duration_known(self) -> None:
         from ..components.initial_seek import milliseconds
 
+        if self._starting:
+            return  # the opening track's length, before the jump to the chosen one
         video = self.ref.current
         try:
             duration = milliseconds(await video.get_duration()) if video is not None else 0
@@ -498,8 +506,8 @@ class AudioSession:
             if session != self._session:
                 return
             state = self.state
-            if state.index != index:
-                continue
+            if state.index != index or self._starting:
+                continue  # across a track change, or the opening track before the start jump
             if playing != state.playing:
                 state.playing = playing
             if duration and duration != state.duration:

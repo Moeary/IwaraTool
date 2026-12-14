@@ -20,19 +20,18 @@ class Track:
 
 
 def queue(work_id: int, nodes: tuple[Node, ...], start: Node | None = None) -> tuple[list[Track], int]:
-    """The tracks to play and where to start: the folder of ``start``, else the main folder."""
-    if start is not None and start.is_audio:
-        folder = start.folder
+    """The tracks to play and where to start: the folder of ``start``, else the work's tracks."""
+    if start is None or not start.is_audio:
+        # The work's own "Play": every track once, each in the preferred format (a track only in
+        # another format comes in that one), in the work's order.  A track picked by hand plays
+        # with its own folder as it is.
+        tracks = [node for node in asmr_tree.default_selection(nodes, subtitles=False, texts=False, images=False)
+                  if node.is_audio]
+        # In track order, whichever format folder each one came from (WAV/03 after MP3/01, 02).
+        tracks.sort(key=asmr_tree.track_order)
     else:
-        main = asmr_tree.main_folder(nodes)
-        folder = main.path if main else ""
-    tracks = asmr_tree.tracks_in(nodes, folder) or [node for node in asmr_tree.files(nodes) if node.is_audio]
-    if start is None:
-        # The work's own "Play": one version of each track (WAV and MP3 side by side play once,
-        # in the preferred format).  A track picked by hand keeps its folder as it is.
-        preferred = {node.file_id for node in asmr_tree.default_selection(nodes, subtitles=False, texts=False,
-                                                                          images=False)}
-        tracks = [node for node in tracks if node.file_id in preferred] or tracks
+        tracks = asmr_tree.tracks_in(nodes, start.folder)
+    tracks = tracks or [node for node in asmr_tree.files(nodes) if node.is_audio]
     found = [Track(file_key(work_id, node.file_id), node.title, node.duration, asmr_tree.subtitle_for(nodes, node),
                    node.folder) for node in tracks]
     index = next((i for i, node in enumerate(tracks) if start is not None and node.file_id == start.file_id), 0)
@@ -51,7 +50,9 @@ def subtitle_lines(work_id: int, node: Node, local_path: str = "") -> list[Line]
         url = node.download_url or node.stream_url
         if not url:
             return []
-        data = _bounded(open_file(url, timeout=30))
+        from ..playback.preview_stream import _download_proxies
+
+        data = _bounded(open_file(url, timeout=30, proxies=_download_proxies()))  # as the track streams
     if len(data) > MAX_BYTES:
         return []
     return parse(decode(data), node.ext)

@@ -14,6 +14,19 @@ def _record(file_id, path, **extra):
             "watched_at": "", "storage": "local", **extra}
 
 
+class AgeTests(unittest.TestCase):
+    def test_an_all_ages_work_stays_all_ages_offline(self):
+        files = [{"video_id": "asmr-1-2", "path": "01.mp3", "title": "01.mp3", "rating": "general"}]
+        work, _nodes = asmr_works.work_and_nodes({"native_id": "1", asmr_works.FILES: files,
+                                                  asmr_works.WORK: {"age": "general"}})
+        self.assertFalse(work.adult)
+        work, _nodes = asmr_works.work_and_nodes({"native_id": "1", asmr_works.FILES: files})
+        self.assertFalse(work.adult)
+        files[0]["rating"] = "ecchi"
+        work, _nodes = asmr_works.work_and_nodes({"native_id": "1", asmr_works.FILES: files})
+        self.assertTrue(work.adult)
+
+
 class FoldTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

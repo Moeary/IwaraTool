@@ -99,7 +99,8 @@ def _failure(exc: Exception | None = None, status: int = 0) -> AsmrError:
 
 def _login(base: str) -> str:
     global _token
-    response = _session().post(base + "/api/auth/me", json=_GUEST, timeout=(8, 20), proxies=page_proxies(base))
+    response = _session().post(base + "/api/auth/me", json=_GUEST, timeout=(8, 20), proxies=page_proxies(base),
+                               allow_redirects=False)
     token = ""
     if response.status_code == 200:
         try:
@@ -280,7 +281,8 @@ def ping(base: str) -> float:
         raise AsmrError(tr("Enter an https:// address.", "请输入 https:// 开头的地址。", "https:// で始まるアドレスを入力してください。"))
     started = time.monotonic()
     try:
-        response = _session().get(base + "/api/health", timeout=(5, 10), proxies=page_proxies(base))
+        response = _session().get(base + "/api/health", timeout=(5, 10), proxies=page_proxies(base),
+                                  allow_redirects=False)  # a mirror answers itself or not at all
     except Exception as exc:
         raise _failure(exc) from None
     if response.status_code != 200:
