@@ -271,25 +271,41 @@ def ping(base: str) -> float:
     return time.monotonic() - started
 
 
+MAX_REDIRECTS = 5
+
 def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = None, timeout: float = 60):
     """A streamed GET of a work's file; only HTTPS, no redirects to another scheme, no credentials."""
+    from urllib.parse import urljoin
+
+    from . import targets
+
     url = https_url(url)
-    if not url:
-        raise AsmrError(tr("Invalid ASMR.one file address", "ASMR.one 文件地址无效", "ASMR.one のファイルアドレスが不正です"))
+    if not url or not targets.allowed(url):
+        raise AsmrError(invalid_file())
     request_headers = {"Referer": "https://asmr.one/"}
     if headers and "Range" in headers:
         request_headers["Range"] = headers["Range"]
-    try:
-        response = _session(page=False).get(url, headers=request_headers, stream=True, timeout=timeout, allow_redirects=True,
-                                  proxies=file_proxies(url, proxies))
-    except net_policy.RequestCancelled:
-        raise
-    except Exception as exc:
-        raise _failure(exc) from None
-    if not response.url.startswith("https://"):
+    # Redirects are followed here, one hop at a time, so that each target is checked first.
+    for _hop in range(MAX_REDIRECTS + 1):
+        try:
+            response = _session(page=False).get(url, headers=request_headers, stream=True, timeout=timeout,
+                                                allow_redirects=False, proxies=file_proxies(url, proxies))
+        except net_policy.RequestCancelled:
+            raise
+        except Exception as exc:
+            raise _failure(exc) from None
+        if response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        location = str(response.headers.get("Location") or "")
         response.close()
-        raise AsmrError(tr("Unexpected response from ASMR.one", "ASMR.one 响应异常", "ASMR.one の応答が不正です"))
-    return response
+        url = https_url(urljoin(url, location)) if location else ""
+        if not url or not targets.allowed(url):
+            raise AsmrError(invalid_file())
+    raise AsmrError(tr("Too many redirects from ASMR.one", "ASMR.one 重定向次数过多", "ASMR.one のリダイレクトが多すぎます"))
+
+
+def invalid_file() -> str:
+    return tr("Invalid ASMR.one file address", "ASMR.one 文件地址无效", "ASMR.one のファイルアドレスが不正です")
 
 
 class CoverSession:

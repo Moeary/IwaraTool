@@ -58,6 +58,20 @@ def _rating_condition(rating: str) -> str:
     return ""
 
 
+def fits(work, rating: str, *, subtitle_only: bool = False) -> bool:
+    """Whether ``work`` belongs in a list under ``rating`` (an API rating) and the subtitle filter."""
+    if subtitle_only and not work.has_subtitle:
+        return False
+    if rating == RATING_GENERAL:
+        return not work.adult
+    if rating == RATING_ECCHI:
+        return work.adult
+    return True
+
+
+POPULAR_SKIP = 5  # recommender pages tried at most for one page of results under a rating
+
+
 def _sort(value: str) -> tuple[str, str]:
     order = value if value in SORTS else "create_date"
     return order, "desc"
@@ -80,14 +94,19 @@ def run(filters: SearchFilters, scope: str, page: int) -> SearchPageResult:
     code = work_id_from_code(keyword)
     if code and not conditions(keyword) and plain_words(keyword).upper() in (f"RJ{code:06d}", f"RJ{code:08d}"):
         work = client.work(code)
+        if not fits(work, filters.rating, subtitle_only=filters.subtitle_only):
+            return SearchPageResult(scope=scope, videos=[], total=0, current_page=0, last_page=0)
         return SearchPageResult(scope=scope, videos=[work.search_video()], total=1, current_page=0, last_page=0)
     rating = _rating_condition(filters.rating)
     if filters.sort == POPULAR and not keyword:
-        # The recommender knows no content filter: its top works are filtered here.
-        found = client.popular(page=page + 1, subtitle=filters.subtitle_only)
-        if rating:
-            sfw = rating == "$age:general$"
-            found = replace(found, works=[work for work in found.works if work.adult != sfw])
+        # The recommender knows no content filter: its top works are filtered here, and a page
+        # the rating empties is skipped (a phone's list could not scroll past an empty page).
+        for _ in range(POPULAR_SKIP):
+            found = client.popular(page=page + 1, subtitle=filters.subtitle_only)
+            found = replace(found, works=[work for work in found.works if fits(work, filters.rating)])
+            if found.works or page + 1 >= found.last_page:
+                break
+            page += 1
         return _result(scope, page, found)
     order, sort = _sort(filters.sort)
     query = " ".join(part for part in (keyword, rating) if part)

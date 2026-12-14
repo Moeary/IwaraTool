@@ -238,6 +238,9 @@ class DownloadTests(unittest.TestCase):
         self.enterContext(patch.multiple(type(app_config), asmr_enabled=True, asmr_api_base="", download_dir=tmp.name,
                                          aria2_rpc_enabled=False, skip_existing_files=True))
         self.enterContext(patch.object(asmr, "available", return_value=True))
+        from app.core.asmr import targets
+
+        self.enterContext(patch.object(targets, "public_host", return_value=True))  # no DNS in tests
         client.clear_cache()
         self.addCleanup(client.clear_cache)
         self.manager = mgr = DownloadManager()

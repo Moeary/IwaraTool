@@ -27,6 +27,7 @@ class MediaSource:
     transient_links = True
     stable_covers = False  # cover addresses that outlive the session (kept with saved tasks)
     keeps_cover = False  # save the cover even when the rule leaves covers off (one per work folder)
+    always_recorded = False  # a rule that keeps downloads out of history still records these
     # Iwara-style NFO next to each file; filename-template paths; quality upgrades.
     writes_nfo = True
     upgradeable = True
@@ -255,7 +256,8 @@ class AsmrSource(MediaSource):
     upgradeable = False
     rule_filters = False
     stable_covers = True
-    keeps_cover = True  # one cover.jpg per work: the library and the player show it
+    keeps_cover = True  # one cover per work: the library and the player show it
+    always_recorded = True  # files land in the work folder, never as temporary copies
 
     def owns(self, key: object) -> bool:
         from . import asmr
@@ -322,8 +324,11 @@ class AsmrSource(MediaSource):
         from . import asmr
         from .asmr import files
 
+        from .asmr import targets
+
         _work, node = files.locate(task.video_id)
-        if not node.download_url:
+        # The downloader (or aria2) fetches it: the address must point at a public host.
+        if not node.download_url or not targets.allowed(node.download_url):
             raise asmr.AsmrError(asmr.invalid_link())
         task.file_id = task.video_id  # the same file across mirrors and restarts
         return node.download_url, node.ext.upper()

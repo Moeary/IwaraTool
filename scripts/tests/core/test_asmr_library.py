@@ -90,5 +90,29 @@ class WorkStatusTests(unittest.TestCase):
         self.assertEqual(statuses["asmr-900106"], SearchDownloadStatus.NOT_DOWNLOADED)
 
 
+class TargetTests(unittest.TestCase):
+    def test_only_public_https_hosts(self):
+        from unittest.mock import patch
+
+        from app.core.asmr import targets
+
+        self.assertFalse(targets.allowed("http://example.com/a.mp3"))
+        for url in ("https://127.0.0.1/a", "https://10.0.0.5/a", "https://192.168.1.2/a", "https://[::1]/a",
+                    "https://169.254.169.254/latest", "https://localhost/a", "https://nas.local/a", "https://nas/a"):
+            self.assertFalse(targets.allowed(url), url)
+        self.assertTrue(targets.allowed("https://1.1.1.1/a.mp3"))
+
+        def resolve(addresses):
+            return lambda *_a, **_k: [(0, 0, 0, "", (address, 443)) for address in addresses]
+
+        targets._cache.clear()
+        with patch.object(targets.socket, "getaddrinfo", resolve(["192.168.1.9"])):
+            self.assertFalse(targets.allowed("https://media.example.com/a.mp3"))  # a name for a LAN address
+        targets._cache.clear()
+        with patch.object(targets.socket, "getaddrinfo", resolve(["198.18.0.7"])):
+            self.assertTrue(targets.allowed("https://cdn.example.com/a.mp3"))  # a proxy's fake-ip answer
+        targets._cache.clear()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -52,6 +52,7 @@ class WorkModel:
         self.key = asmr.work_key(work_id)
         self.state = WorkViewState()
         self.similar: dict[str, SearchVideo] = {}
+        self._similar_works: list = []  # as the site recommends them; shown under the current rating
         self.started = False
         self._tasks: list[asyncio.Task] = []
         self._run: asyncio.Future | None = None
@@ -147,9 +148,19 @@ class WorkModel:
         except Exception:
             logger.debug("Similar works did not load", exc_info=True)
             return
+        self._similar_works = [work for work in found.works if work.work_id != self.work_id]
+        self.apply_rating()
+
+    def apply_rating(self) -> None:
+        """Similar works under the current content rating (the recommender knows none)."""
+        from ...core.asmr.search import fits
+        from ...core.rating import api_rating
+        from ...presentation import preferences
+
+        rating = api_rating(preferences.current_rating())
         cards, self.similar = [], {}
-        for work in found.works:
-            if work.work_id == self.work_id:
+        for work in self._similar_works:
+            if not fits(work, rating):
                 continue
             video = work.search_video()
             card = video_card(video)
@@ -218,6 +229,10 @@ class AsmrWorks:
             _, evicted = self._models.popitem(last=False)
             evicted.discard()
         return model
+
+    def set_rating(self, _rating: str) -> None:
+        for model in self._models.values():
+            model.apply_rating()
 
     def clear(self) -> None:
         for model in self._models.values():

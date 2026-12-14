@@ -158,5 +158,42 @@ class ExpandTests(unittest.TestCase):
                               if item["asmr"]["kind"] == "audio"}), 1)
 
 
+class RatingTests(unittest.TestCase):
+    def test_an_rj_match_follows_the_rating_and_the_subtitle_filter(self):
+        from dataclasses import replace as copy
+
+        from app.core.asmr import search as asmr_search
+        from app.core.rating import RATING_GENERAL
+        from app.core.search.models import SearchFilters
+
+        adult = copy(WORK, age="adult", has_subtitle=False)
+        with patch.object(client, "work", return_value=adult):
+            sfw = asmr_search.run(SearchFilters(keyword=WORK.code, rating=RATING_GENERAL), "videos", 0)
+            subtitled = asmr_search.run(SearchFilters(keyword=WORK.code, subtitle_only=True), "videos", 0)
+            plain = asmr_search.run(SearchFilters(keyword=WORK.code), "videos", 0)
+        self.assertEqual(sfw.videos, [])
+        self.assertEqual(subtitled.videos, [])
+        self.assertEqual(len(plain.videos), 1)
+
+    def test_popular_skips_pages_the_rating_empties(self):
+        from dataclasses import replace as copy
+
+        from app.core.asmr import search as asmr_search
+        from app.core.rating import RATING_GENERAL
+        from app.core.search.models import SearchFilters
+
+        adult, general = copy(WORK, age="adult"), copy(WORK, age="general")
+        pages = {1: [adult], 2: [adult], 3: [general]}
+
+        def popular(page=1, subtitle=False):
+            return client.WorksPage(pages.get(page, []), total=5 * 20, page=page, page_size=20)
+
+        with patch.object(client, "popular", side_effect=popular):
+            result = asmr_search.run(SearchFilters(sort="popular", rating=RATING_GENERAL), "videos", 0)
+        self.assertEqual(len(result.videos), 1)
+        self.assertEqual(result.current_page, 2)
+        self.assertEqual(result.next_page, 3)
+
+
 if __name__ == "__main__":
     unittest.main()
