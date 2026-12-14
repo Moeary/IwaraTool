@@ -152,7 +152,9 @@ class BookmarkStore:
         """The list a followed creator shows: its works are fetched under the rating, so it is part of it."""
         from ...presentation import preferences
 
-        return self.records.site.key, "creators", name, preferences.current_rating()
+        site = self.records.site
+        # Only ASMR.one fetches a followed creator's works under the rating (Hanime1's rating is fixed).
+        return site.key, "creators", name, preferences.current_rating() if not site.fixed_rating else ""
 
     async def refresh_statuses(self) -> None:
         for store in (self.saved, self.creator):

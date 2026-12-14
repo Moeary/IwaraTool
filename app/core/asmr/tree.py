@@ -147,11 +147,14 @@ def default_selection(nodes: tuple[Node, ...], *, order: tuple[str, ...] | None 
     main = main_folder(nodes, order)
     audio = [node for node in files(nodes) if node.is_audio]
     chosen: dict[str, Node] = {}
-    for node in sorted(audio, key=lambda n: (0 if main and n.folder == main.path else 1, _rank(n.title, order))):
+    # The preferred format first for each track (a track only in another format still comes in),
+    # then the main folder among versions of the same format.
+    for node in sorted(audio, key=lambda n: (_rank(n.title, order), 0 if main and n.folder == main.path else 1)):
         # Same-named tracks in two formats (or with / without effects) are one track; on two
         # discs, or in two content folders (本編 / 特典), they are two.
         # Names that differ only in case are two files, not two versions of one.
-        chosen.setdefault((_without_variants(node.folder), node.title if node.clash else stem(node.title)), node)
+        folder = node.folder if node.clash_dirs else _without_variants(node.folder)  # Voice / voice: two folders
+        chosen.setdefault((folder, node.title if node.clash else stem(node.title)), node)
     picked = {node.file_id for node in chosen.values()}
     if subtitles:
         for node in chosen.values():

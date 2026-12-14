@@ -13,6 +13,7 @@ from .manager_state import (
     STALL_WATCHDOG_INTERVAL_SECONDS as _STALL_WATCHDOG_INTERVAL_SECONDS,
     STALL_WATCH_STATUSES as _STALL_WATCH_STATUSES,
 )
+from ..media_sources import source_for
 from ..models import TaskStatus
 from .locations import STORAGE_REMOTE
 
@@ -81,7 +82,8 @@ class StallWatchdogMixin:
                     bool(task.aria2_gid)
                     or task_id in self._aria2_jobs
                     or task.storage == STORAGE_REMOTE
-                    or bool(app_config.aria2_rpc_enabled)
+                    or (bool(app_config.aria2_rpc_enabled)
+                        and not getattr(source_for(task.video_id), "native_only", False))
                 )
                 task.cancel_origin = (
                     _CANCEL_ORIGIN_AUTO_STALL_UNCONFIRMED if aria2_involved else _CANCEL_ORIGIN_AUTO_STALL

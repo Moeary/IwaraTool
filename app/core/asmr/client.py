@@ -258,7 +258,10 @@ def tracks(work_id: int) -> tuple[Node, ...]:
 
 
 def tags() -> list[Tag]:
-    return _cached(("tags",), _CATALOG_SECONDS, lambda: sorted(parse_tags(request("GET", "/api/tags/")),
+    from ...i18n import current_language
+
+    # Names are picked for the interface language as they are parsed: cached per language.
+    return _cached(("tags", current_language()), _CATALOG_SECONDS, lambda: sorted(parse_tags(request("GET", "/api/tags/")),
                                                                  key=lambda tag: -tag.count))
 
 

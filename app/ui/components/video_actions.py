@@ -181,6 +181,9 @@ class VideoMenu:
             if not ok:
                 notice(page, "error", va.cannot_open_title(), message)
             else:
+                audio = getattr(shell, "audio", None)
+                if audio is not None and audio.active:
+                    page.run_task(audio.pause)  # the other player plays now: the audio queue stops
                 if self.on_external_play is not None:
                     self.on_external_play(card)
                 if card.history_id:

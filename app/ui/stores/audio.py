@@ -85,6 +85,9 @@ class AudioSession:
         self._duration_for = -1  # the track whose duration the player reported
         self._autoplay = True  # False once something paused the queue before it started
         self._jump_target = -1  # the track the listener jumped to: its change is not the queue moving on
+        self._wanted = ""  # the track a queue being prepared starts at
+        self._starting = False  # the player reports its first track before it jumps to the chosen one
+        self.requests = 0  # play requests so far (a work card's "Play" checks it is still the latest)
         self._session = 0
         self._registered = False
 
@@ -111,8 +114,12 @@ class AudioSession:
             notice(self.shell.page, "warning", tr("Nothing to play", "没有可播放的音轨", "再生できるトラックがありません"))
             return
         current = self.track
+        self.requests += 1  # a newer play request: an older one still loading must not start
         same = current and self.state.work_key == work.key and [t.key for t in tracks] == [t.key for t in self.state.tracks]
         if same and not (offline and self._held):
+            if self.ref.current is None and self.state.loading:
+                self._wanted = tracks[index].key  # still being prepared: it starts at the newer choice
+                return
             await self.jump(index)  # the same queue: move within it
             return
         self.stop()
@@ -133,6 +140,17 @@ class AudioSession:
         abandoned = threading.Event()  # the caller was cancelled: the worker releases what it makes
 
         chosen = tracks[index]
+        self._wanted = chosen.key
+
+        def offline_source(key: str):
+            """Only the downloaded copy: the library never goes online for a missing file."""
+            from ...core.playback import video_player
+            from ..components.player import PlaySource
+
+            local = video_player.downloaded_target(key, manager)
+            if not local:
+                raise FileNotFoundError(key)
+            return PlaySource(local, local=True)
 
         def resolve_all() -> list[tuple[Track, str]]:
             found = []
@@ -140,8 +158,11 @@ class AudioSession:
                 if abandoned.is_set():
                     break
                 try:
-                    play = resolve_source(manager, track.key, "", None)
+                    play = offline_source(track.key) if offline else resolve_source(manager, track.key, "", None)
                 except Exception:
+                    if offline:
+                        logger.info("Leaving a missing download out of the queue", exc_info=True)
+                        continue
                     if track is chosen:
                         raise  # the track asked for must play; another one is just left out
                     logger.info("Leaving a track out of the queue", exc_info=True)
@@ -176,16 +197,24 @@ class AudioSession:
             return
         from ...core import asmr
 
-        if session != self._session or held and not asmr.enabled():
-            # Gone, or ASMR.one was turned off while the streams were being prepared.
+        sfw = work.adult and getattr(self.shell.state, "rating", "") == "general"
+        if session != self._session or held and not asmr.enabled() or sfw or not found:
+            # Gone, ASMR.one was turned off (or the rating went SFW) while the streams were being
+            # prepared, or nothing downloaded is left to play.
             for url in held:
                 release(url)
             if session == self._session:
                 self.stop()
+                if not found and not sfw:
+                    from ..services.notify import notice
+
+                    notice(self.shell.page, "warning", tr("Nothing to play", "没有可播放的音轨", "再生できるトラックがありません"))
             return
         self._held = held
         tracks = [track for track, _url in found]
-        index = tracks.index(chosen)
+        index = next((i for i, track in enumerate(tracks) if track.key == self._wanted),
+                     next((i for i, track in enumerate(tracks) if track.key == chosen.key), 0))
+        self._starting = index != 0  # the player opens at the first track, then jumps to this one
         state.tracks, state.index, state.start_index = tuple(tracks), index, index
         state.sources = tuple(url for _track, url in found)
         state.loading = False
@@ -215,6 +244,7 @@ class AudioSession:
         self._pending_seek = None
         self._duration_for = -1
         self._jump_target = -1
+        self._starting = False
         state = self.state
         state.tracks, state.sources, state.work_key = (), (), ""
         self.now.work_key = self.now.track_key = ""
@@ -315,6 +345,7 @@ class AudioSession:
         try:
             if start:
                 await video.jump_to(start)  # media_kit starts playing on a jump
+                self.shell.page.run_task(self._settle, self._session)
             if self._autoplay:
                 await video.play()
             else:
@@ -322,11 +353,21 @@ class AudioSession:
         except Exception:
             logger.debug("Starting the queue failed", exc_info=True)
 
+    async def _settle(self, session: int) -> None:
+        """A player that never reports the start jump must not keep ignoring track changes."""
+        await asyncio.sleep(2)
+        if session == self._session:
+            self._starting = False
+
     async def track_changed(self, index: int) -> None:
         from ..components.player import _sleep_at_end
 
         if not 0 <= index < len(self.state.tracks) or index == self.state.index and self.state.position:
             return
+        if self._starting:
+            if index != self.state.start_index:
+                return  # the player's opening track, before it jumps to the chosen one
+            self._starting = False  # the chosen track is on: changes from here on are the queue's
         moved_on = index != self._jump_target and index != self.state.index
         self._jump_target = -1
         self._remember()
@@ -377,6 +418,8 @@ class AudioSession:
             return
         self.now.work_key, self.now.track_key = state.work_key, track.key
         resume = await self.shell.progress.resume_position(track.key)
+        if self.state.index != index or self.track is not track:
+            return  # moved on while the resume point was read: that track sets its own
         if resume >= RESUME_MIN_MS and (not track.duration or resume < track.duration * 1000 - 5000):
             self._pending_seek = (index, resume)
             if self.state.index == index:

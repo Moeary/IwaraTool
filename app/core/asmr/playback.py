@@ -59,7 +59,8 @@ def subtitle_lines(work_id: int, node: Node, local_path: str = "") -> list[Line]
 
 def subtitle_lines_at(session, url: str, ext: str) -> list[Line]:
     """The lines of a subtitle the paired NAS serves (its signed media address)."""
-    return parse(decode(_bounded(session.get(url, stream=True, timeout=30))), ext)
+    # The pairing token rides on this session: never follow the NAS somewhere else.
+    return parse(decode(_bounded(session.get(url, stream=True, timeout=30, allow_redirects=False))), ext)
 
 
 def _bounded(response) -> bytes:

@@ -51,8 +51,9 @@ class WorkModel:
         self.key = asmr.work_key(work_id)
         self.state = WorkViewState()
         self.similar: dict[str, SearchVideo] = {}
-        self._similar_works: list = []
-        self._play_requested = False  # as the site recommends them; shown under the current rating
+        self._similar_works: list = []  # as the site recommends them; shown under the current rating
+        self._play_requested = False
+        self._play_token = -1
         self.started = False
         self._tasks: list[asyncio.Task] = []
         self._run: asyncio.Future | None = None
@@ -102,6 +103,7 @@ class WorkModel:
 
     def request_play(self) -> None:
         """Play the work once it has loaded (a card's "Play"), or now when it has."""
+        self._play_token = self.store.shell.audio.requests  # any later play request wins
         if self.state.work is not None and self.state.nodes:
             self.store.shell.page.run_task(self._play)
         else:
@@ -111,6 +113,8 @@ class WorkModel:
         work = self.state.work
         if work is not None and work.adult and self.store.shell.state.rating == "general":
             return  # the rating changed to SFW while the work was loading
+        if self.store.shell.audio.requests != self._play_token:
+            return  # something else was played while this work loaded
         if self.state.work is not None and self.state.nodes:
             await self.store.shell.audio.play(self.state.work, self.state.nodes, None)
 

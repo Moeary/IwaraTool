@@ -18,15 +18,16 @@ FILES = "files"  # a work record's file records
 LEVELS = 12  # how far above a file its work folder may be (MP3/Disc 1/Version/Bonus/…)
 
 
-def work_folder(path: str, isfile: Callable[[str], bool]) -> str:
-    """The folder holding ``work.json`` above ``path``, or ``""``."""
+def work_folder(path: str, isfile: Callable[[str], bool], accept: Callable[[str], bool] = lambda _folder: True) -> str:
+    """The folder holding ``work.json`` above ``path`` (one ``accept`` takes: a work may ship a
+    ``work.json`` of its own in a subfolder), or ``""``."""
     from ...core.asmr.files import WORK_INFO
 
     folder = os.path.dirname(path)
     for _ in range(LEVELS):
         if not folder:
             break
-        if isfile(os.path.join(folder, WORK_INFO)):
+        if isfile(os.path.join(folder, WORK_INFO)) and accept(folder):
             return folder
         parent = os.path.dirname(folder)
         if parent == folder:
@@ -45,11 +46,17 @@ def annotate(records: list[dict[str, Any]], isfile: Callable[[str], bool]) -> No
         path = str(record.get("file_path", "") or "")
         if not asmr.is_file_key(video_id) or not path:
             continue
-        folder = work_folder(path, isfile)
+        work_id, _file = asmr.parse_key(video_id)
+
+        def ours(folder: str, work_id=work_id) -> bool:
+            if folder not in infos:
+                infos[folder] = {**read_work_info(folder), "folder": folder}
+            info = infos[folder]
+            return str(info.get("work_id", "")) == str(work_id)  # the one written for this work
+
+        folder = work_folder(path, isfile, ours)
         if not folder:
             continue
-        if folder not in infos:
-            infos[folder] = {**read_work_info(folder), "folder": folder}
         record[WORK] = infos[folder]
 
 

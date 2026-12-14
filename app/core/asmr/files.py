@@ -101,7 +101,8 @@ def relative_path(work: Work, node: Node) -> str:
     # _INNER_DEPTH folders: it depends on the work alone, so a folder has one name at any depth.
     room = LIMIT - paths._windows_path_length(work_base) - MIN_UNITS - _INNER_DEPTH - 1
     cap = max(8, min(_INNER_FOLDER_UNITS, room // _INNER_DEPTH))
-    folders = [_segment(part, cap, tag=i in node.clash_dirs) for i, part in enumerate(node.path)]
+    folders = [_segment(part, cap, tag=i in node.clash_dirs, reserved=() if i else (COVER_NAME, WORK_INFO))
+               for i, part in enumerate(node.path)]
     # The work's own folder.jpg or work.json must not meet the ones this app writes at its top.
     name = _segment(node.title, LIMIT, reserved=() if node.path else (COVER_NAME, WORK_INFO), tag=node.clash)
     base = os.path.join(work_base, *folders)

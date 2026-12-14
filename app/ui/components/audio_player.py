@@ -234,7 +234,8 @@ def SeekBar():
     state = session.state
     dragging, set_dragging = ft.use_state(None)
     duration = max(1, state.duration)
-    value = dragging if dragging is not None else max(0, min(state.position, duration))
+    # A drag belongs to its track: kept within this track's length when the queue moves on.
+    value = max(0, min(dragging if dragging is not None else state.position, duration))
 
     async def done(e) -> None:
         target = int(float(e.control.value or 0))
