@@ -25,6 +25,7 @@ some minutes or at the end of the video.
 from __future__ import annotations
 
 import asyncio
+import weakref
 from dataclasses import dataclass
 
 import flet as ft
@@ -120,12 +121,14 @@ def _saved_rate() -> float:
     return value if value in PLAYBACK_RATES else 1
 
 
-_PLAYERS: set = set()  # refs to the mounted Video controls, for pause_players()
+# Per page: in server mode every browser tab is a page of its own, and one tab's timer must not
+# pause another's videos.  Keyed by id, dropped when the page goes away.
+_PLAYERS: dict[int, set] = {}  # refs to each page's mounted Video controls
 _WINDOW = {"hidden": False}  # desktop: minimized or in the tray (a player loading then does not start)
 SLEEP_MINUTES = (15, 30, 60)  # few: the menu is also the fullscreen one, and a dialog would open behind it
 SLEEP_END_OF_VIDEO = -1
-# One timer for the app, not per player: it outlives the video page's player when the mini player takes over.
-_SLEEP: dict = {"minutes": 0, "deadline": 0.0, "serial": 0}
+# One timer per page, not per player: it outlives the video page's player when the mini player takes over.
+_SLEEP: dict[int, dict] = {}
 _VOLUME: dict = {"level": None}  # what the last player reported (0–100); None before any
 
 
@@ -149,46 +152,75 @@ def _keep_volume() -> None:
         app_config.playback_volume = level
 
 
-def sleep_choice() -> int:
-    """The running timer's choice: minutes, ``SLEEP_END_OF_VIDEO``, or 0 when off."""
-    return int(_SLEEP["minutes"])
+def _for_page(table: dict, page, empty):
+    """``table``'s entry for ``page``, created (and dropped with the page) on first use."""
+    key = id(page)
+    if key not in table:
+        table[key] = empty()
+        try:
+            weakref.finalize(page, table.pop, key, None)
+        except TypeError:  # an object without weak references (tests)
+            pass
+    return table[key]
 
 
-def sleep_minutes_left(now: float) -> int:
-    return max(1, round((_SLEEP["deadline"] - now) / 60)) if _SLEEP["minutes"] > 0 else 0
+def _timer(page) -> dict:
+    return _for_page(_SLEEP, page, lambda: {"minutes": 0, "deadline": 0.0, "serial": 0})
+
+
+def sleep_choice(page) -> int:
+    """The page's running timer: minutes, ``SLEEP_END_OF_VIDEO``, or 0 when off."""
+    return int(_timer(page)["minutes"])
+
+
+def sleep_minutes_left(page, now: float) -> int:
+    timer = _timer(page)
+    return max(1, round((timer["deadline"] - now) / 60)) if timer["minutes"] > 0 else 0
 
 
 def set_sleep_timer(page, minutes: int) -> None:
-    """Start (or with 0 cancel) the timer; ``SLEEP_END_OF_VIDEO`` waits for the playing video to end."""
-    _SLEEP["serial"] += 1
-    _SLEEP["minutes"] = minutes
-    _SLEEP["deadline"] = 0.0
+    """Start (or with 0 cancel) the page's timer; ``SLEEP_END_OF_VIDEO`` waits for the playing video to end."""
+    timer = _timer(page)
+    timer["serial"] += 1
+    timer["minutes"] = minutes
+    timer["deadline"] = 0.0
     if minutes > 0:
         loop = asyncio.get_running_loop()
-        _SLEEP["deadline"] = loop.time() + minutes * 60
-        page.run_task(_sleep_after, page, _SLEEP["serial"], minutes * 60)
+        timer["deadline"] = loop.time() + minutes * 60
+        page.run_task(_sleep_after, page, timer["serial"], minutes * 60)
 
 
 async def _sleep_after(page, serial: int, seconds: float) -> None:
     await asyncio.sleep(seconds)
-    if _SLEEP["serial"] != serial:
+    if _timer(page)["serial"] != serial:
         return
     set_sleep_timer(page, 0)
-    await _pause_all()
+    await _pause_all(page)
     notice(page, "info", tr("Sleep timer: playback paused", "定时停止：已暂停播放", "スリープタイマー：再生を一時停止しました"))
 
 
-def _sleep_at_end() -> bool:
-    """A video ended: True (and the timer is spent) when the timer was waiting for it."""
-    if _SLEEP["minutes"] != SLEEP_END_OF_VIDEO:
+def _sleep_at_end(page) -> bool:
+    """A video ended: True (and the page's timer is spent) when the timer was waiting for it."""
+    timer = _timer(page)
+    if timer["minutes"] != SLEEP_END_OF_VIDEO:
         return False
-    _SLEEP["serial"] += 1
-    _SLEEP["minutes"] = 0
+    timer["serial"] += 1
+    timer["minutes"] = 0
     return True
 
 
-async def _pause_all() -> None:
-    for ref in list(_PLAYERS):
+def _register_player(page, ref) -> None:
+    _for_page(_PLAYERS, page, set).add(ref)
+
+
+def _unregister_player(page, ref) -> None:
+    _PLAYERS.get(id(page), set()).discard(ref)
+
+
+async def _pause_all(page=None) -> None:
+    """Pause ``page``'s players (every page's without one: the desktop window has just the one)."""
+    refs = _PLAYERS.get(id(page), set()) if page is not None else set().union(*_PLAYERS.values())
+    for ref in list(refs):
         video = ref.current
         if video is not None:
             try:
@@ -245,7 +277,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         app_config.playback_rate = value
 
     def choose_sleep(minutes: int) -> None:
-        set_sleep_timer(page, 0 if minutes == sleep_choice() else minutes)
+        set_sleep_timer(page, 0 if minutes == sleep_choice(page) else minutes)
         set_sleep_tick(_sleep_tick + 1)
 
     def rotate() -> None:
@@ -362,8 +394,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     ft.use_effect(prepare, [video_id, site])
 
     def register():
-        _PLAYERS.add(player)
-        return lambda: _PLAYERS.discard(player)
+        _register_player(page, player)
+        return lambda: _unregister_player(page, player)
 
     ft.use_effect(register, [])
 
@@ -379,7 +411,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         last.current = None
         playing_now.current = False
         shell.progress.remember(video_id, 0, 0)
-        stopped_at_end = _sleep_at_end()
+        stopped_at_end = _sleep_at_end(page)
         if stopped_at_end:
             set_sleep_tick(_sleep_tick + 1)
             if not mini or loop:
@@ -506,8 +538,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             page.run_task(notification_access)
 
     def sleep_items() -> list[ft.PopupMenuItem]:
-        chosen_sleep = sleep_choice()
-        left = sleep_minutes_left(asyncio.get_running_loop().time()) if chosen_sleep > 0 else 0
+        chosen_sleep = sleep_choice(page)
+        left = sleep_minutes_left(page, asyncio.get_running_loop().time()) if chosen_sleep > 0 else 0
         items = []
         for minutes in SLEEP_MINUTES:
             label = tr(f"Sleep timer: {minutes} min", f"定时停止：{minutes} 分钟", f"スリープタイマー：{minutes} 分")
@@ -631,7 +663,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             playback_rate=rate,
             volume=start_volume,
             on_volume_change=lambda e: _volume_changed(e.data),
-            playlist_mode=ftv.PlaylistMode.SINGLE if loop and sleep_choice() != SLEEP_END_OF_VIDEO else ftv.PlaylistMode.NONE,
+            playlist_mode=ftv.PlaylistMode.SINGLE if loop and sleep_choice(page) != SLEEP_END_OF_VIDEO else ftv.PlaylistMode.NONE,
             fullscreen=fullscreen,
             pause_upon_entering_background_mode=not (background or listen),  # minimized / tray (desktop), home or lock (Android)
             background_playback=pip and (background or listen),
