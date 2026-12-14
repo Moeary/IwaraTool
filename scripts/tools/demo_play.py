@@ -33,6 +33,7 @@ async def play(shell, route: str) -> None:
         shell.state.logged_in = True  # the made-up account (avatar, name) for the rail, drawer and panel
         shell.state.profile = {"id": user["id"], "name": user["name"], "username": user["username"],
                                "avatar_url": avatar_url(user)}
+        shell.home.on_login_changed()  # Home's account rows were asked before this sign-in
         if os.environ.get("IWARATOOL_DEMO_DUAL") == "1":
             import demo_dual
 

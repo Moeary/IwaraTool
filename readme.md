@@ -28,7 +28,7 @@
 
 IwaraTool is a video player and batch downloader for **Iwara** and **Hanime1** (optional, 18+). Watch public videos without signing in, save a search, or send downloads to a NAS. It runs on Windows, macOS, Linux and Android, with a Docker server for browser access.
 
-**[New in v1.5.0](./docs/releases/v1.5.0.md)** · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
+**[New in v1.5.1](./docs/releases/v1.5.1.md)** · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
 
 ## Preview
 
@@ -42,7 +42,7 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 - **Browse as a guest** and bookmark videos on your device. Find them in **Subscriptions → Local saves**. On Hanime1 you can also follow creators locally. On Iwara, sign in to see **Subscriptions → Liked videos**.
 - **Customize Home** with subscriptions and popular videos. Add tags or keywords on Iwara, or choose new uploads, releases and rankings on Hanime1. Search Iwara or Oreno3D with multilingual tag suggestions, or combine categories and tags on Hanime1.
 - **Reuse a search** with the starred magnifier, `Ctrl+K` or `⌘K`. Give a combination of filters a name and run it again with a different keyword. Each site has its own saved searches and history.
-- **Watch and resume** in the built-in player. Covers show progress. Change quality or speed, take screenshots and keep watching in the mini player as you browse. On Iwara, sign in for source quality when available.
+- **Watch and resume** in the built-in player. Covers show progress. Change quality or speed, take screenshots and keep watching in the mini player as you browse. Listen mode keeps the sound going with the screen locked, and a sleep timer stops it. On Iwara, sign in for source quality when available.
 - **Download in bulk** by selecting videos or pasting [supported links](./docs/guide/reference_en.md) into Downloads. Iwara supports author and playlist subscriptions. You can download just the new items. Interrupted downloads resume, and the library can filter local or NAS records by site.
 - **A library that plays**: every downloaded video in a table, list or cover view with filters, NFO tags, previous / next and autoplay; deletions can be undone. Videos saved in a low quality can be downloaded again in a better one, replacing the old file only when a better quality arrives, and a Temporary files page keeps the copies downloaded just for watching.
 - **Download only what you want**: rules filter by likes, views, date, tags and title keywords, and each page can remember its own rule.
