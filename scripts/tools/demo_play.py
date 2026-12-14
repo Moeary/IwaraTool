@@ -51,6 +51,13 @@ async def play(shell, route: str) -> None:
                 await asyncio.sleep(0.1)
             else:
                 return
+            if os.environ.get("IWARATOOL_DEMO_STEP") == "link":
+                # A pasted work link: its recommended files wait on the list, then download.
+                await shell.downloads.submit_links(model.state.work.raw.get("source_url") or
+                                                   f"https://asmr.one/work/{model.state.work.code}", rule_id="")
+                await shell.downloads.confirm_staged()
+                shell.open(routes.route(routes.DOWNLOADS))
+                return
             if os.environ.get("IWARATOOL_DEMO_STEP") == "download":
                 # Queue the recommended files, confirm the batch and watch it on the Downloads page.
                 await shell.downloads.stage_work(model.state.work, model.chosen(), rule_id="")

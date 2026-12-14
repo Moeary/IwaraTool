@@ -274,6 +274,18 @@ class DownloadService:
             return False
         if any(map(hanime1.is_site_url, urls)) and not await self._can_submit_hanime(manager):
             return False
+        works = [key for key in map(asmr.key_from_url, urls) if asmr.is_work_key(key)]
+        if works:
+            # A work stands for its files: they are listed (and checked) on the waiting list first.
+            if not await self._can_submit_asmr(manager):
+                return False
+            urls = [url for url in urls if not asmr.is_work_key(asmr.key_from_url(url))]
+            items = [{"id": key, "title": asmr.rj_code(asmr.native_id(key))} for key in works]
+            label = " · ".join(item["title"] for item in items[:3]) + (" …" if len(items) > 3 else "")
+            result = await self.stage_job(lambda: manager.preview_videos(items, rule_id=rule_id, label=label),
+                                          allow_direct=False)
+            if not urls or self.manager is not manager:
+                return bool(result.get("staged"))
         listing = await asyncio.to_thread(submission.needs_listing_preview, manager, urls)
         if self.manager is not manager:
             return False
