@@ -27,6 +27,12 @@ def queue(work_id: int, nodes: tuple[Node, ...], start: Node | None = None) -> t
         main = asmr_tree.main_folder(nodes)
         folder = main.path if main else ""
     tracks = asmr_tree.tracks_in(nodes, folder) or [node for node in asmr_tree.files(nodes) if node.is_audio]
+    if start is None:
+        # The work's own "Play": one version of each track (WAV and MP3 side by side play once,
+        # in the preferred format).  A track picked by hand keeps its folder as it is.
+        preferred = {node.file_id for node in asmr_tree.default_selection(nodes, subtitles=False, texts=False,
+                                                                          images=False)}
+        tracks = [node for node in tracks if node.file_id in preferred] or tracks
     found = [Track(file_key(work_id, node.file_id), node.title, node.duration, asmr_tree.subtitle_for(nodes, node),
                    node.folder) for node in tracks]
     index = next((i for i, node in enumerate(tracks) if start is not None and node.file_id == start.file_id), 0)
@@ -57,10 +63,10 @@ def subtitle_lines_at(session, url: str, ext: str) -> list[Line]:
 
 
 def _bounded(response) -> bytes:
-    """The body, or ``b""`` for an error or one over ``MAX_BYTES``."""
+    """The body, or ``b""`` for one over ``MAX_BYTES``; an HTTP error raises (it may pass: retried)."""
     try:
         if response.status_code >= 400:
-            return b""
+            raise OSError(f"HTTP {response.status_code}")
         chunks, size = [], 0
         for chunk in response.iter_content(64 * 1024):
             chunks.append(chunk)

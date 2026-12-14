@@ -45,9 +45,17 @@ async def serve_file(request: Request) -> Response:
         return Response("Not found", status_code=404)
     if not await run_in_threadpool(path.is_file):
         return Response("Gone", status_code=410)
-    disposition = "attachment" if request.query_params.get("download") == "1" else "inline"
+    import mimetypes
+
+    kind = (mimetypes.guess_type(path.name)[0] or "").lower()
+    # A downloaded file is media or a download, never a page of this origin (a work may ship an
+    # HTML or SVG file): anything else is served as bytes to save.
+    media = kind.startswith(_INLINE_TYPES) and kind != "image/svg+xml"
+    disposition = "attachment" if request.query_params.get("download") == "1" or not media else "inline"
     return FileResponse(path, filename=path.name, content_disposition_type=disposition,
-                        headers={"Cache-Control": "private, max-age=3600"})
+                        media_type=kind if media else "application/octet-stream",
+                        headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "sandbox; default-src 'none'"})
 
 
 async def serve_stream(request: Request) -> Response:

@@ -290,6 +290,16 @@ class FileTests(unittest.TestCase):
         for node in nodes:  # what is stored gives the same path back
             self.assertEqual(files.path_from_info(files.metadata(WORK, node)["asmr"]), files.relative_path(WORK, node))
 
+    def test_folders_that_differ_only_in_case_stay_apart(self):
+        nodes = models.parse_tree([
+            {"type": "folder", "title": "Voice", "children": [{"type": "audio", "title": "01.mp3", "hash": "1/1"}]},
+            {"type": "folder", "title": "voice", "children": [{"type": "audio", "title": "01.mp3", "hash": "1/2"}]}])
+        tracks = [node for node in models.files(nodes) if not node.is_folder]
+        paths = [files.relative_path(WORK, node) for node in tracks]
+        self.assertEqual(len({path.casefold() for path in paths}), 2)
+        for node in tracks:
+            self.assertEqual(files.path_from_info(files.metadata(WORK, node)["asmr"]), files.relative_path(WORK, node))
+
     def test_a_folder_has_one_name_at_any_depth(self):
         folder = "ず" * 120
         with patch.object(type(app_config), "download_dir", "D:\\" + "d" * 60):

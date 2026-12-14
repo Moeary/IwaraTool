@@ -113,8 +113,10 @@ _DISC = re.compile(r"(?i)(?:\b(?:disc|disk|cd|dvd|vol(?:ume)?|part)[\s._-]*\d+\b
 
 
 def _disc(folder: str) -> str:
-    """The disc (or volume) parts of a folder path: ``Disc 2`` and ``CD2`` hold different tracks."""
-    return "/".join(part.casefold() for part in folder.split("/") if _DISC.search(part))
+    """The disc (or volume) marks of a folder path: ``Disc 2`` and ``CD2`` hold different tracks;
+    ``Disc 2 WAV`` is the same disc as ``Disc 2``."""
+    return "/".join(" ".join(match.group(0).casefold().split()) for part in folder.split("/")
+                    if (match := _DISC.search(part)))
 
 
 # Folders that hold another version of the same tracks: a format, a bit depth, with or without
@@ -148,7 +150,8 @@ def default_selection(nodes: tuple[Node, ...], *, order: tuple[str, ...] | None 
     for node in sorted(audio, key=lambda n: (0 if main and n.folder == main.path else 1, _rank(n.title, order))):
         # Same-named tracks in two formats (or with / without effects) are one track; on two
         # discs, or in two content folders (本編 / 特典), they are two.
-        chosen.setdefault((_without_variants(node.folder), stem(node.title)), node)
+        # Names that differ only in case are two files, not two versions of one.
+        chosen.setdefault((_without_variants(node.folder), node.title if node.clash else stem(node.title)), node)
     picked = {node.file_id for node in chosen.values()}
     if subtitles:
         for node in chosen.values():

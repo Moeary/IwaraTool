@@ -99,7 +99,9 @@ class AudioSession:
 
     # ── starting and stopping ────────────────────────────────────────────────
 
-    async def play(self, work: Work, nodes: tuple[Node, ...], start: Node | None = None) -> None:
+    async def play(self, work: Work, nodes: tuple[Node, ...], start: Node | None = None, *,
+                   offline: bool = False) -> None:
+        """``offline``: the downloaded files (the library); a queue streaming the same tracks is rebuilt."""
         from ..components.player import _pause_all, release, resolve_source  # one player module owns streams
 
         tracks, index = queue(work.work_id, nodes, start)
@@ -109,7 +111,8 @@ class AudioSession:
             notice(self.shell.page, "warning", tr("Nothing to play", "没有可播放的音轨", "再生できるトラックがありません"))
             return
         current = self.track
-        if current and self.state.work_key == work.key and [t.key for t in tracks] == [t.key for t in self.state.tracks]:
+        same = current and self.state.work_key == work.key and [t.key for t in tracks] == [t.key for t in self.state.tracks]
+        if same and not (offline and self._held):
             await self.jump(index)  # the same queue: move within it
             return
         self.stop()
@@ -171,9 +174,14 @@ class AudioSession:
                 notice(self.shell.page, "error", tr("Could not play the work", "无法播放该作品", "作品を再生できません"),
                        str(exc))
             return
-        if session != self._session:
+        from ...core import asmr
+
+        if session != self._session or held and not asmr.enabled():
+            # Gone, or ASMR.one was turned off while the streams were being prepared.
             for url in held:
                 release(url)
+            if session == self._session:
+                self.stop()
             return
         self._held = held
         tracks = [track for track, _url in found]

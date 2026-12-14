@@ -108,6 +108,9 @@ class WorkModel:
             self._play_requested = True
 
     async def _play(self) -> None:
+        work = self.state.work
+        if work is not None and work.adult and self.store.shell.state.rating == "general":
+            return  # the rating changed to SFW while the work was loading
         if self.state.work is not None and self.state.nodes:
             await self.store.shell.audio.play(self.state.work, self.state.nodes, None)
 

@@ -54,8 +54,8 @@ def public_host(host: str, *, proxied: bool = False) -> bool:
     try:
         addresses = {info[4][0] for info in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)}
     except (OSError, UnicodeError):
-        # Not resolvable here: only a proxy, which resolves it on its own side, could reach it.
-        return proxied
+        # Not resolvable here: where a proxy would connect cannot be known, so it is refused too.
+        return False
     verdict = bool(addresses) and all(_global(str(address), resolved=True) for address in addresses)
     with _lock:
         if len(_cache) > 256:
@@ -65,8 +65,8 @@ def public_host(host: str, *, proxied: bool = False) -> bool:
 
 
 def allowed(url: str, *, proxied: bool = False) -> bool:
-    """An HTTPS address on a public host (``proxied``: a proxy connects, so a name this machine
-    cannot resolve is let through to it)."""
+    """An HTTPS address on a public host, as this machine resolves it (``proxied`` is kept for
+    callers; a name that does not resolve here is refused either way)."""
     try:
         parts = urlsplit(str(url or ""))
     except ValueError:

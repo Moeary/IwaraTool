@@ -45,7 +45,9 @@ def _segment(raw: str, units: int, *, reserved: tuple[str, ...] = (), tag: bool 
 
     paths = _paths()
     safe = paths._sanitize_path_segment(raw)
-    if tag or safe != raw or safe.casefold() in reserved:
+    # Names the downloader gives its own files (01.mp3_temp, 01.mp3_temp.resume.json) are tagged too.
+    working = safe.casefold().endswith(("_temp", ".resume.json", ".aria2"))
+    if tag or working or safe != raw or safe.casefold() in reserved:
         stem, ext = os.path.splitext(safe)
         tag = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:6]
         safe = f"{stem} ~{tag}{ext}"
@@ -99,7 +101,7 @@ def relative_path(work: Work, node: Node) -> str:
     # _INNER_DEPTH folders: it depends on the work alone, so a folder has one name at any depth.
     room = LIMIT - paths._windows_path_length(work_base) - MIN_UNITS - _INNER_DEPTH - 1
     cap = max(8, min(_INNER_FOLDER_UNITS, room // _INNER_DEPTH))
-    folders = [_segment(part, cap) for part in node.path]
+    folders = [_segment(part, cap, tag=i in node.clash_dirs) for i, part in enumerate(node.path)]
     # The work's own folder.jpg or work.json must not meet the ones this app writes at its top.
     name = _segment(node.title, LIMIT, reserved=() if node.path else (COVER_NAME, WORK_INFO), tag=node.clash)
     base = os.path.join(work_base, *folders)
@@ -127,7 +129,8 @@ def path_from_info(info: Any) -> str:
     vas = tuple(Person(str(name), str(name)) for name in info.get("vas") or () if isinstance(name, str))
     work = Work(work_id, str(info.get("work_title") or info.get("code") or work_id), code=str(info.get("code") or ""),
                 circle=circle, vas=vas)
-    return relative_path(work, Node("file", inner[-1], tuple(inner[:-1]), clash=bool(info.get("clash"))))
+    dirs = tuple(i for i in info.get("clash_dirs") or () if isinstance(i, int))
+    return relative_path(work, Node("file", inner[-1], tuple(inner[:-1]), clash=bool(info.get("clash")), clash_dirs=dirs))
 
 
 def metadata(work: Work, node: Node) -> dict[str, Any]:
@@ -137,7 +140,8 @@ def metadata(work: Work, node: Node) -> dict[str, Any]:
     info["title"] = node.title
     info["file"] = {"duration": int(node.duration or 0)}
     info["asmr"] = {**info["asmr"], "work_title": work.title, "path": node.relative_path, "kind": node.kind,
-                    "size": node.size, **({"clash": True} if node.clash else {})}
+                    "size": node.size, **({"clash": True} if node.clash else {}),
+                    **({"clash_dirs": list(node.clash_dirs)} if node.clash_dirs else {})}
     return info
 
 
@@ -174,8 +178,15 @@ def _info(raw_json: str) -> dict[str, Any]:
 
 def work_folder_of(file_path: str, raw_json: str) -> str:
     """The work folder of a downloaded file: its path without the file's place inside the work."""
-    inner = str(_info(raw_json).get("path") or "").strip("/")
+    info = _info(raw_json)
+    inner = str(info.get("path") or "").strip("/")
     if not file_path or not inner:
+        return ""
+    # Only a file saved where the work's layout puts it (not one placed by a video template,
+    # such as a "mark only" rule's): climbing out of anything else could leave the download folder.
+    expected = path_from_info(info).replace("\\", "/").split("/")
+    saved_inner = "/".join(expected[-len(inner.split("/")):])
+    if not saved_inner or not file_path.replace("\\", "/").endswith("/" + saved_inner):
         return ""
     folder = os.path.dirname(file_path)
     for _part in inner.split("/")[:-1]:

@@ -189,6 +189,7 @@ class Node:
     # Another file of the folder differs only in case (Track01.wav / track01.wav): on Windows and
     # macOS they would be one file, so the saved name gets a tag.
     clash: bool = False
+    clash_dirs: tuple[int, ...] = ()  # the folders of ``path`` that clash the same way (Voice / voice)
 
     @property
     def ext(self) -> str:
@@ -223,9 +224,15 @@ def _safe_part(text: str) -> str:
     return text.replace("/", "／").replace("\\", "＼").strip() or "_"
 
 
-def parse_tree(items: Any, path: tuple[str, ...] = (), depth: int = 0) -> tuple[Node, ...]:
+def parse_tree(items: Any, path: tuple[str, ...] = (), depth: int = 0,
+               clash_dirs: tuple[int, ...] = ()) -> tuple[Node, ...]:
     if not isinstance(items, list) or depth > 32:
         return ()
+    names: dict[str, set[str]] = {}
+    for item in items:  # folders of this level whose names differ only in case
+        if isinstance(item, dict) and _text(item.get("type")).lower() == FOLDER:
+            title = _safe_part(_text(item.get("title")))
+            names.setdefault(title.casefold(), set()).add(title)
     nodes = []
     for item in items:
         if not isinstance(item, dict):
@@ -235,8 +242,9 @@ def parse_tree(items: Any, path: tuple[str, ...] = (), depth: int = 0) -> tuple[
         if title in (".", ".."):
             continue
         if kind == FOLDER:
-            children = parse_tree(item.get("children"), (*path, title), depth + 1)
-            nodes.append(Node(FOLDER, title, path, children=children))
+            mine = (*clash_dirs, len(path)) if len(names.get(title.casefold(), ())) > 1 else clash_dirs
+            children = parse_tree(item.get("children"), (*path, title), depth + 1, mine)
+            nodes.append(Node(FOLDER, title, path, children=children, clash_dirs=clash_dirs))
             continue
         file_id = file_id_from_hash(item.get("hash"))
         if not file_id:
@@ -245,7 +253,7 @@ def parse_tree(items: Any, path: tuple[str, ...] = (), depth: int = 0) -> tuple[
             kind if kind in (AUDIO, TEXT, IMAGE) else OTHER, title, path, file_id=file_id,
             duration=_float(item.get("duration")), size=_int(item.get("size")),
             stream_url=https_url(item.get("mediaStreamUrl")), download_url=https_url(item.get("mediaDownloadUrl")),
-            low_url=https_url(item.get("streamLowQualityUrl")),
+            low_url=https_url(item.get("streamLowQualityUrl")), clash_dirs=clash_dirs,
         ))
     folded: dict[str, set[str]] = {}
     for node in nodes:

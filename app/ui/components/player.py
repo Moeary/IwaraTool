@@ -373,6 +373,11 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                     continue
                 if alive.current is session and player.current is video and not initial.pending and _milliseconds(duration) > 0:
                     last.current = (_milliseconds(position), _milliseconds(duration))
+                    if is_playing and not playing_now.current:
+                        # The video started or resumed (its own button too): the audio queue stops.
+                        audio = getattr(shell, "audio", None)
+                        if audio is not None and audio.active and audio.state.playing:
+                            page.run_task(audio.pause)
                     playing_now.current = is_playing
                     if on_position is not None:
                         on_position(last.current[0])
