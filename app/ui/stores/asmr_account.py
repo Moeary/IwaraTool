@@ -124,6 +124,11 @@ class AsmrSession:
         self.state.epoch += 1
 
     def close(self) -> None:
+        """The window closes, or the site or server changes: the sign-in ends here (a kept one
+        comes back with ``restore``)."""
+        instance = self._account
+        if instance is not None and instance.server:
+            client.release_server_token(instance.server, instance.token)
         self._disconnect()
         self._tried = False
 
@@ -175,14 +180,17 @@ class AsmrSession:
             return
         self._tried = True
         epoch = self.state.epoch
+        server = asmr.custom_server()  # the server whose sign-in is read
         self.state.busy = True
         try:
             async with self._vault_lock:
                 value = await self._storage().get(_storage_key(), **_options())
+            if epoch != self.state.epoch or asmr.custom_server() != server:
+                return  # the server changed meanwhile (closing reset this window)
             if not value:
                 _set_remembered(False)
                 return
-            instance = Account.from_storage(value)
+            instance = Account.from_storage(value, server)
             await asyncio.to_thread(instance.verify)
         except SignInRequired:
             if epoch == self.state.epoch:
@@ -195,7 +203,7 @@ class AsmrSession:
         finally:
             if epoch == self.state.epoch:
                 self.state.busy = False
-        if epoch == self.state.epoch and self.allowed:
+        if epoch == self.state.epoch and self.allowed and asmr.custom_server() == server:
             self._start(instance, remember=True)
 
     def _start(self, instance: Account, *, remember: bool) -> None:
@@ -211,9 +219,10 @@ class AsmrSession:
         self.shell.state.asmr_name = instance.name
 
     def _server_account_changed(self) -> None:
-        """Lists and works read before (perhaps refused for want of a sign-in) are read again."""
-        self.shell.asmr_works.clear()
+        """Lists read before (perhaps refused for want of a sign-in) are read again; a work page
+        that was refused reads again with its retry."""
         self.shell.asmr_home.account_changed()
+        self.shell.page.run_task(self.shell.search.server_changed)
 
     async def sign_in(self, name: str, password: str, remember: bool) -> bool:
         if self.state.busy or not self.allowed:
@@ -300,6 +309,10 @@ class AsmrSession:
         marks.busy, marks.error = True, ""
         try:
             async with self._writes:  # after a "Listening" mark being written: this choice comes last
+                if not self._current(work_id, epoch) or marks.mine is None:
+                    if self._current(work_id, epoch):
+                        marks.busy = False
+                    return False  # another work (or account) since: its marks are not this one's
                 found = await self.call(epoch, function, work_id, *args, marks.mine)
         except Exception as exc:
             if self._current(work_id, epoch):
@@ -324,11 +337,12 @@ class AsmrSession:
         return await self._change(work_id, lambda account, wid, *rest: account.set_in_playlist(wid, code, *rest),
                                   playlist_id, wanted)
 
-    async def played(self, work_id: int) -> None:
-        """Playing a work marks it "Listening" when it has no mark yet (Settings can turn this off)."""
-        if not self.signed_in or not app_config.asmr_auto_mark:
+    async def played(self, work_id: int, epoch: int) -> None:
+        """Playing a work marks it "Listening" when it has no mark yet (Settings can turn this off).
+
+        ``epoch``: the sign-in the work was played under; another account's is left alone."""
+        if not self.signed_in or not app_config.asmr_auto_mark or epoch != self.state.epoch:
             return
-        epoch = self.state.epoch
         try:
             async with self._writes:
                 if self.marks.busy and self._current(work_id, epoch):
@@ -341,5 +355,5 @@ class AsmrSession:
             logger.info("ASMR.one: could not mark the work as listening (%s)", type(exc).__name__)
             return
         self.feeds.clear()
-        if self._current(work_id, epoch) and not self.marks.busy:
+        if self._current(work_id, epoch):  # (a choice waiting for this write then starts from it)
             self.marks.mine = found

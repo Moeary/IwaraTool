@@ -89,7 +89,7 @@ class AudioSession:
         self._adult = False  # the queue's work is not all-ages
         self._offline = False  # the queue plays the downloaded files only
         self._starting = False  # the player reports its first track before it jumps to the chosen one
-        self._to_mark = 0  # the work marked "Listening" on the account once a track really plays
+        self._to_mark: tuple[int, int] | None = None  # (work, sign-in) marked "Listening" once a track plays
         self.requests = 0  # play requests so far (a work card's "Play" checks it is still the latest)
         self._session = 0
         self._registered = False
@@ -142,7 +142,7 @@ class AudioSession:
         self._autoplay = True
         session = self._session
         account = getattr(self.shell, "asmr_account", None)
-        self._to_mark = work.work_id if account is not None and account.signed_in else 0
+        self._to_mark = (work.work_id, account.state.epoch) if account is not None and account.signed_in else None
         # Set with the session, before anything is awaited: a stale request never writes them.
         self._adult, self._offline = work.adult, offline
         state = self.state
@@ -548,10 +548,10 @@ class AudioSession:
             if playing != state.playing:
                 state.playing = playing
             if playing and self._to_mark:  # an unmarked work becomes "Listening" once it plays
-                work_id, self._to_mark = self._to_mark, 0
+                (work_id, epoch), self._to_mark = self._to_mark, None
                 account = getattr(self.shell, "asmr_account", None)
                 if account is not None and account.signed_in:
-                    self.shell.page.run_task(account.played, work_id)
+                    self.shell.page.run_task(account.played, work_id, epoch)
             if duration and duration != state.duration:
                 state.duration = duration
             pending = self._pending_seek

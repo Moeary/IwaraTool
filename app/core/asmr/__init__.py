@@ -95,9 +95,9 @@ def _origin(url: str) -> tuple[str, str, int]:
         return "", "", 0
 
 
-def on_custom_server(url: object) -> bool:
-    """``url`` is on the self-hosted server in use (its scheme, host and port)."""
-    base = custom_server()
+def on_custom_server(url: object, server: str | None = None) -> bool:
+    """``url`` is on the self-hosted server in use, or on ``server`` (its scheme, host and port)."""
+    base = custom_server() if server is None else server
     text = str(url or "")
     if not base or any(ch in text for ch in "\r\n\\ "):
         return False

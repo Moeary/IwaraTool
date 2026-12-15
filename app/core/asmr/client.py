@@ -76,14 +76,23 @@ def set_server_token(server: str, token: str) -> None:
         clear_cache()
 
 
+def release_server_token(server: str, token: str) -> None:
+    """Forget ``token`` for ``server`` unless another sign-in has replaced it since."""
+    with _state_lock:
+        if not server or not token or _server_tokens.get(server) != token:
+            return
+        _server_tokens.pop(server, None)
+    clear_cache()
+
+
 def _server_token(server: str) -> str:
     with _state_lock:
         return _server_tokens.get(server, "") if server else ""
 
 
-def _proxies(url: str, chosen: dict | None = None, *, page: bool = True) -> dict[str, str]:
+def _proxies(url: str, chosen: dict | None = None, *, page: bool = True, server: str | None = None) -> dict[str, str]:
     """The self-hosted server on this network is reached directly, never through a proxy."""
-    if on_custom_server(url) and _on_this_network(url):
+    if on_custom_server(url, server) and _on_this_network(url):
         return {}  # the sessions read no proxy from the environment: {} goes direct
     return page_proxies(url) if page else file_proxies(url, chosen)
 
@@ -97,8 +106,10 @@ def _on_this_network(url: str) -> bool:
 def mirrors() -> tuple[str, ...]:
     """The self-hosted server, the configured mirror alone, or every known mirror with the last good one first."""
     custom = custom_server()
-    if custom:
-        return (custom,)
+    return (custom,) if custom else _public_mirrors()
+
+
+def _public_mirrors() -> tuple[str, ...]:
     configured = str(app_config.asmr_api_base or "").rstrip("/")
     if configured in MIRRORS:  # (another address goes in as a self-hosted server)
         return (configured,)
@@ -219,9 +230,9 @@ def request(method: str, path: str, *, params: dict | None = None, body: Any = N
     if not enabled():
         raise AsmrError(disabled_message())
     last: AsmrError | None = None
-    chosen = custom_server()
+    chosen = custom_server()  # read once: the addresses and the token come from the same choice
     custom = bool(chosen)
-    bases = mirrors()
+    bases = (chosen,) if custom else _public_mirrors()
     if token and server is not None and server != chosen:
         raise SignInRequired()
     user = token or _server_token(chosen)  # a signed-in account's: a refusal is final
@@ -232,7 +243,8 @@ def request(method: str, path: str, *, params: dict | None = None, body: Any = N
         for attempt in range(2):
             try:
                 response = _session().request(method, base + path, params=params, json=body, headers=headers,
-                                              timeout=(8, 25), allow_redirects=False, proxies=_proxies(base))
+                                              timeout=(8, 25), allow_redirects=False,
+                                              proxies=_proxies(base, server=chosen))
             except net_policy.RequestCancelled:
                 raise
             except Exception as exc:
@@ -422,11 +434,11 @@ def ping(base: str, *, server: bool = False) -> float:
 
 MAX_REDIRECTS = 5
 
-def _file_url(url: str, proxies) -> str:
+def _file_url(url: str, proxies, server: str | None = None) -> str:
     """``url`` when this app may fetch it: HTTPS on a public host, or the self-hosted server's own."""
     from . import targets
 
-    if on_custom_server(url):
+    if on_custom_server(url, server):
         return url
     url = https_url(url)
     return url if url and targets.allowed(url, proxied=bool(file_proxies(url, proxies))) else ""
@@ -439,23 +451,26 @@ def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = N
     for an address handed to another machine)."""
     from urllib.parse import urljoin
 
-    url = _file_url(str(url or ""), proxies)
+    chosen = custom_server()  # read once: every hop is judged against the server the token is for
+    url = _file_url(str(url or ""), proxies, chosen)
     if not url:
         raise AsmrError(invalid_file())
-    chosen = custom_server()
     token = _server_token(chosen) if account else ""
+    prefix = urlsplit(chosen).path if chosen else ""
     request_headers = {"Referer": (chosen or "https://asmr.one") + "/"}
     if headers and "Range" in headers:
         request_headers["Range"] = headers["Range"]
     # Redirects are followed here, one hop at a time, so that each target is checked first.
     for _hop in range(MAX_REDIRECTS + 1):
-        own = on_custom_server(url)
+        own = on_custom_server(url, chosen)
         # The self-hosted server may be on this network: its files skip the public-only check.
         session = _session(page=False, trusted=own)
-        params = {"token": token} if own and token else None
+        # The token goes to the server's own paths only (another site may share its host).
+        mine = own and (not prefix or urlsplit(url).path.startswith(prefix + "/"))
+        params = {"token": token} if mine and token else None
         try:
             response = session.get(url, headers=request_headers, params=params, stream=True, timeout=timeout,
-                                   allow_redirects=False, proxies=_proxies(url, proxies, page=False))
+                                   allow_redirects=False, proxies=_proxies(url, proxies, page=False, server=chosen))
         except net_policy.RequestCancelled:
             raise
         except Exception as exc:
@@ -464,7 +479,7 @@ def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = N
             return response
         location = str(response.headers.get("Location") or "")
         response.close()
-        url = _file_url(urljoin(url, location), proxies) if location else ""
+        url = _file_url(urljoin(url, location), proxies, chosen) if location else ""
         if not url:
             raise AsmrError(invalid_file())
     raise AsmrError(tr("Too many redirects from ASMR.one", "ASMR.one 重定向次数过多", "ASMR.one のリダイレクトが多すぎます"))

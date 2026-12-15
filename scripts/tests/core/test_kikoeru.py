@@ -137,6 +137,28 @@ class ServerTests(ServerCase):
                 client.request("GET", "/api/review", token="one", server="")
         self.assertEqual(session.request.call_count, 1)
 
+    def test_the_token_follows_no_redirect_off_the_servers_own_paths(self):
+        hops = []
+
+        def get(url, **kwargs):
+            hops.append((url, kwargs["params"]))
+            if len(hops) == 1:
+                return Mock(status_code=302, headers={"Location": "http://192.168.1.20:8888/other/file.mp3"})
+            return Mock(status_code=200)
+
+        with patch.object(type(app_config), "asmr_custom_server", SERVER + "/kikoeru"):
+            client.set_server_token(SERVER + "/kikoeru", "tok")
+            with patch.object(client, "_session", return_value=SimpleNamespace(get=get)):
+                client.open_file(f"{SERVER}/kikoeru/api/media/download/123456/0")
+        self.assertEqual([params for _url, params in hops], [{"token": "tok"}, None])
+
+    def test_closing_a_window_ends_a_sign_in_that_was_not_kept(self):
+        client.set_server_token(SERVER, "tok")
+        client.release_server_token(SERVER, "older")  # replaced since: kept
+        self.assertEqual(client._server_token(SERVER), "tok")
+        client.release_server_token(SERVER, "tok")
+        self.assertEqual(client._server_token(SERVER), "")
+
     def test_an_address_for_another_machine_carries_no_token(self):
         get = Mock(return_value=Mock(status_code=206, url=f"{SERVER}/api/media/download/123456/0"))
         client.set_server_token(SERVER, "tok")

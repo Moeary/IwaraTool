@@ -79,14 +79,14 @@ class Account:
         return cls(found["token"], found["name"], found["uuid"], server)
 
     @classmethod
-    def from_storage(cls, value: str) -> "Account":
+    def from_storage(cls, value: str, server: str | None = None) -> "Account":
         try:
             data = json.loads(value)
         except (TypeError, ValueError):
             data = {}
         if not isinstance(data, dict) or not data.get("token"):
             raise SignInRequired()
-        return cls(data.get("token"), data.get("name"), data.get("uuid"))
+        return cls(data.get("token"), data.get("name"), data.get("uuid"), server)
 
     def for_storage(self) -> str:
         return json.dumps({"token": self.token, "name": self.name, "uuid": self.uuid})

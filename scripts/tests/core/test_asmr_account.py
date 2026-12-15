@@ -242,16 +242,33 @@ class SessionTests(unittest.TestCase):
         with patch.object(account.Account, "mine", return_value=account.Mine()), \
                 patch.object(account.Account, "set_progress", return_value=account.Mine("listening")) as write, \
                 patch.multiple(type(app_config), asmr_auto_mark=True):
-            asyncio.run(session.played(7))
+            asyncio.run(session.played(7, session.state.epoch))
         self.assertEqual(write.call_args.args[1:3], (7, "listening"))
         with patch.object(account.Account, "mine", return_value=account.Mine("listened")), \
                 patch.object(account.Account, "set_progress") as again, \
                 patch.multiple(type(app_config), asmr_auto_mark=True):
-            asyncio.run(session.played(7))  # a work with a mark keeps it
+            asyncio.run(session.played(7, session.state.epoch))  # a work with a mark keeps it
         again.assert_not_called()
         with patch.object(account.Account, "mine") as read, patch.multiple(type(app_config), asmr_auto_mark=False):
-            asyncio.run(session.played(7))  # turned off in Settings
+            asyncio.run(session.played(7, session.state.epoch))  # turned off in Settings
         read.assert_not_called()
+
+    def test_a_mark_is_written_for_the_account_and_work_it_was_meant_for(self):
+        session, _tasks = self.signed_in()
+        with patch.object(account.Account, "mine", side_effect=AssertionError("read")), \
+                patch.multiple(type(app_config), asmr_auto_mark=True):
+            asyncio.run(session.played(7, session.state.epoch - 1))  # played under another sign-in
+        session.marks.work_id, session.marks.epoch, session.marks.mine = 7, session.state.epoch, account.Mine()
+
+        async def change_then_leave():
+            async with session._writes:  # a "Listening" mark is being written
+                task = asyncio.ensure_future(session.set_rating(7, 0))
+                await asyncio.sleep(0)
+                session.marks.work_id, session.marks.mine = 8, account.Mine(rating=3)  # another work opened
+            return await task
+
+        with patch.object(account.Account, "set_rating", side_effect=AssertionError("written")):
+            self.assertFalse(asyncio.run(change_then_leave()))
 
     def test_a_failed_sign_in_shows_why(self):
         from app.ui.stores.asmr_account import AsmrSession
