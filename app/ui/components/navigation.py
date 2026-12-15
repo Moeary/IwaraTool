@@ -156,8 +156,8 @@ def account_avatar(shell, size: float) -> ft.Control:
     from .cover import Cover
 
     state = shell.state
-    if state.hanime:
-        return ft.Icon(NavIcon.ACCOUNT.pick(bool(state.hanime_name)), size=Size.ICON_NAV)
+    if state.hanime or state.asmr:  # each site its own account: never Iwara's avatar here
+        return ft.Icon(NavIcon.ACCOUNT.pick(bool(site_account_name(shell))), size=Size.ICON_NAV)
     if state.logged_in and not state.profile:
         shell.page.run_task(shell.load_profile)  # no-op once asked; shown when it lands
     profile = state.profile if state.logged_in else {}
@@ -167,11 +167,23 @@ def account_avatar(shell, size: float) -> ft.Control:
     return ft.Icon(NavIcon.ACCOUNT.pick(state.logged_in), size=Size.ICON_NAV)
 
 
-def account_name(shell) -> str:
+def site_account_name(shell) -> str:
+    """The signed-in name on the site being browsed ("" for a guest); Iwara's lives in the profile."""
     state = shell.state
-    if state.hanime or not state.logged_in:
-        return (state.hanime_name if state.hanime else "") or tr("Guest", "游客模式", "ゲスト")
-    return state.profile.get("name") or tr("Signed in", "已登录", "ログイン済み")
+    if state.hanime:
+        return state.hanime_name
+    if state.asmr:
+        return state.asmr_name
+    return (state.profile.get("name") or tr("Signed in", "已登录", "ログイン済み")) if state.logged_in else ""
+
+
+def account_signed_in(shell) -> bool:
+    state = shell.state
+    return bool(site_account_name(shell)) if state.hanime or state.asmr else state.logged_in
+
+
+def account_name(shell) -> str:
+    return site_account_name(shell) or tr("Guest", "游客模式", "ゲスト")
 
 
 def account_button(shell, *, size: float = Size.AVATAR) -> ft.Control:
@@ -190,7 +202,7 @@ def account_entry(shell, width: float | None = None, height: float | None = None
     palette = palette_for(shell.page)
     # Avatars at about the indicator's height (Cover makes a round picture 0.72 of the side given).
     avatar = account_avatar(shell, Size.NAV_INDICATOR_HEIGHT / 0.72)
-    signed_in = bool(shell.state.hanime_name) if shell.state.hanime else shell.state.logged_in
+    signed_in = account_signed_in(shell)
     color = palette.primary if signed_in else palette.on_surface_variant
     return ft.Container(
         width=width,

@@ -40,6 +40,7 @@ from .stores.detail import DetailStore
 from .stores.asmr_home import AsmrHomeStore
 from .stores.asmr_work import AsmrWorks
 from .stores.audio import AudioSession
+from .stores.asmr_account import AsmrSession
 from .stores.hanime import HanimeSession
 from .stores.hanime_home import HanimeHomeStore
 from .stores.home import HomeStore
@@ -104,6 +105,7 @@ class Shell(BrowsingActions, WindowActions):
         self.bookmarks = BookmarkStores(self, download_manager, local_path)
         self.progress = PlaybackProgress(persistent=persistent)
         self.hanime_account = HanimeSession(self)
+        self.asmr_account = AsmrSession(self, download_manager)
         self.home = HomeStore(self, download_manager)
         self.hanime_home = HanimeHomeStore(self, download_manager)
         self.asmr_home = AsmrHomeStore(self, download_manager)
@@ -326,6 +328,7 @@ class Shell(BrowsingActions, WindowActions):
         self.asmr_home.close()
         self.likes.clear()
         self.hanime_account.close()
+        self.asmr_account.close()
         self.bookmarks.close()
         self.details.close()
         self.asmr_works.close()
@@ -489,6 +492,8 @@ class Shell(BrowsingActions, WindowActions):
     async def restore_login(self) -> None:
         if self.state.hanime:
             self.page.run_task(self.hanime_account.restore)
+        if self.state.asmr:
+            self.page.run_task(self.asmr_account.restore)
         try:
             await asyncio.to_thread(account.restore_login, download_manager)
         except Exception:

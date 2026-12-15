@@ -63,7 +63,12 @@ def LocalLists(tab: str):
         only_videos = index and index.videos and not index.creators
         tab = SAVED if tab in ("saves", "playlists") or only_videos else CREATORS
     if two_lists:
-        tabs = list_tabs(shell, tab, {key: bookmarks.list_title(local, key) for key in (CREATORS, SAVED)})
+        labels = {key: bookmarks.list_title(local, key) for key in (CREATORS, SAVED)}
+        if shell.state.asmr:
+            from .asmr import tab_labels
+
+            labels = tab_labels(shell, local)  # with the signed-in account's lists
+        tabs = list_tabs(shell, tab, labels)
         title = routes.label(routes.SUBSCRIPTIONS)
         if shell.state.layout.content_width < 460:
             title = routes.short_label(routes.SUBSCRIPTIONS)

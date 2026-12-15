@@ -97,6 +97,40 @@ def _failure(exc: Exception | None = None, status: int = 0) -> AsmrError:
                         "ネットワークまたはプロキシ設定を確認してください。"))
 
 
+def sign_in(name: str, password: str) -> dict:
+    """The account's ``{"token", "name", "uuid"}`` from the first mirror that answers (raises ``AsmrError``)."""
+    if not enabled():
+        raise AsmrError(disabled_message())
+    last: AsmrError | None = None
+    for base in mirrors():
+        try:
+            response = _session().post(base + "/api/auth/me", json={"name": name, "password": password},
+                                       timeout=(8, 20), proxies=page_proxies(base), allow_redirects=False)
+        except net_policy.RequestCancelled:
+            raise
+        except Exception as exc:
+            last = _failure(exc)
+            continue
+        if response.status_code in (401, 403):
+            raise AsmrError(tr("Wrong user name or password.", "用户名或密码错误。", "ユーザー名またはパスワードが違います。"))
+        if response.status_code != 200:
+            last = _failure(status=response.status_code)
+            continue
+        try:
+            data = response.json()
+            user = data.get("user") or {}
+            token = str(data.get("token") or "")
+        except (ValueError, AttributeError):
+            token, user = "", {}
+        if not token or not isinstance(user, dict):
+            last = AsmrError(tr("Unexpected response from ASMR.one", "ASMR.one 响应异常", "ASMR.one の応答が不正です"))
+            continue
+        _remember(base)
+        return {"token": token, "name": str(user.get("name") or name)[:100],
+                "uuid": str(user.get("recommenderUuid") or "")[:100]}
+    raise last or _failure()
+
+
 def _login(base: str) -> str:
     global _token
     response = _session().post(base + "/api/auth/me", json=_GUEST, timeout=(8, 20), proxies=page_proxies(base),
@@ -112,13 +146,21 @@ def _login(base: str) -> str:
     return token
 
 
-def request(method: str, path: str, *, params: dict | None = None, body: Any = None) -> Any:
-    """JSON from ``path`` on the first mirror that answers (raises ``AsmrError``)."""
+class SignInRequired(AsmrError):
+    def __init__(self):
+        super().__init__(tr("Sign in to ASMR.one again.", "请重新登录 ASMR.one。", "ASMR.one に再ログインしてください。"))
+
+
+def request(method: str, path: str, *, params: dict | None = None, body: Any = None, token: str = "") -> Any:
+    """JSON from ``path`` on the first mirror that answers (raises ``AsmrError``).
+
+    ``token``: a signed-in account's; a refusal then means it expired (``SignInRequired``), never
+    a retry as the guest."""
     if not enabled():
         raise AsmrError(disabled_message())
     last: AsmrError | None = None
     for base in mirrors():
-        headers = {"Authorization": f"Bearer {_token}"} if _token else {}
+        headers = {"Authorization": f"Bearer {token or _token}"} if token or _token else {}
         for attempt in range(2):
             try:
                 response = _session().request(method, base + path, params=params, json=body, headers=headers,
@@ -128,6 +170,8 @@ def request(method: str, path: str, *, params: dict | None = None, body: Any = N
             except Exception as exc:
                 last = _failure(exc)
                 break
+            if response.status_code == 401 and token:
+                raise SignInRequired()
             if response.status_code == 401 and attempt == 0:
                 try:
                     token = _login(base)

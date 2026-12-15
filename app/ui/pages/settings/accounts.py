@@ -10,7 +10,7 @@ from ....core import account
 from ....i18n import tr
 from ....presentation.settings import values as sv
 from ....presentation.settings.texts import stext
-from ...components import hanime_account
+from ...components import asmr_account, hanime_account
 from ...icons import AppIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
@@ -22,9 +22,37 @@ from .rows import buttons, card, hint, number_field, row, switch_row, text_field
 
 @ft.component
 def AccountCard():
-    if use_shell().state.hanime:
+    state = use_shell().state
+    if state.hanime:
         return HanimeAccountCard()
+    if state.asmr:
+        return AsmrAccountCard()
     return IwaraAccountCard()
+
+
+@ft.component
+def AsmrAccountCard():
+    shell = use_shell()
+    page, session = shell.page, shell.asmr_account
+    subscribe(session.state)
+    rows = []
+    if session.signed_in:
+        rows += [
+            ft.Text(shell.state.asmr_name, style=text_style(TYPE.body), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+            hint(page, tr("Stays signed in on this device", "已在此设备保持登录", "この端末でログインを保持")
+                 if session.state.remembered else tr("This session only", "仅本次登录", "今回のみログイン")),
+            buttons(ft.TextButton(content=stext("logout"), icon=AppIcon.LOGOUT,
+                                  on_click=lambda _e: page.run_task(asmr_account.sign_out, shell))),
+        ]
+    elif session.state.busy:
+        rows.append(ft.ProgressBar())
+    else:
+        rows += [hint(page, session.state.error, danger=True) if session.state.error else None,
+                 hint(page, asmr_account.sign_in_help()),
+                 buttons(ft.FilledButton(content=asmr_account.sign_in_label(), icon=AppIcon.LOGIN,
+                                         disabled=not session.allowed,
+                                         on_click=lambda _e: asmr_account.open_login(shell)))]
+    return card(page, tr("ASMR.one account", "ASMR.one 账号", "ASMR.one アカウント"), rows)
 
 
 @ft.component

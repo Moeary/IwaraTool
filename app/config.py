@@ -100,6 +100,7 @@ class AppConfig:
         "search_default_source": "iwara",  # iwara / oreno3d / hanime1
         "hanime1_enabled": False,
         "hanime1_remembered": False,  # only the opt-in flag; the OS owns the session
+        "asmr_remembered": False,  # the same for the ASMR.one sign-in (its token is in secure storage)
         "hanime1_download_quality": "Source",
         "hanime1_preview_quality": "Source",
         # ASMR.one audio works (opt-in like Hanime1). "" picks the fastest working mirror.
@@ -472,6 +473,7 @@ class AppConfig:
 
     hanime1_enabled = _Setting()
     hanime1_remembered = _Setting()
+    asmr_remembered = _Setting()
     hanime1_download_quality = _Setting()
     hanime1_preview_quality = _Setting()
 

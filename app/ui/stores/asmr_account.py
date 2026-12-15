@@ -1,0 +1,197 @@
+"""A window owns its ASMR.one sign-in, apart from Iwara's and Hanime1's.
+
+Only the account's token (with its name) is kept, in the system's secure storage when
+"Remember" is on; the password is never stored.  Without a sign-in the site is browsed as
+its public guest.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import os
+
+from ...config import app_config
+from ...core import asmr
+from ...core.asmr.account import Account
+from ...core.asmr.client import SignInRequired
+from ...i18n import tr
+from ..services.notify import notice
+from .collection import CollectionStore
+from .hanime import LoginState, _options, _storage
+
+
+def _storage_key() -> str:
+    path = os.path.realpath(app_config.app_data_dir)
+    return "iwaratool.asmr." + hashlib.sha256(os.fsencode(path)).hexdigest()[:20]
+
+
+TABS = ("progress", "playlists", "recommended")
+
+
+class AsmrFeeds:
+    def __init__(self, shell, manager):
+        self._stores = {tab: CollectionStore(shell, manager) for tab in TABS}
+
+    def __getitem__(self, tab: str) -> CollectionStore:
+        return self._stores[tab]
+
+    def clear(self) -> None:
+        for store in self._stores.values():
+            store.clear()
+
+
+class AsmrSession:
+    def __init__(self, shell, manager):
+        self.shell = shell
+        self.state = LoginState()
+        self.feeds = AsmrFeeds(shell, manager)
+        self._account: Account | None = None
+        self._vault = None
+        self._vault_lock = asyncio.Lock()
+        self._tried = False
+
+    @property
+    def allowed(self) -> bool:
+        return asmr.enabled()
+
+    @property
+    def signed_in(self) -> bool:
+        return self._account is not None and self._account.active
+
+    @property
+    def can_remember(self) -> bool:
+        return self.shell.caps.native and not self.shell.page.web
+
+    def _storage(self):
+        if self._vault is None:
+            self._vault = _storage()
+        return self._vault
+
+    def _disconnect(self) -> None:
+        if self._account is not None:
+            self._account.close()
+        self._account = None
+        self.shell.state.asmr_name = ""
+        self.feeds.clear()
+        self.state.busy = self.state.remembered = False
+        self.state.error = ""
+        self.state.epoch += 1
+
+    def close(self) -> None:
+        self._disconnect()
+        self._tried = False
+
+    async def _forget(self) -> None:
+        if not self.can_remember or not app_config.asmr_remembered:
+            return
+        app_config.asmr_remembered = False  # never restored again, even if the vault refuses
+        try:
+            async with self._vault_lock:
+                await self._storage().remove(_storage_key(), **_options())
+        except Exception:
+            notice(self.shell.page, "warning", tr(
+                "Auto sign-in is off. Could not remove the item from secure storage.",
+                "已关闭自动登录，系统安全存储中的记录未能删除。",
+                "自動ログインを停止しましたが、安全なストレージの項目を削除できませんでした。"))
+
+    async def sign_out(self, *, expired: bool = False) -> None:
+        self._disconnect()
+        self._tried = True
+        if expired:
+            self.state.error = str(SignInRequired())
+        await self._forget()
+
+    async def _persist(self, instance: Account) -> None:
+        if not self.can_remember or not self.state.remembered:
+            return
+        try:
+            async with self._vault_lock:
+                await self._storage().set(_storage_key(), instance.for_storage(), **_options())
+            app_config.asmr_remembered = True
+        except Exception:
+            self.state.remembered = False
+            app_config.asmr_remembered = False
+            notice(self.shell.page, "warning", tr(
+                "Signed in for this session. Secure storage is unavailable.",
+                "本次登录成功，系统安全存储不可用，关闭后需重新登录。",
+                "ログインしました。安全なストレージが使えないため、次回は再ログインが必要です。"))
+
+    async def restore(self) -> None:
+        """The remembered sign-in, once per window (after ASMR.one is chosen)."""
+        if (self._tried or self.state.busy or self.signed_in or not self.allowed or not self.can_remember
+                or not app_config.asmr_remembered):
+            return
+        self._tried = True
+        epoch = self.state.epoch
+        self.state.busy = True
+        try:
+            async with self._vault_lock:
+                value = await self._storage().get(_storage_key(), **_options())
+            if not value:
+                app_config.asmr_remembered = False
+                return
+            instance = Account.from_storage(value)
+            await asyncio.to_thread(instance.verify)
+        except SignInRequired:
+            if epoch == self.state.epoch:
+                self.state.error = str(SignInRequired())
+                await self._forget()
+            return
+        except Exception:
+            # Offline or the vault is locked: kept for the next start; browse as the guest meanwhile.
+            return
+        finally:
+            if epoch == self.state.epoch:
+                self.state.busy = False
+        if epoch == self.state.epoch and self.allowed:
+            self._start(instance, remember=True)
+
+    def _start(self, instance: Account, *, remember: bool) -> None:
+        self._account = instance
+        self.feeds.clear()
+        self.state.epoch += 1
+        self.state.error = ""
+        self.state.remembered = remember and self.can_remember
+        self.shell.state.asmr_name = instance.name
+
+    async def sign_in(self, name: str, password: str, remember: bool) -> bool:
+        if self.state.busy or not self.allowed:
+            return False
+        epoch = self.state.epoch
+        self.state.error = ""
+        self.state.busy = True
+        try:
+            instance = await asyncio.to_thread(Account.sign_in, name, password)
+        except Exception as exc:
+            if epoch == self.state.epoch:
+                self.state.error = str(exc) if isinstance(exc, asmr.AsmrError) else tr(
+                    "Sign-in failed. Try again.", "登录失败，请重试。", "ログインできません。もう一度お試しください。")
+            return False
+        finally:
+            if epoch == self.state.epoch:
+                self.state.busy = False
+        if epoch != self.state.epoch or not self.allowed:
+            return False
+        if self._account is not None:
+            self._account.close()
+        if not remember:
+            await self._forget()
+        self._start(instance, remember=remember)
+        await self._persist(instance)
+        self._tried = True
+        return True
+
+    async def call(self, epoch: int, function, *args):
+        """Run for the account that opened the page only; a sign-out drops the result."""
+        instance = self._account
+        if epoch != self.state.epoch or not self.allowed or instance is None or not instance.active:
+            raise SignInRequired()
+        try:
+            result = await asyncio.to_thread(function, instance, *args)
+        except SignInRequired:
+            if self._account is instance:
+                await self.sign_out(expired=True)
+            raise
+        if self._account is not instance:
+            raise SignInRequired()
+        return result

@@ -1,0 +1,135 @@
+"""A signed-in ASMR.one account: its listening marks, playlists and recommendations.
+
+Each window keeps its own (``ui/stores/asmr_account.py``). Only the token, the name and the
+recommender id are kept, never the password; the guest login stays for everything public.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from ...i18n import tr
+from ..search.personal import CollectionPage
+from . import AsmrError, client
+from .client import SignInRequired, WorksPage
+
+PROGRESS = ("marked", "listening", "listened", "replay", "postponed")
+_LIKED = "__SYS_PLAYLIST_LIKED"
+_MARKED = "__SYS_PLAYLIST_MARKED"
+_PLAYLIST_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
+PAGE_SIZE = 24
+
+
+def progress_label(value: str) -> str:
+    return {
+        "": tr("All marked", "全部标记", "すべて"),
+        "marked": tr("Want to listen", "想听", "聴きたい"),
+        "listening": tr("Listening", "在听", "聴いている"),
+        "listened": tr("Listened", "听过", "聴いた"),
+        "replay": tr("Listen again", "重听", "また聴く"),
+        "postponed": tr("On hold", "搁置", "保留"),
+    }.get(value, value)
+
+
+def playlist_label(name: str) -> str:
+    if name == _LIKED:
+        return tr("Liked", "喜欢", "お気に入り")
+    if name == _MARKED:
+        return tr("Marked", "标记", "マーク")
+    return name
+
+
+def _videos(found: WorksPage, page: int, rating: str) -> CollectionPage:
+    from .search import fits
+
+    # The content rating applies here as in every list (the account's own lists too).
+    return CollectionPage([work.search_video() for work in found.works if fits(work, rating)],
+                          next_page=page + 1 if found.has_more else None)
+
+
+class Account:
+    def __init__(self, token: str, name: str = "", uuid: str = ""):
+        self.token = str(token or "")
+        self.name = str(name or "")
+        self.uuid = str(uuid or "")
+        self.active = bool(self.token)
+
+    @classmethod
+    def sign_in(cls, name: str, password: str) -> "Account":
+        name = str(name or "").strip()
+        if not name or not password:
+            raise AsmrError(tr("Enter the user name and password.", "请输入用户名和密码。",
+                               "ユーザー名とパスワードを入力してください。"))
+        found = client.sign_in(name, password)
+        return cls(found["token"], found["name"], found["uuid"])
+
+    @classmethod
+    def from_storage(cls, value: str) -> "Account":
+        try:
+            data = json.loads(value)
+        except (TypeError, ValueError):
+            data = {}
+        if not isinstance(data, dict) or not data.get("token"):
+            raise SignInRequired()
+        return cls(data.get("token"), data.get("name"), data.get("uuid"))
+
+    def for_storage(self) -> str:
+        return json.dumps({"token": self.token, "name": self.name, "uuid": self.uuid})
+
+    def close(self) -> None:
+        self.active = False
+
+    def _get(self, path: str, params: dict | None = None, *, method: str = "GET", body=None):
+        if not self.active:
+            raise SignInRequired()
+        try:
+            return client.request(method, path, params=params, body=body, token=self.token)
+        except SignInRequired:
+            self.active = False
+            raise
+
+    def verify(self) -> None:
+        """The token still works; updates the name."""
+        data = self._get("/api/auth/me")
+        user = data.get("user") if isinstance(data, dict) else None
+        if not isinstance(data, dict) or not data.get("auth") or not isinstance(user, dict) or not user.get("loggedIn"):
+            self.active = False
+            raise SignInRequired()
+        self.name = str(user.get("name") or self.name)[:100]
+        self.uuid = str(user.get("recommenderUuid") or self.uuid)[:100]
+
+    def playlists(self) -> tuple[tuple[str, str], ...]:
+        data = self._get("/api/playlist/get-playlists", {"page": 1, "pageSize": 96, "filterBy": "all"})
+        found = []
+        for item in (data.get("playlists") if isinstance(data, dict) else None) or []:
+            ident = str(item.get("id") or "") if isinstance(item, dict) else ""
+            if _PLAYLIST_ID.fullmatch(ident):
+                count = item.get("works_count")
+                label = playlist_label(str(item.get("name") or "").strip()[:100] or "?")
+                found.append((ident, f"{label} ({count})" if isinstance(count, int) else label))
+        return tuple(found)
+
+    def feed(self, tab: str, selection: str = "", page: int = 0, rating: str = "") -> CollectionPage:
+        """``progress`` (``selection``: a mark, ``""`` for all), ``playlists`` (``selection``: an id,
+        ``""`` for the first) or ``recommended``; only works that fit ``rating`` (an API rating)."""
+        if tab == "progress":
+            params = {"page": page + 1, "pageSize": PAGE_SIZE, "order": "updated_at", "sort": "desc"}
+            if selection in PROGRESS:
+                params["filter"] = selection
+            return _videos(client._page(self._get("/api/review", params), page + 1, PAGE_SIZE), page, rating)
+        if tab == "playlists":
+            lists = self.playlists() if page == 0 or not selection else ()
+            target = selection if _PLAYLIST_ID.fullmatch(selection or "") else (lists[0][0] if lists else "")
+            if not target:
+                return CollectionPage(playlists=lists)
+            found = client._page(self._get("/api/playlist/get-playlist-works",
+                                           {"id": target, "page": page + 1, "pageSize": PAGE_SIZE}), page + 1, PAGE_SIZE)
+            result = _videos(found, page, rating)
+            result.playlists = lists
+            return result
+        if tab == "recommended":
+            body = {"keyword": " ", "recommenderUuid": self.uuid, "page": page + 1, "pageSize": PAGE_SIZE,
+                    "subtitle": 0, "localSubtitledWorks": [], "withPlaylistStatus": []}
+            return _videos(client._page(self._get("/api/recommender/recommend-for-user", method="POST", body=body),
+                                        page + 1, PAGE_SIZE), page, rating)
+        raise AsmrError(tr("Unknown list", "未知的列表", "不明なリスト"))

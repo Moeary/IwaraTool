@@ -45,6 +45,7 @@ def AsmrCard():
 
                 shell.set_site(providers.for_provider(providers.IWARA, preferences.current_site()).key)
             shell.asmr_home.close()
+            shell.asmr_account.close()  # a remembered sign-in comes back when the site does
             shell.asmr_works.clear()
             shell.audio.stop_online()
         refresh()
