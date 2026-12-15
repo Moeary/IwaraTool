@@ -255,9 +255,9 @@ class SessionTests(unittest.TestCase):
 
     def test_a_mark_is_written_for_the_account_and_work_it_was_meant_for(self):
         session, _tasks = self.signed_in()
-        with patch.object(account.Account, "mine", side_effect=AssertionError("read")), \
-                patch.multiple(type(app_config), asmr_auto_mark=True):
+        with patch.object(account.Account, "mine") as read, patch.multiple(type(app_config), asmr_auto_mark=True):
             asyncio.run(session.played(7, session.state.epoch - 1))  # played under another sign-in
+        read.assert_not_called()
         session.marks.work_id, session.marks.epoch, session.marks.mine = 7, session.state.epoch, account.Mine()
 
         async def change_then_leave():
@@ -267,8 +267,9 @@ class SessionTests(unittest.TestCase):
                 session.marks.work_id, session.marks.mine = 8, account.Mine(rating=3)  # another work opened
             return await task
 
-        with patch.object(account.Account, "set_rating", side_effect=AssertionError("written")):
+        with patch.object(account.Account, "set_rating") as write:
             self.assertFalse(asyncio.run(change_then_leave()))
+        write.assert_not_called()
 
     def test_a_failed_sign_in_shows_why(self):
         from app.ui.stores.asmr_account import AsmrSession

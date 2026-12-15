@@ -65,12 +65,13 @@ def public_host(host: str, *, proxied: bool = False) -> bool:
     return verdict
 
 
-def allowed(url: str, *, proxied: bool = False) -> bool:
+def allowed(url: str, *, proxied: bool = False, server: str | None = None) -> bool:
     """An HTTPS address on a public host, as this machine resolves it (``proxied`` is kept for
-    callers; a name that does not resolve here is refused either way), or the self-hosted server."""
+    callers; a name that does not resolve here is refused either way), or the self-hosted server
+    (``server``: the one a request started with, else the one in use)."""
     from . import on_custom_server
 
-    if on_custom_server(url):
+    if on_custom_server(url, server):
         return True
     try:
         parts = urlsplit(str(url or ""))

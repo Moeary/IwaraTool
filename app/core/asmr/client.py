@@ -39,6 +39,7 @@ _state_lock = threading.Lock()
 _preferred: list[str] = []  # the mirror that answered last, first
 _token = ""  # the public mirrors' guest token, never sent to a self-hosted server
 _server_tokens: dict[str, str] = {}  # a self-hosted server's address -> its signed-in account's token
+_server_holders: dict[str, set[int]] = {}  # the windows signed in with it
 _cache: dict[tuple, tuple[float, Any]] = {}
 _cache_lock = threading.Lock()
 
@@ -59,8 +60,9 @@ class WorksPage:
         return self.page < self.last_page
 
 
-def set_server_token(server: str, token: str) -> None:
-    """The account signed in to the self-hosted server at ``server`` ("" when none); cached answers go.
+def set_server_token(server: str, token: str, holder: int = 0) -> None:
+    """The account signed in to the self-hosted server at ``server`` by the window ``holder``
+    ("" signs it out for every window); cached answers go.
 
     Every window of the app shares it, as they share the server chosen in Settings."""
     server, token = str(server or ""), str(token or "")
@@ -70,17 +72,25 @@ def set_server_token(server: str, token: str) -> None:
         changed = _server_tokens.get(server, "") != token
         if token:
             _server_tokens[server] = token
+            if holder:
+                _server_holders.setdefault(server, set()).add(holder)
         else:
             _server_tokens.pop(server, None)
+            _server_holders.pop(server, None)
     if changed:
         clear_cache()
 
 
-def release_server_token(server: str, token: str) -> None:
-    """Forget ``token`` for ``server`` unless another sign-in has replaced it since."""
+def release_server_token(server: str, holder: int) -> None:
+    """The window ``holder`` lets the server's sign-in go: it ends with the last window holding it."""
     with _state_lock:
-        if not server or not token or _server_tokens.get(server) != token:
+        holders = _server_holders.get(server)
+        if not server or not holders or holder not in holders:
             return
+        holders.discard(holder)
+        if holders:
+            return
+        _server_holders.pop(server, None)
         _server_tokens.pop(server, None)
     clear_cache()
 
@@ -441,7 +451,17 @@ def _file_url(url: str, proxies, server: str | None = None) -> str:
     if on_custom_server(url, server):
         return url
     url = https_url(url)
-    return url if url and targets.allowed(url, proxied=bool(file_proxies(url, proxies))) else ""
+    return url if url and targets.allowed(url, proxied=bool(file_proxies(url, proxies)), server=server) else ""
+
+
+def _own_path(path: str, prefix: str) -> bool:
+    """``path`` is plainly under the server's ``prefix``: one with dot segments (which a server
+    may resolve elsewhere) is not."""
+    from urllib.parse import unquote
+
+    if any(part in (".", "..") for part in unquote(path).split("/")):
+        return False
+    return not prefix or path.startswith(prefix + "/")
 
 
 def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = None, timeout: float = 60,
@@ -466,7 +486,7 @@ def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = N
         # The self-hosted server may be on this network: its files skip the public-only check.
         session = _session(page=False, trusted=own)
         # The token goes to the server's own paths only (another site may share its host).
-        mine = own and (not prefix or urlsplit(url).path.startswith(prefix + "/"))
+        mine = own and _own_path(urlsplit(url).path, prefix)
         params = {"token": token} if mine and token else None
         try:
             response = session.get(url, headers=request_headers, params=params, stream=True, timeout=timeout,

@@ -380,6 +380,8 @@ def WorkPage(key_text: str):
         message = asmr.disabled_message() if not asmr.enabled() else asmr.invalid_link()
         return PageFrame(title="ASMR.one", body=ft.Container(
             expand=True, alignment=ft.Alignment.CENTER, content=ft.Text(message, text_align=ft.TextAlign.CENTER)))
+    subscribe(shell.asmr_account.state)  # a server sign-in coming or going drops the loaded works
     model = shell.asmr_works.model(work_id)
-    return PageFrame(title=tr("Work", "作品", "作品"), body=WorkBody(model, key=f"work:{work_id}"),
+    return PageFrame(title=tr("Work", "作品", "作品"),
+                     body=WorkBody(model, key=f"work:{work_id}:{shell.asmr_works.generation}"),
                      max_width=CONTENT_MAX_WIDTH, compact_header=shell.state.layout.is_mobile)

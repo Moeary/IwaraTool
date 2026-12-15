@@ -37,6 +37,7 @@ class ServerCase(unittest.TestCase):
         client.clear_cache()
         self.addCleanup(client.clear_cache)
         self.addCleanup(client._server_tokens.clear)
+        self.addCleanup(client._server_holders.clear)
 
 
 class AddressTests(unittest.TestCase):
@@ -153,11 +154,22 @@ class ServerTests(ServerCase):
         self.assertEqual([params for _url, params in hops], [{"token": "tok"}, None])
 
     def test_closing_a_window_ends_a_sign_in_that_was_not_kept(self):
-        client.set_server_token(SERVER, "tok")
-        client.release_server_token(SERVER, "older")  # replaced since: kept
+        client.set_server_token(SERVER, "tok", 1)
+        client.set_server_token(SERVER, "tok", 2)
+        client.release_server_token(SERVER, 1)  # another window still holds it
         self.assertEqual(client._server_token(SERVER), "tok")
-        client.release_server_token(SERVER, "tok")
+        client.release_server_token(SERVER, 2)
         self.assertEqual(client._server_token(SERVER), "")
+        client.set_server_token(SERVER, "tok", 1)
+        client.set_server_token(SERVER, "")  # signing out ends it for every window
+        client.release_server_token(SERVER, 1)
+        self.assertEqual(client._server_token(SERVER), "")
+
+    def test_no_token_to_a_path_with_dot_segments(self):
+        self.assertTrue(client._own_path("/kikoeru/api/media/x", "/kikoeru"))
+        self.assertFalse(client._own_path("/kikoeru/../other/x", "/kikoeru"))
+        self.assertFalse(client._own_path("/kikoeru/%2e%2e/other/x", "/kikoeru"))
+        self.assertFalse(client._own_path("/other/x", "/kikoeru"))
 
     def test_an_address_for_another_machine_carries_no_token(self):
         get = Mock(return_value=Mock(status_code=206, url=f"{SERVER}/api/media/download/123456/0"))

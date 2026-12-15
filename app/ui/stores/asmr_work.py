@@ -244,6 +244,7 @@ class AsmrWorks:
         self.manager = manager
         self.closed = False
         self._models: OrderedDict[int, WorkModel] = OrderedDict()
+        self.generation = 0  # a page keyed by it loads anew after ``clear``
 
     def model(self, work_id: int) -> WorkModel:
         model = self._models.get(work_id)
@@ -263,6 +264,7 @@ class AsmrWorks:
         for model in self._models.values():
             model.discard()
         self._models.clear()
+        self.generation += 1
 
     def close(self) -> None:
         self.closed = True

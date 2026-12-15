@@ -128,7 +128,7 @@ class AsmrSession:
         comes back with ``restore``)."""
         instance = self._account
         if instance is not None and instance.server:
-            client.release_server_token(instance.server, instance.token)
+            client.release_server_token(instance.server, id(self))
         self._disconnect()
         self._tried = False
 
@@ -150,6 +150,7 @@ class AsmrSession:
         if server:
             # The server's sign-in is shared by the app's windows: signing out ends it for each.
             client.set_server_token(server, "")
+            self.shell.asmr_works.clear()  # (before the page hears of the sign-out)
         self._disconnect()
         if server:
             self._server_account_changed()
@@ -209,7 +210,8 @@ class AsmrSession:
     def _start(self, instance: Account, *, remember: bool) -> None:
         self._account = instance
         if instance.server:  # the self-hosted server has no guest: the account reads everything
-            client.set_server_token(instance.server, instance.token)
+            client.set_server_token(instance.server, instance.token, id(self))
+            self.shell.asmr_works.clear()
             self._server_account_changed()
         self.feeds.clear()
         self._reset_marks()
@@ -219,8 +221,8 @@ class AsmrSession:
         self.shell.state.asmr_name = instance.name
 
     def _server_account_changed(self) -> None:
-        """Lists read before (perhaps refused for want of a sign-in) are read again; a work page
-        that was refused reads again with its retry."""
+        """Lists read before (perhaps refused for want of a sign-in, or let in by it) are read
+        again; open works were dropped first, and their pages load anew."""
         self.shell.asmr_home.account_changed()
         self.shell.page.run_task(self.shell.search.server_changed)
 
