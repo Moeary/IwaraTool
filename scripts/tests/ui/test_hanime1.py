@@ -83,6 +83,10 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.multiple(type(app_config), hanime1_enabled=True, search_default_source="iwara",
                                          search_auto_search_enabled=False))
         self.rating = self.enterContext(patch("app.presentation.preferences.current_rating", return_value="all"))
+        from app.core.hanime1.parsing import CommentBatch
+
+        # A video page also reads its comments: never from the network here.
+        self.enterContext(patch("app.core.hanime1.client.comments", return_value=CommentBatch((), None)))
         self.tasks = []
         page = SimpleNamespace(run_task=lambda fn, *args: self.tasks.append(asyncio.create_task(fn(*args))))
         self.shell = SimpleNamespace(page=page, state=SimpleNamespace(logged_in=True, destination="search"),
@@ -382,8 +386,14 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         manager = Mock()
         model = DetailStore(self.shell, manager).model("video", KEY)
         other = video("hanime1-48")
-        result = Detail(video(), "Example", {"720": "example"}, [other], [other, video("hanime1-50")])
-        with patch("app.core.hanime1.client.detail", return_value=result):
+        result = Detail(video(), "Example", {"720": "example"}, [other], [other, video("hanime1-50")],
+                        comment_count=1)
+        from app.core.hanime1.parsing import Comment, CommentBatch
+
+        comment = Comment("1", "Rin", "1天前", "Nice", replies=1)
+        with patch("app.core.hanime1.client.detail", return_value=result), \
+                patch("app.core.hanime1.client.comments", return_value=CommentBatch((comment,), None)) as comments, \
+                patch("app.core.hanime1.client.replies", return_value=(Comment("2", "Ao", "", "Thanks"),)):
             await model.start()
             await model.open_comments()
             await model.load_comment_page(0)
@@ -391,6 +401,9 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
             await model.load_recent("all")
             await model.toggle_like()
         self.assertEqual(manager.mock_calls, [])
+        comments.assert_called_once_with(KEY, 0)  # the site's own comments, fetched once
+        self.assertEqual([c.body for c in model.state.comment_page.rows], ["Nice"])
+        self.assertEqual([c.body for c in model.state.replies["1"].rows], ["Thanks"])
         self.assertEqual((model.page_url, model.description(), model.quality()), (URL, "Example", "720p"))
         self.assertTrue(model.can_play)
         self.assertEqual([c.history_id for c in model.state.recent], ["hanime1-48"])
