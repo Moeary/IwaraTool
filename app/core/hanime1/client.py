@@ -1,6 +1,7 @@
 """Hanime1 public pages and MP4 files. No Iwara cookies, tokens or API headers."""
 from __future__ import annotations
 
+import re
 import threading
 import time
 
@@ -17,7 +18,8 @@ from . import (GENRES, ROOT, SORTS, HanimeError, disabled_message, enabled, inva
                media_url, native_id, pick_quality, watch_url)
 from .catalog import TagGroups, parse_tag_groups
 from .network import connection_hint, file_proxies, page_proxies
-from .parsing import Detail, parse_detail, parse_downloads, parse_search, parse_search_link
+from .parsing import (Comment, CommentBatch, Detail, _changed, parse_comments, parse_detail, parse_downloads,
+                      parse_replies, parse_search, parse_search_link)
 
 _local = threading.local()
 _catalog: tuple[float, TagGroups] = (0, ())
@@ -79,6 +81,54 @@ def _page(path: str, params: dict) -> str:
     except Exception as exc:
         raise HanimeError(tr("Hanime1 request failed", "Hanime1 请求失败", "Hanime1 に接続できません") +
                           f" ({type(exc).__name__}). " + connection_hint()) from None
+
+
+def _json(path: str, params: dict, referer: str) -> dict:
+    """An AJAX answer of the watch page (comments): a JSON object, else HanimeError."""
+    try:
+        with _session(page=True).get(ROOT + path, params=params, allow_redirects=False, timeout=(8, 25), headers={
+                "Referer": referer, "Accept": "application/json", "X-Requested-With": "XMLHttpRequest"}) as r:
+            if r.status_code != 200:
+                raise HanimeError(f"Hanime1 HTTP {r.status_code}")
+            data = r.json()
+    except (HanimeError, net_policy.RequestCancelled):
+        raise
+    except Exception as exc:
+        raise HanimeError(tr("Hanime1 request failed", "Hanime1 请求失败", "Hanime1 に接続できません") +
+                          f" ({type(exc).__name__}). " + connection_hint()) from None
+    if not isinstance(data, dict):
+        raise _changed()
+    return data
+
+
+def comments(key: str, offset: int = 0) -> CommentBatch:
+    """A video's comments: the first batch (about 100), then from ``offset`` on."""
+    params = {"id": _params(key)["v"], "type": "video"}
+    if offset:
+        params["offset"] = int(offset)
+    else:
+        params["content"] = "comment-tablink"
+    data = _json("/loadComment", params, watch_url(key))
+    html = data.get("comments") if not offset else data.get("items_html")
+    if not isinstance(html, str):
+        raise _changed()
+    batch = parse_comments(html)
+    if offset:
+        more = bool(data.get("has_more"))
+        following = data.get("next_offset")
+        batch = CommentBatch(batch.comments, int(following) if more and isinstance(following, int) and following > offset
+                             else None)
+    return batch
+
+
+def replies(key: str, comment_id: str) -> tuple[Comment, ...]:
+    if not re.fullmatch(r"[0-9]{1,18}", str(comment_id or "")):
+        return ()
+    data = _json("/loadReplies", {"id": comment_id}, watch_url(key))
+    html = data.get("replies")
+    if not isinstance(html, str):
+        raise _changed()
+    return parse_replies(html)
 
 
 def _params(key: str) -> dict:

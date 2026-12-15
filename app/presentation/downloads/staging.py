@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ...core import hanime1
+from ...core.media_sources import source_for
 from ...core.search.models import SearchVideo
 from ...i18n import tr
 
@@ -42,8 +42,9 @@ def video_payload(video: SearchVideo, video_id: str = "") -> dict[str, Any]:
         # Likes / views / tags of another site say nothing about the Iwara rule.
         "_stats_known": video.source_kind == "iwara",
     }
-    if hanime1.native_id(video_id):
-        fields.update(source_url=hanime1.watch_url(video_id), provider=hanime1.SOURCE,
+    source = source_for(video_id)
+    if source:
+        fields.update(source_url=source.canonical_url(video_id), provider=source.key,
                       file={"duration": int(video.duration)})
     return fields
 

@@ -44,7 +44,7 @@ HEAVY_TASK_FIELDS = ("raw_json", "stage_raw_json")
 
 def encode(value: Any, *, light_tasks: bool = False) -> Any:
     """``value`` as JSON-ready data; dataclasses carry their type name."""
-    from .. import hanime1
+    from ..media_sources import source_for
     from ..models import DownloadTask
     from ..nfo import NfoInfo
 
@@ -56,8 +56,11 @@ def encode(value: Any, *, light_tasks: bool = False) -> Any:
         return str(value)
     if isinstance(value, DownloadTask):
         data = {f.name: encode(getattr(value, f.name)) for f in dataclasses.fields(value)}
-        if hanime1.native_id(value.video_id):
-            data["download_url"] = data["thumbnail_url"] = ""
+        source = source_for(value.video_id)
+        if source and source.transient_links:
+            data["download_url"] = ""
+            if not source.stable_covers:
+                data["thumbnail_url"] = ""
         if light_tasks:
             for name in HEAVY_TASK_FIELDS:
                 data[name] = ""

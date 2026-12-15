@@ -30,6 +30,20 @@ Switch sites from the sidebar: Hanime1's own Home rows, categories and rankings.
 
 ![Hanime1](./panel_view/iwaratool_hanime_panel.jpg)
 
+## ASMR.one (optional) · ASMR.one 音声（可选）· ASMR.one 音声作品（任意）
+
+A work page with its own file tree: tick files to download them, or play a track; the audio bar keeps playing across pages.<br>
+作品页列出作品自带的文件树：勾选文件下载，或直接播放音轨；底部音频条换页也不中断。<br>
+作品ページには作品のファイル構成が並びます。チェックしてダウンロードするか、トラックを再生します。音声バーはページを移っても再生を続けます。
+
+![ASMR.one work](./panel_view/iwaratool_asmr_panel.jpg)
+
+The full player: lyrics from the work's subtitles, the queue, repeat and the sleep timer.<br>
+完整播放器：来自作品字幕的歌词、播放队列、循环与定时停止。<br>
+全画面のプレーヤー：作品の字幕から読む歌詞、キュー、リピート、スリープタイマー。
+
+![ASMR.one player](./panel_view/iwaratool_asmr_player_panel.jpg)
+
 ## Video details · 视频详情 · 動画の詳細
 
 The built-in player, likes, the author card, tags, related posts and comments.<br>

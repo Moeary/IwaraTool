@@ -13,7 +13,7 @@ from dataclasses import replace as replace_filters
 from typing import Any
 
 from ...config import app_config
-from ...core import hanime1, providers, site as sites
+from ...core import asmr, hanime1, providers, site as sites
 from ...core.hanime1.catalog import Refinements
 from ...core.hanime1.parsing import parse_search_link
 from ...core.cancellation import CancelToken
@@ -70,6 +70,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._suggest_serial = 0
         self._snapshots: dict[str, SearchSnapshot] = {}
         self._drafts: dict[tuple[str, str], ScopeDraft] = {}
+        self._fix_sort()
 
     # ── query controls ───────────────────────────────────────────────────────
 
@@ -141,6 +142,16 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self.apply_history({"source": hanime1.SOURCE, "keyword": keyword, "genre": genre,
                             "sort": sort, **filters.history()})
 
+    def browse_asmr(self, *, keyword: str = "", sort: str = "create_date", subtitle: bool = False,
+                    scope: str = "videos") -> None:
+        self.apply_history({"source": asmr.SOURCE, "keyword": keyword, "scope": scope, "sort": sort,
+                            "subtitle": "1" if subtitle else ""})
+
+    def set_subtitle(self, only: bool) -> None:
+        """ASMR.one: show only works with subtitles."""
+        self.state.subtitle = bool(only)
+        self.auto_search()
+
     def set_sort(self, sort: str) -> None:
         self.state.sort = sort
         self._fix_sort()
@@ -187,6 +198,9 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
     def _filters(self) -> SearchFilters:
         iwara = self.state.source == options.SOURCE_IWARA
         keyword = self.state.keyword.strip()
+        if self.state.source == asmr.SOURCE:
+            return SearchFilters(keyword=keyword, sort=self.state.sort, rating=api_rating(preferences.current_rating()),
+                                 subtitle_only=self.state.subtitle, page_size=24)
         if self.state.source == hanime1.SOURCE:
             return SearchFilters(keyword=keyword, sort=self.state.sort, genre=self.state.genre, hanime=self.state.hanime,
                                  rating=api_rating(providers.BROWSE_SITES[hanime1.SOURCE].fixed_rating))
@@ -241,7 +255,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         if record:
             try:
                 await self.history.record(self.site_key, state.keyword, state.source, state.scope,
-                                          state.sort, state.genre, state.hanime, post_filter=state.post_filter)
+                                          state.sort, self.history_genre(), state.hanime, post_filter=state.post_filter)
             except Exception:
                 # A failed preference write should never block a search or leak its query into logs.
                 logger.warning("Could not update the list of recent searches")
@@ -270,8 +284,16 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
     async def rerun(self) -> None:
         """Reapply the rating to the last submitted query, leaving any newer draft alone."""
         self.invalidate_results(providers.IWARA)
+        self.invalidate_results(asmr.SOURCE)
         if self.state.source == hanime1.SOURCE and not self.hanime_available():
             self.disable_hanime()
+        if self.state.source == asmr.SOURCE:
+            if self._request is not None and self._request[2] == asmr.SOURCE:
+                current, scope, source = self._request
+                self._start_request(replace_filters(current, rating=api_rating(preferences.current_rating())),
+                                    scope, source)
+                await self._run_page(0, replace=True)
+            return
         if providers.search_provider(self.state.source) != providers.IWARA:
             if not options.oreno3d_available():
                 self.iwara_source = options.SOURCE_IWARA
@@ -285,6 +307,14 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             rating = api_rating(preferences.current_rating())
             filters = replace_filters(current, rating=rating, page_size=page_size(True, rating, current.keyword))
             self._start_request(filters, scope, source)
+            await self._run_page(0, replace=True)
+
+    async def server_changed(self) -> None:
+        """Another ASMR.one / Kikoeru server: its results replace the last one's, never mix with them."""
+        self.invalidate_results(asmr.SOURCE)
+        if self.state.source == asmr.SOURCE and self._request is not None and self._request[2] == asmr.SOURCE:
+            current, scope, source = self._request
+            self._start_request(current, scope, source)
             await self._run_page(0, replace=True)
 
     def _restart(self) -> None:
@@ -407,7 +437,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         return self.state.scope == "authors" or bool(self.results.playlists)
 
     def post_filter_applies(self) -> bool:
-        return self.state.source != hanime1.SOURCE and self.state.post_filter.is_active() and not self.grid_only()
+        return (self.state.source not in (hanime1.SOURCE, asmr.SOURCE) and self.state.post_filter.is_active()
+                and not self.grid_only())
 
     def _visible_videos(self) -> list:
         if self.post_filter_applies():

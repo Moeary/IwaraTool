@@ -146,7 +146,19 @@ class BookmarkStore:
             async def load(page):
                 return await asyncio.to_thread(loader, name, page)
 
-            await self.creator.visit((self.records.site.key, "creators", name), load)
+            await self.creator.visit(self.creator_key(name), load)
+
+    def creator_key(self, name: str) -> tuple:
+        """The list a followed creator shows: its works are fetched under the rating, so it is part of it."""
+        from ...presentation import preferences
+
+        site = self.records.site
+        from ...core import asmr, providers
+
+        # Only ASMR.one fetches a followed creator's works under the rating (Hanime1's rating is fixed),
+        # and from the server chosen in Settings.
+        server = asmr.custom_server() if site.provider == providers.ASMR else ""
+        return site.key, "creators", name, preferences.current_rating() if not site.fixed_rating else "", server
 
     async def refresh_statuses(self) -> None:
         for store in (self.saved, self.creator):

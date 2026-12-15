@@ -21,7 +21,8 @@ from ...signal_bus import signal_bus
 from ..models import DownloadTask, TaskStatus
 from ..rules import rule_store
 from .listing_preview import HAVE_FILE, HAVE_HISTORY, HAVE_QUEUED, HAVE_REMOTE
-from .. import hanime1, site as sites
+from .. import site as sites
+from ..media_sources import disabled_reason, source_for
 
 
 STAGE_READY = "ready"
@@ -68,6 +69,9 @@ def _apply_item(task: DownloadTask, item: dict[str, Any], *, batch_id: str, labe
     task.stage_reason = reason
     task.stage_path = str(item.get("relative_path", "") or "")
     task.stage_raw_json = json.dumps(item.get("raw") or {"id": task.video_id}, ensure_ascii=False)
+    source = source_for(task.video_id)
+    if source and not task.thumbnail_url:
+        task.thumbnail_url = source.preview_cover(item.get("raw"))  # the row's cover before it resolves
 
 
 class StagingMixin:
@@ -85,8 +89,9 @@ class StagingMixin:
         if preview.get("error"):
             return {"error": str(preview["error"]), "staged": 0}
         items = list(preview.get("items") or [])
-        if any(hanime1.native_id(item.get("video_id")) for item in items) and not hanime1.enabled():
-            return {"error": hanime1.disabled_message(), "staged": 0}
+        disabled = disabled_reason(item.get("video_id") for item in items)
+        if disabled:
+            return {"error": disabled, "staged": 0}
         rule_id = str(preview.get("rule_id", "") or "")
         label = str(preview.get("label", "") or "") or tr("Videos", "作品", "動画")
         if direct_single and len(items) == 1 and stage_verdict(items[0])[0] == STAGE_READY:

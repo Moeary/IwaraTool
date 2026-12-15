@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from hashlib import sha256
 from typing import Any
-from urllib.parse import urlsplit
 
 from ...config import app_config
 from ...i18n import tr
@@ -20,7 +18,8 @@ from .task_metadata import (
     _subscription_download_block_from_error,
     _subscription_download_block_from_video_info,
 )
-from .. import hanime1, site as sites
+from .. import site as sites
+from ..media_sources import SourceError, source_for
 from .locations import STORAGE_REMOTE, join_remote_path, remote_mode_enabled
 from .media import download_quality
 
@@ -66,7 +65,9 @@ class ResolvingMixin:
         if self._cancel_if_requested(task_id):
             return
         # An upgrade replaces a file the user already chose to keep: the rule's filters do not apply.
-        if not task.replace_path and not self._task_passes_filters(task_id, meta, rule_payload):
+        source = source_for(task.video_id)
+        filtered = source is None or source.rule_filters
+        if not task.replace_path and filtered and not self._task_passes_filters(task_id, meta, rule_payload):
             return
         resolved = self._resolve_download_url(task, task_id, video_info, meta)
         if resolved is None:
@@ -118,20 +119,17 @@ class ResolvingMixin:
         )
         self._touch_task_activity(task_id)
 
-        if hanime1.native_id(task.video_id):
-            from ..hanime1.client import detail
-
+        source = source_for(task.video_id)
+        if source:
             try:
-                result = detail(task.video_id)
-            except hanime1.HanimeError as exc:
+                info = source.task_info(task)
+            except SourceError as exc:
                 self._fail_task(task_id, str(exc))
                 return None
             if self._cancel_if_requested(task_id):
                 return None
-            task.url = result.video.source_url
-            task.thumbnail_url = result.video.thumbnail_url
             self._touch_task_activity(task_id)
-            return result.metadata()
+            return info
 
         # Ask the task's own site first; a wrong guess is corrected by the API.
         with sites.site_scope(sites.site_of_url(task.url)):
@@ -199,6 +197,7 @@ class ResolvingMixin:
             "duration": int(file_info.get("duration", 0) or 0),
             "comments": int(video_info.get("numComments", 0) or 0),
             "raw_tags": video_info.get("tags", []),
+            "asmr": video_info.get("asmr"),  # an ASMR.one file's work and place in it
         }
         with self._lock:
             task.likes_known = video_info.get("numLikes", 0) is not None
@@ -273,15 +272,12 @@ class ResolvingMixin:
         if self._cancel_if_requested(task_id):
             return None
 
-        if hanime1.native_id(task.video_id):
-            from ..hanime1.client import download
-
+        source = source_for(task.video_id)
+        if source:
             try:
-                dl_url, quality = download(task.video_id, pref_quality)
-                # Do not attach a partial file to a different rendition after a URL refresh.
-                task.file_id = task.video_id + "-" + sha256(urlsplit(dl_url).path.encode()).hexdigest()[:16]
+                dl_url, quality = source.resolve(task, pref_quality)
                 err2 = ""
-            except hanime1.HanimeError as exc:
+            except SourceError as exc:
                 dl_url, quality, err2 = "", "", str(exc)
         else:
             dl_url, quality, err2 = self._api_call(
@@ -308,7 +304,7 @@ class ResolvingMixin:
             )
             return None
 
-        if not hanime1.native_id(task.video_id):
+        if source is None:
             self.subscriptions.update_item_download_state(task.video_id, "", "")
 
         signal_bus.log_message.emit(
@@ -326,7 +322,8 @@ class ResolvingMixin:
         """Name the output file, then skip an existing one or start downloading."""
 
         title = meta["title"]
-        output_rel_path = self._build_output_relative_path(
+        source = source_for(task.video_id)
+        output_rel_path = (source.output_path(task, meta, quality or "") if source else "") or self._build_output_relative_path(
             title=title,
             video_id=task.video_id,
             author=meta["author"],

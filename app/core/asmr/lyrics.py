@@ -1,0 +1,158 @@
+"""Timed lines from a work's subtitle file: LRC, WebVTT and SRT (ASS is shown as plain cues).
+
+``parse(text, ext)`` returns ``Line(start_ms, end_ms, text)`` in time order;
+``line_at(lines, ms)`` is the line showing at a position (-1 before the first).
+"""
+from __future__ import annotations
+
+import bisect
+import re
+from dataclasses import dataclass
+
+MAX_BYTES = 2 * 1024 * 1024  # a subtitle file larger than this is not one
+
+
+@dataclass(frozen=True, slots=True)
+class Line:
+    start: int
+    end: int  # 0: until the next line
+    text: str
+
+
+_LRC_TIME = re.compile(r"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]")
+_LRC_OFFSET = re.compile(r"^\[offset:\s*([+-]?\d+)\]", re.I | re.M)
+_CUE_TIME = re.compile(
+    r"(?:(\d{1,2}):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})")
+_TAGS = re.compile(r"<[^>]{0,200}>|\{\\[^}]{0,200}\}")
+
+
+def _fraction(text: str | None) -> int:
+    if not text:
+        return 0
+    return int(text.ljust(3, "0")[:3])
+
+
+def _clock(hours, minutes, seconds, fraction) -> int:
+    return ((int(hours or 0) * 60 + int(minutes)) * 60 + int(seconds)) * 1000 + _fraction(fraction)
+
+
+def _clean(text: str) -> str:
+    return " ".join(_TAGS.sub("", text).replace("\\N", " ").split())
+
+
+def parse_lrc(text: str) -> list[Line]:
+    offset_match = _LRC_OFFSET.search(text)
+    offset = int(offset_match[1]) if offset_match else 0  # positive: lines show earlier
+    found: list[Line] = []
+    for raw in text.splitlines():
+        stamps = list(_LRC_TIME.finditer(raw))
+        if not stamps or stamps[0].start() != 0:
+            continue
+        words = _clean(raw[stamps[-1].end():])
+        for stamp in stamps:
+            start = _clock(0, stamp[1], stamp[2], stamp[3]) - offset
+            found.append(Line(max(0, start), 0, words))
+    found.sort(key=lambda line: line.start)
+    return [line for line in found if line.text]
+
+
+def parse_cues(text: str) -> list[Line]:
+    """WebVTT and SRT: a timing line, then text lines up to a blank line."""
+    found: list[Line] = []
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    index = 0
+    while index < len(lines):
+        match = _CUE_TIME.search(lines[index])
+        index += 1
+        if not match:
+            continue
+        words = []
+        while index < len(lines) and lines[index].strip():
+            words.append(lines[index])
+            index += 1
+        cleaned = _clean(" ".join(words))
+        if cleaned:
+            found.append(Line(_clock(*match.group(1, 2, 3, 4)), _clock(*match.group(5, 6, 7, 8)), cleaned))
+    found.sort(key=lambda line: line.start)
+    return found
+
+
+def parse_ass(text: str) -> list[Line]:
+    found: list[Line] = []
+    for raw in text.splitlines():
+        if not raw.startswith("Dialogue:"):
+            continue
+        parts = raw.split(",", 9)
+        if len(parts) < 10:
+            continue
+        try:
+            start, end = (_ass_clock(parts[1]), _ass_clock(parts[2]))
+        except ValueError:
+            continue
+        words = _clean(parts[9])
+        if words:
+            found.append(Line(start, end, words))
+    found.sort(key=lambda line: line.start)
+    return found
+
+
+def _ass_clock(value: str) -> int:
+    hours, minutes, rest = value.strip().split(":")
+    seconds, _, hundredths = rest.partition(".")
+    return _clock(hours, minutes, seconds, (hundredths or "0").ljust(2, "0")[:2] + "0")
+
+
+def parse(text: str, ext: str) -> list[Line]:
+    ext = ext.lower().lstrip(".")
+    text = text.lstrip("﻿")
+    if ext == "lrc":
+        return parse_lrc(text)
+    if ext == "ass" or ext == "ssa":
+        return parse_ass(text)
+    return parse_cues(text)
+
+
+def decode(data: bytes) -> str:
+    """Subtitle files come in UTF-8, UTF-16 or Shift-JIS / GBK."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        pass
+    found = []
+    for encoding in ("shift_jis", "gb18030"):
+        try:
+            found.append(data.decode(encoding))
+        except UnicodeDecodeError:
+            continue
+    if not found:
+        return data.decode("utf-8", errors="replace")
+    # Chinese GBK text often decodes as Shift-JIS too, into half-width katakana and odd kanji:
+    # the reading with more kana and fewer half-width forms is the right one.
+    return max(found, key=_plausible)
+
+
+def _plausible(text: str) -> int:
+    score = 0
+    for char in text:
+        code = ord(char)
+        if 0x3040 <= code <= 0x30FF:  # hiragana, katakana: Japanese
+            score += 2
+        elif 0x4E00 <= code <= 0x9FFF:  # CJK ideographs: either
+            score += 1
+        elif 0xFF61 <= code <= 0xFF9F:  # half-width katakana: rare in real subtitles
+            score -= 3
+    return score
+
+
+def line_at(lines: list[Line], position_ms: int) -> int:
+    """The index of the line showing at ``position_ms``; -1 before the first or in a cue's gap."""
+    starts = [line.start for line in lines]
+    index = bisect.bisect_right(starts, position_ms) - 1
+    if index < 0:
+        return -1
+    line = lines[index]
+    if line.end and position_ms >= line.end:
+        return -1
+    return index

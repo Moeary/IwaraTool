@@ -11,7 +11,7 @@ from ...core.search.models import SearchFilters
 from ...core.search.post_filter import PostFilter
 from ...presentation import preferences
 from ...presentation.search import options
-from ...presentation.search.history_entries import history_site, query_entry
+from ...presentation.search.history_entries import SUBTITLED, history_site, query_entry
 from ...presentation.search.local_filters import local_filters
 from ...presentation.search.presets import SearchPreset, savable_entry
 from ...presentation.search.request import ResultSet
@@ -39,6 +39,7 @@ class SearchState:
     post_filter: PostFilter = field(default_factory=PostFilter)
     suggestions: list[tuple[str, str, str]] = field(default_factory=list)  # (tag key, label, tooltip)
     options_open: bool = True  # scope / sort / filter row under the query bar
+    subtitle: bool = False  # ASMR.one: only works with subtitles
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +81,12 @@ class SearchContext:
             return self.hanime_available()
         return providers.for_provider(source, preferences.current_site()).enabled()
 
+    def history_genre(self) -> str:
+        """Hanime1's category, or ASMR.one's "subtitles only", as history entries store them."""
+        if self.state.source == providers.ASMR:
+            return SUBTITLED if self.state.subtitle else ""
+        return self.state.genre
+
     def switch_site(self, target: providers.BrowseSite) -> None:
         if not target.enabled():
             return
@@ -108,7 +115,7 @@ class SearchContext:
         if not self.source_allowed(state.source):
             return None
         entry = query_entry(self.site_key, state.keyword, state.source, state.scope, state.sort,
-                            state.genre, state.hanime, state.post_filter)
+                            self.history_genre(), state.hanime, state.post_filter)
         return savable_entry(self.site_key, entry)
 
     def _change_scope(self, scope: str) -> None:
@@ -155,7 +162,8 @@ class SearchContext:
         self._change_scope(entry.get("scope", "videos"))
         self.state.genre = entry["genre"] if source == hanime1.SOURCE and entry.get("genre") in hanime1.GENRES else ""
         self.state.hanime = Refinements.from_history(entry) if source == hanime1.SOURCE else Refinements()
-        self.state.post_filter = local_filters(entry) if source != hanime1.SOURCE else PostFilter()
+        self.state.post_filter = local_filters(entry) if source not in (hanime1.SOURCE, "asmr") else PostFilter()
+        self.state.subtitle = source == "asmr" and str(entry.get("subtitle", "")) in {"1", "true", "True"}
         self.state.keyword = entry.get("keyword", "")
         self.state.sort = entry.get("sort", "date")
         self._fix_sort()
@@ -188,7 +196,7 @@ class SearchContext:
         self._restart()
         self._suggest_serial += 1
         self._snapshots[self.site_key] = SearchSnapshot(
-            state.source, state.keyword, state.scope, state.sort, state.genre, state.hanime, state.post_filter,
+            state.source, state.keyword, state.scope, state.sort, self.history_genre(), state.hanime, state.post_filter,
             self._request if not state.loading and not self.notice_text() else None, self.results, self._page_starts,
             self._scroll_id, state.options_open, self._source_pinned, self._auto_routed,
         )
@@ -200,12 +208,14 @@ class SearchContext:
         state.keyword = saved.keyword if saved else ""
         state.scope = saved.scope if saved else "videos"
         state.sort = saved.sort if saved else "date"
-        state.genre = saved.genre if saved else ""
+        state.genre = saved.genre if saved and source == hanime1.SOURCE else ""
+        state.subtitle = bool(saved) and source == providers.ASMR and saved.genre == SUBTITLED
         state.hanime = saved.hanime if saved else Refinements()
         state.post_filter = saved.post_filter if saved else PostFilter()
         state.options_open = saved.options_open if saved else True
         self._source_pinned = saved.pinned if saved else False
         self._auto_routed = saved.auto_routed if saved else False
+        self._fix_sort()
         self._restore_results(saved if saved and saved.source == source else None)
         changed = getattr(self.shell, "browsing_changed", None)
         if changed is not None:

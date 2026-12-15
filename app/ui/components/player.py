@@ -27,12 +27,14 @@ from __future__ import annotations
 import asyncio
 import weakref
 from dataclasses import dataclass
+from typing import Callable
 
 import flet as ft
 import flet_video as ftv
 
 from ...config import app_config
-from ...core import hanime1, site as sites
+from ...core import site as sites
+from ...core.media_sources import is_foreign
 from ...core.playback import preview_stream, snapshots, video_player
 from ...i18n import tr
 from ...logging_setup import get_logger
@@ -80,7 +82,7 @@ def resolve_source(manager, video_id: str, site: str, quality: str | None = None
     if quality is None:
         local = video_player.downloaded_target(video_id, manager)
         if local:
-            if hanime1.native_id(video_id):
+            if is_foreign(video_id):
                 return PlaySource(local, local=True)
             signed_in = preview_stream.logged_in(manager.api)
             return PlaySource(local, local=True, qualities=preview_stream.allowed_qualities(signed_in))
@@ -190,6 +192,15 @@ def set_sleep_timer(page, minutes: int) -> None:
         page.run_task(_sleep_after, page, timer["serial"], minutes * 60)
 
 
+_SLEEP_HOOKS: dict[int, Callable] = {}  # page -> what else pauses when the timer ends (the audio queue)
+
+
+def on_sleep(page, pause) -> None:
+    """``pause`` (a coroutine function) runs too when ``page``'s timer ends: a player that is not
+    registered yet (an audio queue still being prepared) must not start afterwards."""
+    _SLEEP_HOOKS[id(page)] = pause
+
+
 async def _sleep_after(page, serial: int, seconds: float) -> None:
     await asyncio.sleep(seconds)
     timer = _SLEEP.get(id(page))  # gone with a closed tab
@@ -197,6 +208,12 @@ async def _sleep_after(page, serial: int, seconds: float) -> None:
         return
     set_sleep_timer(page, 0)
     await _pause_all(page)
+    hook = _SLEEP_HOOKS.get(id(page))
+    if hook is not None:
+        try:
+            await hook()
+        except Exception:
+            logger.debug("Pausing on the sleep timer failed", exc_info=True)
     notice(page, "info", tr("Sleep timer: playback paused", "定时停止：已暂停播放", "スリープタイマー：再生を一時停止しました"))
 
 
@@ -225,10 +242,13 @@ def _unregister_player(page, ref) -> None:
     _PLAYERS.get(id(page), set()).discard(ref)
 
 
-async def _pause_all(page=None) -> None:
-    """Pause ``page``'s players (every page's without one: the desktop window has just the one)."""
+async def _pause_all(page=None, keep=None) -> None:
+    """Pause ``page``'s players (every page's without one: the desktop window has just the one),
+    except ``keep``'s."""
     refs = _PLAYERS.get(id(page), set()) if page is not None else set().union(*_PLAYERS.values())
     for ref in list(refs):
+        if ref is keep:
+            continue
         video = ref.current
         if video is not None:
             try:
@@ -324,6 +344,9 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         manager = shell.home.manager
         if not mini:
             shell.stop_mini()  # one video at a time: a page's player replaces the corner one
+        audio = getattr(shell, "audio", None)
+        if audio is not None and audio.active:
+            page.run_task(audio.pause)  # and a video pauses the audio queue
 
         async def resolve() -> None:
             try:
@@ -366,6 +389,11 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                     continue
                 if alive.current is session and player.current is video and not initial.pending and _milliseconds(duration) > 0:
                     last.current = (_milliseconds(position), _milliseconds(duration))
+                    if is_playing and not playing_now.current:
+                        # The video started or resumed (its own button too): the audio queue stops.
+                        audio = getattr(shell, "audio", None)
+                        if audio is not None and audio.active and audio.state.playing:
+                            page.run_task(audio.pause)
                     playing_now.current = is_playing
                     if on_position is not None:
                         on_position(last.current[0])
@@ -566,7 +594,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         if play.local:
             quality_items.append(ft.PopupMenuItem(content=tr("Downloaded copy", "已下载的文件", "ダウンロード済みファイル"),
                                                   checked=True))
-        choices = play.qualities if hanime1.native_id(video_id) else preview_stream.PREVIEW_QUALITIES
+        choices = play.qualities if is_foreign(video_id) else preview_stream.PREVIEW_QUALITIES
         for quality in choices:
             offered = quality in play.qualities
             label = quality_label(quality)

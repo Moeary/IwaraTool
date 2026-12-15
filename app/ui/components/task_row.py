@@ -19,6 +19,7 @@ from ...presentation.downloads.task_text import priority_text, progress_ratio, t
 from .. import layout, routes
 from ...presentation.media.video_actions import save_to_device_label
 from ..services.media_urls import save_to_device
+from ...core import asmr
 from ..icons import AppIcon, NavIcon
 from ..stores.app_state import use_shell
 from ..services.notify import notice
@@ -55,6 +56,14 @@ async def _open_output(shell, task: DownloadTask, open_file: bool | None = None)
         return
     if open_file is None:
         open_file = str(app_config.completed_task_click_action or "folder").lower() == "player"
+    if open_file and asmr.native_id(task.video_id):
+        # The downloaded copy plays from the library's work row (offline too), from this track;
+        # before the library has loaded, its row opens with the Play button.
+        audio = asmr.extension(task.file_path or task.title or "") in asmr.AUDIO_EXTENSIONS
+        if audio and asmr.work_of(task.video_id) in shell.library.by_id:
+            shell.library.play(task.video_id)  # a track plays; an image or text opens its work's row
+        shell.open(routes.route(routes.LIBRARY, task.video_id))
+        return
     if open_file and video_player.player_mode() == video_player.MODE_BUILTIN and task.video_id:
         # The built-in player lives in the library (or, for a download kept out of
         # the history such as a temporary one, on the video's page).
@@ -160,7 +169,8 @@ def TaskRow(item: TaskItem):
         content=ft.Row(
             spacing=Space.MD,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=[Cover("video", task.video_id, task_cover_url(task), cover_width, task.thumbnail_path),
+            controls=[Cover("video", task.video_id, task_cover_url(task), cover_width, task.thumbnail_path,
+                            icon=AppIcon.AUDIO if asmr.native_id(task.video_id) else AppIcon.VIDEO),
                       text_column, *actions],
         ),
     )

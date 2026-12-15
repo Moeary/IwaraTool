@@ -18,6 +18,7 @@ from ..rules import (
     normalize_rule_payload,
     rule_store,
 )
+from ..media_sources import source_for
 from ..subscription.automation import matches_rule_metadata
 
 _VIDEO_EXTENSIONS = frozenset({".mp4", ".mkv", ".webm", ".mov", ".m4v"})
@@ -47,6 +48,15 @@ class TaskRulesMixin:
         return normalize_rule_payload(current_rule_payload())
 
     def _task_rule_payload(self, task: DownloadTask) -> dict[str, Any]:
+        payload = self._task_rule_snapshot(task)
+        source = source_for(task.video_id)
+        if source and source.always_recorded and not payload["record_to_history"]:
+            # Audio works are kept in their work folders, not as temporary copies: a
+            # temporary rule still records them, or they could not be found again.
+            payload = {**payload, "record_to_history": True}
+        return payload
+
+    def _task_rule_snapshot(self, task: DownloadTask) -> dict[str, Any]:
         raw_snapshot = str(getattr(task, "rule_payload_json", "") or "").strip()
         if raw_snapshot:
             try:

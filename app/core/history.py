@@ -403,6 +403,29 @@ class DownloadHistory:
                             result[str(data.get("video_id", "") or "")] = data
         return result
 
+    def get_part_records(self, keys: list[str]) -> dict[str, list[dict[str, Any]]]:
+        """Records filed under ``<key>-…`` (an ASMR.one work's files), keyed by ``key``."""
+        keys = list(dict.fromkeys(str(k or "").strip() for k in keys if str(k or "").strip()))
+        if not keys:
+            return {}
+        result: dict[str, list[dict[str, Any]]] = {}
+        with self._lock:
+            self._ensure_db_ready()
+            try:
+                with closing(_sqlite_connect(self._db_path)) as conn:
+                    conn.row_factory = sqlite3.Row
+                    for key in keys:
+                        # A range on the primary key ("-" is followed by "."): an index search, not a scan.
+                        rows = conn.execute(
+                            "SELECT video_id, file_path, storage, remote_path FROM downloaded "
+                            "WHERE video_id >= ? AND video_id < ?", (key + "-", key + ".")).fetchall()
+                        if rows:
+                            result[key] = [dict(row) for row in rows]
+            except sqlite3.OperationalError as exc:
+                if not self._is_missing_table_error(exc):
+                    raise
+        return result
+
     def list_records(self, *, include_raw: bool = False) -> list[dict[str, Any]]:
         """Return all history rows, newest first."""
         columns = self._select_columns(include_raw=include_raw)

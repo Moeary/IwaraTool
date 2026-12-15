@@ -14,6 +14,7 @@ from .manager_state import (
     PRUNABLE_TERMINAL_STATUSES as _PRUNABLE_TERMINAL_STATUSES,
     TERMINAL_STATUSES as _TERMINAL_STATUSES,
 )
+from ..media_sources import source_for
 from ..models import DownloadTask, TaskStatus
 from .locations import STORAGE_LOCAL, STORAGE_REMOTE
 
@@ -238,10 +239,16 @@ class TerminalStatesMixin:
         if remote:
             self._save_remote_artifacts(task, rule_payload)
         else:
-            if rule_payload["download_thumbnail"]:
+            source = source_for(task.video_id)
+            if rule_payload["download_thumbnail"] or (source and source.keeps_cover):
                 self._download_thumbnail(task)
-            if rule_payload["collect_nfo_info"]:
+            if rule_payload["collect_nfo_info"] and (source is None or source.writes_nfo):
                 self._write_nfo(task)
+            if source and task.file_path:
+                try:
+                    source.after_download(task)
+                except Exception:
+                    logger.exception("Could not write the sidecar files of task %s", task_id)
         if task.replace_path and not remote:
             # An upgrade keeps the record (cover, NFO, date, path): only a better quality is written.
             # A failing history read or write must not keep the task from finishing.

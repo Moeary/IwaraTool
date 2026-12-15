@@ -75,7 +75,7 @@ def normalize_record(row: dict[str, Any]) -> dict[str, Any] | None:
         extracted = keys.native_id(canonical)
         if (not extracted or declared and declared != owner.key or sites.site_of_url(url)
                 or (native and native != extracted)
-                or (keys.is_site_url(url) and keys.key_from_url(url) != canonical)):
+                or (keys.is_site_url(url) and keys.key_from_url(url) not in (canonical, keys.parent(canonical)))):
             return None
         return {**row, "video_id": canonical, "source_site": owner.key, "native_id": extracted,
                 "source_url": keys.watch_url(canonical)}

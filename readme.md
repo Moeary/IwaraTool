@@ -26,9 +26,9 @@
 
 [简体中文](./docs/readme/readme_zh.md) | [日本語](./docs/readme/readme_ja.md)
 
-IwaraTool is a video player and batch downloader for **Iwara** and **Hanime1** (optional, 18+). Watch public videos without signing in, save a search, or send downloads to a NAS. It runs on Windows, macOS, Linux and Android, with a Docker server for browser access.
+IwaraTool is a video player and batch downloader for **Iwara** and **Hanime1** (optional, 18+), and plays and downloads **ASMR.one** audio works (optional). Watch public videos without signing in, save a search, or send downloads to a NAS. It runs on Windows, macOS, Linux and Android, with a Docker server for browser access.
 
-**[New in v1.5.1](./docs/releases/v1.5.1.md)** · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
+**[New in v1.6.0](./docs/releases/v1.6.0.md)** · [ASMR.one](./docs/guide/usage_en.md#asmrone-audio-works-optional) · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
 
 ## Preview
 
@@ -39,6 +39,7 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 ## What you can do
 
 - **Switch sites** from the sidebar or phone menu. The app starts on iwara.tv. It shares one account across iwara.tv and iwara.ai. Choose **Site → Hanime1 · 18+** to enable the experimental site. Switching back restores your Iwara content filter.
+- **Listen to audio works** on ASMR.one once you enable it under **Site → ASMR.one**. Browse works, circles, voice actors and tags; play a work with an audio bar that follows you across pages, lyrics from its subtitles, repeat and a sleep timer; download the chosen files into one folder per work. The library shows each work as one row that plays offline.
 - **Browse as a guest** and bookmark videos on your device. Find them in **Subscriptions → Local saves**. On Hanime1 you can also follow creators locally. On Iwara, sign in to see **Subscriptions → Liked videos**.
 - **Customize Home** with subscriptions and popular videos. Add tags or keywords on Iwara, or choose new uploads, releases and rankings on Hanime1. Search Iwara or Oreno3D with multilingual tag suggestions, or combine categories and tags on Hanime1.
 - **Reuse a search** with the starred magnifier, `Ctrl+K` or `⌘K`. Give a combination of filters a name and run it again with a different keyword. Each site has its own saved searches and history.
@@ -57,7 +58,7 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 ## Quick Start
 
 1. Download the latest version from [Releases](https://github.com/Moeary/IwaraTool/releases) and run it. (Which file to pick, the macOS first-launch prompt and proxy setup: see [Installation and First Steps](./docs/guide/install_en.md).)
-2. Start on Iwara or choose **Site → Hanime1 · 18+**. On a phone, open the menu at the top left. Sign in only when you need account features.
+2. Start on Iwara or choose **Site → Hanime1 · 18+** or **Site → ASMR.one**. On a phone, open the menu at the top left. Sign in only when you need account features.
 3. Open a cover to play a video. Use the bookmark to save it for later or choose **Download** for an offline copy.
 4. For a batch, select multiple videos or paste links into **Downloads**. Review the queue and download rules, then find completed videos in **Library**.
 

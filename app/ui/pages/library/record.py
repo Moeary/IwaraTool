@@ -302,8 +302,19 @@ def panel_actions(actions: list[va.VideoAction], *, playing: bool) -> tuple[list
     return players + common, more
 
 
+def RecordPanel(video_id: str, *, wide: bool = True, key=None):
+    """A downloaded file, or a whole ASMR.one work (its own panel)."""
+    from ....core import asmr
+
+    if asmr.is_work_key(video_id):
+        from .work import WorkRecordPanel
+
+        return WorkRecordPanel(video_id, wide=wide, key=key)
+    return FileRecordPanel(video_id, wide=wide, key=key)
+
+
 @ft.component
-def RecordPanel(video_id: str, *, wide: bool = True):
+def FileRecordPanel(video_id: str, *, wide: bool = True):
     shell = use_shell()
     store = shell.library
     subscribe(store.state)

@@ -69,6 +69,7 @@ class SearchFilters:
     page_size: int = 32
     genre: str = ""  # Hanime1 category, independent of the Iwara tag dictionary
     hanime: Refinements = field(default_factory=Refinements)
+    subtitle_only: bool = False  # ASMR.one: works with subtitles only
 
 
 @dataclass(slots=True)

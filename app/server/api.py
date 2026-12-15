@@ -200,8 +200,9 @@ def routes(authenticator, throttle) -> list[Route]:
 
     async def info(_request: Request) -> JSONResponse:
         available = providers.choices(enabled_only=True)
+        # Importing a library matches video files one by one: ASMR.one works are not offered there yet.
         data = {"version": __version__, "name": _server_name(), "downloads": True,
-                "library_sources": [site.key for site in available]}
+                "library_sources": [site.key for site in available if site.provider != providers.ASMR]}
         for site in available:
             if site.provider != providers.IWARA:
                 data[site.provider] = True

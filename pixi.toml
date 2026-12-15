@@ -1,6 +1,6 @@
 [workspace]
 name = "IwaraTool"
-version = "1.5.1"
+version = "1.6.0"
 description = "Iwara and Hanime1 video player and batch downloader for desktop, Android and Web"
 authors = ["Moeary"]
 channels = ["conda-forge"]
@@ -22,6 +22,7 @@ start = { cmd = "python main.py", description = "运行程序" }
 demo = { cmd = "python main.py --demo", description = "离线演示（虚构数据，不碰真实数据）" }
 demo-dual = { cmd = "python main.py --demo", env = { IWARATOOL_DEMO_DUAL = "1", IWARATOOL_DEMO_LOGIN = "1" }, description = "双站离线演示（模拟账号和收藏，可用 FFmpeg 生成测试片）" }
 demo-guest = { cmd = "python main.py --demo", env = { IWARATOOL_DEMO_DUAL = "1", IWARATOOL_DEMO_SITE = "hanime1", IWARATOOL_DEMO_LOGIN = "" }, description = "双站游客演示（临时数据，可试本机收藏和关注）" }
+demo-asmr = { cmd = "python main.py --demo", env = { IWARATOOL_DEMO_ASMR = "1", IWARATOOL_DEMO_SITE = "asmr" }, description = "ASMR.one 离线演示（虚构作品与音轨）" }
 web = { cmd = "python main.py --web", description = "Web 服务器模式：浏览器打开 http://127.0.0.1:8550（对外监听需 IWARATOOL_WEB_PASSWORD）" }
 web-demo = { cmd = "python main.py --web --demo", description = "Web 服务器模式 + 离线演示数据" }
 test = { cmd = "python -X faulthandler -m unittest discover -s scripts/tests -t scripts/tests -p \"test_*.py\"", description = "运行全部测试" }

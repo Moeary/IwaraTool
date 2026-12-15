@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import posixpath
 
 from ...config import app_config
 from ...i18n import tr
 from ...logging_setup import get_logger
 from ...signal_bus import signal_bus
 from ..models import DownloadTask
-from .. import hanime1
+from ..media_sources import source_for
 from .media import open_cover
 from .locations import (
     mapped_local_path,
@@ -93,8 +94,20 @@ class Aria2RemoteMixin:
             return
 
         options = self._aria2_options("", save_dir=save_dir, filename=filename, video_id=task.video_id)
+        source = source_for(task.video_id)
+        url = task.download_url
+        if source is not None:
+            try:
+                url = source.handoff_url(url)
+            except Exception as exc:
+                self._fail_task(task_id, tr(
+                    f"Could not reach the file to hand it to the remote aria2: {exc}",
+                    f"无法取得文件地址，未交给远端 aria2：{exc}",
+                    f"ファイルのアドレスを取得できず、リモート aria2 に送れませんでした：{exc}",
+                ))
+                return
         self._apply_aria2_global_speed_limit()
-        gid, add_err = self._aria2_rpc_add_uri(task.download_url, options)
+        gid, add_err = self._aria2_rpc_add_uri(url, options)
         if not gid:
             self._fail_task(task_id, tr(
                 f"Remote aria2 did not accept the download: {add_err}",
@@ -146,9 +159,18 @@ class Aria2RemoteMixin:
 
         mapped = mapped_local_path(task.remote_path)
         mounted = bool(mapped) and os.path.isfile(mapped)
-        mapped_cover = os.path.splitext(mapped)[0] + ".jpg" if mapped else ""
+        # A source with its own cover place (an ASMR.one work's folder.jpg) keeps it on the host too:
+        # the cover sits at the same place relative to the file, never over a file of the work.
+        source = source_for(task.video_id)
+        # Where the cover goes relative to the file, worked out on the remote path (a remote task
+        # has no local one).
+        probe = str(task.remote_path or "").replace("\\", "/")
+        own = source.cover_path(dataclasses.replace(task, file_path=probe)).replace("\\", "/") if source and probe else ""
+        relative = posixpath.relpath(own, posixpath.dirname(probe)) if own else ""
+        mapped_cover = ((os.path.normpath(os.path.join(os.path.dirname(mapped), relative)) if relative
+                         else os.path.splitext(mapped)[0] + ".jpg") if mapped else "")
 
-        if rule_payload.get("download_thumbnail") and cover_url:
+        if (rule_payload.get("download_thumbnail") or (source and source.keeps_cover)) and cover_url:
             if mounted and cached:
                 if self._copy_cached_image(cached, mapped_cover):
                     signal_bus.log_message.emit(tr(
@@ -157,14 +179,16 @@ class Aria2RemoteMixin:
                         f"  [サムネイル] マウント経由で保存: {mapped_cover}",
                     ))
             else:
-                remote_cover = remote_sidecar_path(task.remote_path, ".jpg")
+                remote_cover = (posixpath.normpath(posixpath.join(posixpath.dirname(task.remote_path.replace("\\", "/")),
+                                                                   relative)) if relative
+                                else remote_sidecar_path(task.remote_path, ".jpg"))
                 save_dir, filename = split_remote_path(remote_cover)
                 options = {
                     "dir": save_dir, "out": filename, "auto-file-renaming": "false",
                     "allow-overwrite": "false", "max-tries": "3",
                 }
-                if hanime1.native_id(task.video_id):
-                    options["referer"] = hanime1.watch_url(task.video_id)
+                if source and source.referer(task.video_id):
+                    options["referer"] = source.referer(task.video_id)
                 if app_config.download_proxy_enabled and app_config.download_proxy_url:
                     options["all-proxy"] = app_config.download_proxy_url
                 gid, err = self._aria2_rpc_add_uri(cover_url, options)
@@ -182,7 +206,15 @@ class Aria2RemoteMixin:
                     )
                 )
 
-        if rule_payload.get("collect_nfo_info"):
+        if source and mounted:
+            # The work's own sidecar (an ASMR.one work.json) through the mount; without one the
+            # library still has the work from its records.
+            try:
+                source.after_download(dataclasses.replace(task, file_path=mapped))
+            except Exception:
+                logger.debug("Could not write the sidecar files through the mount", exc_info=True)
+
+        if rule_payload.get("collect_nfo_info") and (source is None or source.writes_nfo):
             if mounted:
                 sidecar_task = dataclasses.replace(
                     task,
@@ -198,8 +230,9 @@ class Aria2RemoteMixin:
                 ))
 
     def _thumbnail_url(self, task: DownloadTask) -> str:
-        if hanime1.native_id(task.video_id):
-            return hanime1.media_url(task.thumbnail_url)
+        source = source_for(task.video_id)
+        if source:
+            return source.trusted_media_url(task.thumbnail_url)
         host = self._thumbnail_host(task, require_video_file=False)
         if not host:
             return ""

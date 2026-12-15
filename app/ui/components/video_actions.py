@@ -12,7 +12,7 @@ from typing import Any
 
 import flet as ft
 
-from ...core import hanime1, site as sites
+from ...core import asmr, hanime1, site as sites
 from ...core.download.history_actions import remote_unreachable_message
 from ...core.download.locations import FileLocation
 from ...core.playback import video_player
@@ -127,7 +127,8 @@ class VideoMenu:
             detail=bool(history_id) and online,
             can_stream=bool(history_id) and not image and video.downloadable and online,
             download=download, download_text=label,
-            author=video.author_username if online else "",
+            # An ASMR.one card's author is its circle: the entry lists the circle's works.
+            author=(video.author_name if asmr.native_id(history_id) else video.author_username) if online else "",
             select=touch and self.on_select is not None and card.selectable,
             open_folder=self.shell.caps.open_downloads,
             external_default=self._external_default(location),
@@ -180,6 +181,9 @@ class VideoMenu:
             if not ok:
                 notice(page, "error", va.cannot_open_title(), message)
             else:
+                audio = getattr(shell, "audio", None)
+                if audio is not None and audio.active:
+                    page.run_task(audio.pause)  # the other player plays now: the audio queue stops
                 if self.on_external_play is not None:
                     self.on_external_play(card)
                 if card.history_id:
@@ -190,7 +194,10 @@ class VideoMenu:
             return
         if action.id in (va.DETAIL, va.PLAY, va.PLAY_BUILTIN):
             shell.details.remember(video, card.history_id)
-            if action.id in (va.PLAY, va.PLAY_BUILTIN):
+            work_id, _file = asmr.parse_key(card.history_id) if asmr.native_id(card.history_id) else (0, 0)
+            if action.id in (va.PLAY, va.PLAY_BUILTIN) and work_id:
+                shell.asmr_works.model(work_id).request_play()  # a work plays in the audio player
+            elif action.id in (va.PLAY, va.PLAY_BUILTIN):
                 shell.details.model(kind, card.history_id).state.playing = True
             shell.open(routes.route(routes.DETAIL, kind, card.history_id))
         elif action.id == va.OPEN_FOLDER:
@@ -220,6 +227,11 @@ class VideoMenu:
         elif action.id == va.AUTHOR_PAGE:
             if hanime1.native_id(card.history_id):
                 shell.search.search_for(hanime1.SOURCE, action.value)
+                shell.open(routes.route(routes.SEARCH))
+            elif asmr.native_id(card.history_id):
+                from ...core.asmr import search as asmr_search
+
+                shell.search.browse_asmr(keyword=asmr_search.condition("circle", action.value), scope="videos")
                 shell.open(routes.route(routes.SEARCH))
             else:
                 shell.open(routes.route(routes.AUTHOR, action.value))

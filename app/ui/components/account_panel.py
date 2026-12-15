@@ -17,8 +17,9 @@ from ..stores.app_state import use_shell
 from ..theme import text_style
 from ..tokens import TYPE, Size, Space
 from .cover import Cover
+from . import asmr_account
 from .hanime_account import open_login
-from .navigation import DESTINATION_ICONS, account_name, current_entry, overflow_items
+from .navigation import DESTINATION_ICONS, account_name, account_signed_in, current_entry, overflow_items
 from .site_switcher import site_button
 
 
@@ -48,13 +49,14 @@ def _segments(selected: str, options: list[tuple[str, str, ft.IconData | None]],
 def panel_content(shell, *, closable: bool = False) -> ft.Control:
     """``closable``: a close button in the header (the phone sheet, which otherwise only closes by a swipe)."""
     state = shell.state
-    logged_in = bool(state.hanime_name) if state.hanime else state.logged_in
+    logged_in = account_signed_in(shell)
     narrow = state.layout.width_class == layout.WIDTH_COMPACT  # icons would wrap the theme labels
 
     def theme_icon(icon):
         return None if narrow else icon
 
-    profile = {"name": state.hanime_name} if state.hanime else (state.profile if logged_in else {})
+    profile = ({"name": account_name(shell)} if state.hanime or state.asmr  # never Iwara's profile on another site
+               else (state.profile if logged_in else {}))
     if logged_in and not profile:
         shell.page.run_task(shell.load_profile)  # fetched once per sign-in; shown when it lands
     avatar: ft.Control = (
@@ -66,11 +68,15 @@ def panel_content(shell, *, closable: bool = False) -> ft.Control:
     handle = f"@{profile['username']}" if profile.get("username") else tr("Iwara account", "Iwara 账号", "Iwara アカウント")
     if state.hanime:
         handle = tr("Hanime1 account", "Hanime1 账号", "Hanime1 アカウント")
+    if state.asmr:
+        handle = asmr_account.account_title()
 
     def manage(_e):
         shell.close_account()
         if state.hanime and not logged_in:
             open_login(shell)
+        elif state.asmr and not logged_in:
+            asmr_account.open_login(shell)
         else:
             shell.open(routes.route(routes.SETTINGS, "account"))
 

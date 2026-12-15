@@ -55,6 +55,7 @@ STREAM_BYTES_PER_SECOND = 6 * 1024 * 1024
 LOG: list[str] = []  # every URL asked for (handy when the app learns a new endpoint)
 LIKES: dict[str, bool] = {}
 DUAL = None  # optional in-memory site installed only by the developer's dual-site demo
+ASMR = None  # optional made-up ASMR.one (demo_asmr.py)
 
 
 # ── made-up catalogue ───────────────────────────────────────────────────────
@@ -343,7 +344,9 @@ class FakeAdapter(BaseAdapter):
         status, headers, body = 200, {}, b""
         raw = None
         api = host.startswith("api.") or host.startswith("apiq.")
-        if DUAL and host == "hanime1.me":
+        if ASMR and ASMR.owns(host):
+            status, headers, body = ASMR.respond(request)
+        elif DUAL and host == "hanime1.me":
             status, headers, body = DUAL.respond(request)
         elif (DUAL and host in ("demo.hembed.com", "demo-cdn.iwara.tv")
               and urlparse(url).path.endswith(".mp4")):
@@ -470,6 +473,11 @@ def install(language: str = "en", theme: str = "light") -> Path:
 
         global DUAL
         DUAL = demo_dual.install()
+    if os.environ.get("IWARATOOL_DEMO_DUAL") == "1" or os.environ.get("IWARATOOL_DEMO_ASMR") == "1":
+        import demo_asmr
+
+        global ASMR
+        ASMR = demo_asmr.install()
     return root
 
 

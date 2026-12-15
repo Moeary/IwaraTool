@@ -382,7 +382,7 @@ def LibraryPage(destination: str, path: str):
     if route.parts and route.parts[0] == TEMP_PART:
         return TemporaryPage(key="temporary")
     if route.parts:
-        video_id = route.parts[0]
+        video_id = shell.library.row_id(route.parts[0])
         if shell.state.layout.content_width >= SIDE_MIN_WIDTH:
             shell.library.state.focused = video_id
             return LibraryOverview()

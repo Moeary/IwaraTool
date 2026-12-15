@@ -18,7 +18,8 @@ from .task_metadata import (
     _dict_or_empty,
     _subscription_download_block_from_video_info,
 )
-from .. import hanime1, site as sites
+from .. import site as sites
+from ..media_sources import SourceError, disabled_reason, expand_items, source_for
 
 
 HAVE_FILE = "file"  # the video file is on disk
@@ -72,8 +73,14 @@ class ListingPreviewMixin:
 
         result, payload = self._preview_result(rule_id, kind="selection", label=label)
         videos = [v for v in videos if isinstance(v, dict) and str(v.get("id", "") or "").strip()]
-        if any(hanime1.native_id(v["id"]) for v in videos) and not hanime1.enabled():
-            result["error"] = hanime1.disabled_message()
+        disabled = disabled_reason(v["id"] for v in videos)
+        if disabled:
+            result["error"] = disabled
+            return result
+        try:
+            videos = expand_items(videos)
+        except SourceError as exc:
+            result["error"] = str(exc)
             return result
         if not videos:
             result["error"] = tr("Nothing to download in the selection.", "所选内容中没有可下载的作品。", "選択に保存できる動画がありません。")
@@ -213,6 +220,9 @@ class ListingPreviewMixin:
     def _preview_match(video: dict[str, Any], payload: dict[str, Any]) -> tuple[bool | None, str]:
         """``(True | False | None, reason)``; None: the rule needs data only the download will see."""
 
+        source = source_for(str(video.get("id", "") or ""))
+        if source is not None and not source.rule_filters:
+            return True, ""  # as when it downloads: the rule's filters do not apply to this source
         if video.get("_stats_known", True):
             passed, reason = matches_rule_video(video, payload)
             return bool(passed), reason
@@ -277,6 +287,9 @@ class ListingPreviewMixin:
 
         fields = self._preview_fields(video)
         file_info = _dict_or_empty(video.get("file"))
+        source = source_for(fields["video_id"])
+        if source and source.preview_path(video):
+            return source.preview_path(video)
         try:
             return self._build_output_relative_path(
                 title=fields["title"] or fields["video_id"],

@@ -10,6 +10,7 @@ from typing import Any
 from ...core.folder_listing import FolderListing
 from ...core.nfo import NfoInfo, nfo_for_video
 from ...logging_setup import get_logger
+from . import asmr_works
 from . import library as lib
 
 logger = get_logger(__name__)
@@ -25,6 +26,7 @@ def read(manager: Any) -> Snapshot:
     """
     records = manager.get_history_records()
     listing = FolderListing()
+    asmr_works.annotate(records, listing.isfile)  # the library shows an ASMR.one work as one row
     states = {str(r.get("video_id", "") or ""): lib.compute_record_state(r, listing.isfile) for r in records}
     try:
         saved = manager.get_history_tags()

@@ -1,40 +1,121 @@
 name: Tests
 
-# A push or pull request that changes only documentation (Markdown, docs/,
-# the license) runs nothing; one code file among them runs everything.
+# Three steps, so a feature branch's push costs little:
+# - changes: what the push or pull request touched.  Documentation only (Markdown, docs/,
+#   the license, images): every check below is skipped and "CI" passes at once.
+# - quick: code changed: the unit tests (translations included), on Linux only.
+# - full: the tests on Windows, macOS and Linux, the server image and the WebAssembly page.
+#   They run for dev, main, pull requests and by hand; on a feature branch only when the
+#   build itself changed (pixi, the Dockerfile, the workflows, the server or the web page)
+#   or a commit message asks for it with "[full ci]".
+# "CI" is the one check to require: it fails when anything that ran failed.
 on:
   push:
     branches:
       - dev
       - main
       - "feat/**"
-    paths-ignore:
-      - "docs/**"
-      - "**.md"
-      - "License"
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "**.md"
-      - "License"
+  workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 # A newer push to the same branch replaces a run still going.
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
-# A pull request from a branch of this repository was already tested by its push:
-# only pull requests from forks run again.
+# A pull request gets the full run, but for one from this repository's dev or main, whose
+# pushes ran it already (a feature branch's push runs the quick tests only).
 jobs:
+  changes:
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name != github.repository
+      || (github.head_ref != 'dev' && github.head_ref != 'main')
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.scan.outputs.code }}
+      full: ${{ steps.scan.outputs.full }}
+    steps:
+      - name: What changed
+        id: scan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          MESSAGES: ${{ toJSON(github.event.commits.*.message) }}
+        run: |
+          set -euo pipefail
+          full=false
+          files=""
+          if [ "$EVENT" = workflow_dispatch ] || [ "$EVENT" = pull_request ] \
+             || [ "$REF" = refs/heads/dev ] || [ "$REF" = refs/heads/main ]; then
+            full=true
+          fi
+          if [ "$EVENT" = pull_request ]; then
+            files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ]; then
+            files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename' || true)
+            if [ "$(printf '%s\n' "$files" | grep -c .)" -ge 300 ]; then
+              files=""  # the compare lists 300 files at most: the rest is unknown
+            fi
+          fi
+          if [ -z "$files" ] && [ "$EVENT" != pull_request ]; then
+            files="(unknown)"  # a new branch, a force push or a compare too large: treat as code
+          fi
+          printf '%s\n' "$files"
+          code=false
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              docs/*|*.md|License|*.png|*.jpg|*.jpeg|*.gif|*.webp) ;;
+              *) code=true ;;
+            esac
+            case "$file" in
+              "(unknown)"|pixi.toml|pixi.lock|Dockerfile|docker/*|.github/*|app/server/*|app/browser/*|scripts/tools/web_smoke.py|scripts/tools/build.py|scripts/tools/flet_build.py)
+                full=true ;;
+            esac
+          done <<< "$files"
+          if printf '%s' "$MESSAGES" | grep -qi '\[full ci\]'; then
+            full=true
+          fi
+          [ "$code" = true ] || full=false
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "code=$code full=$full"
+
+  quick:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pixi
+        uses: prefix-dev/setup-pixi@v0.8.1
+        with:
+          cache: true
+          locked: true
+
+      - name: Run tests
+        run: pixi run test
+
   test:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: [changes, quick]
+    if: needs.changes.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15, ubuntu-latest]
+        os: [windows-latest, macos-15]
 
     runs-on: ${{ matrix.os }}
 
@@ -54,7 +135,8 @@ jobs:
   # The server image (Dockerfile): it builds, starts as PUID:PGID, answers its health check
   # and asks for the password.  Multi-arch images are built and pushed by build.yml on tags.
   docker:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: [changes, quick]
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -97,7 +179,8 @@ jobs:
 
   # The WebAssembly page must still build and start in its demo mode (headless Chrome).
   web:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: [changes, quick]
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -122,3 +205,21 @@ jobs:
           name: web-smoke
           path: web-smoke.png
           if-no-files-found: ignore
+
+  # The one check to require.  Skipped steps pass (documentation only, or no full run asked);
+  # a failure or a cancellation in any step that ran fails it.
+  ci:
+    name: CI
+    if: always()
+    needs: [changes, quick, test, docker, web]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Result
+        shell: bash
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in failure|cancelled) exit 1 ;; esac
+          done

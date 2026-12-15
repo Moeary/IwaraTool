@@ -473,6 +473,18 @@ def SourcePage(source_id: int):
 def SubscriptionsPage(destination: str, path: str):
     shell = use_shell()
     route = routes.parse(path)
+    if getattr(shell.state, "asmr", False):
+        from ...stores.asmr_account import TABS
+        from .local import LocalLists
+
+        session = shell.asmr_account
+        subscribe(session.state)
+        tab = route.parts[0] if route.parts else bookmarks.SAVED
+        if tab in TABS and session.signed_in:
+            from .asmr import AsmrAccountLists
+
+            return AsmrAccountLists(tab, session.state.epoch, key=f"asmr:{session.state.epoch}:{tab}")
+        return LocalLists(tab, key=f"device:{shell.state.browse_site.key}")
     if shell.state.hanime:
         from .hanime import HanimeSubscriptions
 

@@ -31,6 +31,7 @@ class AppState:
     site: str = "tv"  # last Iwara X-Site, also while browsing Hanime1
     provider: str = providers.IWARA
     hanime_name: str = ""
+    asmr_name: str = ""  # the signed-in ASMR.one account ("" for the guest)
     logged_in: bool = False
     iwara_login_epoch: int = 0
     active_downloads: int = 0
@@ -49,6 +50,10 @@ class AppState:
     @property
     def hanime(self) -> bool:
         return self.provider == hanime1.SOURCE
+
+    @property
+    def asmr(self) -> bool:
+        return self.provider == providers.ASMR
 
 
 # Provides the ``Shell`` controller (state + actions) to every component below the root.

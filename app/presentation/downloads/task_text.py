@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from ...core.models import DownloadTask, TaskStatus, status_label
 from ...i18n import tr
-from ...core import hanime1, site as sites
+from ...core import site as sites
+from ...core.media_sources import is_foreign, source_for
 
 
 def _fmt_bytes(n: int) -> str:
@@ -122,8 +123,9 @@ def task_url(task) -> str:
 def task_meta_text(task: DownloadTask) -> str:
     """Second line of a task row: author · size · speed (whatever is known)."""
     parts = [task.author or task.username, size_text(task)]
-    if hanime1.native_id(task.video_id):
-        parts.insert(0, "Hanime1")
+    source = source_for(task.video_id)
+    if source:
+        parts.insert(0, source.label)
     if task.status == TaskStatus.DOWNLOADING and task.speed_str:
         parts.append(task.speed_str)
     if task.status in (TaskStatus.FAILED, TaskStatus.SKIPPED) and task.error_msg:
@@ -140,7 +142,7 @@ def task_cover_url(task: DownloadTask) -> str:
 
     if task.thumbnail_url:
         return small_cover_url(task.thumbnail_url)
-    if not task.file_id or hanime1.native_id(task.video_id):
+    if not task.file_id or is_foreign(task.video_id):
         return ""
     # Images live on i.<site>, not on the file host the download URL names.
     host = "i.iwara.ai" if urlparse(str(task.file_url or "")).netloc.endswith("iwara.ai") else "i.iwara.tv"

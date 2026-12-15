@@ -76,6 +76,7 @@ class StateIcon:
     FULLSCREEN = IconPair(_I.FULLSCREEN_ROUNDED, _I.FULLSCREEN_EXIT_ROUNDED)
     MUTE = IconPair(_I.VOLUME_UP_OUTLINED, _I.VOLUME_OFF_ROUNDED)
     PLAY_PAUSE = IconPair(_I.PLAY_ARROW_ROUNDED, _I.PAUSE_ROUNDED)
+    STAR = IconPair(_I.STAR_OUTLINE_ROUNDED, _I.STAR_ROUNDED)  # a work's rating on ASMR.one
 
 
 class AppIcon:
@@ -190,6 +191,13 @@ class AppIcon:
     DURATION = _I.SCHEDULE_ROUNDED
     DATE = _I.CALENDAR_TODAY_OUTLINED
     NEW = _I.FIBER_NEW_OUTLINED
+    # Audio works (ASMR.one)
+    SUBTITLES = _I.SUBTITLES_OUTLINED
+    AUDIO = _I.HEADPHONES_OUTLINED
+    NOW_PLAYING = _I.GRAPHIC_EQ_ROUNDED  # the track that is playing, in a list of tracks
+    TEXT = _I.DESCRIPTION_OUTLINED
+    RANDOM = _I.SHUFFLE_ROUNDED
+    STAR = _I.STAR_OUTLINE_ROUNDED
 
     # Global preferences and account
     SITE = _I.LANGUAGE_ROUNDED

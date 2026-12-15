@@ -45,9 +45,17 @@ async def serve_file(request: Request) -> Response:
         return Response("Not found", status_code=404)
     if not await run_in_threadpool(path.is_file):
         return Response("Gone", status_code=410)
-    disposition = "attachment" if request.query_params.get("download") == "1" else "inline"
+    import mimetypes
+
+    kind = (mimetypes.guess_type(path.name)[0] or "").lower()
+    # A downloaded file is media or a download, never a page of this origin (a work may ship an
+    # HTML or SVG file): anything else is served as bytes to save.
+    media = kind.startswith(_INLINE_TYPES) and kind != "image/svg+xml"
+    disposition = "attachment" if request.query_params.get("download") == "1" or not media else "inline"
     return FileResponse(path, filename=path.name, content_disposition_type=disposition,
-                        headers={"Cache-Control": "private, max-age=3600"})
+                        media_type=kind if media else "application/octet-stream",
+                        headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "sandbox; default-src 'none'"})
 
 
 async def serve_stream(request: Request) -> Response:
@@ -66,7 +74,7 @@ async def serve_stream(request: Request) -> Response:
     except Exception:
         logger.warning("Streaming failed", exc_info=True)
         return Response("Upstream failed", status_code=502)
-    headers = dict(relayed_headers(upstream))
+    headers = _isolated(dict(relayed_headers(upstream)))
     if head or upstream.status_code in (204, 304):
         upstream.close()
         return Response(status_code=upstream.status_code, headers=headers)
@@ -81,6 +89,23 @@ async def serve_stream(request: Request) -> Response:
 
     return StreamingResponse(chunks(), status_code=upstream.status_code, headers=headers,
                              background=BackgroundTask(upstream.close))
+
+
+_INLINE_TYPES = ("audio/", "video/", "image/", "text/plain", "text/vtt", "application/octet-stream",
+                 "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml")
+
+
+def _isolated(headers: dict[str, str]) -> dict[str, str]:
+    """A relayed body is media, never a page of this origin: an upstream that answers with HTML
+    (or script) gets it served as plain bytes in a sandbox."""
+    names = {name.lower(): name for name in headers}
+    kind = str(headers.get(names.get("content-type", ""), "") or "").split(";", 1)[0].strip().lower()
+    if not kind.startswith(_INLINE_TYPES) or kind in ("image/svg+xml",):
+        headers.pop(names.get("content-type", "content-type"), None)
+        headers["Content-Type"] = "application/octet-stream"
+    headers["X-Content-Type-Options"] = "nosniff"
+    headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+    return headers
 
 
 # ── relay ──────────────────────────────────────────────────────────────────

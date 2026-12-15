@@ -114,6 +114,8 @@ class ClickTests(unittest.TestCase):
             self.assertEqual(click_action("hanime1-123"), ACTION_DETAIL)
             self.assertEqual(click_action("abc"), ACTION_SELECT)
             self.assertEqual(click_action(), ACTION_SELECT)
+        with patch.object(type(app_config), "media_click_action", ACTION_SELECT):
+            self.assertEqual(click_action("asmr-900104"), ACTION_DETAIL)  # a work is opened, never ticked
 
 
 class StagingTests(unittest.TestCase):

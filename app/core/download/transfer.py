@@ -23,6 +23,7 @@ from .integrity import (
     write_resume_meta,
 )
 from .locations import STORAGE_REMOTE
+from ..media_sources import source_for
 from .media import open_video
 from .segmented import SegmentedTransferMixin, use_segments
 from .speed_format import _fmt_bytes, _fmt_speed
@@ -99,7 +100,8 @@ class TransferMixin(SegmentedTransferMixin):
         if self._cancel_if_requested(task_id):
             return
 
-        if app_config.aria2_rpc_enabled:
+        source = source_for(task.video_id)
+        if app_config.aria2_rpc_enabled and not (source and source.native_only):
             self._download_task_aria2(
                 task_id,
                 final_path=final_path,

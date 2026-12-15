@@ -1,0 +1,336 @@
+"""The audio player: a bar over every page while a work's queue plays, and its expanded view.
+
+The bar shows the cover, the track (or the subtitle line now showing), the
+previous / play / next buttons and the progress; the expand button opens the
+full view: a large cover, the seek bar, the subtitle lines scrolling with the
+track and the queue.  The one player (flet-video playing sound only) stays
+mounted in the same place in either view, so neither re-opens the file.
+"""
+from __future__ import annotations
+
+import flet as ft
+import flet_video as ftv
+
+from ...i18n import tr
+from ...presentation.formatting import _format_duration
+from .. import layout, routes
+from ..icons import AppIcon, StateIcon
+from ..services.media_urls import browser_src
+from ..stores.app_state import subscribe, use_shell
+from ..theme import palette_for, text_style
+from ..tokens import TYPE, Radius, Size, Space
+from .cover import Cover
+from .player import SLEEP_END_OF_VIDEO, SLEEP_MINUTES, _start_volume, _volume_changed, set_sleep_timer, sleep_choice
+from .player_controls import PlayerVideo
+
+BAR_WIDTH = 560
+MARGIN = Space.MD
+BAR_CLEARANCE = 88  # phones: above the bottom navigation bar
+LYRIC_CONTEXT = 4  # lines shown above and below the current one
+
+
+def _time(ms: int) -> str:
+    return _format_duration(max(0, ms) / 1000)
+
+
+def _player(shell) -> ft.Control:
+    """The hidden player: sound only, one per queue (``serial``)."""
+    session = shell.audio
+    state = session.state
+    page = shell.page
+    pip = shell.caps.picture_in_picture
+
+    async def track_changed(e) -> None:
+        try:
+            index = int(e.data)
+        except (TypeError, ValueError):
+            return
+        await session.track_changed(index)
+
+    async def completed(e) -> None:
+        try:
+            done = await e.control.is_completed()
+        except Exception:
+            done = False
+        if done:
+            await session.completed()
+
+    async def loaded(_e) -> None:
+        await session.loaded()
+
+    async def duration(_e) -> None:
+        await session.duration_known()
+
+    loop = state.loop
+    if (loop == "one" or loop == "all" and len(state.sources) == 1) and sleep_choice(page) == SLEEP_END_OF_VIDEO:
+        loop = "off"  # "end of this track" waits for the track to end: looping it would never end it
+    mode = {"one": ftv.PlaylistMode.SINGLE, "all": ftv.PlaylistMode.LOOP}.get(loop, ftv.PlaylistMode.NONE)
+    video = PlayerVideo(
+        key=f"audio:{state.serial}",
+        playlist=[ftv.VideoMedia(browser_src(page, url)) for url in state.sources],
+        title=state.work_title or "IwaraTool",
+        autoplay=False,
+        playlist_mode=mode,
+        volume=_start_volume(),
+        on_volume_change=lambda e: _volume_changed(e.data),
+        pause_upon_entering_background_mode=False,  # audio works are listened to with the screen off
+        background_playback=pip,
+        auto_picture_in_picture=False,
+        wakelock=False,
+        controls=None,
+        width=1, height=1,
+        on_load=loaded,
+        on_track_change=track_changed,
+        on_duration_change=duration,
+        on_complete=completed,
+        on_error=lambda e: session.player_error(str(e.data or "")),
+    )
+    session.ref.current = video
+    return ft.Container(width=1, height=1, opacity=0, content=video)
+
+
+def _buttons(shell, *, large: bool = False) -> list[ft.Control]:
+    session = shell.audio
+    state = session.state
+    page = shell.page
+    size = Size.ICON_LG * (1.6 if large else 1) if large else None
+    play = ft.IconButton(
+        icon=AppIcon.PAUSE if state.playing else AppIcon.PLAY, icon_size=size,
+        tooltip=tr("Pause", "暂停", "一時停止") if state.playing else tr("Play", "播放", "再生"),
+        disabled=state.loading, on_click=lambda _e: page.run_task(session.toggle))
+    previous = ft.IconButton(icon=AppIcon.SKIP_PREVIOUS, tooltip=tr("Previous", "上一首", "前のトラック"),
+                             disabled=state.loading, on_click=lambda _e: page.run_task(session.step, -1))
+    following = ft.IconButton(icon=AppIcon.SKIP_NEXT, tooltip=tr("Next", "下一首", "次のトラック"),
+                              disabled=state.loading or state.index >= len(state.tracks) - 1,
+                              on_click=lambda _e: page.run_task(session.step, 1))
+    if not large:
+        return [previous, play, following]
+    back = ft.IconButton(icon=AppIcon.REPLAY_TEN, tooltip=tr("Back 10 seconds", "后退 10 秒", "10 秒戻る"),
+                         on_click=lambda _e: page.run_task(session.seek_by, -10_000))
+    ahead = ft.IconButton(icon=AppIcon.FORWARD_TEN, tooltip=tr("Forward 10 seconds", "前进 10 秒", "10 秒進む"),
+                          on_click=lambda _e: page.run_task(session.seek_by, 10_000))
+    return [back, previous, play, following, ahead]
+
+
+def _line(shell) -> str:
+    state = shell.audio.state
+    if 0 <= state.lyric < len(state.lyrics):
+        return state.lyrics[state.lyric].text
+    track = shell.audio.track
+    return track.title if track else ""
+
+
+def _open_work(shell) -> None:
+    key = shell.audio.state.work_key
+    if key:
+        shell.audio.set_expanded(False)
+        shell.open(routes.route(routes.DETAIL, "video", key))
+
+
+def _bar(shell, width: float) -> ft.Control:
+    session = shell.audio
+    state = session.state
+    palette = palette_for(shell.page)
+    track = session.track
+    progress = min(1.0, max(0.0, state.position / state.duration)) if state.duration > 0 else 0
+    if state.loading:
+        subtitle = tr("Loading…", "正在加载…", "読み込み中…")
+    elif state.error:
+        subtitle = state.error
+    else:
+        subtitle = _line(shell) if state.lyrics else state.work_title
+    return ft.Container(
+        width=width, border_radius=Radius.CARD, bgcolor=palette.card,
+        shadow=ft.BoxShadow(blur_radius=16, spread_radius=1, color=ft.Colors.with_opacity(0.28, ft.Colors.BLACK)),
+        clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+        content=ft.Column(tight=True, spacing=0, controls=[
+            ft.ProgressBar(value=progress, height=2, color=palette.primary, bgcolor=ft.Colors.TRANSPARENT),
+            ft.Container(
+                padding=ft.Padding.only(left=Space.SM, right=Space.XXS, top=Space.XS, bottom=Space.XS),
+                on_click=lambda _e: session.set_expanded(True),
+                content=ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+                    Cover("video", state.work_key, state.cover, 44, aspect=1, radius=Radius.CHIP, icon=AppIcon.AUDIO),
+                    ft.Column(spacing=0, expand=True, controls=[
+                        ft.Text(track.title if track else "", style=text_style(TYPE.label), max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS),
+                        ft.Text(subtitle, style=text_style(TYPE.meta, color=palette.danger.fg if state.error
+                                                           else palette.on_surface_variant),
+                                max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                    ]),
+                    *_buttons(shell),
+                    ft.IconButton(icon=AppIcon.CLOSE, tooltip=tr("Stop playing", "停止播放", "再生を停止"),
+                                  on_click=lambda _e: session.stop()),
+                ]),
+            ),
+        ]),
+    )
+
+
+def _lyrics(shell, height: float) -> ft.Control:
+    state = shell.audio.state
+    palette = palette_for(shell.page)
+    lines = state.lyrics
+    if not lines:
+        track = shell.audio.track
+        if state.lyrics_state == "failed":
+            text = tr("Subtitles did not load. Play the track again to retry.", "字幕加载失败，重新播放该音轨可重试。",
+                      "字幕を読み込めませんでした。トラックを再生し直すと再試行します。")
+        elif track and track.subtitle and not state.lyrics_state:
+            text = tr("Loading subtitles…", "正在加载字幕…", "字幕を読み込み中…")
+        else:
+            text = tr("No subtitles for this track", "此音轨没有字幕", "このトラックには字幕がありません")
+        return ft.Container(height=height, alignment=ft.Alignment.CENTER,
+                            content=ft.Text(text, style=text_style(TYPE.meta, color=palette.on_surface_variant)))
+    current = state.lyric if state.lyric >= 0 else next(
+        (i for i, line in enumerate(lines) if line.start > state.position), len(lines)) - 1
+    first = max(0, current - LYRIC_CONTEXT)
+    shown = []
+    for index in range(first, min(len(lines), first + LYRIC_CONTEXT * 2 + 1)):
+        line = lines[index]
+        active = index == state.lyric
+        shown.append(ft.Container(
+            border_radius=Radius.CONTROL, padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XXS),
+            on_click=lambda _e, start=line.start: shell.page.run_task(shell.audio.seek_to, start),
+            content=ft.Text(line.text, text_align=ft.TextAlign.CENTER,
+                            style=text_style(TYPE.subtitle if active else TYPE.body,
+                                             color=palette.primary if active else palette.on_surface_variant)),
+        ))
+    return ft.Container(height=height, content=ft.Column(
+        spacing=Space.XS, horizontal_alignment=ft.CrossAxisAlignment.CENTER, alignment=ft.MainAxisAlignment.CENTER,
+        controls=shown))
+
+
+def _queue(shell) -> ft.Control:
+    session = shell.audio
+    state = session.state
+    palette = palette_for(shell.page)
+    rows = []
+    for index, track in enumerate(state.tracks):
+        active = index == state.index
+        rows.append(ft.Container(
+            border_radius=Radius.CONTROL, bgcolor=palette.primary_container if active else None,
+            padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XS),
+            on_click=lambda _e, index=index: shell.page.run_task(session.jump, index),
+            content=ft.Row(spacing=Space.SM, controls=[
+                ft.Icon(AppIcon.NOW_PLAYING if active else AppIcon.AUDIO, size=Size.ICON_SM,
+                        color=palette.primary if active else palette.on_surface_variant),
+                ft.Text(track.title, style=text_style(TYPE.body), expand=True, max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS),
+                *([ft.Icon(AppIcon.SUBTITLES, size=Size.ICON_SM, color=palette.on_surface_variant)]
+                  if track.subtitle else []),
+                ft.Text(_time(int(track.duration * 1000)) if track.duration else "",
+                        style=text_style(TYPE.meta, color=palette.on_surface_variant)),
+            ]),
+        ))
+    return ft.Column(spacing=2, controls=[
+        ft.Text(tr("Queue", "播放队列", "再生キュー"), style=text_style(TYPE.label)), *rows])
+
+
+@ft.component
+def SeekBar():
+    """The slider follows the track unless it is being dragged."""
+    shell = use_shell()
+    session = shell.audio
+    state = session.state
+    dragging, set_dragging = ft.use_state(None)
+    duration = max(1, state.duration)
+    # A drag belongs to its track: kept within this track's length when the queue moves on.
+    value = max(0, min(dragging if dragging is not None else state.position, duration))
+
+    async def done(e) -> None:
+        target = int(float(e.control.value or 0))
+        set_dragging(None)
+        await session.seek_to(target)
+
+    palette = palette_for(shell.page)
+    return ft.Column(spacing=0, controls=[
+        ft.Slider(min=0, max=duration, value=value, disabled=not state.duration,
+                  on_change=lambda e: set_dragging(float(e.control.value or 0)), on_change_end=done),
+        ft.Row(alignment=ft.MainAxisAlignment.SPACE_BETWEEN, controls=[
+            ft.Text(_time(int(value)), style=text_style(TYPE.meta, color=palette.on_surface_variant)),
+            ft.Text(_time(state.duration), style=text_style(TYPE.meta, color=palette.on_surface_variant)),
+        ]),
+    ])
+
+
+def _sleep_menu(shell) -> ft.Control:
+    page = shell.page
+    chosen = sleep_choice(page)
+
+    def choose(minutes: int) -> None:
+        set_sleep_timer(page, 0 if minutes == sleep_choice(page) else minutes)
+        shell.audio.state.revision += 1  # the menu's checks
+
+    items = [ft.PopupMenuItem(content=tr(f"{minutes} min", f"{minutes} 分钟", f"{minutes} 分"), checked=chosen == minutes,
+                              on_click=lambda _e, minutes=minutes: choose(minutes)) for minutes in SLEEP_MINUTES]
+    items.append(ft.PopupMenuItem(content=tr("End of this track", "播完本曲", "このトラックの終わり"),
+                                  checked=chosen == SLEEP_END_OF_VIDEO, on_click=lambda _e: choose(SLEEP_END_OF_VIDEO)))
+    return ft.PopupMenuButton(icon=AppIcon.SLEEP_TIMER, tooltip=tr("Sleep timer", "定时停止", "スリープタイマー"),
+                              items=items)
+
+
+def _expanded(shell) -> ft.Control:
+    session = shell.audio
+    state = session.state
+    view = shell.state.layout
+    palette = palette_for(shell.page)
+    track = session.track
+    wide = view.width >= 900
+    cover_size = min(340.0, view.width - 2 * Space.LG) if not wide else 340.0
+    loop_next = {"off": "all", "all": "one", "one": "off"}[state.loop]
+    loop_label = {"off": tr("Repeat: off", "循环：关", "リピート：オフ"),
+                  "all": tr("Repeat: queue", "循环：列表", "リピート：キュー"),
+                  "one": tr("Repeat: this track", "循环：单曲", "リピート：このトラック")}[state.loop]
+    header = ft.Row(spacing=Space.XS, controls=[
+        ft.IconButton(icon=StateIcon.EXPAND.rest, tooltip=tr("Collapse", "收起", "閉じる"),
+                      on_click=lambda _e: session.set_expanded(False)),
+        ft.Text(state.work_title, style=text_style(TYPE.label), expand=True, max_lines=1,
+                overflow=ft.TextOverflow.ELLIPSIS),
+        ft.IconButton(icon=AppIcon.OPEN_IN_NEW, tooltip=tr("Work page", "作品页", "作品ページ"),
+                      on_click=lambda _e: _open_work(shell)),
+        ft.IconButton(icon=AppIcon.RETRY, tooltip=loop_label, selected=state.loop != "off",
+                      on_click=lambda _e: session.set_loop(loop_next)),
+        _sleep_menu(shell),
+        ft.IconButton(icon=AppIcon.CLOSE if wide else AppIcon.STOP, tooltip=tr("Stop playing", "停止播放", "再生を停止"),
+                      on_click=lambda _e: session.stop()),
+    ])
+    now = ft.Column(spacing=Space.SM, horizontal_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+        Cover("video", state.work_key, state.cover, cover_size, aspect=1, radius=Radius.CARD, icon=AppIcon.AUDIO),
+        ft.Text(track.title if track else "", style=text_style(TYPE.section_title_compact), text_align=ft.TextAlign.CENTER,
+                max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+        ft.Container(width=cover_size + Space.XL, content=SeekBar(key=f"seek:{state.serial}")),
+        ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=Space.XS, controls=_buttons(shell, large=True)),
+    ])
+    lyrics = _lyrics(shell, 260 if wide else 200)
+    if wide:
+        body: ft.Control = ft.Row(expand=True, spacing=Space.XL, vertical_alignment=ft.CrossAxisAlignment.START, controls=[
+            ft.Container(width=cover_size + Space.XL * 2, content=now),
+            ft.ListView(expand=True, spacing=Space.LG, controls=[lyrics, _queue(shell)]),
+        ])
+    else:
+        body = ft.ListView(expand=True, spacing=Space.LG, controls=[now, lyrics, _queue(shell)])
+    return ft.Container(
+        left=0, right=0, top=0, bottom=0, bgcolor=palette.surface,
+        padding=ft.Padding.symmetric(horizontal=Space.LG, vertical=Space.MD),
+        content=ft.Column(expand=True, spacing=Space.MD, controls=[header, body]),
+    )
+
+
+@ft.component
+def AudioHost():
+    shell = use_shell()
+    session = shell.audio
+    state = session.state
+    subscribe(state)
+    if not state.tracks:
+        return ft.Container(visible=False)
+    view = shell.state.layout
+    player = [_player(shell)] if state.sources else []
+    if state.expanded:
+        visible = _expanded(shell)
+    else:
+        width = min(BAR_WIDTH, view.width - 2 * MARGIN)
+        bottom = BAR_CLEARANCE if view.nav_mode == layout.NAV_BAR and not shell.secondary_page() else MARGIN
+        visible = ft.Container(right=MARGIN, bottom=bottom, content=_bar(shell, width))
+    # The player first and always at the same place: switching views keeps it (and the sound) going.
+    return ft.Stack(expand=True, controls=[*[ft.Container(left=0, top=0, content=p) for p in player], visible])

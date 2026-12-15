@@ -6,11 +6,11 @@ import asyncio
 import flet as ft
 
 from ....config import app_config
-from ....core import account
+from ....core import account, asmr
 from ....i18n import tr
 from ....presentation.settings import values as sv
 from ....presentation.settings.texts import stext
-from ...components import hanime_account
+from ...components import asmr_account, hanime_account
 from ...icons import AppIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
@@ -22,9 +22,48 @@ from .rows import buttons, card, hint, number_field, row, switch_row, text_field
 
 @ft.component
 def AccountCard():
-    if use_shell().state.hanime:
+    state = use_shell().state
+    if state.hanime:
         return HanimeAccountCard()
+    if state.asmr:
+        return AsmrAccountCard()
     return IwaraAccountCard()
+
+
+@ft.component
+def AsmrAccountCard():
+    shell = use_shell()
+    page, session = shell.page, shell.asmr_account
+    subscribe(session.state)
+    auto_mark, set_auto_mark = ft.use_state(bool(app_config.asmr_auto_mark))
+
+    def toggle_auto_mark(value: bool) -> None:
+        app_config.asmr_auto_mark = value
+        set_auto_mark(value)
+
+    rows = []
+    if session.signed_in:
+        rows += [
+            ft.Text(shell.state.asmr_name, style=text_style(TYPE.body), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+            hint(page, tr("Stays signed in on this device", "已在此设备保持登录", "この端末でログインを保持")
+                 if session.state.remembered else tr("This session only", "仅本次登录", "今回のみログイン")),
+            switch_row(page, tr("Mark works as Listening when played", "播放时标记为「在听」", "再生したら「聴いている」にする"),
+                       auto_mark, toggle_auto_mark,
+                       help=tr("Only works with no mark yet.", "仅限还没有标记的作品。", "まだマークしていない作品のみ。")),
+            buttons(ft.TextButton(content=stext("logout"), icon=AppIcon.LOGOUT,
+                                  on_click=lambda _e: page.run_task(asmr_account.sign_out, shell))),
+        ]
+    elif session.state.busy:
+        rows.append(ft.ProgressBar())
+    elif asmr.enabled() and not session.allowed:
+        rows.append(hint(page, hanime_account.transport_help()))
+    else:
+        rows += [hint(page, session.state.error, danger=True) if session.state.error else None,
+                 hint(page, asmr_account.sign_in_help()),
+                 buttons(ft.FilledButton(content=asmr_account.sign_in_label(), icon=AppIcon.LOGIN,
+                                         disabled=not session.allowed,
+                                         on_click=lambda _e: asmr_account.open_login(shell)))]
+    return card(page, asmr_account.account_title(), rows)
 
 
 @ft.component

@@ -4,11 +4,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from . import hanime1, site
+from . import asmr, hanime1, site
 from .rating import RATING_ECCHI
 
 IWARA = "iwara"
 ORENO3D = "oreno3d"  # auxiliary search engine for the Iwara provider
+ASMR = asmr.SOURCE
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,9 @@ class MediaKeys:
     is_site_url: Callable[[str], bool]
     watch_url: Callable[[str], str]
     cover_url: Callable[[str], str] | None = None
+    # The key a link to the item's page resolves to when that page belongs to a larger item
+    # (an ASMR.one file → its work); keys that stand alone return themselves.
+    parent: Callable[[str], str] = lambda key: key
 
 
 @dataclass(frozen=True)
@@ -48,6 +52,15 @@ class BrowseSite:
             setattr(app_config, self.opt_in, True)
 
 
+class _AsmrSite(BrowseSite):
+    """ASMR.one, or the self-hosted Kikoeru server chosen in its place: the name follows the server."""
+
+    def __getattribute__(self, name: str):
+        if name == "label":
+            return asmr.site_name()
+        return super().__getattribute__(name)
+
+
 # Keep insertion order for the site menu, keyboard shortcut and library filters.
 BROWSE_SITES = {
     **{key: BrowseSite(key, item.label, key.upper(), IWARA) for key, item in site.SITES.items()},
@@ -56,6 +69,12 @@ BROWSE_SITES = {
         opt_in="hanime1_enabled", available=lambda: hanime1.available(), active=lambda: hanime1.enabled(),
         media_keys=MediaKeys(hanime1.PREFIX, hanime1.native_id, hanime1.key_from_url,
                              hanime1.is_site_url, hanime1.watch_url, hanime1.media_url),
+    ),
+    asmr.SOURCE: _AsmrSite(
+        asmr.SOURCE, "ASMR.one", "ASMR", asmr.SOURCE, opt_in="asmr_enabled",
+        available=lambda: asmr.available(), active=lambda: asmr.enabled(),
+        media_keys=MediaKeys(asmr.PREFIX, asmr.native_key, asmr.key_from_url, asmr.is_site_url, asmr.watch_url,
+                             asmr.cover_url, parent=asmr.work_of),
     ),
 }
 

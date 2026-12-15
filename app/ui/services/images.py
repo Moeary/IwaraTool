@@ -19,7 +19,7 @@ from typing import Any
 import flet as ft
 
 from ...config import app_config
-from ...core import hanime1
+from ...core.media_sources import is_foreign, source_for_media_url
 from ...core.search.limits import configured_cover_concurrency
 from ...logging_setup import get_logger
 from ..platform.capabilities import HOST_BROWSER, current_host
@@ -64,7 +64,7 @@ class ImageService:
     def _fetch(self, kind: str, key: str, url: str) -> str:
         client = getattr(self._local, "client", None)
         create = getattr(self.manager, "create_worker_api_client", None)
-        if client is None and callable(create) and not hanime1.native_id(key):
+        if client is None and callable(create) and not is_foreign(key):
             client = create()
             self._local.client = client
             with self._clients_lock:
@@ -134,7 +134,7 @@ def use_cached_image(service: ImageService, kind: str, key: str, url: str, local
             return
         found = await service.get(kind, key, url)
         if (not found and url.startswith(("http://", "https://")) and not app_config.api_proxy_enabled
-                and not hanime1.native_id(key) and not hanime1.media_url(url)):
+                and not is_foreign(key) and not source_for_media_url(url)):
             # The core's session could not fetch it (a phone's network may block
             # that route): let the client try the address itself.  Not with a
             # configured proxy, which the client would bypass.

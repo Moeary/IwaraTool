@@ -86,8 +86,10 @@ def copied_link(text: str, *, rating: str = "") -> BrowseLink | None:
 
 
 def offer_title(link: BrowseLink) -> str:
-    if hanime1.native_id(link.key):
-        return tr("Copied Hanime1 link", "已复制 Hanime1 链接", "Hanime1 リンクをコピー済み")
+    owner = providers.media_site(link.key)
+    if owner:
+        name = owner.label
+        return tr(f"Copied {name} link", f"已复制 {name} 链接", f"{name} リンクをコピー済み")
     if link.kind == "profile":
         return tr("Copied author link", "已复制作者链接", "作者リンクをコピー済み")
     return tr("Copied Iwara link", "已复制 Iwara 链接", "Iwara リンクをコピー済み")

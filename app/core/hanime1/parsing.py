@@ -20,6 +20,7 @@ class Detail:
     sources: dict[str, str] = field(default_factory=dict, repr=False)
     series: list[SearchVideo] = field(default_factory=list)
     related: list[SearchVideo] = field(default_factory=list)
+    comment_count: int | None = None
 
     def metadata(self) -> dict:
         """Only stable fields for download rules, history and NFO."""
@@ -209,6 +210,7 @@ def parse_detail(html: str, key: str) -> Detail:
         video, body=_text(_first(doc, class_name="video-caption-text"))[:20000], sources=sources,
         series=_cards(_by_id(doc, "playlist-scroll"), exclude=key),
         related=_cards(_by_id(doc, "related-tabcontent"), exclude=key, limit=24),
+        comment_count=comment_count(html),
     )
 
 
@@ -227,3 +229,97 @@ def parse_downloads(html: str) -> dict[str, str]:
             if url:
                 sources.setdefault(quality[1], url)
     return sources
+
+
+@dataclass(frozen=True)
+class Comment:
+    id: str
+    author: str
+    when: str  # as the site writes it ("8個月前")
+    body: str
+    avatar: str = ""
+    likes: int = 0
+    replies: int = 0
+
+
+@dataclass(frozen=True)
+class CommentBatch:
+    comments: tuple[Comment, ...]
+    next_offset: int | None  # None: no more
+
+
+def _comment_head(block: _Node) -> tuple[str, str]:
+    """The author and the time from the first ``comment-index-text`` line."""
+    head = _first(block, class_name="comment-index-text")
+    link = _first(head, tag="a") if head else None
+    if link is None:
+        return "", ""
+    author = "".join(c for c in link.children if isinstance(c, str)).replace("\xa0", " ").strip()
+    return author[:200], _text(_first(link, tag="span"))[:40]
+
+
+def _comment_body(block: _Node) -> str:
+    lines = _all(block, class_name="comment-index-text")
+    return _text(lines[1])[:5000] if len(lines) > 1 else ""
+
+
+def _comment_likes(block: _Node) -> int:
+    spans = _all(block, tag="span")
+    for icon, count in zip(spans, spans[1:]):
+        if _text(icon) == "thumb_up":
+            value = _text(count)
+            return int(value) if value.isdigit() else 0
+    return 0
+
+
+def _comment(block: _Node, comment_id: str, *, replies: int = 0) -> Comment | None:
+    author, when = _comment_head(block)
+    body = _comment_body(block)
+    if not comment_id or not (author or body):
+        return None
+    avatar = next((media_url(_attr(img, "src")) for img in _all(block, tag="img") if "img-circle" in _classes(img)), "")
+    return Comment(comment_id, author or "?", when, body, avatar, _comment_likes(block), replies)
+
+
+def parse_comments(html: str) -> CommentBatch:
+    """The top-level comments of a ``/loadComment`` answer (its first page or a later one)."""
+    doc = _parse_tree(html)
+    found: list[Comment] = []
+    for block in _all(doc, class_name="comment-item-block"):
+        comment_id = _attr(block, "data-comment-id")
+        more = _first(block, class_name="load-replies-btn")
+        count = re.search(r"([0-9]+)", _text(more)) if more else None
+        comment = _comment(block, comment_id if re.fullmatch(r"[0-9]{1,18}", comment_id) else "",
+                           replies=int(count[1]) if count else 0)
+        if comment is not None:
+            found.append(comment)
+    sentinel = _by_id(doc, "comment-scroll-sentinel")
+    offset = _attr(sentinel, "data-next-offset") if sentinel else ""
+    more = sentinel is not None and _attr(sentinel, "data-has-more") == "1" and offset.isdigit()
+    return CommentBatch(tuple(found), int(offset) if more else None)
+
+
+def parse_replies(html: str) -> tuple[Comment, ...]:
+    doc = _parse_tree(html)
+    found: list[Comment] = []
+    for block in _all(doc, class_name="report-btn-wrapper"):
+        report = next((n for n in _nodes(block) if _attr(n, "data-reportable-type") == "reply"), None)
+        reply_id = _attr(report, "data-reportable-id") if report else ""
+        # The likes sit in the sibling after the wrapper.
+        parent = block.parent
+        likes = 0
+        if parent is not None:
+            siblings = [c for c in parent.children if isinstance(c, _Node)]
+            index = siblings.index(block)
+            if index + 1 < len(siblings):
+                likes = _comment_likes(siblings[index + 1])
+        comment = _comment(block, reply_id if re.fullmatch(r"[0-9]{1,18}", reply_id) else "")
+        if comment is not None:
+            found.append(Comment(comment.id, comment.author, comment.when, comment.body, comment.avatar, likes))
+    return tuple(found)
+
+
+def comment_count(html: str) -> int | None:
+    """The count on a watch page's comments tab."""
+    match = re.search(r'id="tab-comments-count"[^>]*>\s*([0-9][0-9,]*)', html)
+    return int(match[1].replace(",", "")) if match else None

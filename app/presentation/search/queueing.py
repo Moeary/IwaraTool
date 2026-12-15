@@ -16,7 +16,9 @@ def is_queueable(value: dict[str, Any]) -> bool:
     data = value.get("data")
     if isinstance(data, SearchPlaylist):
         return True
-    return isinstance(data, SearchVideo) and (data.source_kind in {"iwara", "oreno3d"} or bool(data.download_video_id))
+    # An ASMR.one work queues its recommended files (``AsmrSource.expand``).
+    return isinstance(data, SearchVideo) and (data.source_kind in {"iwara", "oreno3d", "asmr"}
+                                              or bool(data.download_video_id))
 
 
 @dataclass(slots=True)

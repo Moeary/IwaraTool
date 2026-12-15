@@ -15,7 +15,7 @@ from ...i18n import tr
 from ...logging_setup import get_logger
 from ...signal_bus import signal_bus
 from ..models import DownloadTask
-from .. import hanime1
+from ..media_sources import source_for
 from .media import open_cover
 from ..nfo import build_nfo_text, parse_tags as parse_nfo_tags
 
@@ -258,18 +258,11 @@ class DownloadArtifactsMixin:
                     pass
 
     def _download_thumbnail(self, task: DownloadTask, *, require_video_file: bool = True) -> bool:
-        if hanime1.native_id(task.video_id):
+        source = source_for(task.video_id)
+        if source:
             if not task.file_path or (require_video_file and not os.path.isfile(task.file_path)):
                 return False
-            thumb_url = hanime1.media_url(task.thumbnail_url)
-            if not thumb_url and hanime1.enabled() and not task.file_id:
-                # Repair and metadata-only tasks restore stable fields, never a signed address.
-                from ..hanime1.client import detail
-
-                try:
-                    thumb_url = detail(task.video_id).video.thumbnail_url
-                except hanime1.HanimeError:
-                    return False
+            thumb_url = source.cover_url(task)
         else:
             host = self._thumbnail_host(task, require_video_file=require_video_file)
             index = max(0, int(task.thumbnail_index))
@@ -277,8 +270,10 @@ class DownloadArtifactsMixin:
         if not thumb_url:
             return False
 
-        thumbnail_path = os.path.splitext(task.file_path)[0] + ".jpg"
-        temp_path = f"{thumbnail_path}_temp"
+        thumbnail_path = (source.cover_path(task) if source else "") or os.path.splitext(task.file_path)[0] + ".jpg"
+        # Each task writes its own short temp file: files of one work share a cover and may finish
+        # together, and a long cover name plus a suffix could pass Linux's 255-byte limit.
+        temp_path = os.path.join(os.path.dirname(thumbnail_path), f".cover-{task.task_id[:12]}_temp")
         os.makedirs(os.path.dirname(thumbnail_path), exist_ok=True)
         if os.path.exists(thumbnail_path) and os.path.getsize(thumbnail_path) > 0:
             task.thumbnail_path = thumbnail_path

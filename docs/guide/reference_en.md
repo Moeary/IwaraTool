@@ -27,6 +27,8 @@ https://api.iwara.tv/videos?tags=2d&sort=date
 
 With Hanime1 enabled, Search and Downloads accept video links such as `https://hanime1.me/watch?v=<numeric ID>`. Open **Categories & tags** in Search to combine filters. Wide screens also show categories and sort orders directly. A Hanime1 `/search` link restores the filters.
 
+With ASMR.one enabled, Downloads accepts work links such as `https://asmr.one/work/RJ<number>`. The work's recommended files wait on the list first. Searching for an RJ code finds that work directly.
+
 `sort` supports: `date`, `trending`, `popularity`, `views`, `likes`.
 
 `tags` supports see the [Tag index](../iwara_tags.md).
@@ -77,6 +79,8 @@ pixi task list        # List every task
 
 `pixi run demo-guest` opens Hanime1 as a guest. The demo discards local saves and follows when you quit.
 
+`pixi run demo-asmr` opens an offline ASMR.one demo. The works, circles and tracks are made up; the tracks are tones generated with FFmpeg, with subtitles, texts and images, so you can try playback, lyrics, downloads and the library.
+
 On macOS, `pixi run start` prepares a development client with the project icon under `build/dev-client/`. The first launch may take a little longer. `pixi run demo-dual` uses two simulated accounts and temporary data. Try switching sites, saving videos, following creators and viewing likes. With FFmpeg and libx264 on the PATH, you can play and download a generated 12-second test clip. No real credentials are needed.
 
 In a macOS or Linux shell, the first command opens the Hanime1 guest lists. The others use simulated accounts to open Hanime1 Home, Search and Subscriptions, then Iwara liked videos. Subscription routes in `demo-dual` default to Iwara.
@@ -87,6 +91,7 @@ pixi run demo-dual --route /home
 pixi run demo-dual --route /search
 IWARATOOL_DEMO_SITE=hanime1 pixi run demo-dual --route /subscriptions
 pixi run demo-dual --route /subscriptions/likes
+pixi run demo-asmr --route /detail/video/asmr-900104
 ```
 
 `pixi run build` packages the desktop app for this system with `flet build` (`--platform apk` builds Android; it needs the Android SDK and normally runs in CI; `--platform web` builds the WebAssembly static page, which `scripts/tools/web_smoke.py` starts in headless Chrome, see [Web](./web_en.md)). `pixi run web` runs the server. Android releases are signed with one long-lived key: set `FLET_ANDROID_SIGNING_KEY_STORE` (the .jks path), `FLET_ANDROID_SIGNING_KEY_STORE_PASSWORD` and `FLET_ANDROID_SIGNING_KEY_ALIAS` before building, and the script checks the APK's certificate against `RELEASE_CERT_SHA256` in `scripts/tools/build.py`. CI reads the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`; a tagged release fails without them.

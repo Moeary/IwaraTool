@@ -23,7 +23,7 @@ class LibraryActions:
         return bool(ok), str(message or "")
 
     async def set_watched(self, video_ids: list[str], watched: bool) -> int:
-        return int(await asyncio.to_thread(self.manager.set_videos_watched, list(video_ids), watched) or 0)
+        return int(await asyncio.to_thread(self.manager.set_videos_watched, self.file_ids(video_ids), watched) or 0)
 
     # ── removing (undoable) ──────────────────────────────────────────────────
 
@@ -64,7 +64,7 @@ class LibraryActions:
         if self._pending_handle is not None:
             self._pending_handle.cancel()
             self._pending_handle = None
-        ids, self._pending = list(self._pending), {}
+        ids, self._pending = self.file_ids(list(self._pending), self._pending), {}
         manager, self._pending_manager = self._pending_manager or self.manager, None
         return ids, manager
 
@@ -107,7 +107,8 @@ class LibraryActions:
             if video_ids is None:
                 result = await asyncio.to_thread(self.manager.sync_history_with_download_folder)
             else:
-                result = {"removed": await asyncio.to_thread(self.manager.remove_history_records, video_ids)}
+                result = {"removed": await asyncio.to_thread(self.manager.remove_history_records,
+                                                             self.file_ids(video_ids))}
         finally:
             self.state.busy = False
         self.clear_selection()
