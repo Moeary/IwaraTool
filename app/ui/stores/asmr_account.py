@@ -21,7 +21,7 @@ from ...core.asmr.client import SignInRequired
 from ...i18n import tr
 from ..services.notify import notice
 from .collection import CollectionStore
-from .hanime import LoginState, _options, _storage
+from .hanime import LoginState, _options, _storage, trusted_transport
 from ...logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -90,10 +90,14 @@ class AsmrSession:
         self._vault = None
         self._vault_lock = asyncio.Lock()
         self._tried = False
+        self._writes = asyncio.Lock()  # one change to the account's marks at a time
 
     @property
     def allowed(self) -> bool:
-        return asmr.enabled()
+        """A password is typed into this window: over the web interface, HTTPS or this computer only."""
+        caps = self.shell.caps
+        return bool(asmr.enabled() and (
+            caps.native or caps.server and trusted_transport(getattr(self.shell.page, "url", "") or "")))
 
     @property
     def signed_in(self) -> bool:
@@ -112,7 +116,6 @@ class AsmrSession:
         if self._account is not None:
             self._account.close()
         self._account = None
-        client.set_server_token("")
         self.shell.state.asmr_name = ""
         self.feeds.clear()
         self._reset_marks()
@@ -138,7 +141,13 @@ class AsmrSession:
                 "自動ログインを停止しましたが、安全なストレージの項目を削除できませんでした。"))
 
     async def sign_out(self, *, expired: bool = False) -> None:
+        server = self._account.server if self._account is not None else ""
+        if server:
+            # The server's sign-in is shared by the app's windows: signing out ends it for each.
+            client.set_server_token(server, "")
         self._disconnect()
+        if server:
+            self._server_account_changed()
         self._tried = True
         if expired:
             self.state.error = str(SignInRequired())
@@ -191,14 +200,20 @@ class AsmrSession:
 
     def _start(self, instance: Account, *, remember: bool) -> None:
         self._account = instance
-        if asmr.is_custom():  # the self-hosted server has no guest: the account reads everything
-            client.set_server_token(instance.token)
+        if instance.server:  # the self-hosted server has no guest: the account reads everything
+            client.set_server_token(instance.server, instance.token)
+            self._server_account_changed()
         self.feeds.clear()
         self._reset_marks()
         self.state.epoch += 1
         self.state.error = ""
         self.state.remembered = remember and self.can_remember
         self.shell.state.asmr_name = instance.name
+
+    def _server_account_changed(self) -> None:
+        """Lists and works read before (perhaps refused for want of a sign-in) are read again."""
+        self.shell.asmr_works.clear()
+        self.shell.asmr_home.account_changed()
 
     async def sign_in(self, name: str, password: str, remember: bool) -> bool:
         if self.state.busy or not self.allowed:
@@ -284,7 +299,8 @@ class AsmrSession:
             return False
         marks.busy, marks.error = True, ""
         try:
-            found = await self.call(epoch, function, work_id, *args, marks.mine)
+            async with self._writes:  # after a "Listening" mark being written: this choice comes last
+                found = await self.call(epoch, function, work_id, *args, marks.mine)
         except Exception as exc:
             if self._current(work_id, epoch):
                 marks.busy = False
@@ -314,11 +330,13 @@ class AsmrSession:
             return
         epoch = self.state.epoch
         try:
-            mine = self.marks.mine if self._current(work_id, epoch) and self.marks.mine else \
-                await self.call(epoch, Account.mine, work_id)
-            if mine.progress:
-                return
-            found = await self.call(epoch, Account.set_progress, work_id, "listening", mine)
+            async with self._writes:
+                if self.marks.busy and self._current(work_id, epoch):
+                    return  # the listener is choosing a mark on the work page: theirs wins
+                mine = await self.call(epoch, Account.mine, work_id)  # read now: a mark may have just been set
+                if mine.progress:
+                    return
+                found = await self.call(epoch, Account.set_progress, work_id, "listening", mine)
         except Exception as exc:
             logger.info("ASMR.one: could not mark the work as listening (%s)", type(exc).__name__)
             return

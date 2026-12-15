@@ -40,6 +40,11 @@ def open_login(shell) -> None:
     session, page = shell.asmr_account, shell.page
     if session.signed_in or session.state.busy:
         return
+    if not session.allowed:
+        from .hanime_account import transport_help
+
+        notice(page, "warning", transport_help())
+        return
     palette = palette_for(page)
     name = ft.TextField(label=tr("User name", "用户名", "ユーザー名"), autofocus=True, enable_suggestions=False,
                         autocorrect=False)

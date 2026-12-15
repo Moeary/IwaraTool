@@ -408,8 +408,15 @@ class AsmrSource(MediaSource):
         from .asmr.client import open_file
         from .playback.preview_stream import _download_proxies
 
-        response = open_file(url, headers={"Range": "bytes=0-0"}, timeout=30, proxies=_download_proxies())
+        # No account token: it would go to the other machine in the address.
+        response = open_file(url, headers={"Range": "bytes=0-0"}, timeout=30, proxies=_download_proxies(),
+                             account=False)
         try:
+            if response.status_code in (401, 403):
+                raise OSError(tr(
+                    "the server lets signed-in accounts only download, and an account is not handed to another machine",
+                    "服务器只允许已登录的账号下载，而账号不会交给另一台机器",
+                    "サーバーはログインしたアカウントにのみダウンロードを許可しており、アカウントは別のマシンに渡しません"))
             if response.status_code >= 400:
                 raise OSError(f"HTTP {response.status_code}")
             return str(response.url or url)

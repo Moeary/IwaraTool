@@ -172,7 +172,7 @@ class SessionTests(unittest.TestCase):
         from app.ui.stores.asmr_account import AsmrSession
 
         state = SimpleNamespace(asmr_name="")
-        shell = SimpleNamespace(state=state, caps=SimpleNamespace(native=False), page=SimpleNamespace(web=False))
+        shell = SimpleNamespace(state=state, caps=SimpleNamespace(native=False, server=True), page=SimpleNamespace(web=False, url="https://nas.example"))
         session = AsmrSession(shell, Mock())
         found = account.Account("t", "moe")
         with patch.object(asmr, "enabled", return_value=True), \
@@ -189,12 +189,26 @@ class SessionTests(unittest.TestCase):
             with self.assertRaises(client.SignInRequired):  # a page opened for the old account gets nothing
                 asyncio.run(session.call(epoch, lambda instance: instance.name))
 
+    def test_a_password_is_never_typed_over_plain_http_of_another_machine(self):
+        from app.ui.stores.asmr_account import AsmrSession
+
+        shell = SimpleNamespace(state=SimpleNamespace(asmr_name=""), caps=SimpleNamespace(native=False, server=True),
+                                page=SimpleNamespace(web=True, url="http://192.168.1.5:8080"))
+        session = AsmrSession(shell, Mock())
+        with patch.object(asmr, "enabled", return_value=True), \
+                patch.object(account.Account, "sign_in", side_effect=AssertionError("sent")):
+            self.assertFalse(session.allowed)
+            self.assertFalse(asyncio.run(session.sign_in("moe", "pw", False)))
+        shell.page.url = "http://localhost:8080"
+        with patch.object(asmr, "enabled", return_value=True):
+            self.assertTrue(session.allowed)
+
     def signed_in(self):
         from app.ui.stores.asmr_account import AsmrSession
 
         tasks = []
-        shell = SimpleNamespace(state=SimpleNamespace(asmr_name=""), caps=SimpleNamespace(native=False),
-                                page=SimpleNamespace(web=False, run_task=lambda fn, *a, **k: tasks.append((fn, a, k))))
+        shell = SimpleNamespace(state=SimpleNamespace(asmr_name=""), caps=SimpleNamespace(native=False, server=True),
+                                page=SimpleNamespace(web=False, url="https://nas.example", run_task=lambda fn, *a, **k: tasks.append((fn, a, k))))
         session = AsmrSession(shell, Mock())
         self.enterContext(patch.object(asmr, "enabled", return_value=True))
         session._start(account.Account("t", "moe"), remember=False)
@@ -242,8 +256,8 @@ class SessionTests(unittest.TestCase):
     def test_a_failed_sign_in_shows_why(self):
         from app.ui.stores.asmr_account import AsmrSession
 
-        shell = SimpleNamespace(state=SimpleNamespace(asmr_name=""), caps=SimpleNamespace(native=False),
-                                page=SimpleNamespace(web=False))
+        shell = SimpleNamespace(state=SimpleNamespace(asmr_name=""), caps=SimpleNamespace(native=False, server=True),
+                                page=SimpleNamespace(web=False, url="https://nas.example"))
         session = AsmrSession(shell, Mock())
         with patch.object(asmr, "enabled", return_value=True), \
                 patch.object(account.Account, "sign_in", side_effect=asmr.AsmrError("用户名或密码错误。")):

@@ -227,7 +227,7 @@ def _asmr_options(shell) -> ft.Control:
                 on_select=lambda _e, key=key: store.set_scope(key))
         for label, key in options.scope_items(asmr.SOURCE)
     ]
-    if state.scope != "authors":
+    if state.scope != "authors" and not asmr.is_custom():  # a Kikoeru server knows no subtitle filter
         chips.append(ft.Chip(
             label=tr("Subtitles only", "仅有字幕", "字幕ありのみ"), selected=state.subtitle,
             leading=ft.Icon(AppIcon.SUBTITLES, size=Size.ICON_SM), show_checkmark=False,

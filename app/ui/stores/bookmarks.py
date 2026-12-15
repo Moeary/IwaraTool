@@ -153,8 +153,12 @@ class BookmarkStore:
         from ...presentation import preferences
 
         site = self.records.site
-        # Only ASMR.one fetches a followed creator's works under the rating (Hanime1's rating is fixed).
-        return site.key, "creators", name, preferences.current_rating() if not site.fixed_rating else ""
+        from ...core import asmr, providers
+
+        # Only ASMR.one fetches a followed creator's works under the rating (Hanime1's rating is fixed),
+        # and from the server chosen in Settings.
+        server = asmr.custom_server() if site.provider == providers.ASMR else ""
+        return site.key, "creators", name, preferences.current_rating() if not site.fixed_rating else "", server
 
     async def refresh_statuses(self) -> None:
         for store in (self.saved, self.creator):

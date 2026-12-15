@@ -309,6 +309,14 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             self._start_request(filters, scope, source)
             await self._run_page(0, replace=True)
 
+    async def server_changed(self) -> None:
+        """Another ASMR.one / Kikoeru server: its results replace the last one's, never mix with them."""
+        self.invalidate_results(asmr.SOURCE)
+        if self.state.source == asmr.SOURCE and self._request is not None and self._request[2] == asmr.SOURCE:
+            current, scope, source = self._request
+            self._start_request(current, scope, source)
+            await self._run_page(0, replace=True)
+
     def _restart(self) -> None:
         self._token.cancel("superseded")
         self._token = CancelToken()

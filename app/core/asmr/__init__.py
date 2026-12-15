@@ -258,6 +258,9 @@ def key_from_url(url: object) -> str:
     if "://" not in text:
         text = "https://" + text
     path = urlsplit(text).path
+    prefix = urlsplit(custom_server()).path if on_custom_server(text) else ""
+    if prefix and path.startswith(prefix + "/"):  # a server under a path (https://host/kikoeru/work/…)
+        path = path[len(prefix):]
     match = re.fullmatch(r"/works?/(?:RJ)?(\d{1,12})/?", path, re.I)
     if not match:
         return ""

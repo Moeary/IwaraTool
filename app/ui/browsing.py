@@ -72,7 +72,7 @@ class BrowsingActions:
             self.page.run_task(self.hanime_account.restore)
         elif self.state.asmr:
             self.page.run_task(self.asmr_account.restore)
-        elif self.state.rating == RATING_GENERAL:
+        if not self.state.hanime and self.state.rating == RATING_GENERAL:
             self._hide_hanime()
 
     def _hide_hanime(self) -> None:

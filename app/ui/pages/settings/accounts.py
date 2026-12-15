@@ -6,7 +6,7 @@ import asyncio
 import flet as ft
 
 from ....config import app_config
-from ....core import account
+from ....core import account, asmr
 from ....i18n import tr
 from ....presentation.settings import values as sv
 from ....presentation.settings.texts import stext
@@ -55,6 +55,8 @@ def AsmrAccountCard():
         ]
     elif session.state.busy:
         rows.append(ft.ProgressBar())
+    elif asmr.enabled() and not session.allowed:
+        rows.append(hint(page, hanime_account.transport_help()))
     else:
         rows += [hint(page, session.state.error, danger=True) if session.state.error else None,
                  hint(page, asmr_account.sign_in_help()),

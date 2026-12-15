@@ -27,11 +27,14 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
-# A pull request from a branch of this repository was already tested by its push:
-# only pull requests from forks run again.
+# A pull request gets the full run, but for one from this repository's dev or main, whose
+# pushes ran it already (a feature branch's push runs the quick tests only).
 jobs:
   changes:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    if: >-
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name != github.repository
+      || (github.head_ref != 'dev' && github.head_ref != 'main')
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.scan.outputs.code }}
@@ -61,6 +64,9 @@ jobs:
             files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
           elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "${BEFORE//0/}" != "" ]; then
             files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename' || true)
+            if [ "$(printf '%s\n' "$files" | grep -c .)" -ge 300 ]; then
+              files=""  # the compare lists 300 files at most: the rest is unknown
+            fi
           fi
           if [ -z "$files" ] && [ "$EVENT" != pull_request ]; then
             files="(unknown)"  # a new branch, a force push or a compare too large: treat as code

@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 
 from ...i18n import tr
 from ..search.personal import CollectionPage
-from . import AsmrError, client, is_custom
+from . import AsmrError, client, custom_server, is_custom
 from .client import SignInRequired, WorksPage
 
 PROGRESS = ("marked", "listening", "listened", "replay", "postponed")
@@ -58,10 +58,12 @@ def _videos(found: WorksPage, page: int, rating: str) -> CollectionPage:
 
 
 class Account:
-    def __init__(self, token: str, name: str = "", uuid: str = ""):
+    def __init__(self, token: str, name: str = "", uuid: str = "", server: str | None = None):
         self.token = str(token or "")
         self.name = str(name or "")
         self.uuid = str(uuid or "")
+        # The server that issued the token ("" for ASMR.one): it is never sent anywhere else.
+        self.server = custom_server() if server is None else str(server)
         self.active = bool(self.token)
 
     @classmethod
@@ -70,8 +72,11 @@ class Account:
         if not name or not password:
             raise AsmrError(tr("Enter the user name and password.", "请输入用户名和密码。",
                                "ユーザー名とパスワードを入力してください。"))
+        server = custom_server()
         found = client.sign_in(name, password)
-        return cls(found["token"], found["name"], found["uuid"])
+        if custom_server() != server:  # the server was changed while signing in
+            raise SignInRequired()
+        return cls(found["token"], found["name"], found["uuid"], server)
 
     @classmethod
     def from_storage(cls, value: str) -> "Account":
@@ -93,7 +98,7 @@ class Account:
         if not self.active:
             raise SignInRequired()
         try:
-            return client.request(method, path, params=params, body=body, token=self.token)
+            return client.request(method, path, params=params, body=body, token=self.token, server=self.server)
         except SignInRequired:
             self.active = False
             raise
@@ -102,6 +107,12 @@ class Account:
         """The token still works; updates the name."""
         data = self._get("/api/auth/me")
         user = data.get("user") if isinstance(data, dict) else None
+        if self.server:  # Kikoeru: the token's user (a bad token is refused with a 401), no "loggedIn"
+            if not isinstance(user, dict) or not user.get("name"):
+                self.active = False
+                raise SignInRequired()
+            self.name = str(user.get("name") or self.name)[:100]
+            return
         if not isinstance(data, dict) or not data.get("auth") or not isinstance(user, dict) or not user.get("loggedIn"):
             self.active = False
             raise SignInRequired()

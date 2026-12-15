@@ -199,6 +199,10 @@ class AsmrHomeStore(HomeRows):
         if self.shell.state.asmr:
             self.run(self.reload_all)
 
+    def account_changed(self) -> None:
+        """A self-hosted server's sign-in came or went: what it lets in may differ."""
+        self.set_rating("")
+
     def pause(self) -> None:
         for row in self.rows:
             row.cancel()

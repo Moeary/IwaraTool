@@ -59,6 +59,7 @@ def AsmrCard():
         shell.asmr_works.clear()
         shell.asmr_home.rebuild()
         shell.audio.stop_online()
+        page.run_task(shell.search.server_changed)
         if shell.state.asmr:
             page.run_task(shell.asmr_account.restore)
 

@@ -1,8 +1,9 @@
 """ASMR.one API (or a self-hosted Kikoeru server's): mirror fail-over, short caches and trusted file requests.
 
 A self-hosted server, when one is chosen, is the only address used. It has no guest login: when
-it asks for one, the signed-in account's token (``set_server_token``) goes with every request and
-with its file addresses; what it lacks (recommendations, similar works) gives empty lists.
+it asks for one, the token of the account signed in to that very server (``set_server_token``)
+goes with every request and with its file addresses, never to another server; what it lacks
+(recommendations, similar works) gives empty lists.
 
 The public API answers without an account. Requests go to the configured
 mirror, or, when none is set, to the last one that answered; a connection
@@ -36,8 +37,8 @@ _GUEST = {"name": "guest", "password": "guest"}
 _local = threading.local()
 _state_lock = threading.Lock()
 _preferred: list[str] = []  # the mirror that answered last, first
-_token = ""
-_server_token = ""  # the self-hosted server's signed-in account (it has no guest)
+_token = ""  # the public mirrors' guest token, never sent to a self-hosted server
+_server_tokens: dict[str, str] = {}  # a self-hosted server's address -> its signed-in account's token
 _cache: dict[tuple, tuple[float, Any]] = {}
 _cache_lock = threading.Lock()
 
@@ -58,24 +59,36 @@ class WorksPage:
         return self.page < self.last_page
 
 
-def set_server_token(token: str) -> None:
-    """The account signed in to the self-hosted server ("" when none); cached answers go."""
-    global _server_token
+def set_server_token(server: str, token: str) -> None:
+    """The account signed in to the self-hosted server at ``server`` ("" when none); cached answers go.
+
+    Every window of the app shares it, as they share the server chosen in Settings."""
+    server, token = str(server or ""), str(token or "")
+    if not server:
+        return
     with _state_lock:
-        changed = _server_token != str(token or "")
-        _server_token = str(token or "")
+        changed = _server_tokens.get(server, "") != token
+        if token:
+            _server_tokens[server] = token
+        else:
+            _server_tokens.pop(server, None)
     if changed:
         clear_cache()
 
 
+def _server_token(server: str) -> str:
+    with _state_lock:
+        return _server_tokens.get(server, "") if server else ""
+
+
 def _proxies(url: str, chosen: dict | None = None, *, page: bool = True) -> dict[str, str]:
     """The self-hosted server on this network is reached directly, never through a proxy."""
-    if on_custom_server(url) and _local(url):
+    if on_custom_server(url) and _on_this_network(url):
         return {}  # the sessions read no proxy from the environment: {} goes direct
     return page_proxies(url) if page else file_proxies(url, chosen)
 
 
-def _local(url: str) -> bool:
+def _on_this_network(url: str) -> bool:
     from . import targets
 
     return not targets.public_host(urlsplit(url).hostname or "")
@@ -196,19 +209,26 @@ class ServerSignIn(AsmrError):
                             "この Kikoeru サーバーはログインが必要です（設定 → アカウントとネットワーク）。"))
 
 
-def request(method: str, path: str, *, params: dict | None = None, body: Any = None, token: str = "") -> Any:
+def request(method: str, path: str, *, params: dict | None = None, body: Any = None, token: str = "",
+            server: str | None = None) -> Any:
     """JSON from ``path`` on the first mirror that answers (raises ``AsmrError``).
 
-    ``token``: a signed-in account's; a refusal then means it expired (``SignInRequired``), never
-    a retry as the guest."""
+    ``token``: a signed-in account's, issued by ``server`` (the self-hosted server's address, ""
+    for ASMR.one); a refusal then means it expired (``SignInRequired``), never a retry as the
+    guest.  It goes nowhere else: with another server chosen since, the account is signed out."""
     if not enabled():
         raise AsmrError(disabled_message())
     last: AsmrError | None = None
-    custom = bool(custom_server())
-    if custom and not token:
-        token = _server_token
-    for base in mirrors():
-        headers = {"Authorization": f"Bearer {token or _token}"} if token or _token else {}
+    chosen = custom_server()
+    custom = bool(chosen)
+    bases = mirrors()
+    if token and server is not None and server != chosen:
+        raise SignInRequired()
+    user = token or _server_token(chosen)  # a signed-in account's: a refusal is final
+    with _state_lock:
+        guest = "" if custom else _token
+    for base in bases:
+        headers = {"Authorization": f"Bearer {user or guest}"} if user or guest else {}
         for attempt in range(2):
             try:
                 response = _session().request(method, base + path, params=params, json=body, headers=headers,
@@ -218,22 +238,22 @@ def request(method: str, path: str, *, params: dict | None = None, body: Any = N
             except Exception as exc:
                 last = _failure(exc)
                 break
-            if response.status_code == 401 and token:
+            if response.status_code == 401 and user:
                 raise SignInRequired()
             if response.status_code in (401, 403) and custom:
                 raise ServerSignIn()
             if response.status_code == 401 and attempt == 0:
                 try:
-                    token = _login(base)
+                    guest = _login(base)
                 except net_policy.RequestCancelled:
                     raise
                 except Exception as exc:  # this mirror cannot sign in: try the next one
                     last = _failure(exc)
                     break
-                if not token:  # no guest token from this mirror: try the next one
+                if not guest:  # no guest token from this mirror: try the next one
                     last = _failure(status=response.status_code)
                     break
-                headers = {"Authorization": f"Bearer {token}"}
+                headers = {"Authorization": f"Bearer {guest}"}
                 continue
             if response.status_code >= 500 or response.status_code == 401:
                 # A server error, or still refused with a fresh guest token: the next mirror may answer.
@@ -390,7 +410,7 @@ def ping(base: str, *, server: bool = False) -> float:
         raise AsmrError(tr("Enter an https:// address.", "请输入 https:// 开头的地址。", "https:// で始まるアドレスを入力してください。"))
     started = time.monotonic()
     try:
-        proxies = {} if server and _local(base) else page_proxies(base)
+        proxies = {} if server and _on_this_network(base) else page_proxies(base)
         response = _session().get(base + "/api/health", timeout=(5, 10), proxies=proxies,
                                   allow_redirects=False)  # a mirror answers itself or not at all
     except Exception as exc:
@@ -412,15 +432,19 @@ def _file_url(url: str, proxies) -> str:
     return url if url and targets.allowed(url, proxied=bool(file_proxies(url, proxies))) else ""
 
 
-def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = None, timeout: float = 60):
+def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = None, timeout: float = 60,
+              account: bool = True):
     """A streamed GET of a work's file; only HTTPS (or the self-hosted server), each redirect
-    checked, no credentials but the self-hosted server's own token."""
+    checked, no credentials but the self-hosted server's own token (``account=False``: none,
+    for an address handed to another machine)."""
     from urllib.parse import urljoin
 
     url = _file_url(str(url or ""), proxies)
     if not url:
         raise AsmrError(invalid_file())
-    request_headers = {"Referer": (custom_server() or "https://asmr.one") + "/"}
+    chosen = custom_server()
+    token = _server_token(chosen) if account else ""
+    request_headers = {"Referer": (chosen or "https://asmr.one") + "/"}
     if headers and "Range" in headers:
         request_headers["Range"] = headers["Range"]
     # Redirects are followed here, one hop at a time, so that each target is checked first.
@@ -428,7 +452,7 @@ def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = N
         own = on_custom_server(url)
         # The self-hosted server may be on this network: its files skip the public-only check.
         session = _session(page=False, trusted=own)
-        params = {"token": _server_token} if own and _server_token else None
+        params = {"token": token} if own and token else None
         try:
             response = session.get(url, headers=request_headers, params=params, stream=True, timeout=timeout,
                                    allow_redirects=False, proxies=_proxies(url, proxies, page=False))

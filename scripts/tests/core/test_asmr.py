@@ -243,6 +243,23 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(seen[-1], {"Authorization": "Bearer guest-token"})
         session.post.assert_called_once()
 
+    def test_a_mirror_refusing_its_guest_hands_over_to_the_next(self):
+        def request(method, url, headers=None, **kwargs):
+            return _response(401) if url.startswith(asmr.MIRRORS[0]) else _response(data=fixture("work"))
+
+        session = SimpleNamespace(request=request, post=Mock(return_value=_response(data={"token": "guest-token"})))
+        with patch.object(client, "_session", return_value=session), patch.object(client, "_token", ""):
+            self.assertEqual(client.work(401391).code, "RJ401391")  # not "sign in again"
+
+    def test_each_thread_has_its_own_sessions(self):
+        import threading
+
+        found = []
+        thread = threading.Thread(target=lambda: found.append(client._session()))
+        thread.start()
+        thread.join()
+        self.assertIsNot(found[0], client._session())
+
     def test_work_and_tracks_are_cached(self):
         request = Mock(side_effect=lambda method, url, **kw: _response(
             data=fixture("tracks") if "/tracks/" in url else fixture("work")))

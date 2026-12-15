@@ -36,7 +36,7 @@ class ServerCase(unittest.TestCase):
         self.enterContext(patch.object(asmr, "available", return_value=True))
         client.clear_cache()
         self.addCleanup(client.clear_cache)
-        self.addCleanup(client.set_server_token, "")
+        self.addCleanup(client._server_tokens.clear)
 
 
 class AddressTests(unittest.TestCase):
@@ -54,6 +54,15 @@ class AddressTests(unittest.TestCase):
             self.assertFalse(asmr.is_custom())  # an address alone does not switch
             self.assertEqual(asmr.site_name(), "ASMR.one")
             self.assertEqual(asmr.media_url("/api/media/stream/1/2"), "")
+
+
+class PrefixTests(unittest.TestCase):
+    def test_a_server_under_a_path_reads_its_own_work_links(self):
+        with patch.multiple(type(app_config), asmr_enabled=True, asmr_api_base=asmr.CUSTOM,
+                            asmr_custom_server="https://example.com/kikoeru"):
+            url = asmr.watch_url(asmr.work_key(123456))
+            self.assertEqual(url, "https://example.com/kikoeru/work/123456")
+            self.assertEqual(asmr.key_from_url(url), asmr.work_key(123456))
 
 
 class ServerTests(ServerCase):
@@ -87,7 +96,7 @@ class ServerTests(ServerCase):
             sessions["trusted"] = trusted
             return SimpleNamespace(get=get)
 
-        client.set_server_token("tok")
+        client.set_server_token(SERVER, "tok")
         with patch.object(client, "_session", side_effect=session):
             client.open_file(f"{SERVER}/api/media/download/123456/0", proxies={"https": "http://proxy:1"})
             self.assertTrue(sessions["trusted"])
@@ -107,13 +116,33 @@ class ServerTests(ServerCase):
     def test_the_signed_in_token_goes_with_every_request(self):
         session = Mock()
         session.request.return_value = Mock(status_code=200, json=Mock(return_value=_page(WORK)))
-        client.set_server_token("tok")
+        client.set_server_token(SERVER, "tok")
         with patch.object(client, "_session", return_value=session):
             client.works(order="create_date", subtitle=True)
         kwargs = session.request.call_args.kwargs
         self.assertEqual(kwargs["headers"], {"Authorization": "Bearer tok"})
         self.assertEqual(kwargs["params"]["order"], "created_at")  # Kikoeru's name for it
         self.assertNotIn("subtitle", kwargs["params"])
+
+    def test_a_token_goes_to_its_own_server_only(self):
+        session = Mock()
+        session.request.return_value = Mock(status_code=200, json=Mock(return_value=_page(WORK)))
+        client.set_server_token("http://192.168.1.99:8888", "other")
+        with patch.object(client, "_token", "guest"), patch.object(client, "_session", return_value=session):
+            client.works()  # neither another server's account nor ASMR.one's guest
+            self.assertEqual(session.request.call_args.kwargs["headers"], {})
+            with self.assertRaises(client.SignInRequired):  # an account of another server
+                client.request("GET", "/api/review", token="other", server="http://192.168.1.99:8888")
+            with self.assertRaises(client.SignInRequired):  # an ASMR.one account
+                client.request("GET", "/api/review", token="one", server="")
+        self.assertEqual(session.request.call_count, 1)
+
+    def test_an_address_for_another_machine_carries_no_token(self):
+        get = Mock(return_value=Mock(status_code=206, url=f"{SERVER}/api/media/download/123456/0"))
+        client.set_server_token(SERVER, "tok")
+        with patch.object(client, "_session", return_value=SimpleNamespace(get=get)):
+            client.open_file(f"{SERVER}/api/media/download/123456/0", account=False)
+        self.assertIsNone(get.call_args.kwargs["params"])
 
     def test_what_only_asmr_one_has_is_empty(self):
         with patch.object(client, "request") as request:
@@ -170,6 +199,17 @@ class AccountTests(ServerCase):
                 self.assertTrue(asmr_account._remembered())
         with patch.object(type(app_config), "asmr_server_remembered", "https://other.example"):
             self.assertFalse(asmr_account._remembered())
+
+    def test_a_kept_sign_in_is_checked_the_kikoeru_way(self):
+        from app.core.asmr import account
+
+        found = account.Account("tok", "moe")
+        self.assertEqual(found.server, SERVER)
+        with patch.object(client, "request", return_value={"user": {"name": "moe", "group": "user"}, "auth": True}):
+            found.verify()
+        self.assertTrue(found.active)
+        with patch.object(client, "request", return_value={"auth": True}), self.assertRaises(client.SignInRequired):
+            found.verify()
 
     def test_no_playlists_on_the_server(self):
         from app.core.asmr.account import Account
