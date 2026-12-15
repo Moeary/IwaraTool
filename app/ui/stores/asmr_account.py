@@ -9,15 +9,21 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+from dataclasses import dataclass
+
+import flet as ft
 
 from ...config import app_config
 from ...core import asmr
-from ...core.asmr.account import Account
+from ...core.asmr.account import Account, Mine
 from ...core.asmr.client import SignInRequired
 from ...i18n import tr
 from ..services.notify import notice
 from .collection import CollectionStore
 from .hanime import LoginState, _options, _storage
+from ...logging_setup import get_logger
+
+logger = get_logger(__name__)
 
 
 def _storage_key() -> str:
@@ -26,6 +32,18 @@ def _storage_key() -> str:
 
 
 TABS = ("progress", "playlists", "recommended")
+
+
+@ft.observable
+@dataclass
+class MarksState:
+    """The signed-in account's mark, rating and playlists for the work on screen."""
+    work_id: int = 0
+    epoch: int = -1
+    mine: Mine | None = None
+    loading: bool = False
+    busy: bool = False
+    error: str = ""
 
 
 class AsmrFeeds:
@@ -45,6 +63,7 @@ class AsmrSession:
         self.shell = shell
         self.state = LoginState()
         self.feeds = AsmrFeeds(shell, manager)
+        self.marks = MarksState()
         self._account: Account | None = None
         self._vault = None
         self._vault_lock = asyncio.Lock()
@@ -73,6 +92,7 @@ class AsmrSession:
         self._account = None
         self.shell.state.asmr_name = ""
         self.feeds.clear()
+        self._reset_marks()
         self.state.busy = self.state.remembered = False
         self.state.error = ""
         self.state.epoch += 1
@@ -149,6 +169,7 @@ class AsmrSession:
     def _start(self, instance: Account, *, remember: bool) -> None:
         self._account = instance
         self.feeds.clear()
+        self._reset_marks()
         self.state.epoch += 1
         self.state.error = ""
         self.state.remembered = remember and self.can_remember
@@ -195,3 +216,87 @@ class AsmrSession:
         if self._account is not instance:
             raise SignInRequired()
         return result
+
+    # ── one work's marks (the work page) ─────────────────────────────────────
+    def _reset_marks(self) -> None:
+        marks = self.marks
+        marks.work_id, marks.epoch, marks.mine = 0, -1, None
+        marks.loading = marks.busy = False
+        marks.error = ""
+
+    def _current(self, work_id: int, epoch: int) -> bool:
+        return self.marks.work_id == work_id and self.marks.epoch == epoch == self.state.epoch
+
+    async def load_marks(self, work_id: int, *, again: bool = False) -> None:
+        """The work's marks for the signed-in account; kept while the same work stays open."""
+        marks, epoch = self.marks, self.state.epoch
+        if not self.signed_in:
+            return
+        if not again and marks.work_id == work_id and marks.epoch == epoch and (marks.mine or marks.loading):
+            return
+        marks.work_id, marks.epoch, marks.mine = work_id, epoch, None
+        marks.loading, marks.busy, marks.error = True, False, ""
+        try:
+            found = await self.call(epoch, Account.mine, work_id)
+        except Exception as exc:
+            if self._current(work_id, epoch):
+                marks.loading = False
+                marks.error = self._message(exc)
+            return
+        if self._current(work_id, epoch):
+            marks.mine, marks.loading = found, False
+
+    def _message(self, exc: Exception) -> str:
+        if isinstance(exc, asmr.AsmrError):
+            return str(exc)
+        return tr("Could not reach ASMR.one. Try again.", "无法连接 ASMR.one，请重试。",
+                  "ASMR.one に接続できません。もう一度お試しください。")
+
+    async def _change(self, work_id: int, function, *args) -> bool:
+        """One write at a time; the page shows the result the site took (or the error)."""
+        marks, epoch = self.marks, self.state.epoch
+        if marks.busy or marks.mine is None or not self._current(work_id, epoch):
+            return False
+        marks.busy, marks.error = True, ""
+        try:
+            found = await self.call(epoch, function, work_id, *args, marks.mine)
+        except Exception as exc:
+            if self._current(work_id, epoch):
+                marks.busy = False
+                notice(self.shell.page, "error", tr("ASMR.one did not save the change", "ASMR.one 未保存这项更改",
+                                                     "ASMR.one に保存できませんでした"), self._message(exc))
+                if not isinstance(exc, SignInRequired):
+                    self.shell.page.run_task(self.load_marks, work_id, again=True)  # show what the site has
+            return False
+        if self._current(work_id, epoch):
+            marks.mine, marks.busy = found, False
+            self.feeds.clear()  # the account's lists changed
+        return True
+
+    async def set_progress(self, work_id: int, progress: str) -> bool:
+        return await self._change(work_id, Account.set_progress, progress)
+
+    async def set_rating(self, work_id: int, rating: int) -> bool:
+        return await self._change(work_id, Account.set_rating, rating)
+
+    async def set_in_playlist(self, work_id: int, code: str, playlist_id: str, wanted: bool) -> bool:
+        return await self._change(work_id, lambda account, wid, *rest: account.set_in_playlist(wid, code, *rest),
+                                  playlist_id, wanted)
+
+    async def played(self, work_id: int) -> None:
+        """Playing a work marks it "Listening" when it has no mark yet (Settings can turn this off)."""
+        if not self.signed_in or not app_config.asmr_auto_mark:
+            return
+        epoch = self.state.epoch
+        try:
+            mine = self.marks.mine if self._current(work_id, epoch) and self.marks.mine else \
+                await self.call(epoch, Account.mine, work_id)
+            if mine.progress:
+                return
+            found = await self.call(epoch, Account.set_progress, work_id, "listening", mine)
+        except Exception as exc:
+            logger.info("ASMR.one: could not mark the work as listening (%s)", type(exc).__name__)
+            return
+        self.feeds.clear()
+        if self._current(work_id, epoch) and not self.marks.busy:
+            self.marks.mine = found

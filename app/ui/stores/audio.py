@@ -140,6 +140,9 @@ class AudioSession:
         self._session += 1
         self._autoplay = True
         session = self._session
+        account = getattr(self.shell, "asmr_account", None)
+        if account is not None and account.signed_in:
+            self.shell.page.run_task(account.played, work.work_id)  # an unmarked work becomes "Listening"
         # Set with the session, before anything is awaited: a stale request never writes them.
         self._adult, self._offline = work.adult, offline
         state = self.state

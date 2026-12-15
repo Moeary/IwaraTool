@@ -83,6 +83,70 @@ class FeedTests(unittest.TestCase):
         self.assertFalse(user.active)
 
 
+class WorkMarkTests(unittest.TestCase):
+    LISTS = [{"id": "aaaa-1", "name": "__SYS_PLAYLIST_LIKED", "exist": True},
+             {"id": "bbbb-2", "name": "Rain", "exist": False}]
+
+    def calls(self, request):
+        return [(c.args[0], c.args[1], c.kwargs.get("params"), c.kwargs.get("body")) for c in request.call_args_list]
+
+    def test_reads_the_mark_rating_review_and_playlists(self):
+        work = {"progress": "listening", "userRating": 4, "review_text": " nice "}
+        with patch.object(client, "request", side_effect=[work, self.LISTS]) as request:
+            mine = account.Account("t").mine(7)
+        liked = account.playlist_label("__SYS_PLAYLIST_LIKED")
+        self.assertEqual(mine, account.Mine("listening", 4, True, (("aaaa-1", liked, True), ("bbbb-2", "Rain", False))))
+        self.assertEqual(request.call_args_list[1].kwargs["params"], {"workID": 7})
+
+    def test_unknown_values_from_the_site_read_as_none(self):
+        with patch.object(client, "request", side_effect=[{"progress": "odd", "userRating": 9}, "x"]):
+            self.assertEqual(account.Account("t").mine(7), account.Mine())
+
+    def test_a_mark_and_a_rating_are_put_on_their_own(self):
+        user, mine = account.Account("t"), account.Mine()
+        with patch.object(client, "request", return_value={}) as request:
+            mine = user.set_progress(7, "marked", mine)
+            mine = user.set_rating(7, 5, mine)
+        self.assertEqual(self.calls(request), [
+            ("PUT", "/api/review", {"starOnly": "false", "progressOnly": "true"}, {"work_id": 7, "progress": "marked"}),
+            ("PUT", "/api/review", {"starOnly": "true", "progressOnly": "false"}, {"work_id": 7, "rating": 5}),
+        ])
+        self.assertEqual((mine.progress, mine.rating), ("marked", 5))
+
+    def test_clearing_keeps_the_rest_of_the_review_and_drops_an_empty_one(self):
+        user = account.Account("t")
+        with patch.object(client, "request", return_value={}) as request:
+            left = user.set_progress(7, "", account.Mine("listened", 3))
+            gone = user.set_rating(7, 0, left)
+            kept = user.set_progress(8, "", account.Mine("listened", note=True))
+        self.assertEqual(self.calls(request), [
+            ("PUT", "/api/review", {"starOnly": "false", "progressOnly": "true"}, {"work_id": 7, "progress": None}),
+            ("DELETE", "/api/review", {"work_id": 7}, None),
+            ("PUT", "/api/review", {"starOnly": "false", "progressOnly": "true"}, {"work_id": 8, "progress": None}),
+        ])
+        self.assertEqual((gone, kept.progress), (account.Mine(), ""))
+
+    def test_playlists_take_the_code_to_add_and_the_number_to_remove(self):
+        user = account.Account("t")
+        mine = account.Mine(playlists=(("aaaa-1", "Liked", True), ("bbbb-2", "Rain", False)))
+        with patch.object(client, "request", return_value={}) as request:
+            mine = user.set_in_playlist(7, "RJ007", "bbbb-2", True, mine)
+            mine = user.set_in_playlist(7, "RJ007", "aaaa-1", False, mine)
+            with self.assertRaises(asmr.AsmrError):
+                user.set_in_playlist(7, "RJ007", "other", True, mine)
+        self.assertEqual([c[3] for c in self.calls(request)], [{"id": "bbbb-2", "works": ["RJ007"]},
+                                                              {"id": "aaaa-1", "works": [7]}])
+        self.assertEqual([held for _i, _n, held in mine.playlists], [False, True])
+
+    def test_bad_values_never_reach_the_site(self):
+        with patch.object(client, "request") as request:
+            for call in (lambda u: u.set_progress(7, "loved", account.Mine()),
+                         lambda u: u.set_rating(7, 6, account.Mine())):
+                with self.assertRaises(asmr.AsmrError):
+                    call(account.Account("t"))
+        request.assert_not_called()
+
+
 class SiteAccountTests(unittest.TestCase):
     def shell(self, provider: str, **state):
         values = dict(provider=provider, hanime=provider == "hanime1", asmr=provider == "asmr", logged_in=True,
@@ -124,6 +188,56 @@ class SessionTests(unittest.TestCase):
         with patch.object(asmr, "enabled", return_value=True):
             with self.assertRaises(client.SignInRequired):  # a page opened for the old account gets nothing
                 asyncio.run(session.call(epoch, lambda instance: instance.name))
+
+    def signed_in(self):
+        from app.ui.stores.asmr_account import AsmrSession
+
+        tasks = []
+        shell = SimpleNamespace(state=SimpleNamespace(asmr_name=""), caps=SimpleNamespace(native=False),
+                                page=SimpleNamespace(web=False, run_task=lambda fn, *a, **k: tasks.append((fn, a, k))))
+        session = AsmrSession(shell, Mock())
+        self.enterContext(patch.object(asmr, "enabled", return_value=True))
+        session._start(account.Account("t", "moe"), remember=False)
+        return session, tasks
+
+    def test_the_work_page_marks_change_on_the_site_and_in_the_page(self):
+        session, _tasks = self.signed_in()
+        with patch.object(account.Account, "mine", return_value=account.Mine(rating=2)):
+            asyncio.run(session.load_marks(7))
+        self.assertEqual(session.marks.mine, account.Mine(rating=2))
+        with patch.object(account.Account, "set_progress", return_value=account.Mine("listened", 2)) as write:
+            self.assertTrue(asyncio.run(session.set_progress(7, "listened")))
+        self.assertEqual(write.call_args.args[1:], (7, "listened", account.Mine(rating=2)))
+        self.assertEqual(session.marks.mine.progress, "listened")
+        self.assertFalse(asyncio.run(session.set_rating(8, 3)))  # another work is not on screen
+        asyncio.run(session.sign_out())
+        self.assertIsNone(session.marks.mine)  # nothing of the account stays after signing out
+
+    def test_a_refused_change_says_so_and_reads_the_site_again(self):
+        session, tasks = self.signed_in()
+        session.marks.work_id, session.marks.epoch, session.marks.mine = 7, session.state.epoch, account.Mine()
+        with patch.object(account.Account, "set_rating", side_effect=asmr.AsmrError("busy")), \
+                patch("app.ui.stores.asmr_account.notice") as notice:
+            self.assertFalse(asyncio.run(session.set_rating(7, 4)))
+        self.assertEqual(notice.call_args.args[1], "error")
+        self.assertFalse(session.marks.busy)
+        self.assertEqual([fn.__name__ for fn, _a, _k in tasks], ["load_marks"])
+
+    def test_playing_marks_an_unmarked_work_as_listening_once(self):
+        session, _tasks = self.signed_in()
+        with patch.object(account.Account, "mine", return_value=account.Mine()), \
+                patch.object(account.Account, "set_progress", return_value=account.Mine("listening")) as write, \
+                patch.multiple(type(app_config), asmr_auto_mark=True):
+            asyncio.run(session.played(7))
+        self.assertEqual(write.call_args.args[1:3], (7, "listening"))
+        with patch.object(account.Account, "mine", return_value=account.Mine("listened")), \
+                patch.object(account.Account, "set_progress") as again, \
+                patch.multiple(type(app_config), asmr_auto_mark=True):
+            asyncio.run(session.played(7))  # a work with a mark keeps it
+        again.assert_not_called()
+        with patch.object(account.Account, "mine") as read, patch.multiple(type(app_config), asmr_auto_mark=False):
+            asyncio.run(session.played(7))  # turned off in Settings
+        read.assert_not_called()
 
     def test_a_failed_sign_in_shows_why(self):
         from app.ui.stores.asmr_account import AsmrSession

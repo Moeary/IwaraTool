@@ -35,12 +35,22 @@ def AsmrAccountCard():
     shell = use_shell()
     page, session = shell.page, shell.asmr_account
     subscribe(session.state)
+    auto_mark, set_auto_mark = ft.use_state(bool(app_config.asmr_auto_mark))
+
+    def toggle_auto_mark(value: bool) -> None:
+        app_config.asmr_auto_mark = value
+        set_auto_mark(value)
+
     rows = []
     if session.signed_in:
         rows += [
             ft.Text(shell.state.asmr_name, style=text_style(TYPE.body), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
             hint(page, tr("Stays signed in on this device", "已在此设备保持登录", "この端末でログインを保持")
                  if session.state.remembered else tr("This session only", "仅本次登录", "今回のみログイン")),
+            switch_row(page, tr("Mark works as Listening when played", "播放时标记为「在听」", "再生したら「聴いている」にする"),
+                       auto_mark, toggle_auto_mark,
+                       help=tr("Only works with no mark yet on ASMR.one.", "仅限在 ASMR.one 上还没有标记的作品。",
+                               "ASMR.one でまだマークしていない作品のみ。")),
             buttons(ft.TextButton(content=stext("logout"), icon=AppIcon.LOGOUT,
                                   on_click=lambda _e: page.run_task(asmr_account.sign_out, shell))),
         ]

@@ -1,6 +1,7 @@
 """An ASMR.one work: ``/detail/video/asmr-<id>``.
 
-The cover and the record (circle, voice actors, tags open searches), then the
+The cover and the record (circle, voice actors, tags open searches; with an ASMR.one
+account signed in, its mark, stars and playlists for the work), then the
 work's folders and files (a click plays a track or previews a picture or a script;
 "Download" shows a check box on each to pick what it takes), then similar works.
 """
@@ -26,6 +27,7 @@ from ...icons import AppIcon, StateIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...stores.asmr_work import WorkModel, folder_path
+from .asmr_marks import AccountMarks
 from .asmr_preview import preview_file, previewable
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
@@ -154,6 +156,8 @@ def _header(shell, model: WorkModel, width: float) -> ft.Control:
         info.append(ft.Text(detail_info.load_failed_text(state.error), style=text_style(TYPE.body, color=palette.danger.fg),
                             max_lines=4, overflow=ft.TextOverflow.ELLIPSIS, selectable=True))
     info.append(_actions(shell, model))
+    if work is not None and shell.asmr_account.signed_in:
+        info.append(AccountMarks(model.work_id, work.code or asmr.rj_code(work.work_id), key=f"marks:{model.work_id}"))
     column = ft.Column(spacing=Space.SM, expand=side, controls=info)
     if side:
         return ft.Row(spacing=Space.LG, vertical_alignment=ft.CrossAxisAlignment.START, controls=[cover, column])
@@ -329,6 +333,7 @@ def WorkBody(model: WorkModel):
     local = shell.bookmarks.current
     subscribe(local.state)
     subscribe(shell.audio.now)
+    subscribe(shell.asmr_account.state)  # the marks row comes and goes with the sign-in
     ft.use_effect(lambda: shell.page.run_task(local.prepare), [local])
     view = shell.state.layout
     width = view.body_width(CONTENT_MAX_WIDTH)

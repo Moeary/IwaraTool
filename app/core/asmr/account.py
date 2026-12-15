@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass, replace
 
 from ...i18n import tr
 from ..search.personal import CollectionPage
@@ -37,6 +38,15 @@ def playlist_label(name: str) -> str:
     if name == _MARKED:
         return tr("Marked", "标记", "マーク")
     return name
+
+
+@dataclass(frozen=True)
+class Mine:
+    """This account's marks on one work."""
+    progress: str = ""  # one of PROGRESS, "" for none
+    rating: int = 0  # 1–5, 0 for none
+    note: bool = False  # a written review, kept when the mark or the rating is cleared
+    playlists: tuple[tuple[str, str, bool], ...] = ()  # (id, label, holds the work)
 
 
 def _videos(found: WorksPage, page: int, rating: str) -> CollectionPage:
@@ -108,6 +118,70 @@ class Account:
                 label = playlist_label(str(item.get("name") or "").strip()[:100] or "?")
                 found.append((ident, f"{label} ({count})" if isinstance(count, int) else label))
         return tuple(found)
+
+    # ── one work ─────────────────────────────────────────────────────────────
+    def mine(self, work_id: int) -> Mine:
+        """The work's mark, rating and playlists for this account (never cached)."""
+        work = self._get(f"/api/work/{int(work_id)}")
+        progress = str(work.get("progress") or "") if isinstance(work, dict) else ""
+        try:
+            rating = int(work.get("userRating") or 0) if isinstance(work, dict) else 0
+        except (TypeError, ValueError):
+            rating = 0
+        lists = self._get("/api/playlist/get-work-exist-status-in-my-playlists", {"workID": int(work_id)})
+        found = []
+        for item in lists if isinstance(lists, list) else []:
+            ident = str(item.get("id") or "") if isinstance(item, dict) else ""
+            if _PLAYLIST_ID.fullmatch(ident):
+                found.append((ident, playlist_label(str(item.get("name") or "").strip()[:100] or "?"),
+                              bool(item.get("exist"))))
+        note = bool(str(work.get("review_text") or "").strip()) if isinstance(work, dict) else False
+        return Mine(progress if progress in PROGRESS else "", rating if 0 < rating <= 5 else 0, note, tuple(found))
+
+    def _review(self, work_id: int, field: str, value) -> None:
+        params = {"starOnly": "true", "progressOnly": "false"} if field == "rating" else \
+            {"starOnly": "false", "progressOnly": "true"}
+        self._get("/api/review", params, method="PUT", body={"work_id": int(work_id), field: value})
+
+    def _clear(self, work_id: int, field: str, left: bool) -> None:
+        if left:  # the rest of the review stays
+            self._review(work_id, field, None)
+        else:  # nothing left: the site's empty review goes, so the work leaves "All marked"
+            self._get("/api/review", {"work_id": int(work_id)}, method="DELETE")
+
+    def set_progress(self, work_id: int, progress: str, mine: Mine) -> Mine:
+        """``""`` clears the mark. Returns the work's marks afterwards."""
+        if progress and progress not in PROGRESS:
+            raise AsmrError(tr("Unknown mark", "未知的标记", "不明なマーク"))
+        if progress:
+            self._review(work_id, "progress", progress)
+        elif mine.progress:
+            self._clear(work_id, "progress", bool(mine.rating or mine.note))
+        return replace(mine, progress=progress)
+
+    def set_rating(self, work_id: int, rating: int, mine: Mine) -> Mine:
+        """1–5 stars; 0 clears the rating. Returns the work's marks afterwards."""
+        rating = int(rating)
+        if not 0 <= rating <= 5:
+            raise AsmrError(tr("A rating is 1 to 5 stars.", "评分为 1 到 5 星。", "評価は 1〜5 です。"))
+        if rating:
+            self._review(work_id, "rating", rating)
+        elif mine.rating:
+            self._clear(work_id, "rating", bool(mine.progress or mine.note))
+        return replace(mine, rating=rating)
+
+    def set_in_playlist(self, work_id: int, code: str, playlist_id: str, wanted: bool, mine: Mine) -> Mine:
+        if not any(ident == playlist_id for ident, _label, _held in mine.playlists):
+            raise AsmrError(tr("Unknown playlist", "未知的歌单", "不明なプレイリスト"))
+        if wanted:  # the site adds by RJ code and removes by number
+            body = {"id": playlist_id, "works": [str(code)]}
+            self._get("/api/playlist/add-works-to-playlist", method="POST", body=body)
+        else:
+            body = {"id": playlist_id, "works": [int(work_id)]}
+            self._get("/api/playlist/remove-works-from-playlist", method="POST", body=body)
+        lists = tuple((ident, label, wanted if ident == playlist_id else held)
+                      for ident, label, held in mine.playlists)
+        return replace(mine, playlists=lists)
 
     def feed(self, tab: str, selection: str = "", page: int = 0, rating: str = "") -> CollectionPage:
         """``progress`` (``selection``: a mark, ``""`` for all), ``playlists`` (``selection``: an id,
