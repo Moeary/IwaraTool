@@ -55,6 +55,27 @@ def comment_view(row: dict[str, Any]) -> CommentView:
     )
 
 
+def hanime_comment_view(comment) -> CommentView:
+    """A Hanime1 comment (``hanime1.parsing.Comment``): the site gives a relative time and no username."""
+    import re
+
+    # The avatar is cached once per user (the path carries the user's number); the default icon once.
+    user = re.search(r"/avatar/([1-9][0-9]{0,17})-", comment.avatar or "")
+    parts = [comment.when] if comment.when else []
+    if comment.likes:
+        parts.append(tr(f"{comment.likes} likes", f"{comment.likes} 赞", f"{comment.likes} いいね"))
+    return CommentView(
+        id=comment.id,
+        author_name=comment.author,
+        meta=" · ".join(parts),
+        body_html=linkify(comment.body),
+        avatar_key="hanime1-" + (user[1] if user else "1"),
+        avatar_url=comment.avatar,
+        reply_count=comment.replies,
+        body=comment.body,
+    )
+
+
 def comments_title(total: int | None) -> str:
     if total is None:
         return tr("Comments", "评论", "コメント")

@@ -175,3 +175,50 @@ class PageTests(unittest.TestCase):
             self.assertIn("Hanime1", str(caught.exception))
             session.return_value.get.assert_called_once()
             self.assertFalse(session.return_value.get.call_args.kwargs["allow_redirects"])
+
+
+_COMMENT = """<div id="comment-start"><div class="comment-item-block" data-comment-id="357520">
+<a><img class="img-circle" src="https://vdownload.hembed.com/image/avatar/1746923-Y.png?secure=a,1"></a>
+<div class="report-btn-wrapper"><div class="comment-index-text"><a>Rin&nbsp;&nbsp;<span>8個月前</span></a></div>
+<div class="comment-index-text">Nice <b>work</b></div>
+<span data-reportable-id="357520" data-reportable-type="comment">more_vert</span></div>
+<div id="comment-like-form-wrapper"><div><span class="material-icons-outlined">thumb_up</span><span>175</span></div>
+<div class="load-replies-btn" data-commentid="357520"><span class="material-icons">arrow_drop_down</span>
+<span class="reply-btn-text">查看</span> 4 則回覆</div></div></div>
+<div class="comment-item-block" data-comment-id="x"><div class="comment-index-text"><a>Bad</a></div></div></div>
+<div id="comment-scroll-sentinel" data-foreign-id="1" data-type="video" data-next-offset="100" data-has-more="1"></div>"""
+
+_REPLIES = """<div id="reply-start-357520"><div class="report-btn-wrapper"><a>
+<img class="img-circle" src="https://ads.example/x.png"></a>
+<div class="comment-index-text"><a>gouzi&nbsp;&nbsp;<span>6個月前</span></a></div>
+<div class="comment-index-text">Reply text</div>
+<span data-reportable-id="205754" data-reportable-type="reply">more_vert</span></div>
+<div><div><span class="material-icons-outlined">thumb_up</span><span>26</span></div></div></div>"""
+
+
+class CommentTests(unittest.TestCase):
+    def test_comments_and_the_next_offset(self):
+        batch = parsing.parse_comments(_COMMENT)
+        self.assertEqual(batch.next_offset, 100)
+        comment, = batch.comments  # the one without a numeric id is dropped
+        self.assertEqual((comment.id, comment.author, comment.when, comment.body), ("357520", "Rin", "8個月前",
+                                                                                    "Nice work"))
+        self.assertEqual((comment.likes, comment.replies), (175, 4))
+        self.assertTrue(comment.avatar.startswith("https://vdownload.hembed.com/image/avatar/"))
+        self.assertIsNone(parsing.parse_comments(_COMMENT.replace('data-has-more="1"', 'data-has-more="0"')).next_offset)
+
+    def test_replies_keep_only_the_site_media(self):
+        reply, = parsing.parse_replies(_REPLIES)
+        self.assertEqual((reply.id, reply.author, reply.body, reply.likes), ("205754", "gouzi", "Reply text", 26))
+        self.assertEqual(reply.avatar, "")  # not a Hanime1 media host
+
+    def test_count_on_the_watch_page(self):
+        self.assertEqual(parsing.comment_count('<span id="tab-comments-count" style="x">1,110</span>'), 1110)
+        self.assertIsNone(parsing.comment_count("<p></p>"))
+
+    def test_the_view_caches_one_avatar_per_user(self):
+        from app.presentation.media.comments import hanime_comment_view
+
+        view = hanime_comment_view(parsing.parse_comments(_COMMENT).comments[0])
+        self.assertEqual(view.avatar_key, "hanime1-1746923")
+        self.assertIn("175", view.meta)

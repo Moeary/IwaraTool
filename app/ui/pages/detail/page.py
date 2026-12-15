@@ -346,8 +346,7 @@ def DetailBody(model: DetailModel):
             main.append(block)
     if model.description():
         main.append(linked_text(model.description(), text_style(TYPE.body), palette.primary))
-    if not model.is_hanime:
-        main.extend([ft.Divider(), comment_section(shell, model)])
+    main.extend([ft.Divider(), comment_section(shell, model)])
     if not side:
         main.extend(playlist_section(shell, model, main_width))
         related = related_grid(shell, model, main_width)
