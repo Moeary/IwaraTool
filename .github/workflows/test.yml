@@ -8,6 +8,8 @@ name: Tests
 #   They run for dev, main, pull requests and by hand; on a feature branch only when the
 #   build itself changed (pixi, the Dockerfile, the workflows, the server or the web page)
 #   or a commit message asks for it with "[full ci]".
+# A push to main whose files are exactly a dev commit that passed its push run (merging the
+# release pull request) runs nothing again.
 # "CI" is the one check to require: it fails when anything that ran failed.
 on:
   push:
@@ -21,6 +23,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  actions: read
 
 # A newer push to the same branch replaces a run still going.
 concurrency:
@@ -86,6 +89,19 @@ jobs:
           done <<< "$files"
           if printf '%s' "$MESSAGES" | grep -qi '\[full ci\]'; then
             full=true
+          fi
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ] && [ "$code" = true ]; then
+            # Merging dev: a parent with the very same files, whose own push run passed, was tested.
+            tree=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.tree.sha || true)
+            for parent in $(gh api "repos/$REPO/commits/$SHA" --jq '.parents[].sha' || true); do
+              [ -n "$tree" ] && [ "$(gh api "repos/$REPO/commits/$parent" --jq .commit.tree.sha || true)" = "$tree" ] || continue
+              passed=$(gh api "repos/$REPO/actions/workflows/test.yml/runs?head_sha=$parent&branch=dev&event=push&status=success" \
+                --jq .total_count || true)
+              if [ "${passed:-0}" -gt 0 ]; then
+                echo "The same files as dev's $parent, whose run passed: nothing to run again"
+                code=false
+              fi
+            done
           fi
           [ "$code" = true ] || full=false
           echo "code=$code" >> "$GITHUB_OUTPUT"
