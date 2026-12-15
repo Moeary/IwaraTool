@@ -106,7 +106,9 @@ class AppConfig:
         "hanime1_preview_quality": "Source",
         # ASMR.one audio works (opt-in like Hanime1). "" picks the fastest working mirror.
         "asmr_enabled": False,
-        "asmr_api_base": "",
+        "asmr_api_base": "",  # "" automatic, one of the mirrors, or "custom" (asmr_custom_server)
+        "asmr_custom_server": "",  # a self-hosted Kikoeru server's address
+        "asmr_server_remembered": "",  # self-hosted servers whose sign-in is kept, one address a line
         "asmr_format_order": "mp3,flac,wav,m4a,opus,aac,ogg",
         "asmr_download_subtitles": True,
         "asmr_download_texts": True,
@@ -481,6 +483,8 @@ class AppConfig:
 
     asmr_enabled = _Setting()
     asmr_api_base = _Setting()
+    asmr_custom_server = _Setting()
+    asmr_server_remembered = _Setting()
     asmr_format_order = _Setting()
     asmr_download_subtitles = _Setting()
     asmr_download_texts = _Setting()

@@ -1,4 +1,8 @@
-"""ASMR.one API: mirror fail-over, short caches and trusted file requests.
+"""ASMR.one API (or a self-hosted Kikoeru server's): mirror fail-over, short caches and trusted file requests.
+
+A self-hosted server, when one is chosen, is the only address used. It has no guest login: when
+it asks for one, the signed-in account's token (``set_server_token``) goes with every request and
+with its file addresses; what it lacks (recommendations, similar works) gives empty lists.
 
 The public API answers without an account. Requests go to the configured
 mirror, or, when none is set, to the last one that answered; a connection
@@ -14,7 +18,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 
@@ -22,7 +26,7 @@ from ...config import app_config
 from ...i18n import tr
 from .. import net_policy
 from ..hanime1.network import file_proxies, page_proxies
-from . import MIRRORS, AsmrError, disabled_message, enabled, https_url
+from . import MIRRORS, AsmrError, custom_server, disabled_message, enabled, https_url, on_custom_server, server_address
 from .models import Node, Person, Tag, Work, parse_people, parse_tags, parse_tree, parse_work
 
 PAGE_SIZE = 24
@@ -33,6 +37,7 @@ _local = threading.local()
 _state_lock = threading.Lock()
 _preferred: list[str] = []  # the mirror that answered last, first
 _token = ""
+_server_token = ""  # the self-hosted server's signed-in account (it has no guest)
 _cache: dict[tuple, tuple[float, Any]] = {}
 _cache_lock = threading.Lock()
 
@@ -53,10 +58,36 @@ class WorksPage:
         return self.page < self.last_page
 
 
+def set_server_token(token: str) -> None:
+    """The account signed in to the self-hosted server ("" when none); cached answers go."""
+    global _server_token
+    with _state_lock:
+        changed = _server_token != str(token or "")
+        _server_token = str(token or "")
+    if changed:
+        clear_cache()
+
+
+def _proxies(url: str, chosen: dict | None = None, *, page: bool = True) -> dict[str, str]:
+    """The self-hosted server on this network is reached directly, never through a proxy."""
+    if on_custom_server(url) and _local(url):
+        return {}  # the sessions read no proxy from the environment: {} goes direct
+    return page_proxies(url) if page else file_proxies(url, chosen)
+
+
+def _local(url: str) -> bool:
+    from . import targets
+
+    return not targets.public_host(urlsplit(url).hostname or "")
+
+
 def mirrors() -> tuple[str, ...]:
-    """The configured address alone, or every known mirror with the last good one first."""
-    configured = https_url(str(app_config.asmr_api_base or "").rstrip("/"))
-    if configured:
+    """The self-hosted server, the configured mirror alone, or every known mirror with the last good one first."""
+    custom = custom_server()
+    if custom:
+        return (custom,)
+    configured = str(app_config.asmr_api_base or "").rstrip("/")
+    if configured in MIRRORS:  # (another address goes in as a self-hosted server)
         return (configured,)
     with _state_lock:
         first = [base for base in _preferred if base in MIRRORS]  # a custom one is not kept for "Automatic"
@@ -68,15 +99,16 @@ def _remember(base: str) -> None:
         _preferred[:] = [base]
 
 
-def _session(*, page: bool = True) -> requests.Session:
-    """Pages share the request policy (spacing, retries); file streams do not."""
-    name = "pages" if page else "files"
+def _session(*, page: bool = True, trusted: bool = False) -> requests.Session:
+    """Pages share the request policy (spacing, retries); file streams do not.  ``trusted``: files
+    of the self-hosted server, which may be on this network."""
+    name = "pages" if page else ("server_files" if trusted else "files")
     session = getattr(_local, name, None)
     if session is None:
         session = requests.Session()
         session.trust_env = False  # never read credentials from .netrc
         session.headers.update({"User-Agent": "Mozilla/5.0 IwaraTool", "Referer": "https://asmr.one/"})
-        if not page:
+        if not page and not trusted:
             from . import targets
 
             session.mount("https://", targets.public_only_adapter())  # media may only reach public hosts
@@ -105,7 +137,7 @@ def sign_in(name: str, password: str) -> dict:
     for base in mirrors():
         try:
             response = _session().post(base + "/api/auth/me", json={"name": name, "password": password},
-                                       timeout=(8, 20), proxies=page_proxies(base), allow_redirects=False)
+                                       timeout=(8, 20), proxies=_proxies(base), allow_redirects=False)
         except net_policy.RequestCancelled:
             raise
         except Exception as exc:
@@ -148,7 +180,20 @@ def _login(base: str) -> str:
 
 class SignInRequired(AsmrError):
     def __init__(self):
+        if custom_server():
+            super().__init__(tr("Sign in to the Kikoeru server again.", "请重新登录 Kikoeru 服务器。",
+                                "Kikoeru サーバーに再ログインしてください。"))
+            return
         super().__init__(tr("Sign in to ASMR.one again.", "请重新登录 ASMR.one。", "ASMR.one に再ログインしてください。"))
+
+
+class ServerSignIn(AsmrError):
+    """The self-hosted server lets in signed-in accounts only."""
+
+    def __init__(self):
+        super().__init__(tr("This Kikoeru server asks you to sign in (Settings → Account and network).",
+                            "这台 Kikoeru 服务器需要登录（设置 → 账号与网络）。",
+                            "この Kikoeru サーバーはログインが必要です（設定 → アカウントとネットワーク）。"))
 
 
 def request(method: str, path: str, *, params: dict | None = None, body: Any = None, token: str = "") -> Any:
@@ -159,12 +204,15 @@ def request(method: str, path: str, *, params: dict | None = None, body: Any = N
     if not enabled():
         raise AsmrError(disabled_message())
     last: AsmrError | None = None
+    custom = bool(custom_server())
+    if custom and not token:
+        token = _server_token
     for base in mirrors():
         headers = {"Authorization": f"Bearer {token or _token}"} if token or _token else {}
         for attempt in range(2):
             try:
                 response = _session().request(method, base + path, params=params, json=body, headers=headers,
-                                              timeout=(8, 25), allow_redirects=False, proxies=page_proxies(base))
+                                              timeout=(8, 25), allow_redirects=False, proxies=_proxies(base))
             except net_policy.RequestCancelled:
                 raise
             except Exception as exc:
@@ -172,6 +220,8 @@ def request(method: str, path: str, *, params: dict | None = None, body: Any = N
                 break
             if response.status_code == 401 and token:
                 raise SignInRequired()
+            if response.status_code in (401, 403) and custom:
+                raise ServerSignIn()
             if response.status_code == 401 and attempt == 0:
                 try:
                     token = _login(base)
@@ -237,7 +287,12 @@ def _page(data: Any, page: int, page_size: int) -> WorksPage:
 
 
 def _list_params(page: int, order: str, sort: str, subtitle: bool, page_size: int) -> dict:
-    params = {"page": max(1, page), "pageSize": page_size, "order": order or "create_date", "sort": sort or "desc"}
+    order = order or "create_date"
+    if custom_server():
+        # Kikoeru calls the date a work was added created_at, and knows no subtitle filter.
+        order = "created_at" if order == "create_date" else order
+        subtitle = False
+    params = {"page": max(1, page), "pageSize": page_size, "order": order, "sort": sort or "desc"}
     if subtitle:
         params["subtitle"] = 1
     return params
@@ -255,11 +310,16 @@ def search(keyword: str, *, page: int = 1, order: str = "create_date", sort: str
     text = " ".join(str(keyword or "").split())
     if not text:
         return works(page=page, order=order, sort=sort, subtitle=subtitle, page_size=page_size)
+    if custom_server():  # Kikoeru: plain words in a query parameter (search.py maps the conditions)
+        params = {**_list_params(page, order, sort, subtitle, page_size), "keyword": text}
+        return _page(request("GET", "/api/search", params=params), page, page_size)
     path = "/api/search/" + quote(text, safe="")
     return _page(request("GET", path, params=_list_params(page, order, sort, subtitle, page_size)), page, page_size)
 
 
 def _recommender(path: str, body: dict, page: int, page_size: int) -> WorksPage:
+    if custom_server():  # ASMR.one's recommender only
+        return WorksPage(page=page, page_size=page_size)
     payload = {"keyword": " ", "page": max(1, page), "pageSize": page_size, "subtitle": 0,
                "localSubtitledWorks": [], "withPlaylistStatus": [], **body}
     return _page(request("POST", path, body=payload), page, page_size)
@@ -319,14 +379,19 @@ def people(kind: str) -> list[Person]:
                                                              key=lambda person: -person.count))
 
 
-def ping(base: str) -> float:
-    """Seconds one mirror took to answer its health check; raises ``AsmrError``."""
-    base = https_url(str(base).rstrip("/"))
+def ping(base: str, *, server: bool = False) -> float:
+    """Seconds one mirror (``server``: a self-hosted Kikoeru) took to answer its health check;
+    raises ``AsmrError``."""
+    base = server_address(base) if server else https_url(str(base).rstrip("/"))
     if not base:
+        if server:
+            raise AsmrError(tr("Enter the server's http:// or https:// address.", "请输入以 http:// 或 https:// 开头的服务器地址。",
+                               "http:// または https:// で始まるサーバーのアドレスを入力してください。"))
         raise AsmrError(tr("Enter an https:// address.", "请输入 https:// 开头的地址。", "https:// で始まるアドレスを入力してください。"))
     started = time.monotonic()
     try:
-        response = _session().get(base + "/api/health", timeout=(5, 10), proxies=page_proxies(base),
+        proxies = {} if server and _local(base) else page_proxies(base)
+        response = _session().get(base + "/api/health", timeout=(5, 10), proxies=proxies,
                                   allow_redirects=False)  # a mirror answers itself or not at all
     except Exception as exc:
         raise _failure(exc) from None
@@ -337,23 +402,36 @@ def ping(base: str) -> float:
 
 MAX_REDIRECTS = 5
 
-def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = None, timeout: float = 60):
-    """A streamed GET of a work's file; only HTTPS, no redirects to another scheme, no credentials."""
-    from urllib.parse import urljoin
-
+def _file_url(url: str, proxies) -> str:
+    """``url`` when this app may fetch it: HTTPS on a public host, or the self-hosted server's own."""
     from . import targets
 
+    if on_custom_server(url):
+        return url
     url = https_url(url)
-    if not url or not targets.allowed(url, proxied=bool(file_proxies(url, proxies))):
+    return url if url and targets.allowed(url, proxied=bool(file_proxies(url, proxies))) else ""
+
+
+def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = None, timeout: float = 60):
+    """A streamed GET of a work's file; only HTTPS (or the self-hosted server), each redirect
+    checked, no credentials but the self-hosted server's own token."""
+    from urllib.parse import urljoin
+
+    url = _file_url(str(url or ""), proxies)
+    if not url:
         raise AsmrError(invalid_file())
-    request_headers = {"Referer": "https://asmr.one/"}
+    request_headers = {"Referer": (custom_server() or "https://asmr.one") + "/"}
     if headers and "Range" in headers:
         request_headers["Range"] = headers["Range"]
     # Redirects are followed here, one hop at a time, so that each target is checked first.
     for _hop in range(MAX_REDIRECTS + 1):
+        own = on_custom_server(url)
+        # The self-hosted server may be on this network: its files skip the public-only check.
+        session = _session(page=False, trusted=own)
+        params = {"token": _server_token} if own and _server_token else None
         try:
-            response = _session(page=False).get(url, headers=request_headers, stream=True, timeout=timeout,
-                                                allow_redirects=False, proxies=file_proxies(url, proxies))
+            response = session.get(url, headers=request_headers, params=params, stream=True, timeout=timeout,
+                                   allow_redirects=False, proxies=_proxies(url, proxies, page=False))
         except net_policy.RequestCancelled:
             raise
         except Exception as exc:
@@ -362,8 +440,8 @@ def open_file(url: str, *, headers: dict | None = None, proxies: dict | None = N
             return response
         location = str(response.headers.get("Location") or "")
         response.close()
-        url = https_url(urljoin(url, location)) if location else ""
-        if not url or not targets.allowed(url, proxied=bool(file_proxies(url, proxies))):
+        url = _file_url(urljoin(url, location), proxies) if location else ""
+        if not url:
             raise AsmrError(invalid_file())
     raise AsmrError(tr("Too many redirects from ASMR.one", "ASMR.one 重定向次数过多", "ASMR.one のリダイレクトが多すぎます"))
 

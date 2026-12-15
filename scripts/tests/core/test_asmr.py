@@ -252,10 +252,12 @@ class ClientTests(unittest.TestCase):
                 client.tracks(401391)
         self.assertEqual(request.call_count, 2)
 
-    def test_a_configured_mirror_is_the_only_one(self):
-        with patch.object(type(app_config), "asmr_api_base", "https://kiko.example/"):
-            self.assertEqual(client.mirrors(), ("https://kiko.example",))
-        with patch.object(type(app_config), "asmr_api_base", "http://kiko.example"):
+    def test_a_configured_mirror_or_server_is_the_only_one(self):
+        with patch.object(type(app_config), "asmr_api_base", asmr.MIRRORS[2]):
+            self.assertEqual(client.mirrors(), (asmr.MIRRORS[2],))
+        with patch.multiple(type(app_config), asmr_api_base=asmr.CUSTOM, asmr_custom_server="http://kiko.lan:8888/admin"):
+            self.assertEqual(client.mirrors(), ("http://kiko.lan:8888",))
+        with patch.object(type(app_config), "asmr_api_base", "http://kiko.example"):  # not a mirror: automatic
             self.assertEqual(client.mirrors()[0], asmr.MIRRORS[0])
 
 

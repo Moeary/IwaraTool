@@ -49,8 +49,7 @@ def AsmrAccountCard():
                  if session.state.remembered else tr("This session only", "仅本次登录", "今回のみログイン")),
             switch_row(page, tr("Mark works as Listening when played", "播放时标记为「在听」", "再生したら「聴いている」にする"),
                        auto_mark, toggle_auto_mark,
-                       help=tr("Only works with no mark yet on ASMR.one.", "仅限在 ASMR.one 上还没有标记的作品。",
-                               "ASMR.one でまだマークしていない作品のみ。")),
+                       help=tr("Only works with no mark yet.", "仅限还没有标记的作品。", "まだマークしていない作品のみ。")),
             buttons(ft.TextButton(content=stext("logout"), icon=AppIcon.LOGOUT,
                                   on_click=lambda _e: page.run_task(asmr_account.sign_out, shell))),
         ]
@@ -62,7 +61,7 @@ def AsmrAccountCard():
                  buttons(ft.FilledButton(content=asmr_account.sign_in_label(), icon=AppIcon.LOGIN,
                                          disabled=not session.allowed,
                                          on_click=lambda _e: asmr_account.open_login(shell)))]
-    return card(page, tr("ASMR.one account", "ASMR.one 账号", "ASMR.one アカウント"), rows)
+    return card(page, asmr_account.account_title(), rows)
 
 
 @ft.component

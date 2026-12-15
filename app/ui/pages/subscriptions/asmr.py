@@ -5,6 +5,7 @@ from functools import partial
 
 import flet as ft
 
+from ....core import asmr
 from ....core.asmr.account import PROGRESS, Account, progress_label
 from ....core.rating import api_rating
 from ....i18n import tr
@@ -22,19 +23,20 @@ def tab_labels(shell, local) -> dict[str, str]:
     """The device lists, then the account's while one is signed in."""
     labels = {key: bookmarks.list_title(local, key) for key in (bookmarks.CREATORS, bookmarks.SAVED)}
     if shell.asmr_account.signed_in:
-        labels.update({
-            "progress": tr("Marks", "收听标记", "マーク"),
-            "playlists": tr("Playlists", "歌单", "プレイリスト"),
-            "recommended": tr("For you", "为你推荐", "おすすめ"),
-        })
+        labels["progress"] = tr("Marks", "收听标记", "マーク")
+        if not asmr.is_custom():  # a self-hosted Kikoeru has no playlists or recommender
+            labels.update({
+                "playlists": tr("Playlists", "歌单", "プレイリスト"),
+                "recommended": tr("For you", "为你推荐", "おすすめ"),
+            })
     return labels
 
 
 def _empty(tab: str) -> str:
     if tab == "progress":
-        return tr("Mark works on ASMR.one (want to listen, listening, listened…) to see them here.",
-                  "在 ASMR.one 上标记的作品（想听、在听、听过等）会显示在这里。",
-                  "ASMR.one でマークした作品（聴きたい、聴いている、聴いた…）がここに表示されます。")
+        return tr("Mark works (want to listen, listening, listened…) to see them here.",
+                  "标记过的作品（想听、在听、听过等）会显示在这里。",
+                  "マークした作品（聴きたい、聴いている、聴いた…）がここに表示されます。")
     if tab == "playlists":
         return tr("This playlist is empty.", "这个歌单还没有作品。", "このプレイリストは空です。")
     return tr("No recommendations yet. Listen to and rate a few works first.", "暂时没有推荐，多听几部作品、打打分后再来看看。",
@@ -47,7 +49,7 @@ def AsmrAccountLists(tab: str, epoch: int):
     session, local = shell.asmr_account, shell.bookmarks.current
     subscribe(session.state)
     subscribe(local.state)
-    tab = tab if tab in TABS else "progress"
+    tab = tab if tab in TABS and (tab == "progress" or not asmr.is_custom()) else "progress"
     store = session.feeds[tab]
     subscribe(store.state)
     prefix = (epoch, tab)

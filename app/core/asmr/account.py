@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 
 from ...i18n import tr
 from ..search.personal import CollectionPage
-from . import AsmrError, client
+from . import AsmrError, client, is_custom
 from .client import SignInRequired, WorksPage
 
 PROGRESS = ("marked", "listening", "listened", "replay", "postponed")
@@ -128,7 +128,9 @@ class Account:
             rating = int(work.get("userRating") or 0) if isinstance(work, dict) else 0
         except (TypeError, ValueError):
             rating = 0
-        lists = self._get("/api/playlist/get-work-exist-status-in-my-playlists", {"workID": int(work_id)})
+        # A self-hosted Kikoeru has no playlists.
+        lists = () if is_custom() else self._get("/api/playlist/get-work-exist-status-in-my-playlists",
+                                                 {"workID": int(work_id)})
         found = []
         for item in lists if isinstance(lists, list) else []:
             ident = str(item.get("id") or "") if isinstance(item, dict) else ""
@@ -191,6 +193,8 @@ class Account:
             if selection in PROGRESS:
                 params["filter"] = selection
             return _videos(client._page(self._get("/api/review", params), page + 1, PAGE_SIZE), page, rating)
+        if tab != "progress" and is_custom():
+            raise AsmrError(tr("Only on ASMR.one", "仅 ASMR.one 提供", "ASMR.one のみ"))
         if tab == "playlists":
             lists = self.playlists() if page == 0 or not selection else ()
             target = selection if _PLAYLIST_ID.fullmatch(selection or "") else (lists[0][0] if lists else "")

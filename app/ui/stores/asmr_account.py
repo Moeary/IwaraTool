@@ -16,6 +16,7 @@ import flet as ft
 from ...config import app_config
 from ...core import asmr
 from ...core.asmr.account import Account, Mine
+from ...core.asmr import client
 from ...core.asmr.client import SignInRequired
 from ...i18n import tr
 from ..services.notify import notice
@@ -27,8 +28,29 @@ logger = get_logger(__name__)
 
 
 def _storage_key() -> str:
-    path = os.path.realpath(app_config.app_data_dir)
-    return "iwaratool.asmr." + hashlib.sha256(os.fsencode(path)).hexdigest()[:20]
+    """Per data folder, and per server: a self-hosted Kikoeru keeps its own sign-in."""
+    path = os.fsencode(os.path.realpath(app_config.app_data_dir))
+    server = asmr.custom_server()
+    if server:
+        path += b"\0" + server.encode("utf-8")
+    return "iwaratool.asmr." + hashlib.sha256(path).hexdigest()[:20]
+
+
+def _remembered() -> bool:
+    """A sign-in kept for the server in use (ASMR.one's flag, or the self-hosted server's address)."""
+    server = asmr.custom_server()
+    if server:
+        return server in str(app_config.asmr_server_remembered or "").split("\n")
+    return bool(app_config.asmr_remembered)
+
+
+def _set_remembered(value: bool) -> None:
+    server = asmr.custom_server()
+    if not server:
+        app_config.asmr_remembered = bool(value)
+        return
+    kept = [item for item in str(app_config.asmr_server_remembered or "").split("\n") if item and item != server]
+    app_config.asmr_server_remembered = "\n".join([*kept, server] if value else kept)
 
 
 TABS = ("progress", "playlists", "recommended")
@@ -90,6 +112,7 @@ class AsmrSession:
         if self._account is not None:
             self._account.close()
         self._account = None
+        client.set_server_token("")
         self.shell.state.asmr_name = ""
         self.feeds.clear()
         self._reset_marks()
@@ -102,9 +125,9 @@ class AsmrSession:
         self._tried = False
 
     async def _forget(self) -> None:
-        if not self.can_remember or not app_config.asmr_remembered:
+        if not self.can_remember or not _remembered():
             return
-        app_config.asmr_remembered = False  # never restored again, even if the vault refuses
+        _set_remembered(False)  # never restored again, even if the vault refuses
         try:
             async with self._vault_lock:
                 await self._storage().remove(_storage_key(), **_options())
@@ -127,10 +150,10 @@ class AsmrSession:
         try:
             async with self._vault_lock:
                 await self._storage().set(_storage_key(), instance.for_storage(), **_options())
-            app_config.asmr_remembered = True
+            _set_remembered(True)
         except Exception:
             self.state.remembered = False
-            app_config.asmr_remembered = False
+            _set_remembered(False)
             notice(self.shell.page, "warning", tr(
                 "Signed in for this session. Secure storage is unavailable.",
                 "本次登录成功，系统安全存储不可用，关闭后需重新登录。",
@@ -139,7 +162,7 @@ class AsmrSession:
     async def restore(self) -> None:
         """The remembered sign-in, once per window (after ASMR.one is chosen)."""
         if (self._tried or self.state.busy or self.signed_in or not self.allowed or not self.can_remember
-                or not app_config.asmr_remembered):
+                or not _remembered()):
             return
         self._tried = True
         epoch = self.state.epoch
@@ -148,7 +171,7 @@ class AsmrSession:
             async with self._vault_lock:
                 value = await self._storage().get(_storage_key(), **_options())
             if not value:
-                app_config.asmr_remembered = False
+                _set_remembered(False)
                 return
             instance = Account.from_storage(value)
             await asyncio.to_thread(instance.verify)
@@ -168,6 +191,8 @@ class AsmrSession:
 
     def _start(self, instance: Account, *, remember: bool) -> None:
         self._account = instance
+        if asmr.is_custom():  # the self-hosted server has no guest: the account reads everything
+            client.set_server_token(instance.token)
         self.feeds.clear()
         self._reset_marks()
         self.state.epoch += 1

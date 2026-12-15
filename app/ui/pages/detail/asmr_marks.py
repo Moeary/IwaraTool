@@ -66,7 +66,7 @@ def AccountMarks(work_id: int, code: str):
     choices = mark_choices()
     progress = _menu(
         palette, "asmr-mark", AppIcon.AUDIO, dict(choices)[mine.progress], busy,
-        tr("Listening mark on ASMR.one", "ASMR.one 上的收听标记", "ASMR.one の視聴マーク"), [
+        tr("Listening mark on the site", "原站上的收听标记", "サイトの視聴マーク"), [
             ft.PopupMenuItem(content=text, checked=value == mine.progress,
                              on_click=lambda _e, value=value: shell.page.run_task(session.set_progress, work_id, value))
             for value, text in choices if value != mine.progress or value])
@@ -91,7 +91,7 @@ def AccountMarks(work_id: int, code: str):
     playlists = _menu(palette, "asmr-playlists", AppIcon.PLAYLIST,
                       tr("Playlists", "歌单", "プレイリスト") + (f" · {held}" if held else ""), busy or not items,
                       tr("Add to or remove from a playlist", "加入或移出歌单", "プレイリストに追加・削除"), items)
-    controls: list[ft.Control] = [label, progress, stars, playlists]
+    controls: list[ft.Control] = [label, progress, stars, *([playlists] if mine.playlists else [])]
     if busy:
         controls.append(ft.ProgressRing(width=16, height=16, stroke_width=2))
     return ft.Row(key="asmr-marks", wrap=True, spacing=Space.SM, run_spacing=Space.XS,

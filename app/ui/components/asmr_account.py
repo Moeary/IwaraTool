@@ -1,8 +1,10 @@
-"""Signing in to ASMR.one: a user name and password, sent only to the site's sign-in."""
+"""Signing in to ASMR.one (or the self-hosted Kikoeru server in use): a user name and password,
+sent only to that server's sign-in."""
 from __future__ import annotations
 
 import flet as ft
 
+from ...core.asmr import site_name
 from ...i18n import tr
 from ..icons import AppIcon
 from ..services.dialogs import confirm
@@ -12,10 +14,20 @@ from ..tokens import TYPE, Size, Space
 
 
 def sign_in_label() -> str:
-    return tr("Sign in to ASMR.one", "登录 ASMR.one", "ASMR.one にログイン")
+    name = site_name()
+    return tr(f"Sign in to {name}", f"登录 {name}", f"{name} にログイン")
+
+
+def account_title() -> str:
+    name = site_name()
+    return tr(f"{name} account", f"{name} 账号", f"{name} アカウント")
 
 
 def sign_in_help() -> str:
+    if site_name() != "ASMR.one":
+        return tr("Only needed when your server asks for it. Signed in, your listening marks show under Subscriptions.",
+                  "仅在服务器要求登录时需要。登录后可在「订阅」里查看收听标记。",
+                  "サーバーがログインを求める場合のみ必要です。ログインすると「購読」で視聴マークを見られます。")
     return tr("Guests can browse, listen and download. Sign in to see your listening marks, playlists and "
               "recommendations from ASMR.one.",
               "游客即可浏览、收听和下载。登录后可在「订阅」里查看原站的收听标记、歌单和为你推荐。",
@@ -58,7 +70,8 @@ def open_login(shell) -> None:
         try:
             if await session.sign_in(name.value or "", secret, bool(keep.value)):
                 close()
-                notice(page, "success", tr("Signed in to ASMR.one", "已登录 ASMR.one", "ASMR.one にログインしました"),
+                server = site_name()
+                notice(page, "success", tr(f"Signed in to {server}", f"已登录 {server}", f"{server} にログインしました"),
                        shell.state.asmr_name)
                 return
             status.value = session.state.error
@@ -72,9 +85,9 @@ def open_login(shell) -> None:
     dialog = ft.AlertDialog(
         modal=True, scrollable=True, title=ft.Text(sign_in_label(), style=text_style(TYPE.section_title_compact)),
         content=ft.Container(width=Size.DIALOG_MAX_WIDTH, content=ft.Column(tight=True, spacing=Space.SM, controls=[
-            ft.Text(tr("Your password is sent only to ASMR.one and never stored; the app keeps the sign-in it returns.",
-                       "密码只发送给 ASMR.one，不会保存；应用只保留原站返回的登录凭据。",
-                       "パスワードは ASMR.one にだけ送られ、保存されません。アプリはサイトが返すログイン情報だけを保持します。"),
+            ft.Text(tr(f"Your password is sent only to {site_name()} and never stored; the app keeps the sign-in it returns.",
+                       f"密码只发送给 {site_name()}，不会保存；应用只保留它返回的登录凭据。",
+                       f"パスワードは {site_name()} にだけ送られ、保存されません。アプリは返されるログイン情報だけを保持します。"),
                     style=text_style(TYPE.meta, color=palette.on_surface_variant)),
             name, password, keep, status, progress,
         ])),
@@ -83,9 +96,10 @@ def open_login(shell) -> None:
 
 
 async def sign_out(shell) -> None:
-    if await confirm(shell.page, tr("Sign out of ASMR.one?", "退出 ASMR.one？", "ASMR.one からログアウトしますか？"),
-                     tr("The app browses ASMR.one as a guest again. Local lists, downloads and your other sign-ins stay.",
-                        "应用将重新以游客身份浏览 ASMR.one。本机列表、已有下载和其他站点的登录都会保留。",
-                        "ASMR.one はゲストとして閲覧に戻ります。端末のリスト、ダウンロード、他のサイトのログインは保持されます。"),
+    name = site_name()
+    if await confirm(shell.page, tr(f"Sign out of {name}?", f"退出 {name}？", f"{name} からログアウトしますか？"),
+                     tr(f"The app browses {name} as a guest again. Local lists, downloads and your other sign-ins stay.",
+                        f"应用将重新以游客身份浏览 {name}。本机列表、已有下载和其他站点的登录都会保留。",
+                        f"{name} はゲストとして閲覧に戻ります。端末のリスト、ダウンロード、他のサイトのログインは保持されます。"),
                      confirm_label=tr("Sign out", "退出登录", "ログアウト")):
         await shell.asmr_account.sign_out()

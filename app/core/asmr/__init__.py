@@ -38,6 +38,96 @@ class AsmrError(SourceError):
     """A short, displayable ASMR.one failure."""
 
 
+# Servers ------------------------------------------------------------------------
+# ASMR.one (its mirrors) or one self-hosted Kikoeru server the user names in Settings; one at a
+# time. A work keeps its key (its DLsite number) on either, so follows, saves and the library
+# carry over; what only ASMR.one offers (recommendations, similar works, playlists) is left out.
+
+CUSTOM = "custom"  # ``asmr_api_base`` when the custom server is chosen
+
+
+def server_address(value: object) -> str:
+    """A Kikoeru server's base address (``http(s)://host[:port][/path]``) or ``""``.
+
+    A link to one of its pages (``…/admin``, ``…/works``, ``…/work/123``) gives the server itself."""
+    text = str(value or "").strip()
+    if any(ch in text for ch in "\r\n\t\\ ") or not text.startswith(("http://", "https://")):
+        return ""
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
+        return ""
+    if not parts.hostname or "@" in parts.netloc:
+        return ""
+    path = parts.path.rstrip("/")
+    for page in ("/admin", "/works", "/work", "/api", "/#"):
+        index = path.find(page)
+        if index >= 0 and (index + len(page) == len(path) or path[index + len(page)] == "/"):
+            path = path[:index]
+            break
+    host = parts.hostname if ":" not in parts.hostname else f"[{parts.hostname}]"
+    return f"{parts.scheme}://{host}{f':{port}' if port else ''}{path.rstrip('/')}"
+
+
+def custom_server() -> str:
+    """The self-hosted server in use, ``""`` while ASMR.one is."""
+    from ...config import app_config
+
+    if str(app_config.asmr_api_base or "") != CUSTOM:
+        return ""
+    return server_address(app_config.asmr_custom_server)
+
+
+def is_custom() -> bool:
+    return bool(custom_server())
+
+
+def site_name() -> str:
+    return "Kikoeru" if is_custom() else "ASMR.one"
+
+
+def _origin(url: str) -> tuple[str, str, int]:
+    try:
+        parts = urlsplit(url)
+        return parts.scheme, (parts.hostname or "").lower(), parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        return "", "", 0
+
+
+def on_custom_server(url: object) -> bool:
+    """``url`` is on the self-hosted server in use (its scheme, host and port)."""
+    base = custom_server()
+    text = str(url or "")
+    if not base or any(ch in text for ch in "\r\n\\ "):
+        return False
+    try:
+        if "@" in urlsplit(text).netloc:
+            return False
+    except ValueError:
+        return False
+    return _origin(text) == _origin(base) and bool(_origin(text)[1])
+
+
+def media_url(value: object) -> str:
+    """A file or cover address from the API: HTTPS, or anything on the self-hosted server (whose
+    API gives paths such as ``/api/media/stream/…``); ``""`` for anything else."""
+    text = str(value or "").strip()
+    base = custom_server()
+    if base and text.startswith("/") and not text.startswith("//") and not any(ch in text for ch in "\r\n\\ "):
+        return base + text
+    if base and on_custom_server(text):
+        return text
+    return https_url(text)
+
+
+def server_cover(work_id: object, kind: str = "main") -> str:
+    """The self-hosted server's cover of a work (its API lists none); ``""`` on ASMR.one."""
+    base = custom_server()
+    work = str(work_id or "").strip()
+    return f"{base}/api/cover/{work}?type={kind}" if base and re.fullmatch(_ID, work) else ""
+
+
 def available() -> bool:
     """No new external requests in the offline demo or the static WebAssembly app."""
     return sys.platform != "emscripten" and "--demo" not in sys.argv
@@ -94,8 +184,8 @@ def native_key(key: object) -> str:
 
 
 def cover_url(value: object) -> str:
-    """A cover address on one of the site's own hosts, else ``""``."""
-    url = https_url(value)
+    """A cover address on one of the site's own hosts (or the self-hosted server), else ``""``."""
+    url = media_url(value)
     return url if url and is_site_url(url) and "/api/cover/" in url else ""
 
 
@@ -113,9 +203,14 @@ def work_of(key: object) -> str:
     return work_key(work) if work else ""
 
 
-def file_id_from_hash(value: object) -> str:
-    """``"401391/1965843"`` → ``"1965843"`` (the API's track ``hash``)."""
+def file_id_from_hash(value: object, *, shift: bool = False) -> str:
+    """``"401391/1965843"`` → ``"1965843"`` (the API's track ``hash``).
+
+    ``shift``: a self-hosted Kikoeru numbers a work's files from 0, and a key needs a number
+    above 0, so each of its numbers is taken one higher (``"…/0"`` → ``"1"``)."""
     tail = str(value or "").rsplit("/", 1)[-1]
+    if shift and re.fullmatch(r"0|[1-9][0-9]{0,10}", tail):
+        return str(int(tail) + 1)
     return tail if re.fullmatch(_ID, tail) else ""
 
 
@@ -149,6 +244,8 @@ def is_site_url(url: object) -> bool:
     text = str(url or "").strip()
     if "://" not in text:
         text = "https://" + text
+    if on_custom_server(text):
+        return True
     host = _host(text)
     return any(host == domain or host.endswith("." + domain) for domain in _SITE_HOSTS)
 
@@ -168,9 +265,11 @@ def key_from_url(url: object) -> str:
 
 
 def watch_url(key: object) -> str:
-    """The work's page on asmr.one (a file key opens its work)."""
+    """The work's page on asmr.one or the self-hosted server (a file key opens its work)."""
     work, _file = parse_key(key)
     code = rj_code(work)
+    if code and is_custom():
+        return f"{custom_server()}/work/{work}"
     return f"{SITE}/work/{code}" if code else ""
 
 

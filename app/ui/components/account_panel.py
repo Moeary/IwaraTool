@@ -69,7 +69,7 @@ def panel_content(shell, *, closable: bool = False) -> ft.Control:
     if state.hanime:
         handle = tr("Hanime1 account", "Hanime1 账号", "Hanime1 アカウント")
     if state.asmr:
-        handle = tr("ASMR.one account", "ASMR.one 账号", "ASMR.one アカウント")
+        handle = asmr_account.account_title()
 
     def manage(_e):
         shell.close_account()

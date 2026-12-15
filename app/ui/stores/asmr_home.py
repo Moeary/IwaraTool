@@ -25,6 +25,20 @@ def _tab(sort: str, label: str, *, subtitle: bool = False) -> FeedTab:
 def sections() -> list[FeedSection]:
     """Popular, newest, best rated, with subtitles and a random pick (not customizable yet)."""
     prefix = asmr.SOURCE
+    if asmr.is_custom():  # a self-hosted Kikoeru: no recommender and no subtitle filter
+        return [
+            FeedSection(f"{prefix}_new", tr("Newest", "最新", "新着"), (
+                _tab("create_date", tr("Newly added", "最新收录", "新着収録")),
+                _tab("release", tr("Release date", "最新发售", "発売日順")),
+            )),
+            FeedSection(f"{prefix}_top", tr("Top rated", "高分", "高評価"), (
+                _tab("rate_average_2dp", tr("Top rated", "评分最高", "評価順")),
+                _tab("dl_count", tr("Most downloaded", "销量最多", "販売数順")),
+            )),
+            FeedSection(f"{prefix}_random", tr("Something to listen to", "随便听听", "おまかせ"), (
+                _tab("random", tr("Random", "随机", "ランダム")),
+            )),
+        ]
     return [
         FeedSection(f"{prefix}_hot", tr("Popular", "热门", "人気"), (
             _tab("popular", tr("Recommended", "热门推荐", "おすすめ")),

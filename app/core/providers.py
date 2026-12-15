@@ -52,6 +52,15 @@ class BrowseSite:
             setattr(app_config, self.opt_in, True)
 
 
+class _AsmrSite(BrowseSite):
+    """ASMR.one, or the self-hosted Kikoeru server chosen in its place: the name follows the server."""
+
+    def __getattribute__(self, name: str):
+        if name == "label":
+            return asmr.site_name()
+        return super().__getattribute__(name)
+
+
 # Keep insertion order for the site menu, keyboard shortcut and library filters.
 BROWSE_SITES = {
     **{key: BrowseSite(key, item.label, key.upper(), IWARA) for key, item in site.SITES.items()},
@@ -61,7 +70,7 @@ BROWSE_SITES = {
         media_keys=MediaKeys(hanime1.PREFIX, hanime1.native_id, hanime1.key_from_url,
                              hanime1.is_site_url, hanime1.watch_url, hanime1.media_url),
     ),
-    asmr.SOURCE: BrowseSite(
+    asmr.SOURCE: _AsmrSite(
         asmr.SOURCE, "ASMR.one", "ASMR", asmr.SOURCE, opt_in="asmr_enabled",
         available=lambda: asmr.available(), active=lambda: asmr.enabled(),
         media_keys=MediaKeys(asmr.PREFIX, asmr.native_key, asmr.key_from_url, asmr.is_site_url, asmr.watch_url,

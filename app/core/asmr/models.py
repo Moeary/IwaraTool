@@ -8,7 +8,7 @@ from ...i18n import current_language
 from ..rating import RATING_ECCHI, RATING_GENERAL
 from ..search.models import SearchVideo
 from . import (AUDIO_EXTENSIONS, PREFIX, SOURCE, SUBTITLE_EXTENSIONS, extension, file_id_from_hash, file_key,
-               https_url, rj_code, watch_url, work_key)
+               is_custom, media_url, rj_code, server_cover, watch_url, work_key)
 
 AUDIO = "audio"
 TEXT = "text"
@@ -162,12 +162,14 @@ def parse_work(item: Any) -> Work | None:
     return Work(
         work_id=work_id, title=title, code=_text(item.get("source_id")) or rj_code(work_id), circle=circle,
         vas=tuple(parse_people(item.get("vas"))), tags=tuple(parse_tags(item.get("tags"))),
-        release=_text(item.get("release")), added=_text(item.get("create_date")),
+        release=_text(item.get("release")), added=_text(item.get("create_date") or item.get("created_at"))[:10],
         duration=_int(item.get("duration")), rating=round(_float(item.get("rate_average_2dp")), 2),
         rate_count=_int(item.get("rate_count")), reviews=_int(item.get("review_count")),
         downloads=_int(item.get("dl_count")), price=_int(item.get("price")), age=age,
-        has_subtitle=bool(item.get("has_subtitle")), cover=https_url(item.get("mainCoverUrl")),
-        thumbnail=https_url(item.get("thumbnailCoverUrl")) or https_url(item.get("samCoverUrl")),
+        has_subtitle=bool(item.get("has_subtitle")),
+        cover=media_url(item.get("mainCoverUrl")) or server_cover(work_id),
+        thumbnail=(media_url(item.get("thumbnailCoverUrl")) or media_url(item.get("samCoverUrl"))
+                   or server_cover(work_id, "240x240")),
         raw=item,
     )
 
@@ -235,6 +237,7 @@ def parse_tree(items: Any, path: tuple[str, ...] = (), depth: int = 0,
             title = _safe_part(_text(item.get("title")))
             names.setdefault(same_name(title), set()).add(title)
     nodes = []
+    custom = is_custom()
     for item in items:
         if not isinstance(item, dict):
             continue
@@ -247,14 +250,14 @@ def parse_tree(items: Any, path: tuple[str, ...] = (), depth: int = 0,
             children = parse_tree(item.get("children"), (*path, title), depth + 1, mine)
             nodes.append(Node(FOLDER, title, path, children=children, clash_dirs=clash_dirs))
             continue
-        file_id = file_id_from_hash(item.get("hash"))
+        file_id = file_id_from_hash(item.get("hash"), shift=custom)
         if not file_id:
             continue
         nodes.append(Node(
             kind if kind in (AUDIO, TEXT, IMAGE) else OTHER, title, path, file_id=file_id,
             duration=_float(item.get("duration")), size=_int(item.get("size")),
-            stream_url=https_url(item.get("mediaStreamUrl")), download_url=https_url(item.get("mediaDownloadUrl")),
-            low_url=https_url(item.get("streamLowQualityUrl")), clash_dirs=clash_dirs,
+            stream_url=media_url(item.get("mediaStreamUrl")), download_url=media_url(item.get("mediaDownloadUrl")),
+            low_url=media_url(item.get("streamLowQualityUrl")), clash_dirs=clash_dirs,
         ))
     folded: dict[str, set[str]] = {}
     for node in nodes:

@@ -1,4 +1,5 @@
-"""Where a work's files may be fetched from: public HTTPS hosts only.
+"""Where a work's files may be fetched from: public HTTPS hosts only, and the self-hosted
+Kikoeru server the user chose (wherever it is).
 
 Mirrors hand out media addresses on CDNs that change, so the host itself is not
 fixed; but an address (or a redirect) that points at this machine or the local
@@ -66,7 +67,11 @@ def public_host(host: str, *, proxied: bool = False) -> bool:
 
 def allowed(url: str, *, proxied: bool = False) -> bool:
     """An HTTPS address on a public host, as this machine resolves it (``proxied`` is kept for
-    callers; a name that does not resolve here is refused either way)."""
+    callers; a name that does not resolve here is refused either way), or the self-hosted server."""
+    from . import on_custom_server
+
+    if on_custom_server(url):
+        return True
     try:
         parts = urlsplit(str(url or ""))
     except ValueError:

@@ -305,7 +305,9 @@ class AsmrSource(MediaSource):
         return asmr.watch_url(key)
 
     def referer(self, key: str) -> str:
-        return "https://asmr.one/"
+        from . import asmr
+
+        return (asmr.custom_server() or "https://asmr.one") + "/"
 
     def download_quality(self) -> str:
         return ""
@@ -386,7 +388,7 @@ class AsmrSource(MediaSource):
     def cover_url(self, task) -> str:
         from . import asmr
 
-        return asmr.https_url(task.thumbnail_url)
+        return asmr.media_url(task.thumbnail_url)
 
     def preview_cover(self, raw: Any) -> str:
         from . import asmr
@@ -427,7 +429,7 @@ class AsmrSource(MediaSource):
     def trusted_media_url(self, url: str) -> str:
         from . import asmr
 
-        url = asmr.https_url(url)
+        url = asmr.media_url(url)
         return url if url and asmr.is_site_url(url) else ""
 
     def stream(self, key: str, quality: str) -> tuple[str, str, str, tuple[str, ...]]:

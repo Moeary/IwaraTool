@@ -15,7 +15,7 @@ SOURCE_ORENO3D = providers.ORENO3D
 
 def source_label(source: str, *, short: bool = False) -> str:
     if source == asmr.SOURCE:
-        return "ASMR.one"
+        return asmr.site_name()
     if source == hanime1.SOURCE:
         return "Hanime1" if short else "Hanime1 (18+)"
     if source == SOURCE_ORENO3D:
@@ -86,7 +86,8 @@ def sort_choices(source: str, scope: str, keyword: str) -> list[tuple[str, str]]
             return [(tr("Most works", "作品最多", "作品数順"), "date")]
         return [
             (tr("Newly added", "最新收录", "新着収録"), "create_date"),
-            *([(tr("Popular", "热门推荐", "人気"), "popular")] if not keyword and scope == "videos" else []),
+            *([(tr("Popular", "热门推荐", "人気"), "popular")]
+              if not keyword and scope == "videos" and not asmr.is_custom() else []),
             (tr("Release date", "发售日期", "発売日"), "release"),
             (tr("Most downloaded", "销量最多", "販売数順"), "dl_count"),
             (tr("Top rated", "评分最高", "評価順"), "rate_average_2dp"),
