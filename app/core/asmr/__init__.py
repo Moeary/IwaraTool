@@ -28,7 +28,9 @@ _RJ = re.compile(r"(?<![A-Za-z0-9])(?:RJ|rj|Rj|rJ)(\d{6}|\d{8})(?![0-9])")
 _SITE_HOSTS = ("asmr.one", "asmr-100.com", "asmr-200.com", "asmr-300.com")
 # Order of the site's sorts in menus. ``popular`` is the recommender's top 100, not a list sort.
 SORTS = ("create_date", "release", "dl_count", "rate_average_2dp", "review_count", "random")
-AUDIO_EXTENSIONS = ("mp3", "flac", "wav", "m4a", "opus", "aac", "ogg", "wma", "alac", "aiff", "ape")
+# What the audio player plays: a work's video files (an animated cover with the track) play as sound.
+AUDIO_EXTENSIONS = ("mp3", "flac", "wav", "m4a", "opus", "aac", "ogg", "wma", "alac", "aiff", "aif", "ape",
+                    "mka", "mp4", "webm")
 SUBTITLE_EXTENSIONS = ("lrc", "vtt", "srt", "ass", "ssa")
 
 

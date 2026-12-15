@@ -1,8 +1,8 @@
 """An ASMR.one work: ``/detail/video/asmr-<id>``.
 
 The cover and the record (circle, voice actors, tags open searches), then the
-work's folders and files with a check box each (what Download takes), then
-similar works.
+work's folders and files (a click plays a track or previews a picture or a script;
+"Download" shows a check box on each to pick what it takes), then similar works.
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from ...icons import AppIcon, StateIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...stores.asmr_work import WorkModel, folder_path
+from .asmr_preview import preview_file, previewable
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 
@@ -187,8 +188,8 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
                 padding=ft.Padding.only(right=Space.SM),
                 content=ft.Row(spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
                     indent,
-                    ft.Checkbox(value=value, tristate=True,
-                                on_change=lambda _e, node=node, value=value: model.set_folder_selected(node, value is not True)),
+                    *([ft.Checkbox(value=value, tristate=True, on_change=lambda _e, node=node, value=value:
+                                   model.set_folder_selected(node, value is not True))] if state.choosing else []),
                     ft.Icon(StateIcon.EXPAND.active if opened else AppIcon.CHEVRON_RIGHT, size=Size.ICON),
                     ft.Icon(AppIcon.FOLDER_OPEN if opened else AppIcon.FOLDER, size=Size.ICON, color=palette.primary),
                     ft.Text(node.title, style=text_style(TYPE.label), expand=True, max_lines=2,
@@ -209,14 +210,23 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
                 style=ft.ButtonStyle(padding=0), width=Size.ICON + Space.SM, height=Size.ICON + Space.SM,
                 on_click=lambda _e, node=node: shell.page.run_task(audio.play, state.work, state.nodes, node))
         else:
-            lead = ft.Container(width=Size.ICON)
+            lead = ft.Container(width=Size.ICON + Space.SM)
+        if state.choosing:
+            click = lambda _e, file_id=node.file_id: model.toggle_file(file_id)  # noqa: E731
+        elif node.is_audio and state.work is not None:
+            click = lambda _e, node=node: shell.page.run_task(audio.play, state.work, state.nodes, node)  # noqa: E731
+        elif previewable(node):
+            click = lambda _e, node=node: preview_file(shell, model.work_id, node)  # noqa: E731
+        else:
+            click = None  # nothing to show here: it opens once downloaded
         out.append(ft.Container(
-            border_radius=Radius.CONTROL, on_click=lambda _e, file_id=node.file_id: model.toggle_file(file_id),
+            border_radius=Radius.CONTROL, on_click=click,
             padding=ft.Padding.only(right=Space.SM),
             content=ft.Row(spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
                 indent,
-                ft.Checkbox(value=node.file_id in state.selected,
-                            on_change=lambda _e, file_id=node.file_id: model.toggle_file(file_id)),
+                *([ft.Checkbox(value=node.file_id in state.selected,
+                               on_change=lambda _e, file_id=node.file_id: model.toggle_file(file_id))]
+                  if state.choosing else []),
                 lead,
                 ft.Icon(_file_icon(node), size=Size.ICON, color=palette.on_surface_variant),
                 ft.Text(node.title, style=text_style(TYPE.body, color=palette.primary if playing else None), expand=True,
@@ -233,22 +243,41 @@ def _tracks(shell, model: WorkModel) -> ft.Control:
     state = model.state
     palette = palette_for(shell.page)
     chosen = model.chosen()
+    async def download() -> None:
+        result = await shell.downloads.stage_work(state.work, model.chosen(), rule_id=shell.downloads.page_rule("detail"))
+        if (result or {}).get("staged"):
+            model.set_choosing(False)  # done picking; a refused or failed download keeps the choice
+
+    if not shell.caps.downloads:
+        tools: list[ft.Control] = []
+    elif not state.choosing:
+        tools = [ft.FilledTonalButton(
+            key="choose", content=tr("Download…", "下载…", "ダウンロード…"), icon=AppIcon.DOWNLOAD,
+            disabled=not state.nodes or state.work is None,
+            tooltip=tr("Pick the files to download", "勾选要下载的文件", "ダウンロードするファイルを選ぶ"),
+            on_click=lambda _e: model.set_choosing(True))]
+    else:
+        tools = [
+            ft.TextButton(content=tr("Cancel", "取消", "キャンセル"), on_click=lambda _e: model.set_choosing(False)),
+            ft.FilledTonalButton(
+                key="download",
+                content=tr(f"Download ({len(chosen)})", f"下载所选（{len(chosen)}）", f"ダウンロード（{len(chosen)}）"),
+                icon=AppIcon.DOWNLOAD, disabled=not chosen or state.work is None,
+                on_click=lambda _e: shell.page.run_task(download)),
+            ft.PopupMenuButton(icon=AppIcon.SELECT_ALL, tooltip=tr("Select", "选择", "選択"), items=[
+                ft.PopupMenuItem(content=tr("Recommended files", "推荐文件", "おすすめのファイル"),
+                                 on_click=lambda _e: model.select_default()),
+                ft.PopupMenuItem(content=tr("All files", "全部文件", "すべてのファイル"),
+                                 on_click=lambda _e: model.select_all(True)),
+                ft.PopupMenuItem(content=tr("None", "全不选", "選択解除"), on_click=lambda _e: model.select_all(False)),
+            ]),
+        ]
+    shown = state.choosing and state.nodes
     head = ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
         ft.Text(text.tracks_title(), style=text_style(TYPE.section_title_compact)),
-        ft.Text(text.selection_text(len(chosen), sum(max(0, n.size) for n in chosen)) if state.nodes else "",
+        ft.Text(text.selection_text(len(chosen), sum(max(0, n.size) for n in chosen)) if shown else "",
                 style=text_style(TYPE.meta, color=palette.on_surface_variant), expand=True),
-        *([ft.FilledTonalButton(
-            key="download", content=tr(f"Download ({len(chosen)})", f"下载所选（{len(chosen)}）", f"ダウンロード（{len(chosen)}）"),
-            icon=AppIcon.DOWNLOAD, disabled=not chosen or state.work is None,
-            on_click=lambda _e: shell.page.run_task(
-                shell.downloads.stage_work, state.work, model.chosen(), rule_id=shell.downloads.page_rule("detail")),
-        )] if shell.caps.downloads else []),
-        ft.PopupMenuButton(icon=AppIcon.SELECT_ALL, tooltip=tr("Select", "选择", "選択"), items=[
-            ft.PopupMenuItem(content=tr("Recommended files", "推荐文件", "おすすめのファイル"),
-                             on_click=lambda _e: model.select_default()),
-            ft.PopupMenuItem(content=tr("All files", "全部文件", "すべてのファイル"), on_click=lambda _e: model.select_all(True)),
-            ft.PopupMenuItem(content=tr("None", "全不选", "選択解除"), on_click=lambda _e: model.select_all(False)),
-        ]),
+        *tools,
     ])
     rows: list[ft.Control] = []
     if state.tree_loading and not state.nodes:

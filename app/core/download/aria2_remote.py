@@ -94,8 +94,20 @@ class Aria2RemoteMixin:
             return
 
         options = self._aria2_options("", save_dir=save_dir, filename=filename, video_id=task.video_id)
+        source = source_for(task.video_id)
+        url = task.download_url
+        if source is not None:
+            try:
+                url = source.handoff_url(url)
+            except Exception as exc:
+                self._fail_task(task_id, tr(
+                    f"Could not reach the file to hand it to the remote aria2: {exc}",
+                    f"无法取得文件地址，未交给远端 aria2：{exc}",
+                    f"ファイルのアドレスを取得できず、リモート aria2 に送れませんでした：{exc}",
+                ))
+                return
         self._apply_aria2_global_speed_limit()
-        gid, add_err = self._aria2_rpc_add_uri(task.download_url, options)
+        gid, add_err = self._aria2_rpc_add_uri(url, options)
         if not gid:
             self._fail_task(task_id, tr(
                 f"Remote aria2 did not accept the download: {add_err}",
@@ -150,8 +162,11 @@ class Aria2RemoteMixin:
         # A source with its own cover place (an ASMR.one work's folder.jpg) keeps it on the host too:
         # the cover sits at the same place relative to the file, never over a file of the work.
         source = source_for(task.video_id)
-        own = source.cover_path(task) if source and task.file_path else ""
-        relative = os.path.relpath(own, os.path.dirname(task.file_path)).replace(os.sep, "/") if own else ""
+        # Where the cover goes relative to the file, worked out on the remote path (a remote task
+        # has no local one).
+        probe = str(task.remote_path or "").replace("\\", "/")
+        own = source.cover_path(dataclasses.replace(task, file_path=probe)).replace("\\", "/") if source and probe else ""
+        relative = posixpath.relpath(own, posixpath.dirname(probe)) if own else ""
         mapped_cover = ((os.path.normpath(os.path.join(os.path.dirname(mapped), relative)) if relative
                          else os.path.splitext(mapped)[0] + ".jpg") if mapped else "")
 
@@ -191,7 +206,15 @@ class Aria2RemoteMixin:
                     )
                 )
 
-        if rule_payload.get("collect_nfo_info"):
+        if source and mounted:
+            # The work's own sidecar (an ASMR.one work.json) through the mount; without one the
+            # library still has the work from its records.
+            try:
+                source.after_download(dataclasses.replace(task, file_path=mapped))
+            except Exception:
+                logger.debug("Could not write the sidecar files through the mount", exc_info=True)
+
+        if rule_payload.get("collect_nfo_info") and (source is None or source.writes_nfo):
             if mounted:
                 sidecar_task = dataclasses.replace(
                     task,

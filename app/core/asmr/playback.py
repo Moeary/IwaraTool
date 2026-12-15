@@ -46,34 +46,42 @@ def queue(work_id: int, nodes: tuple[Node, ...], start: Node | None = None) -> t
     return found, index
 
 
-def subtitle_lines(work_id: int, node: Node, local_path: str = "") -> list[Line]:
-    """The subtitle's timed lines: from the downloaded copy when there is one, else from the site."""
-    data = b""
+def file_bytes(node: Node, local_path: str = "", limit: int = MAX_BYTES) -> bytes:
+    """A small file of the work (subtitle, script, picture): the downloaded copy when there is one,
+    else from the site; ``b""`` when it is larger than ``limit`` or has no address."""
     if local_path and os.path.isfile(local_path):
         with open(local_path, "rb") as handle:
-            data = handle.read(MAX_BYTES + 1)
-    else:
-        from .client import open_file
+            data = handle.read(limit + 1)
+        return b"" if len(data) > limit else data
+    from .client import open_file
 
-        url = node.download_url or node.stream_url
-        if not url:
-            return []
-        from ..playback.preview_stream import _download_proxies
+    url = node.download_url or node.stream_url
+    if not url:
+        return b""
+    from ..playback.preview_stream import _download_proxies
 
-        data = _bounded(open_file(url, timeout=30, proxies=_download_proxies()))  # as the track streams
-    if len(data) > MAX_BYTES:
-        return []
-    return parse(decode(data), node.ext)
+    return _bounded(open_file(url, timeout=30, proxies=_download_proxies()), limit)  # as the tracks stream
+
+
+def file_bytes_at(session, url: str, limit: int = MAX_BYTES) -> bytes:
+    """A small file the paired NAS serves (its signed media address)."""
+    # The pairing token rides on this session: never follow the NAS somewhere else.
+    return _bounded(session.get(url, stream=True, timeout=30, allow_redirects=False), limit)
+
+
+def subtitle_lines(work_id: int, node: Node, local_path: str = "") -> list[Line]:
+    """The subtitle's timed lines: from the downloaded copy when there is one, else from the site."""
+    data = file_bytes(node, local_path)
+    return parse(decode(data), node.ext) if data else []
 
 
 def subtitle_lines_at(session, url: str, ext: str) -> list[Line]:
     """The lines of a subtitle the paired NAS serves (its signed media address)."""
-    # The pairing token rides on this session: never follow the NAS somewhere else.
-    return parse(decode(_bounded(session.get(url, stream=True, timeout=30, allow_redirects=False))), ext)
+    return parse(decode(file_bytes_at(session, url)), ext)
 
 
-def _bounded(response) -> bytes:
-    """The body, or ``b""`` for one over ``MAX_BYTES``; an HTTP error raises (it may pass: retried)."""
+def _bounded(response, limit: int = MAX_BYTES) -> bytes:
+    """The body, or ``b""`` for one over ``limit``; an HTTP error raises (it may pass: retried)."""
     try:
         if response.status_code >= 400:
             raise OSError(f"HTTP {response.status_code}")
@@ -81,7 +89,7 @@ def _bounded(response) -> bytes:
         for chunk in response.iter_content(64 * 1024):
             chunks.append(chunk)
             size += len(chunk)
-            if size > MAX_BYTES:
+            if size > limit:
                 return b""
         return b"".join(chunks)
     finally:

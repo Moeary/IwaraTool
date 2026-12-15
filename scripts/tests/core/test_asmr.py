@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import tempfile
 import unittest
 from pathlib import Path
@@ -419,6 +420,60 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual((record["source_site"], record_site(record)), ("asmr", "asmr"))
         self.assertEqual(record["source_url"], "https://asmr.one/work/RJ401391")
         self.assertEqual(json.loads(record["raw_json"])["asmr"]["path"], "SE有り/Track01_夢の中で出会い.wav")
+
+    def test_remote_aria2_gets_the_checked_address_and_the_work_folder_cover(self):
+        mgr = self.manager
+        chosen = tree.default_selection(NODES, texts=False)[1:2]  # Track01 .wav
+        mgr._remote_copy_exists = Mock(return_value=False)  # no aria2 host in tests
+        mgr._apply_aria2_global_speed_limit = Mock()
+        with patch.multiple(type(app_config), aria2_rpc_enabled=True, aria2_rpc_url="http://nas:6800/jsonrpc",
+                            aria2_remote_enabled=True, aria2_remote_dir="/volume1/dl", aria2_remote_mount_dir="",
+                            download_proxy_enabled=False):
+            mgr.stage_preview(mgr.preview_videos(files.payloads(WORK, chosen)))
+            mgr.confirm_staged()
+            audio, = mgr.get_tasks()
+            mgr._resolve_task_impl(audio.task_id)
+            self.assertEqual(audio.status, TaskStatus.QUEUED_DOWNLOAD, audio.error_msg)
+            self.assertEqual(audio.storage, "remote")
+            self.assertTrue(audio.remote_path.startswith("/volume1/dl/ASMR/RJ401391"))
+            self.assertTrue(audio.remote_path.endswith("/SE有り/Track01_夢の中で出会い.wav"))
+
+            final = "https://cdn.example/final.wav"
+
+            def get(url, **kwargs):
+                if url == chosen[0].download_url:  # the site redirects to its file host
+                    return Mock(status_code=302, url=url, headers={"Location": final}, close=Mock())
+                self.assertEqual(url, final)
+                return Mock(status_code=206, url=url, headers={}, close=Mock())
+
+            handed = []
+            mgr._aria2_rpc_add_uri = lambda url, options: (handed.append((url, options)) or "gid1", "")
+            mgr._follow_aria2_download = Mock()
+            with patch.object(client, "_session", return_value=SimpleNamespace(get=get)):
+                mgr._download_task(audio.task_id)
+            self.assertEqual(handed[0][0], final)  # never the address that redirects
+            self.assertEqual(handed[0][1]["out"], "Track01_夢の中で出会い.wav")
+
+            handed.clear()
+            mgr._cache_download_cover = Mock(return_value="")
+            mgr._save_remote_artifacts(audio, self.rule)
+            cover_url, options = handed[0]
+            self.assertEqual(cover_url, WORK.cover)
+            # The work's one cover, in the work folder on the host (not beside each file).
+            self.assertEqual(options["out"], files.COVER_NAME)
+            self.assertEqual(posixpath.join(options["dir"], options["out"]),
+                             posixpath.dirname(posixpath.dirname(audio.remote_path)) + "/" + files.COVER_NAME)
+
+        refused = []
+        mgr._aria2_rpc_add_uri = lambda url, options: (refused.append(url) or "gid2", "")
+        audio.status = TaskStatus.QUEUED_DOWNLOAD
+        with patch.multiple(type(app_config), aria2_rpc_enabled=True, aria2_rpc_url="http://nas:6800/jsonrpc"), \
+                patch.object(client, "_session", return_value=SimpleNamespace(get=lambda url, **kw: Mock(
+                    status_code=302, url=url, headers={"Location": "https://10.0.0.5/x.wav"}, close=Mock()))), \
+                patch("app.core.asmr.targets.public_host", side_effect=lambda host, **kw: host != "10.0.0.5"):
+            mgr._download_task(audio.task_id)
+        self.assertEqual(refused, [])  # a redirect inward is never handed over
+        self.assertEqual(audio.status, TaskStatus.FAILED)
 
     def test_records_from_another_device_keep_their_file_identity(self):
         row = {"video_id": "asmr-401391-1965843", "source_url": "https://asmr.one/work/RJ401391"}

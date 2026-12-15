@@ -34,6 +34,7 @@ class WorkViewState:
     tree_error: str = ""
     nodes: tuple[Node, ...] = ()
     expanded: frozenset[str] = field(default_factory=frozenset)  # folder paths ("a/b")
+    choosing: bool = False  # picking files to download: the tree shows check boxes
     selected: frozenset[str] = field(default_factory=frozenset)  # file ids
     downloaded: frozenset[str] = field(default_factory=frozenset)  # file keys already in the library
     similar: list[CardView] = field(default_factory=list)
@@ -218,6 +219,9 @@ class WorkModel:
 
     def toggle_folder(self, path: str) -> None:
         self.state.expanded = self.state.expanded.symmetric_difference({path})
+
+    def set_choosing(self, choosing: bool) -> None:
+        self.state.choosing = choosing
 
     def toggle_file(self, file_id: str) -> None:
         self.state.selected = self.state.selected.symmetric_difference({file_id})

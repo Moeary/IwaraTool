@@ -141,8 +141,16 @@ def VideoCard(
             now_card = latest.current[0]
             return click_actions.click_action(now_card.history_id or now_card.cover_key)
 
+        def double() -> str:
+            from ...core import asmr
+
+            now_card = latest.current[0]
+            if asmr.is_work_key(now_card.history_id or now_card.cover_key):
+                return click_actions.ACTION_NONE  # a work opens at once, without waiting for a second click
+            return click_actions.double_click_action()
+
         clicks.current = (click_actions.ClickDecider(perform, start_timer=start_timer, stop_timer=stop_timer,
-                                                     single=single), timing)
+                                                     single=single, double=double), timing)
 
     uses_setting = (not touch and menu is not None and menu.scope in CLICK_SETTING_SCOPES
                     and card.kind not in (KIND_AUTHOR, KIND_PLAYLIST))

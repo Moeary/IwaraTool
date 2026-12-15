@@ -29,7 +29,7 @@ class MediaSource:
     stable_covers = False  # cover addresses that outlive the session (kept with saved tasks)
     keeps_cover = False  # save the cover even when the rule leaves covers off (one per work folder)
     always_recorded = False  # a rule that keeps downloads out of history still records these
-    native_only = False  # never handed to aria2
+    native_only = False  # never handed to aria2 on this machine (a remote download still uses the host's)
     # Iwara-style NFO next to each file; filename-template paths; quality upgrades.
     writes_nfo = True
     upgradeable = True
@@ -119,6 +119,10 @@ class MediaSource:
 
     def after_download(self, task) -> None:
         """Write the source's own sidecar files once a local file is complete."""
+
+    def handoff_url(self, url: str) -> str:
+        """The address to give an aria2 on another host (it fetches on its own)."""
+        return url
 
     def cover_session(self, key: str):
         """An object with ``get(url, timeout=…)`` for the shared image cache."""
@@ -260,8 +264,9 @@ class AsmrSource(MediaSource):
     stable_covers = True
     keeps_cover = True  # one cover per work: the library and the player show it
     always_recorded = True  # files land in the work folder, never as temporary copies
-    # The built-in downloader only: it keeps every connection on public hosts, while aria2 would
-    # resolve names and follow redirects on its own (on a NAS, inside its network).
+    # Here, the built-in downloader only: it keeps every connection on public hosts, while aria2
+    # resolves names and follows redirects on its own.  A remote download (aria2 on the NAS) gets
+    # an address whose every hop was checked first (handoff_url).
     native_only = True
 
     def owns(self, key: object) -> bool:
@@ -332,8 +337,8 @@ class AsmrSource(MediaSource):
         from .asmr import targets
 
         _work, node = files.locate(task.video_id)
-        # The address must point at a public host; the built-in downloader (the only one these
-        # files use, see native_only) checks every hop and connection again.
+        # The address must point at a public host; the built-in downloader checks every hop and
+        # connection again, and a remote download gets the checked final address (handoff_url).
         url = node.download_url
         if not url or not targets.allowed(url, proxied=True):
             raise asmr.AsmrError(asmr.invalid_link())
@@ -394,6 +399,20 @@ class AsmrSource(MediaSource):
 
         folder = work_folder_of(task.file_path, task.raw_json)
         return os.path.join(folder, COVER_NAME) if folder else ""
+
+    def handoff_url(self, url: str) -> str:
+        """The address after the site's redirects, each hop checked as the built-in downloader
+        does: the NAS's aria2 gets the file's own public address, not one that may redirect."""
+        from .asmr.client import open_file
+        from .playback.preview_stream import _download_proxies
+
+        response = open_file(url, headers={"Range": "bytes=0-0"}, timeout=30, proxies=_download_proxies())
+        try:
+            if response.status_code >= 400:
+                raise OSError(f"HTTP {response.status_code}")
+            return str(response.url or url)
+        finally:
+            response.close()
 
     def after_download(self, task) -> None:
         from .asmr.files import write_work_info
