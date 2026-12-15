@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import flet as ft
 
-from ...core.asmr import site_name
+from ...core.asmr import is_custom, site_name
 from ...i18n import tr
 from ..icons import AppIcon
 from ..services.dialogs import confirm
@@ -102,9 +102,19 @@ def open_login(shell) -> None:
 
 async def sign_out(shell) -> None:
     name = site_name()
+    if is_custom():  # the server's sign-in is per window; another window's goes on serving its lists
+        detail = tr("This window signs out of the Kikoeru server. If another window is still signed in to it, "
+                    "the server's lists and files go on with that sign-in. Local lists, downloads and your other "
+                    "sign-ins stay.",
+                    "此窗口将退出 Kikoeru 服务器的登录。如果另一个窗口仍登录着这台服务器，服务器的列表和文件会继续使用那个登录。"
+                    "本机列表、已有下载和其他站点的登录都会保留。",
+                    "このウィンドウは Kikoeru サーバーからログアウトします。別のウィンドウがまだログインしている場合、"
+                    "サーバーのリストとファイルはそのログインで続きます。端末のリスト、ダウンロード、他のサイトのログインは保持されます。")
+    else:
+        detail = tr(f"The app browses {name} as a guest again. Local lists, downloads and your other sign-ins stay.",
+                    f"应用将重新以游客身份浏览 {name}。本机列表、已有下载和其他站点的登录都会保留。",
+                    f"{name} はゲストとして閲覧に戻ります。端末のリスト、ダウンロード、他のサイトのログインは保持されます。")
     if await confirm(shell.page, tr(f"Sign out of {name}?", f"退出 {name}？", f"{name} からログアウトしますか？"),
-                     tr(f"The app browses {name} as a guest again. Local lists, downloads and your other sign-ins stay.",
-                        f"应用将重新以游客身份浏览 {name}。本机列表、已有下载和其他站点的登录都会保留。",
-                        f"{name} はゲストとして閲覧に戻ります。端末のリスト、ダウンロード、他のサイトのログインは保持されます。"),
+                     detail,
                      confirm_label=tr("Sign out", "退出登录", "ログアウト")):
         await shell.asmr_account.sign_out()
