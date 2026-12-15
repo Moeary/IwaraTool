@@ -97,7 +97,7 @@ class ServerTests(ServerCase):
             sessions["trusted"] = trusted
             return SimpleNamespace(get=get)
 
-        client.set_server_token(SERVER, "tok")
+        client.set_server_token(SERVER, "tok", 1)
         with patch.object(client, "_session", side_effect=session):
             client.open_file(f"{SERVER}/api/media/download/123456/0", proxies={"https": "http://proxy:1"})
             self.assertTrue(sessions["trusted"])
@@ -117,7 +117,7 @@ class ServerTests(ServerCase):
     def test_the_signed_in_token_goes_with_every_request(self):
         session = Mock()
         session.request.return_value = Mock(status_code=200, json=Mock(return_value=_page(WORK)))
-        client.set_server_token(SERVER, "tok")
+        client.set_server_token(SERVER, "tok", 1)
         with patch.object(client, "_session", return_value=session):
             client.works(order="create_date", subtitle=True)
         kwargs = session.request.call_args.kwargs
@@ -128,7 +128,7 @@ class ServerTests(ServerCase):
     def test_a_token_goes_to_its_own_server_only(self):
         session = Mock()
         session.request.return_value = Mock(status_code=200, json=Mock(return_value=_page(WORK)))
-        client.set_server_token("http://192.168.1.99:8888", "other")
+        client.set_server_token("http://192.168.1.99:8888", "other", 1)
         with patch.object(client, "_token", "guest"), patch.object(client, "_session", return_value=session):
             client.works()  # neither another server's account nor ASMR.one's guest
             self.assertEqual(session.request.call_args.kwargs["headers"], {})
@@ -148,22 +148,27 @@ class ServerTests(ServerCase):
             return Mock(status_code=200)
 
         with patch.object(type(app_config), "asmr_custom_server", SERVER + "/kikoeru"):
-            client.set_server_token(SERVER + "/kikoeru", "tok")
+            client.set_server_token(SERVER + "/kikoeru", "tok", 1)
             with patch.object(client, "_session", return_value=SimpleNamespace(get=get)):
                 client.open_file(f"{SERVER}/kikoeru/api/media/download/123456/0")
         self.assertEqual([params for _url, params in hops], [{"token": "tok"}, None])
 
     def test_closing_a_window_ends_a_sign_in_that_was_not_kept(self):
-        client.set_server_token(SERVER, "tok", 1)
-        client.set_server_token(SERVER, "tok", 2)
-        client.release_server_token(SERVER, 1)  # another window still holds it
-        self.assertEqual(client._server_token(SERVER), "tok")
-        client.release_server_token(SERVER, 2)
-        self.assertEqual(client._server_token(SERVER), "")
-        client.set_server_token(SERVER, "tok", 1)
-        client.set_server_token(SERVER, "")  # signing out ends it for every window
+        client.set_server_token(SERVER, "a", 1)
+        client.set_server_token(SERVER, "b", 2)  # another window, another account: the latest is used
+        self.assertEqual(client._server_token(SERVER), "b")
+        client.release_server_token(SERVER, 2)  # its window closed: the other's goes on
+        self.assertEqual(client._server_token(SERVER), "a")
         client.release_server_token(SERVER, 1)
         self.assertEqual(client._server_token(SERVER), "")
+
+    def test_an_answer_read_before_a_clear_is_not_kept(self):
+        def load():
+            client.clear_cache()  # a sign-in changed while this was being read
+            return "old"
+
+        self.assertEqual(client._cached(("x",), 60, load), "old")
+        self.assertEqual(client._cached(("x",), 60, lambda: "new"), "new")
 
     def test_no_token_to_a_path_with_dot_segments(self):
         self.assertTrue(client._own_path("/kikoeru/api/media/x", "/kikoeru"))
@@ -173,7 +178,7 @@ class ServerTests(ServerCase):
 
     def test_an_address_for_another_machine_carries_no_token(self):
         get = Mock(return_value=Mock(status_code=206, url=f"{SERVER}/api/media/download/123456/0"))
-        client.set_server_token(SERVER, "tok")
+        client.set_server_token(SERVER, "tok", 1)
         with patch.object(client, "_session", return_value=SimpleNamespace(get=get)):
             client.open_file(f"{SERVER}/api/media/download/123456/0", account=False)
         self.assertIsNone(get.call_args.kwargs["params"])

@@ -261,10 +261,16 @@ class AsmrWorks:
             model.apply_rating()
 
     def clear(self) -> None:
+        # A card's "Play" still waiting for its work is handed to the work loaded anew.
+        waiting = [(work_id, model._play_token) for work_id, model in self._models.items() if model._play_requested]
         for model in self._models.values():
             model.discard()
         self._models.clear()
         self.generation += 1
+        if not self.closed:
+            for work_id, token in waiting:
+                model = self.model(work_id)
+                model._play_requested, model._play_token = True, token
 
     def close(self) -> None:
         self.closed = True

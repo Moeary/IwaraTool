@@ -148,8 +148,8 @@ class AsmrSession:
     async def sign_out(self, *, expired: bool = False) -> None:
         server = self._account.server if self._account is not None else ""
         if server:
-            # The server's sign-in is shared by the app's windows: signing out ends it for each.
-            client.set_server_token(server, "")
+            # This window's sign-in ends; the server goes on with another window's, if any.
+            client.release_server_token(server, id(self))
             self.shell.asmr_works.clear()  # (before the page hears of the sign-out)
         self._disconnect()
         if server:

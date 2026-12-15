@@ -39,9 +39,10 @@ _state_lock = threading.Lock()
 _preferred: list[str] = []  # the mirror that answered last, first
 _token = ""  # the public mirrors' guest token, never sent to a self-hosted server
 _server_tokens: dict[str, str] = {}  # a self-hosted server's address -> its signed-in account's token
-_server_holders: dict[str, set[int]] = {}  # the windows signed in with it
+_server_holders: dict[str, dict[int, str]] = {}  # the windows signed in to it, the latest last, with their tokens
 _cache: dict[tuple, tuple[float, Any]] = {}
 _cache_lock = threading.Lock()
+_cache_epoch = 0  # an answer read before the cache was cleared is not kept
 
 
 @dataclass
@@ -60,39 +61,43 @@ class WorksPage:
         return self.page < self.last_page
 
 
-def set_server_token(server: str, token: str, holder: int = 0) -> None:
-    """The account signed in to the self-hosted server at ``server`` by the window ``holder``
-    ("" signs it out for every window); cached answers go.
+def set_server_token(server: str, token: str, holder: int) -> None:
+    """The window ``holder`` signed in to the self-hosted server at ``server`` with ``token``.
 
-    Every window of the app shares it, as they share the server chosen in Settings."""
+    The server's lists, files and downloads go with the latest sign-in of a window still
+    holding one (as every window shares the server chosen in Settings); cached answers go."""
     server, token = str(server or ""), str(token or "")
-    if not server:
-        return
-    with _state_lock:
-        changed = _server_tokens.get(server, "") != token
-        if token:
-            _server_tokens[server] = token
-            if holder:
-                _server_holders.setdefault(server, set()).add(holder)
-        else:
-            _server_tokens.pop(server, None)
-            _server_holders.pop(server, None)
-    if changed:
-        clear_cache()
+    if server and token:
+        with _state_lock:
+            holders = _server_holders.setdefault(server, {})
+            holders.pop(holder, None)
+            holders[holder] = token
+        _share(server)
 
 
 def release_server_token(server: str, holder: int) -> None:
-    """The window ``holder`` lets the server's sign-in go: it ends with the last window holding it."""
+    """The window ``holder`` signed out or closed: the server goes on with another window's
+    sign-in, or with none."""
     with _state_lock:
         holders = _server_holders.get(server)
-        if not server or not holders or holder not in holders:
+        if not holders or holders.pop(holder, None) is None:
             return
-        holders.discard(holder)
-        if holders:
-            return
-        _server_holders.pop(server, None)
-        _server_tokens.pop(server, None)
-    clear_cache()
+        if not holders:
+            _server_holders.pop(server, None)
+    _share(server)
+
+
+def _share(server: str) -> None:
+    with _state_lock:
+        holders = _server_holders.get(server) or {}
+        token = next(reversed(holders.values()), "") if holders else ""
+        changed = _server_tokens.get(server, "") != token
+        if token:
+            _server_tokens[server] = token
+        else:
+            _server_tokens.pop(server, None)
+    if changed:
+        clear_cache()
 
 
 def _server_token(server: str) -> str:
@@ -301,8 +306,11 @@ def _cached(key: tuple, seconds: float, load):
         hit = _cache.get(key)
         if hit and hit[0] > now:
             return hit[1]
+        epoch = _cache_epoch
     value = load()
     with _cache_lock:
+        if epoch != _cache_epoch:  # read under a sign-in or server since replaced
+            return value
         if len(_cache) > 256:
             for stale in [k for k, (expires, _v) in _cache.items() if expires <= now]:
                 _cache.pop(stale, None)
@@ -311,8 +319,10 @@ def _cached(key: tuple, seconds: float, load):
 
 
 def clear_cache() -> None:
+    global _cache_epoch
     with _cache_lock:
         _cache.clear()
+        _cache_epoch += 1
 
 
 def _page(data: Any, page: int, page_size: int) -> WorksPage:
