@@ -40,6 +40,10 @@ def DownloadDirCard():
         shell.manager.apply_config()
         refresh()
 
+    def set_site_folders(value: bool) -> None:
+        app_config.download_site_folders = bool(value)
+        refresh()
+
     async def browse() -> None:
         path = await pickers.pick_directory(stext("choose_download_directory_2"), folder)
         if path:
@@ -64,6 +68,16 @@ def DownloadDirCard():
             ft.OutlinedButton(content=stext("clean_temp"), icon=AppIcon.CLEAN, on_click=lambda _e: page.run_task(clean)),
         ),
         hint(page, stext("clean_stale_temp_files_in_download")),
+        switch_row(page, tr("A folder per site", "按网站分文件夹", "サイトごとのフォルダー"),
+                   bool(app_config.download_site_folders), set_site_folders,
+                   help=tr("New Iwara and Hanime1 downloads go into Iwara/ and Hanime1/ below this folder, the file "
+                           "name template inside it. ASMR.one, Jellyfin and Emby always have their own folders. Files "
+                           "already downloaded stay where they are and are still found.",
+                           "新的 Iwara、Hanime1 下载分别放进此目录下的 Iwara/、Hanime1/，文件名模板在其中生效。"
+                           "ASMR.one、Jellyfin、Emby 始终有各自的文件夹。已下载的文件不会移动，仍能被识别。",
+                           "新しい Iwara・Hanime1 のダウンロードはこのフォルダーの Iwara/・Hanime1/ に入り、"
+                           "ファイル名テンプレートはその中で使われます。ASMR.one・Jellyfin・Emby は常に専用フォルダーです。"
+                           "ダウンロード済みのファイルは移動せず、引き続き認識されます。")),
     ], description=stext("video_files_are_saved_here_and"))
 
 

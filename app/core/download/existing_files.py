@@ -10,6 +10,7 @@ from ...config import app_config
 from .. import hanime1
 from ..rules import rule_store
 from .locations import record_is_remote, remote_mode_enabled
+from .paths import site_folders
 from .manager_state import EXISTING_FILE_INDEX_TTL_SECONDS as _EXISTING_FILE_INDEX_TTL_SECONDS
 
 
@@ -104,4 +105,7 @@ class ExistingFilesMixin:
                 prefix.append(self._sanitize_path_segment(segment))
             if prefix:
                 dirs.add(os.path.normcase(os.path.abspath(os.path.join(root, *prefix))))
+                # (with per-site folders on, the same fixed folder sits under each site's folder)
+                for folder in site_folders():
+                    dirs.add(os.path.normcase(os.path.abspath(os.path.join(root, folder, *prefix))))
         return dirs

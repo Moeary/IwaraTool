@@ -594,3 +594,39 @@ class OriginTests(unittest.TestCase):
         for ids in ({}, {"Tmdb": "603"}, {"iwara": "../x"}, {"hanime1": "abc"}):
             item = models.parse_item("emby", {"Id": "z", "Name": "z", "Type": "Video", "ProviderIds": ids})
             self.assertEqual(item.origin(), ("", ""), ids)
+
+
+class MediaNfoTests(unittest.TestCase):
+    def test_a_media_server_download_names_its_server_in_the_nfo(self):
+        import os
+        import tempfile
+        from types import SimpleNamespace
+
+        from app.core import nfo
+
+        task = SimpleNamespace(video_id="jellyfin-a1b2c3", title="Big Movie", url=JF + "/web/#/details?id=a1b2c3",
+                               raw_json="", published_at="2021-05-01", author="Studio A", duration=7200, rating="",
+                               likes=0, views=0, comments=0, slug="", quality="Source", tags_json="", thumbnail_path="")
+        text = nfo.build_nfo_text(task, ["Drama"])
+        self.assertIn('<uniqueid type="jellyfin" default="true">a1b2c3</uniqueid>', text)
+        self.assertNotIn('type="iwara"', text)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "big.nfo")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text)
+            self.assertEqual(nfo.read_nfo(path).video_keys, ("jellyfin-a1b2c3",))
+
+
+class PreviewPathTests(Configured):
+    def test_the_waiting_list_shows_where_a_file_lands(self):
+        import os
+
+        from app.core import media_sources
+        from app.presentation.downloads.staging import video_payload
+
+        video = models.parse_item("jellyfin", MOVIE).search_video()
+        payload = video_payload(video)
+        self.assertEqual(payload["provider"], "jellyfin")
+        self.assertEqual(media_sources.source_for(video.video_id).preview_path(payload),
+                         os.path.join("Jellyfin", "m", "big.mkv"))
+        self.assertEqual(media_sources.source_for("emby-1").preview_path({"id": "emby-1"}), "")

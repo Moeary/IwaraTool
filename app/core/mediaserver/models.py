@@ -302,6 +302,8 @@ class Item:
             "played": self.user.played, "favorite": self.user.favorite, "unplayed": self.user.unplayed,
             "progress": self.user.played_percentage, "collection": self.collection_type,
         }
+        if self.playable:  # where a download lands (the waiting list shows it before queueing)
+            info.update(file=self.file_name(), folder=self.folder_name())
         return SearchVideo(
             video_id=self.key,
             title=title,

@@ -116,6 +116,9 @@ class AppConfig:
         "asmr_folder_template": "ASMR/{rjid} {title}",
         # Jellyfin and Emby media servers (opt-in): one server and one account each. The token is in
         # secure storage; the device id stays the same so the server keeps one device entry.
+        # Downloads that follow the rule's file name template go into a folder per site (Iwara/, Hanime1/).
+        # On for new installations; one that already had settings keeps its layout (see migration).
+        "download_site_folders": True,
         "jellyfin_enabled": False,
         "jellyfin_server": "",
         "jellyfin_remembered": False,
@@ -190,6 +193,7 @@ class AppConfig:
         self._image_cache_dir = ""
 
         self._qs = open_settings(self._config_path)
+        self._existing_install = bool(self._qs.allKeys())
         # QSettings is reentrant, not thread-safe: the download watchdog and
         # subscription workers read settings while the GUI thread writes them.
         self._lock = threading.RLock()
@@ -198,6 +202,7 @@ class AppConfig:
         self._migrate_download_dir_if_needed()
         self._migrate_split_proxy_settings()
         self._migrate_filename_template_if_needed()
+        self._migrate_site_folders()
 
         # Ensure default download directory exists
         os.makedirs(self.download_dir, exist_ok=True)
@@ -256,6 +261,12 @@ class AppConfig:
         current = str(self._qs.value("filename_template", "") or "").strip()
         if current in LEGACY_FILENAME_TEMPLATES:
             self._qs.setValue("filename_template", DEFAULT_FILENAME_TEMPLATE)
+            self._qs.sync()
+
+    def _migrate_site_folders(self):
+        """Per-site folders arrived in 1.7: an installation from before keeps its files where they go now."""
+        if self._existing_install and not self._qs.contains("download_site_folders"):
+            self._qs.setValue("download_site_folders", False)
             self._qs.sync()
 
     # ── helpers ──────────────────────────────────────────────────────────────
@@ -500,6 +511,7 @@ class AppConfig:
     asmr_download_images = _Setting()
     asmr_folder_template = _Setting()
 
+    download_site_folders = _Setting()
     jellyfin_enabled = _Setting()
     jellyfin_server = _Setting()
     jellyfin_remembered = _Setting()

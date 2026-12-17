@@ -80,8 +80,11 @@ def _add_identity_fields(root: ET.Element, task: Any, title: str, video_id: str)
     # movie metadata field.
     _add(root, "video_id", video_id)
     _add(root, "id", video_id)
-    native = hanime1.native_id(video_id)
-    provider = hanime1.SOURCE if native else "iwara"
+    from . import mediaserver
+
+    server, item_id = mediaserver.parse_key(video_id)
+    native = hanime1.native_id(video_id) or item_id
+    provider = server or (hanime1.SOURCE if native else "iwara")
     _add(root, "uniqueid", native or video_id, {"type": provider, "default": "true"})
     _add(root, provider + "id", native or video_id)
     _add(root, "source", provider)
@@ -258,6 +261,9 @@ class NfoInfo:
     video_keys: tuple[str, ...] = ()  # explicit provider IDs only, never a generic movie database ID
 
 
+_MEDIA_SERVERS = ("jellyfin", "emby")
+
+
 def _video_keys(root: ET.Element) -> tuple[str, ...]:
     """Keep contradictory IDs so an import can refuse the file instead of choosing one."""
     keys = set()
@@ -272,6 +278,11 @@ def _video_keys(root: ET.Element) -> tuple[str, ...]:
                 keys.add(key)
         elif source == "iwara" and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value):
             keys.add(value)
+        elif source in _MEDIA_SERVERS:
+            from . import mediaserver
+
+            if key := mediaserver.key(source, value):
+                keys.add(key)
     if key := hanime1.key_from_url(root.findtext("source_url") or ""):
         keys.add(key)
     return tuple(sorted(keys))

@@ -71,6 +71,25 @@ def validate_filename_template(template: str) -> tuple[bool, str]:
     return True, ""
 
 
+def site_folder(video_id: str) -> str:
+    """The folder a site's downloads go into under the download folder (Settings → Downloads), ``""`` when
+    that is off. Only sources that follow the rule's file name template: ASMR.one works and media server
+    files have their own folders (``ASMR/…``, ``Jellyfin/…``)."""
+    if not app_config.download_site_folders:
+        return ""
+    from ..media_sources import source_for
+
+    source = source_for(video_id)
+    if source is None:
+        return "Iwara"
+    return source.label if source.key == hanime1.SOURCE else ""
+
+
+def site_folders() -> tuple[str, ...]:
+    """Every folder ``site_folder`` may add."""
+    return ("Iwara", "Hanime1")
+
+
 class DownloadPathMixin:
     """Build and sanitize download paths without coupling them to scheduling."""
 
@@ -130,6 +149,9 @@ class DownloadPathMixin:
         if not parts:
             parts = [f"{date_text}_{title}_{video_id}.mp4"]
 
+        folder = site_folder(video_id)
+        if folder and parts[0].casefold() != folder.casefold():
+            parts.insert(0, folder)
         parts = [self._sanitize_path_segment(part) for part in parts]
         if not parts[-1].lower().endswith(".mp4"):
             parts[-1] += ".mp4"

@@ -486,7 +486,7 @@ class MediaServerSource(MediaSource):
     """A Jellyfin or Emby server: one task per playable item, saved under its own file name; the built-in
     downloader only (the account's token goes in headers, never to aria2)."""
 
-    writes_nfo = False
+    writes_nfo = True  # the rule's "NFO" switch: a Kodi-style record naming the server's item
     upgradeable = False
     rule_filters = False
     stable_covers = True
@@ -553,7 +553,7 @@ class MediaServerSource(MediaSource):
     def task_info(self, task) -> dict[str, Any]:
         item = self._item(task.video_id)
         task.url = item.metadata()["source_url"]
-        task.thumbnail_url = item.picture()
+        task.thumbnail_url = item.picture(width=1280)  # the rule's cover beside the file
         return item.metadata()
 
     def resolve(self, task, preferred: str) -> tuple[str, str]:
@@ -569,10 +569,19 @@ class MediaServerSource(MediaSource):
 
     def output_path(self, task, meta: dict[str, Any], quality: str) -> str:
         """``Jellyfin/<series, album or folder>/<the file's own name>``, every part made safe."""
+        item = self._item(task.video_id)
+        return self._path(item.folder_name(), item.file_name())
+
+    def preview_path(self, video: dict[str, Any]) -> str:
+        info = video.get("mediaserver") if isinstance(video, dict) else None
+        if not isinstance(info, dict) or not str(info.get("file") or ""):
+            return ""
+        return self._path(str(info.get("folder") or ""), str(info["file"]))
+
+    def _path(self, folder: str, file_name: str) -> str:
         from .download.paths import DownloadPathMixin
 
-        item = self._item(task.video_id)
-        parts = [self.label, *[part for part in item.folder_name().split("/") if part.strip()], item.file_name()]
+        parts = [self.label, *[part for part in folder.split("/") if part.strip()], file_name]
         parts = [DownloadPathMixin._sanitize_path_segment(part) for part in parts]
         return os.path.join(*DownloadPathMixin._fit_output_path_to_windows_limit(parts))
 
