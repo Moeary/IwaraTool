@@ -327,6 +327,19 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class BackupTests(unittest.TestCase):
+    def test_a_backup_keeps_the_address_but_not_the_sign_in(self):
+        from app.core import backup
+
+        text = ("[General]\njellyfin_server=https://jf.example\njellyfin_remembered=true\nemby_remembered=true\n"
+                "mediaserver_device_id=abc\njellyfin_enabled=true\n")
+        kept = backup.strip_sensitive(text)
+        self.assertIn("jellyfin_server=https://jf.example", kept)
+        self.assertIn("jellyfin_enabled=true", kept)
+        for key in ("jellyfin_remembered", "emby_remembered", "mediaserver_device_id"):
+            self.assertNotIn(key, kept)
+
+
 class SearchTests(Configured):
     def test_scopes_map_to_the_shared_shapes(self):
         from app.core.mediaserver import search

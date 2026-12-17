@@ -1,0 +1,112 @@
+"""A window's Jellyfin / Emby sign-in: kept as a token only, restored once, ended on the server."""
+from __future__ import annotations
+
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+from app.config import app_config
+from app.core import mediaserver
+from app.core.mediaserver import client
+from app.ui.platform.capabilities import Capabilities
+from scripts.tests.ui.hanime_fixtures import HAS_FLET
+
+SERVER = "https://jf.example"
+
+
+@unittest.skipUnless(HAS_FLET, "Flet required")
+class SessionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from app.ui.stores.media_server import MediaServerSessions
+
+        self.vault = SimpleNamespace(set=AsyncMock(), get=AsyncMock(return_value=""), remove=AsyncMock())
+        for p in (patch.multiple(type(app_config), jellyfin_enabled=True, jellyfin_server=SERVER,
+                                 jellyfin_remembered=False, mediaserver_device_id="d" * 32),
+                  patch.object(mediaserver, "available", return_value=True),
+                  patch("app.ui.stores.media_server._storage", return_value=self.vault),
+                  patch("app.ui.stores.media_server._options", return_value={}),
+                  patch.object(client, "sign_out")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(client._accounts.clear)
+        self.home = Mock()
+        self.shell = SimpleNamespace(page=SimpleNamespace(web=False), caps=Capabilities("macos"),
+                                     media_homes={"jellyfin": self.home})
+        self.shell.media_accounts = MediaServerSessions(self.shell)
+        self.session = self.shell.media_accounts["jellyfin"]
+        self.account = client.Account("jellyfin", SERVER, "tok", "u1", "me", "srv", "Home")
+
+    async def test_sign_in_keeps_only_the_token(self):
+        with patch.object(client, "sign_in", return_value=self.account) as sign_in:
+            self.assertTrue(await self.session.sign_in("me", "secret", True))
+        sign_in.assert_called_once_with("jellyfin", "me", "secret")
+        self.assertTrue(self.session.signed_in)
+        self.assertEqual((self.session.state.name, self.session.state.server_name), ("me", "Home"))
+        stored = self.vault.set.await_args.args[1]
+        self.assertIn('"token": "tok"', stored)
+        self.assertNotIn("secret", stored)
+        self.assertTrue(app_config.jellyfin_remembered)
+        self.home.account_changed.assert_called()
+
+    async def test_a_kept_sign_in_comes_back_once(self):
+        app_config.jellyfin_remembered = True
+        self.vault.get.return_value = self.account.for_storage()
+        with patch.object(client, "verify", side_effect=lambda account: account) as verify:
+            await self.session.restore()
+            await self.session.restore()
+        verify.assert_called_once()
+        self.assertTrue(self.session.signed_in)
+
+    async def test_a_revoked_token_is_forgotten(self):
+        app_config.jellyfin_remembered = True
+        self.vault.get.return_value = self.account.for_storage()
+        with patch.object(client, "verify", side_effect=mediaserver.SignInRequired()):
+            await self.session.restore()
+        self.assertFalse(self.session.signed_in)
+        self.assertTrue(self.session.state.error)
+        self.vault.remove.assert_awaited()
+        self.assertFalse(app_config.jellyfin_remembered)
+
+    async def test_a_token_for_another_server_is_not_used(self):
+        app_config.jellyfin_remembered = True
+        other = client.Account("jellyfin", "https://other.example", "tok", "u1")
+        self.vault.get.return_value = other.for_storage()
+        with patch.object(client, "verify") as verify:
+            await self.session.restore()
+        verify.assert_not_called()
+        self.assertFalse(self.session.signed_in)
+
+    async def test_sign_out_ends_the_session_on_the_server(self):
+        client.set_account("jellyfin", self.account)
+        await self.session.restore()  # takes up the program's account
+        self.assertTrue(self.session.signed_in)
+        app_config.jellyfin_remembered = True
+        await self.session.sign_out()
+        client.sign_out.assert_called_once_with(self.account)
+        self.assertIsNone(client.account("jellyfin"))
+        self.vault.remove.assert_awaited()
+
+    async def test_another_address_drops_the_account(self):
+        client.set_account("jellyfin", self.account)
+        await self.session.restore()
+        epoch = self.session.state.epoch
+        self.session.server_changed()
+        self.assertFalse(self.session.signed_in)
+        self.assertGreater(self.session.state.epoch, epoch)
+
+    async def test_a_refused_read_signs_the_window_out(self):
+        client.set_account("jellyfin", self.account)
+        await self.session.restore()
+
+        def refused():
+            client.set_account("jellyfin", None)  # (the core drops a refused token)
+            raise mediaserver.SignInRequired()
+
+        with self.assertRaises(mediaserver.SignInRequired):
+            await self.session.call(refused)
+        self.assertFalse(self.session.signed_in)
+        self.assertTrue(self.session.state.error)
+
+
+if __name__ == "__main__":
+    unittest.main()

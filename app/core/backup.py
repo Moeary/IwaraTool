@@ -38,6 +38,9 @@ SENSITIVE_KEYS = (
     "auth_token",
     "auth_token_saved_at",
     "hanime1_remembered",
+    "jellyfin_remembered",  # a restored backup must not turn auto sign-in on
+    "emby_remembered",
+    "mediaserver_device_id",  # nor make two installations one device on the server
     "aria2_rpc_token",
 )
 _SENSITIVE_LINE = re.compile(
