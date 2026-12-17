@@ -100,12 +100,18 @@ class Query:
     series_id: str = ""
     season_id: str = ""
 
-    @property
-    def filtered(self) -> bool:
-        return bool(self.played or self.favorite or self.genres or self.tags or self.studios or self.years)
+    def _filters(self) -> tuple:
+        return self.played, self.favorite, self.genres, self.tags, self.studios, self.years
 
-    def cleared(self) -> "Query":
-        return replace(self, played=PLAYED_ANY, favorite=False, genres=(), tags=(), studios=(), years=())
+    def filtered(self, base: "Query | None" = None) -> bool:
+        """Filters beyond ``base``'s own (a tag page's tag, a year page's year are not filters)."""
+        return self._filters() != (base or Query())._filters()
+
+    def cleared(self, base: "Query | None" = None) -> "Query":
+        """The filters back to ``base``'s (none by default); the order stays."""
+        base = base or Query()
+        return replace(self, played=base.played, favorite=base.favorite, genres=base.genres, tags=base.tags,
+                       studios=base.studios, years=base.years)
 
 
 @dataclass(frozen=True)

@@ -16,8 +16,14 @@ from ..tokens import TYPE, Size, Space
 SHOWN = 120  # chips per list before the search box has to narrow it
 
 
+def _kept(options: tuple[str, ...], chosen: set[str], fixed: tuple[str, ...]) -> tuple[str, ...]:
+    """What was chosen, in the server's order, with the page's own values first even when not listed."""
+    return tuple(dict.fromkeys([*fixed, *(value for value in options if value in chosen)]))
+
+
 def open_media_filters(shell, query: browse.Query, values: browse.FilterValues,
-                       on_apply: Callable[[browse.Query], None]) -> None:
+                       on_apply: Callable[[browse.Query], None], *, base: browse.Query | None = None) -> None:
+    """``base``: the page's own query, whose filters (a tag page's tag) stay when the form is cleared."""
     page = shell.page
     palette = palette_for(page)
     compact = shell.state.layout.nav_mode == layout.NAV_BAR
@@ -86,15 +92,16 @@ def open_media_filters(shell, query: browse.Query, values: browse.FilterValues,
         value = (list(played.selected or ["any"]) or ["any"])[0]
         on_apply(replace(
             query, played="" if value == "any" else value, favorite=bool(favorite.value),
-            genres=tuple(v for v in values.genres if v in chosen["genres"]),
-            tags=tuple(v for v in values.tags if v in chosen["tags"]),
-            studios=tuple(v for v in values.studios if v in chosen["studios"]),
-            years=tuple(year for year in values.years if str(year) in chosen["years"]),
+            genres=_kept(values.genres, chosen["genres"], base.genres if base else ()),
+            tags=_kept(values.tags, chosen["tags"], base.tags if base else ()),
+            studios=_kept(values.studios, chosen["studios"], base.studios if base else ()),
+            years=tuple(int(year) for year in _kept(tuple(str(y) for y in values.years), chosen["years"],
+                                                    tuple(str(y) for y in base.years) if base else ())),
         ))
 
     def clear(_e) -> None:
         page.pop_dialog()
-        on_apply(query.cleared())
+        on_apply(query.cleared(base))
 
     form = ft.Column(spacing=Space.LG, tight=True, scroll=ft.ScrollMode.AUTO, controls=sections)
     buttons = [

@@ -174,7 +174,7 @@ def ContainerPage(item: Item):
                        str(exc) if isinstance(exc, mediaserver.MediaServerError) else "")
                 return
             set_values(found)
-        open_media_filters(shell, query, found, set_query)
+        open_media_filters(shell, query, found, set_query, base=listing.query)
 
     tools: list[ft.Control] = []
     if listing.modes:
@@ -202,14 +202,14 @@ def ContainerPage(item: Item):
             tools.append(ft.IconButton(icon=AppIcon.RANDOM, tooltip=tr("Shuffle again", "重新随机", "もう一度シャッフル"),
                                        on_click=lambda _e: reload()))
     if listing.filters:
-        active = query.filtered
+        active = query.filtered(listing.query)
         tools.append(ft.IconButton(
             icon=AppIcon.FILTER,
             icon_color=palette.primary if active else None,
             tooltip=tr("Filter", "筛选", "絞り込み"), on_click=lambda _e: shell.page.run_task(filters)))
         if active:
             tools.append(ft.TextButton(content=tr("Clear filters", "清除筛选", "絞り込みを解除"),
-                                       on_click=lambda _e: set_query(query.cleared())))
+                                       on_click=lambda _e: set_query(query.cleared(listing.query))))
     summary = _summary(item, items.state.total)
     header: list[ft.Control] = []
     crumbs = _breadcrumbs(shell, item, trail)
@@ -224,14 +224,14 @@ def ContainerPage(item: Item):
     body = ft.Column(expand=True, spacing=Space.SM, controls=[
         *header,
         ft.Container(expand=True, content=ItemGrid(items, scroll_key=f"{item.kind}:{item.id}:{mode}:{query.sort}",
-                                                   empty=_empty_text(query))),
+                                                   empty=_empty_text(query.filtered(listing.query)))),
     ])
     actions = [CoverSizeSlider(), _web_button(shell, item)]
     return PageFrame(title=_title(item), body=body, actions=[a for a in actions if a is not None])
 
 
-def _empty_text(query: browse.Query) -> str:
-    if query.filtered:
+def _empty_text(filtered: bool) -> str:
+    if filtered:
         return tr("Nothing matches these filters.", "没有符合筛选条件的内容。", "絞り込み条件に合うものはありません。")
     return tr("Nothing here.", "这里什么都没有。", "何もありません。")
 

@@ -268,6 +268,15 @@ class BrowseTests(Configured):
         year = browse.resolve(mediaserver.year_key("emby", 2020))
         self.assertEqual(browse.listing(year).query.years, (2020,))
 
+    def test_a_pages_own_tag_is_not_a_filter(self):
+        base = browse.listing(browse.resolve(mediaserver.tag_key("emby", "dance"))).query
+        self.assertFalse(base.filtered(base))
+        narrowed = browse.replace(base, played=browse.UNPLAYED, genres=("Drama",))
+        self.assertTrue(narrowed.filtered(base))
+        cleared = narrowed.cleared(base)
+        self.assertEqual((cleared.tags, cleared.genres, cleared.played), (("dance",), (), ""))
+        self.assertTrue(base.filtered())  # against no page at all, a tag is a filter
+
     def test_seasons_page_locally(self):
         self.sign()
         seasons = {"Items": [{"Id": f"s{i}", "Name": f"Season {i}", "Type": "Season"} for i in range(5)]}
