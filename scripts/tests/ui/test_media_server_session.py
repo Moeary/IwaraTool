@@ -137,3 +137,38 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tasks[-1][1], (playback.report_stop, 60_000))
         self.assertEqual(len(tasks), 3)
         home.stale.assert_called_once()
+
+
+@unittest.skipUnless(HAS_FLET, "Flet required")
+class SharedReportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_one_report_across_players_and_none_for_other_sites(self):
+        from app.core.mediaserver import models, playback
+        from app.ui.stores import media_playback
+
+        tasks = []
+        shell = SimpleNamespace(page=SimpleNamespace(run_task=lambda fn, *a: tasks.append((fn, a))),
+                                media_homes={}, media_accounts={})
+        reports = media_playback.MediaReports(shell)
+        item = models.parse_item("emby", {"Id": "7", "Name": "Clip", "Type": "Video", "RunTimeTicks": 600_000_000})
+        reports.position("abc123", 1000)  # an Iwara video: nothing
+        self.assertEqual(tasks, [])
+        reports.register(item)
+        reports.position("emby-7", 1000)  # the page's player
+        reports.position("emby-7", 2000)  # the corner player goes on with the same report
+        self.assertEqual([args[0] for _fn, args in tasks], [playback.report_start])
+        reports.stop("emby-7")
+        reports.stop("emby-7")
+        self.assertEqual([args[0] for _fn, args in tasks], [playback.report_start, playback.report_stop])
+        reports.position("emby-7", 5000)  # played again: a new report
+        self.assertEqual(tasks[-1][1][0], playback.report_start)
+
+    async def test_an_unknown_item_is_looked_up_first(self):
+        from app.ui.stores import media_playback
+
+        tasks = []
+        shell = SimpleNamespace(page=SimpleNamespace(run_task=lambda fn, *a: tasks.append((fn, a))))
+        reports = media_playback.MediaReports(shell)
+        reports.position("jellyfin-ab", 1000)
+        reports.position("jellyfin-ab", 2000)
+        self.assertEqual(len(tasks), 1)  # one lookup, no report yet
+        self.assertEqual(tasks[0][0].__name__, "_load")

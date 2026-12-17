@@ -23,7 +23,7 @@ from ... import layout
 from ...components.cover import Cover
 from ...components.cover_size import CoverSizeSlider
 from ...components.media_filters import open_media_filters
-from ...components.media_items import ItemGrid, MediaMenu, SignInPrompt, open_card, open_item
+from ...components.media_items import ItemGrid, MediaMenu, SignInPrompt, open_card, open_item, play_item
 from ...components.page_frame import PageFrame
 from ...components.video_card import VideoCard, text_height
 from ...components.video_grid import cover_size_for
@@ -436,6 +436,22 @@ def _belongs(shell, item: Item) -> ft.Control | None:
     return _chips(shell, entries) if entries else None
 
 
+def _episodes(shell, previous: Item | None, following: Item | None) -> ft.Control | None:
+    """Step to the episode before or after (and start it)."""
+    if previous is None and following is None:
+        return None
+    buttons = []
+    if previous is not None:
+        buttons.append(ft.TextButton(content=tr("Previous episode", "上一集", "前のエピソード"), icon=AppIcon.SKIP_PREVIOUS,
+                                     tooltip=previous.search_video().title,
+                                     on_click=lambda _e: play_item(shell, previous.key)))
+    if following is not None:
+        buttons.append(ft.TextButton(content=tr("Next episode", "下一集", "次のエピソード"), icon=AppIcon.SKIP_NEXT,
+                                     tooltip=following.search_video().title,
+                                     on_click=lambda _e: play_item(shell, following.key)))
+    return ft.Row(wrap=True, spacing=Space.XS, controls=buttons)
+
+
 def _links(shell, item: Item) -> ft.Control | None:
     if not item.external_urls:
         return None
@@ -509,7 +525,7 @@ def ItemPage(item: Item, autoplay: bool = False):
     from dataclasses import replace as changed
 
     from ...components.player import InlinePlayer
-    from ...stores.media_playback import PlaybackReporter, set_mark
+    from ...stores.media_playback import set_mark
 
     shell = use_shell()
     palette = palette_for(shell.page)
@@ -519,13 +535,18 @@ def ItemPage(item: Item, autoplay: bool = False):
     playing, set_playing = ft.use_state(False)
     marks, set_marks = ft.use_state(lambda: (item.user.favorite, item.user.played))
     busy, set_busy = ft.use_state("")
-    reporter = ft.use_ref(None)
+    neighbours, set_neighbours = ft.use_state((None, None))  # an episode's previous and next
     item = changed(item, user=changed(item.user, favorite=marks[0], played=marks[1]))
 
-    def leave():
-        return lambda: reporter.current.stop() if reporter.current is not None else None
+    async def load_neighbours() -> None:
+        if item.type != "Episode":
+            return
+        try:
+            set_neighbours(await shell.media_accounts[item.kind].call(browse.adjacent_episodes, item))
+        except Exception:
+            pass  # the page works without them
 
-    ft.use_effect(leave, [])
+    ft.use_effect(lambda: shell.page.run_task(load_neighbours), [item.key])
 
     def play() -> None:
         if not item.playable:
@@ -534,9 +555,7 @@ def ItemPage(item: Item, autoplay: bool = False):
         if user.position_ticks and not user.played and item.runtime_ticks:
             # The server's position for this account comes first (another device may have moved it on).
             shell.progress.remember(item.key, user.position_ticks // 10_000, item.runtime_ticks // 10_000)
-        if reporter.current is not None:
-            reporter.current.stop()
-        reporter.current = PlaybackReporter(shell, item)
+        shell.media_reports.register(item)
         set_playing(True)
 
     def start() -> None:
@@ -546,14 +565,14 @@ def ItemPage(item: Item, autoplay: bool = False):
     ft.use_effect(start, [])
 
     def closed() -> None:
-        if reporter.current is not None:
-            reporter.current.stop()
         set_playing(False)
 
     def ended() -> None:
-        if reporter.current is not None:
-            reporter.current.stop(ended=True)
-        set_marks((marks[0], True))
+        set_marks((marks[0], True))  # (the player told the server it played to the end)
+        following = neighbours[1]
+        if following is not None:
+            notice(shell.page, "info", tr("Next episode", "下一集", "次のエピソード"), following.name, duration_ms=3000)
+            play_item(shell, following.key)
 
     async def mark(what: str, on: bool) -> None:
         set_busy(what)
@@ -568,10 +587,9 @@ def ItemPage(item: Item, autoplay: bool = False):
     picture_width = min(picture_width, max(240.0, (view.usable_height - 220) * 16 / 9))
     if playing:
         stage_width = video_stage_width(width, view.usable_height)
-        position = reporter.current.position if reporter.current is not None else None
         stage: ft.Control = ft.Container(alignment=ft.Alignment.TOP_CENTER, content=InlinePlayer(
             item.key, item.name, shell.state.site, stage_width, on_close=closed, on_complete=ended, handoff=True,
-            on_position=position, key=f"player:{item.key}"))
+            key=f"player:{item.key}"))
     else:
         picture = item.backdrop() if item.type == "Movie" and item.backdrop() else item.picture(width=1280)
         stage = ft.Stack(width=picture_width, height=picture_width * 9 / 16, controls=[
@@ -585,9 +603,10 @@ def ItemPage(item: Item, autoplay: bool = False):
           if item.original_title and item.original_title != item.name else []),
         ft.Text(_facts(item), style=text_style(TYPE.meta, color=palette.on_surface_variant)),
     ]
-    for block in (_status(shell, item), _belongs(shell, item)):
+    for block in (_status(shell, item), _belongs(shell, item), _episodes(shell, *neighbours)):
         if block is not None:
             record.append(block)
+
     async def download() -> None:
         await shell.downloads.stage_videos([item.search_video()], rule_id=shell.downloads.page_rule("detail"),
                                            label=item.name)

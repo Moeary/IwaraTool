@@ -141,6 +141,14 @@ class MediaSource:
         """A ``fetch(url, headers=…, proxies=…)`` for the loopback proxy, or None for a plain GET."""
         return None
 
+    def subtitles(self, key: str) -> list[tuple[str, str]]:
+        """``(id, label)`` of the subtitles the player may load for ``key`` (blocking; none by default)."""
+        return []
+
+    def subtitle_text(self, key: str, ident: str) -> str:
+        """One of ``subtitles``' as subtitle text (blocking; raises ``SourceError``)."""
+        raise SourceError(tr("No subtitles", "没有字幕", "字幕はありません"))
+
 
 class HanimeSource(MediaSource):
     key = hanime1.SOURCE
@@ -598,6 +606,16 @@ class MediaServerSource(MediaSource):
         from .mediaserver import playback
 
         return playback.stream_fetch(self.key)
+
+    def subtitles(self, key: str) -> list[tuple[str, str]]:
+        from .mediaserver import playback
+
+        return playback.subtitles(self._item(key))
+
+    def subtitle_text(self, key: str, ident: str) -> str:
+        from .mediaserver import playback
+
+        return playback.subtitle_text(self._item(key), ident)
 
     def cover_session(self, key: str):
         from .mediaserver.client import CoverSession

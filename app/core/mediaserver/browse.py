@@ -323,6 +323,25 @@ def ancestors(kind: str, item_id: str) -> tuple[Item, ...]:
     return tuple(reversed([entry for entry in found if entry.type not in ("UserRootFolder", "AggregateFolder")]))
 
 
+def adjacent_episodes(item: Item) -> tuple[Item | None, Item | None]:
+    """The episodes before and after ``item`` in its series' order (across seasons)."""
+    if item.type != "Episode" or not item.series_id:
+        return None, None
+    signed = _account(item.kind)
+
+    def load() -> tuple[Item, ...]:
+        data = client.get(item.kind, f"/Shows/{item.series_id}/Episodes",
+                          {"UserId": signed.user_id, "Fields": "ParentId", "EnableImages": "false"})
+        return parse_page(item.kind, data).items
+
+    episodes = client.cached(item.kind, ("episodes", item.series_id), load, seconds=60)
+    ids = [entry.id for entry in episodes]
+    if item.id not in ids:
+        return None, None
+    at = ids.index(item.id)
+    return (episodes[at - 1] if at > 0 else None), (episodes[at + 1] if at + 1 < len(episodes) else None)
+
+
 def special_item(kind: str, what: str, value: str) -> Item:
     """A tag or a year as a container page sees it."""
     name = value if what == TAG else str(value)

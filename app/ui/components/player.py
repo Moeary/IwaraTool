@@ -33,8 +33,8 @@ import flet as ft
 import flet_video as ftv
 
 from ...config import app_config
-from ...core import site as sites
-from ...core.media_sources import is_foreign
+from ...core import mediaserver, site as sites
+from ...core.media_sources import SourceError, is_foreign, source_for
 from ...core.playback import preview_stream, snapshots, video_player
 from ...i18n import tr
 from ...logging_setup import get_logger
@@ -298,6 +298,9 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     playing_now = ft.use_ref(False)  # last read "is playing": a paused video is not handed on
     closing = ft.use_ref(False)  # stopped by its close button: nothing to hand on
     chosen = ft.use_ref(None)  # the stream quality picked in the menu (None: the usual source)
+    subtitles, set_subtitles = ft.use_state(())  # (id, label) the source offers (a media server's text subtitles)
+    subtitle, set_subtitle = ft.use_state(None)  # (id, VideoSubtitleTrack) on screen, None for none
+    reports = getattr(shell, "media_reports", None) if mediaserver.kind_of(video_id) else None
     pip = shell.caps.picture_in_picture
 
     def set_rate(value: float) -> None:
@@ -362,6 +365,9 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 return
             if play.proxied:
                 held.current.append(play.url)
+            owner = source_for(video_id)
+            if owner is not None and not play.local:
+                page.run_task(load_subtitles, owner, session)
             note_quality()
             # Expanding while the mini player buffers must keep the previous checkpoint.
             handed = (shell.handoff_positions.get if mini else shell.handoff_positions.pop)(video_id, None)
@@ -375,6 +381,15 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             # Loaded while the window is minimized or in the tray: wait for the user unless it may play there.
             hidden = _WINDOW["hidden"] and not keeps_playing_hidden()
             set_source({"play": play, "error": "", "autoplay": not hidden})
+
+        async def load_subtitles(owner, mine) -> None:
+            try:
+                found = await asyncio.to_thread(owner.subtitles, video_id)
+            except Exception:
+                logger.debug("No subtitles for %s", video_id, exc_info=True)
+                return
+            if alive.current is mine:
+                set_subtitles(tuple(found))
 
         async def track() -> None:
             while alive.current is session:
@@ -397,6 +412,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                     playing_now.current = is_playing
                     if on_position is not None:
                         on_position(last.current[0])
+                    if reports is not None:
+                        reports.position(video_id, last.current[0])
 
         # Let an in-flight source lookup finish, so a newly registered proxy entry can still be released.
         page.run_task(resolve)
@@ -422,6 +439,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                     shell.handoff_quality[video_id] = chosen.current
                 if not rebuilding:
                     shell.loop.call_soon(shell.start_mini, video_id, title, site)
+            elif reports is not None:
+                reports.stop(video_id)  # no other player goes on with it: the server hears it stopped
             player.current = None
             shell.set_video_fullscreen(False)
 
@@ -447,6 +466,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         last.current = None
         playing_now.current = False
         shell.progress.remember(video_id, 0, 0)
+        if reports is not None:
+            reports.stop(video_id, ended=True)
         stopped_at_end = _sleep_at_end(page)
         if stopped_at_end:
             set_sleep_tick(_sleep_tick + 1)
@@ -588,6 +609,32 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             checked=chosen_sleep == SLEEP_END_OF_VIDEO, on_click=lambda _e: choose_sleep(SLEEP_END_OF_VIDEO)))
         return items  # choosing the checked one again turns the timer off
 
+    async def choose_subtitle(ident: str) -> None:
+        if not ident or (subtitle is not None and subtitle[0] == ident):
+            set_subtitle(None)
+            return
+        owner = source_for(video_id)
+        try:
+            text = await asyncio.to_thread(owner.subtitle_text, video_id, ident) if owner else ""
+        except Exception as exc:
+            notice(page, "error", tr("Could not load the subtitle", "字幕加载失败", "字幕を読み込めません"),
+                   str(exc) if isinstance(exc, SourceError) else "")
+            return
+        label = dict(subtitles).get(ident, "")
+        set_subtitle((ident, ftv.VideoSubtitleTrack(src=text, title=label)) if text else None)
+
+    def subtitle_items() -> list[ft.PopupMenuItem]:
+        if not subtitles:
+            return []
+        current = subtitle[0] if subtitle is not None else ""
+        items = [ft.PopupMenuItem(content=tr("Subtitles: off", "字幕：关闭", "字幕：オフ"), checked=not current,
+                                  on_click=lambda _e: page.run_task(choose_subtitle, ""))]
+        items += [ft.PopupMenuItem(content=tr(f"Subtitles: {name}", f"字幕：{name}", f"字幕：{name}"),
+                                   checked=current == ident,
+                                   on_click=lambda _e, ident=ident: page.run_task(choose_subtitle, ident))
+                  for ident, name in subtitles]
+        return [*items, ft.PopupMenuItem()]
+
     def settings_menu(play: PlaySource) -> ft.Control:
         signed_in = shell.state.logged_in
         quality_items: list[ft.PopupMenuItem] = []
@@ -612,6 +659,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         items = [
             *quality_items,
             ft.PopupMenuItem(),
+            *subtitle_items(),
             *[ft.PopupMenuItem(
                 content=tr(f"{value:g}× speed", f"{value:g}× 倍速", f"{value:g}× 再生速度"),
                 checked=rate == value, on_click=lambda _e, value=value: set_rate(value),
@@ -698,6 +746,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             fit=ft.BoxFit.COVER if crop else ft.BoxFit.CONTAIN,
             playback_rate=rate,
             volume=start_volume,
+            subtitle_track=subtitle[1] if subtitle is not None else None,
             on_volume_change=lambda e: _volume_changed(e.data),
             playlist_mode=ftv.PlaylistMode.SINGLE if loop and sleep_choice(page) != SLEEP_END_OF_VIDEO else ftv.PlaylistMode.NONE,
             fullscreen=fullscreen,

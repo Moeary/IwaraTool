@@ -63,6 +63,55 @@ class PlaybackReporter:
             home.stale()
 
 
+class MediaReports:
+    """The window's reports, one per media server item playing, whichever player plays it (the video
+    page's, then the corner one): started on its first position, stopped when the last player lets go."""
+
+    def __init__(self, shell):
+        self.shell = shell
+        self._reporters: dict[str, PlaybackReporter] = {}
+        self._loading: set[str] = set()
+        self._items: dict[str, Item] = {}
+
+    def register(self, item: Item) -> None:
+        """The item a page is about to play (saves looking it up on the first position)."""
+        self._items[item.key] = item
+
+    def position(self, key: str, position_ms: int) -> None:
+        if not mediaserver.kind_of(key):
+            return
+        reporter = self._reporters.get(key)
+        if reporter is None:
+            item = self._items.get(key)
+            if item is None:
+                if key not in self._loading:
+                    self._loading.add(key)
+                    self.shell.page.run_task(self._load, key)
+                return
+            reporter = self._reporters[key] = PlaybackReporter(self.shell, item)
+        reporter.position(position_ms)
+
+    async def _load(self, key: str) -> None:
+        from ...core.mediaserver import browse
+
+        kind, ident = mediaserver.parse_key(key)
+        try:
+            self._items[key] = await asyncio.to_thread(browse.item, kind, ident)
+        except Exception:
+            logger.debug("No item to report playback of %s", key, exc_info=True)
+        finally:
+            self._loading.discard(key)
+
+    def stop(self, key: str, *, ended: bool = False) -> None:
+        reporter = self._reporters.pop(key, None)
+        if reporter is not None:
+            reporter.stop(ended=ended)
+
+    def close(self) -> None:
+        for key in list(self._reporters):
+            self.stop(key)
+
+
 async def set_mark(shell, item: Item, what: str, on: bool) -> bool:
     """Favorite (``what="favorite"``) or watched (``"played"``) on the server; False when it failed."""
     function = playback.set_favorite if what == "favorite" else playback.set_played

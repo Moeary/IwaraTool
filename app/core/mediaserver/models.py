@@ -85,6 +85,8 @@ class Stream:
     bitrate: int = 0
     default: bool = False
     external: bool = False
+    index: int = -1  # the stream's number in its file (what the subtitle route asks for)
+    text: bool = False  # a text subtitle the server can hand over as SRT (not a picture format)
 
 
 @dataclass(frozen=True)
@@ -323,7 +325,8 @@ def _streams(value: Any) -> tuple[Stream, ...]:
             title=_text(item.get("DisplayTitle") or item.get("Title"), 200), language=_text(item.get("Language"), 20),
             width=_int(item.get("Width")), height=_int(item.get("Height")), channels=_int(item.get("Channels")),
             bitrate=_int(item.get("BitRate")), default=bool(item.get("IsDefault")),
-            external=bool(item.get("IsExternal")),
+            external=bool(item.get("IsExternal")), index=_int(item.get("Index")) if "Index" in item else -1,
+            text=bool(item.get("IsTextSubtitleStream")) or _text(item.get("Codec"), 40).lower() in _TEXT_SUBTITLES,
         ))
     return tuple(found[:40])
 
@@ -339,6 +342,9 @@ def _sources(value: Any) -> tuple[Source, ...]:
                 streams=_streams(item.get("MediaStreams")),
             ))
     return tuple(found[:10])
+
+
+_TEXT_SUBTITLES = frozenset({"srt", "subrip", "ass", "ssa", "vtt", "webvtt", "mov_text", "text", "smi", "sami"})
 
 
 def _people(value: Any) -> tuple[Person, ...]:

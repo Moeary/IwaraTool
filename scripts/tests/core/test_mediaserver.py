@@ -537,3 +537,48 @@ class DownloadTests(Configured):
                                                                                       "Type": "Folder", "IsFolder": True})):
             with self.assertRaises(media_sources.SourceError):
                 media_sources.source_for("jellyfin-f").check_available("jellyfin-f")
+
+
+class SubtitleTests(Configured):
+    SUBBED = {**MOVIE, "MediaSources": [{"Id": "ms1", "Container": "mkv", "MediaStreams": [
+        {"Type": "Video", "Codec": "h264", "Index": 0},
+        {"Type": "Subtitle", "Codec": "ass", "Index": 2, "Title": "中文", "IsTextSubtitleStream": True},
+        {"Type": "Subtitle", "Codec": "PGSSUB", "Index": 3, "Language": "eng", "IsTextSubtitleStream": False},
+        {"Type": "Subtitle", "Codec": "srt", "Index": 4, "Language": "jpn", "IsExternal": True}]}]}
+
+    def test_text_subtitles_only(self):
+        from app.core.mediaserver import playback
+
+        item = models.parse_item("jellyfin", self.SUBBED)
+        found = playback.subtitles(item)
+        self.assertEqual([ident for ident, _label in found], ["2", "4"])
+        self.assertEqual(found[0][1], "中文")
+
+    def test_each_kinds_subtitle_route_and_encodings(self):
+        from app.core.mediaserver import playback
+
+        self.sign()
+        self.sign("emby", EMBY)
+        response = Mock(status_code=200)
+        response.raw.read.return_value = "1\n00:00:01,000 --> 00:00:02,000\n字幕\n".encode("gb18030")
+        with patch.object(playback, "open_file", return_value=response) as open_file:
+            text = playback.subtitle_text(models.parse_item("jellyfin", self.SUBBED), "2")
+            playback.subtitle_text(models.parse_item("emby", self.SUBBED), "4")
+        self.assertIn("字幕", text)
+        self.assertEqual(open_file.call_args_list[0].args[1], JF + "/Videos/a1b2c3/ms1/Subtitles/2/0/Stream.srt")
+        self.assertEqual(open_file.call_args_list[1].args[1], EMBY + "/Videos/a1b2c3/ms1/Subtitles/4/Stream.srt")
+        with self.assertRaises(mediaserver.MediaServerError):
+            playback.subtitle_text(models.parse_item("jellyfin", self.SUBBED), "3")  # a picture format
+
+    def test_adjacent_episodes_cross_seasons(self):
+        self.sign()
+        episodes = {"Items": [{"Id": f"e{i}", "Name": f"E{i}", "Type": "Episode"} for i in range(1, 4)]}
+        current = models.parse_item("jellyfin", {**EPISODE, "Id": "e2"})
+        with patch.object(client, "get", return_value=episodes) as get:
+            before, after = browse.adjacent_episodes(current)
+        self.assertEqual((before.id, after.id), ("e1", "e3"))
+        self.assertEqual(get.call_args.args[1], "/Shows/sr1/Episodes")
+        last = models.parse_item("jellyfin", {**EPISODE, "Id": "e3"})
+        with patch.object(client, "get", return_value=episodes):
+            self.assertEqual(browse.adjacent_episodes(last)[1], None)
+        self.assertEqual(browse.adjacent_episodes(models.parse_item("jellyfin", MOVIE)), (None, None))
