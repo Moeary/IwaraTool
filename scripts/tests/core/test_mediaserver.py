@@ -316,3 +316,85 @@ class BrowseTests(Configured):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SearchTests(Configured):
+    def test_scopes_map_to_the_shared_shapes(self):
+        from app.core.mediaserver import search
+        from app.core.search.models import SearchFilters
+
+        self.sign()
+        people = models.ItemsPage((models.parse_item("jellyfin", {"Id": "p1", "Name": "Ann", "Type": "Person",
+                                                                  "ImageTags": {"Primary": "t"}}),), 1, 0)
+        shows = models.ItemsPage((models.parse_item("jellyfin", {"Id": "s1", "Name": "Show", "Type": "Series",
+                                                                 "ChildCount": 3}),), 100, 0)
+        with patch.object(browse, "people", return_value=people):
+            found = search.run("jellyfin", SearchFilters(keyword="an"), "authors", 0)
+        self.assertEqual((found.authors[0].author_id, found.authors[0].name), ("jellyfin-p1", "Ann"))
+        with patch.object(browse, "search", return_value=shows) as call:
+            found = search.run("jellyfin", SearchFilters(keyword="", sort="rating"), "playlists", 1)
+        self.assertEqual(found.playlists[0].playlist_id, "jellyfin-s1")
+        self.assertEqual(found.playlists[0].video_count, 3)
+        self.assertEqual((found.current_page, found.last_page, found.next_page), (1, 2, 2))
+        self.assertEqual(call.call_args.args[2:4], ("collections", 48))
+        self.assertEqual(call.call_args.kwargs, {"sort": "CommunityRating", "descending": True})
+
+    def test_the_search_page_offers_the_servers_own_choices(self):
+        from app.presentation.search import options
+
+        self.assertEqual(options.source_label("emby"), "Emby")
+        self.assertEqual(options.supported_scopes("jellyfin"), {"videos", "playlists", "authors"})
+        self.assertEqual([key for _label, key in options.scope_items("jellyfin")], ["videos", "playlists", "authors"])
+        self.assertEqual(options.sort_choices("jellyfin", "videos", "")[0][1], "date_added")
+        self.assertEqual(options.sort_choices("jellyfin", "videos", "miku")[0][1], "name")
+        self.assertEqual(options.keyword_route("中文", "videos", "emby", pinned=False, auto_routed=False), (None, False))
+
+
+class SiteTests(Configured):
+    def test_a_server_is_offered_once_its_address_is_set(self):
+        from app.core import providers
+
+        self.assertIn("jellyfin", [site.key for site in providers.choices()])
+        with patch.multiple(type(app_config), emby_server=""):
+            self.assertNotIn("emby", [site.key for site in providers.choices()])
+        self.assertEqual(providers.media_site("emby-42").key, "emby")
+        self.assertEqual(providers.BROWSE_SITES["jellyfin"].fixed_rating, "all")
+
+    def test_cards_name_the_owner_not_an_unknown_author(self):
+        from app.presentation.media.cards import video_card
+
+        card = video_card(models.parse_item("emby", EPISODE).search_video())
+        self.assertEqual(card.subtitle, "Show")
+        self.assertFalse(card.selectable)
+        folder = video_card(models.parse_item("jellyfin", {"Id": "f", "Name": "Clips", "Type": "Folder",
+                                                           "IsFolder": True, "ChildCount": 7}).search_video())
+        self.assertEqual(folder.subtitle, "")
+        self.assertIn("7", folder.meta)
+
+    def test_media_server_keys_are_their_sources(self):
+        from app.core import media_sources
+
+        source = media_sources.source_for("jellyfin-ab")
+        self.assertEqual(source.key, "jellyfin")
+        self.assertTrue(media_sources.is_foreign("emby-tag~ZGFuY2U"))
+        self.assertEqual(source.trusted_media_url(JF + "/Items/ab/Images/Primary"), JF + "/Items/ab/Images/Primary")
+        self.assertEqual(source.trusted_media_url("https://evil.example/x.jpg"), "")
+        with self.assertRaises(media_sources.SourceError):
+            source.resolve(None, "Source")
+
+
+class ShelfTests(Configured):
+    def test_each_shelf_reads_its_own_list(self):
+        from app.ui.stores.media_home import load_shelf, sections
+
+        rows = {section.id: section for section in sections("jellyfin", (("lib1", "Films"),))}
+        latest = rows["jellyfin_latest"]
+        self.assertEqual([tab.id for tab in latest.tabs], ["all", "lib-lib1"])
+        with patch.object(browse, "latest", return_value=models.ItemsPage()) as call:
+            load_shelf("jellyfin", latest, latest.tab("lib-lib1"))
+        call.assert_called_once_with("jellyfin", "lib1", 24)
+        self.assertEqual(load_shelf("jellyfin", latest, latest.tab("all"), start=24).items, ())
+        cont = rows["jellyfin_continue"]
+        with patch.object(browse, "next_up", return_value=models.ItemsPage()) as call:
+            load_shelf("jellyfin", cont, cont.tab("next_up"))
+        call.assert_called_once()

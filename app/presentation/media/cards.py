@@ -17,6 +17,7 @@ from ..formatting import _format_count, _format_duration
 from ..search.download_status import iwara_history_id
 from ..search.queueing import is_queueable
 
+_MEDIA_SERVERS = ("jellyfin", "emby")
 KIND_VIDEO = "video"
 KIND_IMAGE = "image"
 KIND_AUTHOR = "author"
@@ -75,9 +76,37 @@ def _work_stats(video: SearchVideo) -> str:
     return " · ".join(part for part in parts if part)
 
 
+def _media_server_stats(video: SearchVideo) -> str:
+    """Jellyfin / Emby: what it is, its year, how far it was watched or how much it holds."""
+    from ...core.mediaserver.models import collection_label, type_label
+
+    info = video.raw.get("mediaserver") if isinstance(video.raw, dict) else None
+    info = info if isinstance(info, dict) else {}
+    kind = str(info.get("type") or "")
+    parts = [collection_label(str(info.get("collection") or "")) if kind == "CollectionFolder" else type_label(kind)]
+    if info.get("year"):
+        parts.append(str(info["year"]))
+    elif video.published_at and kind not in ("Folder", "CollectionFolder", "Person", "Genre", "Studio"):
+        parts.append(video.published_at[:10])
+    count = int(info.get("count") or 0)
+    if info.get("folder") and count:
+        parts.append(tr(f"{count} items", f"{count} 项", f"{count} 件"))
+    progress = float(info.get("progress") or 0)
+    if info.get("played"):
+        parts.append(tr("Watched", "已看", "視聴済み"))
+    elif 0 < progress < 100:
+        parts.append(tr(f"{progress:.0f}% watched", f"已看 {progress:.0f}%", f"{progress:.0f}% 視聴"))
+    elif info.get("unplayed"):
+        unplayed = int(info["unplayed"])
+        parts.append(tr(f"{unplayed} unwatched", f"{unplayed} 未看", f"未視聴 {unplayed}"))
+    return " · ".join(part for part in parts if part)
+
+
 def _video_stats(video: SearchVideo) -> str:
     if video.source_kind == "asmr":
         return _work_stats(video)
+    if video.source_kind in _MEDIA_SERVERS:
+        return _media_server_stats(video)
     if video.source_kind != hanime1.SOURCE:
         return stats_text(video.views, video.likes, video.published_at)
     parts = []
@@ -102,7 +131,8 @@ def video_card(video: SearchVideo) -> CardView:
         key=f"video:{video.video_id}",
         kind=KIND_IMAGE if image else KIND_VIDEO,
         title=video.title or video.video_id,
-        subtitle=((video.author_name or video.author_username) if video.source_kind in (hanime1.SOURCE, "asmr")
+        subtitle=((video.author_name or video.author_username) if video.source_kind in (hanime1.SOURCE, "asmr",
+                                                                                         *_MEDIA_SERVERS)
                   else author_line(video.author_username, video.author_name)),
         meta=_video_stats(video),
         duration=_format_duration(video.duration) if video.duration else "",

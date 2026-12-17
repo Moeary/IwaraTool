@@ -44,6 +44,8 @@ from .stores.asmr_account import AsmrSession
 from .stores.hanime import HanimeSession
 from .stores.hanime_home import HanimeHomeStore
 from .stores.home import HomeStore
+from .stores.media_home import MediaHomeStore
+from .stores.media_server import MediaServerSessions
 from .stores.library import LibraryStore
 from .stores.playback_progress import PlaybackProgress
 from .stores.repair import RepairStore
@@ -106,10 +108,13 @@ class Shell(BrowsingActions, WindowActions):
         self.progress = PlaybackProgress(persistent=persistent)
         self.hanime_account = HanimeSession(self)
         self.asmr_account = AsmrSession(self, download_manager)
+        self.media_accounts = MediaServerSessions(self)
         self.home = HomeStore(self, download_manager)
         self.hanime_home = HanimeHomeStore(self, download_manager)
         self.asmr_home = AsmrHomeStore(self, download_manager)
-        self.homes = {providers.IWARA: self.home, hanime1.SOURCE: self.hanime_home, providers.ASMR: self.asmr_home}
+        self.media_homes = {kind: MediaHomeStore(self, download_manager, kind) for kind in providers.MEDIA_SERVERS}
+        self.homes = {providers.IWARA: self.home, hanime1.SOURCE: self.hanime_home, providers.ASMR: self.asmr_home,
+                      **self.media_homes}
         self.details = DetailStore(self, download_manager)
         self.asmr_works = AsmrWorks(self, download_manager)
         self.audio = AudioSession(self, download_manager)
@@ -329,6 +334,9 @@ class Shell(BrowsingActions, WindowActions):
         self.likes.clear()
         self.hanime_account.close()
         self.asmr_account.close()
+        self.media_accounts.close()
+        for store in self.media_homes.values():
+            store.close()
         self.bookmarks.close()
         self.details.close()
         self.asmr_works.close()
@@ -494,6 +502,8 @@ class Shell(BrowsingActions, WindowActions):
             self.page.run_task(self.hanime_account.restore)
         if self.state.asmr:
             self.page.run_task(self.asmr_account.restore)
+        if self.state.media_server:
+            self.page.run_task(self.media_accounts[self.state.media_server].restore)
         try:
             await asyncio.to_thread(account.restore_login, download_manager)
         except Exception:

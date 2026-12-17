@@ -10,7 +10,7 @@ import asyncio
 
 import flet as ft
 
-from ....core import asmr, hanime1
+from ....core import asmr, hanime1, mediaserver
 from ....core.playback import video_player
 from ....core.search.models import SearchVideo
 from ....i18n import tr
@@ -365,6 +365,10 @@ def DetailPage(destination: str, path: str):
     route = routes.parse(path)
     kind = route.parts[0] if route.parts else "video"
     item_id = route.parts[1] if len(route.parts) > 1 else ""
+    if mediaserver.kind_of(item_id):
+        from .media_server import MediaPage
+
+        return MediaPage(item_id, key=f"media:{item_id}")
     if asmr.native_id(item_id):
         from .asmr import WorkPage
 

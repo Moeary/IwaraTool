@@ -62,6 +62,8 @@ class BrowsingActions:
             self.hanime_home.pause()
         if self.state.asmr:
             self.asmr_home.pause()
+        if self.state.media_server:
+            self.media_homes[self.state.media_server].pause()
         self.state.provider = provider
         self.state.rating = self.state.browse_site.fixed_rating or preferences.current_rating()
         app_config.set_ui_value("browse_source", provider)
@@ -72,6 +74,8 @@ class BrowsingActions:
             self.page.run_task(self.hanime_account.restore)
         elif self.state.asmr:
             self.page.run_task(self.asmr_account.restore)
+        elif self.state.media_server:
+            self.page.run_task(self.media_accounts[self.state.media_server].restore)
         if not self.state.hanime and self.state.rating == RATING_GENERAL:
             self._hide_hanime()
 

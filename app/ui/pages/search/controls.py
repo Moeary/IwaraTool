@@ -141,7 +141,11 @@ def QueryBar():
         await store.submit()
 
     hint = options.keyword_placeholder(state.scope)
-    if state.source == asmr.SOURCE:
+    if state.source in providers.MEDIA_SERVERS:
+        hint = {"authors": tr("Person's name…", "人物名称…", "人物の名前…"),
+                "playlists": tr("Series, album or folder name…", "剧集、专辑或文件夹名…", "シリーズ・アルバム・フォルダー名…")}.get(
+            state.scope, tr("Title…", "标题…", "タイトル…"))
+    elif state.source == asmr.SOURCE:
         hint = {"authors": tr("Circle or voice actor…", "社团或声优名…", "サークル・声優名…"),
                 "tags": options.keyword_placeholder("tags")}.get(
             state.scope, tr("Title, RJ code or link…", "标题、RJ 号或链接…", "タイトル、RJ 番号、リンク…"))
@@ -184,7 +188,7 @@ def QueryBar():
                          ft.FilledIconButton(icon=AppIcon.SEARCH, tooltip=tr("Search", "搜索", "検索"), on_click=submit,
                                              disabled=state.loading))
         controls = [
-            *([_source_menu(shell)] if state.source not in (hanime1.SOURCE, asmr.SOURCE)
+            *([_source_menu(shell)] if state.source not in (hanime1.SOURCE, asmr.SOURCE, *providers.MEDIA_SERVERS)
               and _source_in_header(view) else []),
             field,
             search_button,
@@ -242,6 +246,24 @@ def _asmr_options(shell) -> ft.Control:
     ])
 
 
+def _server_options(shell) -> ft.Control:
+    """Jellyfin / Emby: scope and sort (no post-filter: the grids have their own filters)."""
+    store = shell.search
+    state = store.state
+    chips: list[ft.Control] = [
+        ft.Chip(label=label, selected=state.scope == key, show_checkmark=False,
+                on_select=lambda _e, key=key: store.set_scope(key))
+        for label, key in options.scope_items(state.source)
+    ]
+    orders = sort_controls(shell, store.sort_choices(), state.sort, store.set_sort) if state.scope != "authors" else []
+    if compact_filters(shell.state.layout):
+        return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=[*chips, *orders])
+    return ft.Column(spacing=Space.XS, controls=[
+        ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS, controls=chips),
+        *([ft.Row(spacing=Space.XS, wrap=True, run_spacing=Space.XS, controls=orders)] if orders else []),
+    ])
+
+
 @ft.component
 def OptionsRow():
     shell = use_shell()
@@ -252,6 +274,8 @@ def OptionsRow():
         return HanimeOptions()
     if state.source == asmr.SOURCE:
         return _asmr_options(shell)
+    if state.source in providers.MEDIA_SERVERS:
+        return _server_options(shell)
     supported = options.supported_scopes(state.source)
     condensed = compact_filters(shell.state.layout)
     chips: list[ft.Control] = [] if _source_in_header(shell.state.layout) else [_source_menu(shell)]

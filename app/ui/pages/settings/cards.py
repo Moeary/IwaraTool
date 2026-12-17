@@ -1,5 +1,6 @@
 """Settings card registry. Group order and site visibility live in presentation.settings.groups."""
 from .asmr import AsmrCard
+from .media_servers import MediaServersCard
 from .accounts import AccountCard, ProxyCard, RequestPolicyCard
 from .appearance import AppearanceCard, CoverPerformanceCard, FontCard, LanguageCard, LookCard, WindowCard
 from .browsing import (
@@ -63,4 +64,5 @@ CARDS = {
     "maintenance": MaintenanceCard,
     "shortcuts": ShortcutsCard,
     "asmr": AsmrCard,
+    "media_servers": MediaServersCard,
 }

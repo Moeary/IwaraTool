@@ -201,6 +201,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         if self.state.source == asmr.SOURCE:
             return SearchFilters(keyword=keyword, sort=self.state.sort, rating=api_rating(preferences.current_rating()),
                                  subtitle_only=self.state.subtitle, page_size=24)
+        if self.state.source in providers.MEDIA_SERVERS:
+            return SearchFilters(keyword=keyword, sort=self.state.sort, page_size=48)
         if self.state.source == hanime1.SOURCE:
             return SearchFilters(keyword=keyword, sort=self.state.sort, genre=self.state.genre, hanime=self.state.hanime,
                                  rating=api_rating(providers.BROWSE_SITES[hanime1.SOURCE].fixed_rating))
@@ -437,7 +439,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         return self.state.scope == "authors" or bool(self.results.playlists)
 
     def post_filter_applies(self) -> bool:
-        return (self.state.source not in (hanime1.SOURCE, asmr.SOURCE) and self.state.post_filter.is_active()
+        return (self.state.source not in (hanime1.SOURCE, asmr.SOURCE, *providers.MEDIA_SERVERS)
+                and self.state.post_filter.is_active()
                 and not self.grid_only())
 
     def _visible_videos(self) -> list:

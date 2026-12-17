@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import flet as ft
 
-from ....core import asmr, hanime1
+from ....core import asmr, hanime1, mediaserver
 from ....i18n import tr
 from ....presentation.media.cards import KIND_AUTHOR, KIND_IMAGE, KIND_PLAYLIST, CardView
 from ....presentation.search import options
@@ -67,7 +67,7 @@ def Results(on_scroll=None):
     if not store.cards and state.loading:
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
     if not state.searched:
-        if state.source in (hanime1.SOURCE, asmr.SOURCE) or state.scope != "videos":
+        if state.source in (hanime1.SOURCE, asmr.SOURCE, *mediaserver.KINDS) or state.scope != "videos":
             return _empty(AppIcon.SEARCH, options.scope_hint(state.scope, state.source))
         return _empty(AppIcon.SEARCH, tr("Search Iwara or Oreno3D, or leave the box empty to browse the latest videos.",
                                          "搜索 Iwara 或 Oreno3D；留空直接搜索可浏览最新视频。",
@@ -81,7 +81,9 @@ def Results(on_scroll=None):
 
     def open_card(card: CardView) -> None:
         item = store.items.get(card.key)
-        if card.kind == KIND_AUTHOR and state.source == asmr.SOURCE:
+        if mediaserver.kind_of(card.cover_key):  # a Jellyfin / Emby item, person or collection: its own page
+            shell.open(routes.route(routes.DETAIL, "video", card.cover_key))
+        elif card.kind == KIND_AUTHOR and state.source == asmr.SOURCE:
             store.search_for(asmr.SOURCE, str(getattr(item, "raw", {}).get("keyword") or card.title))
         elif card.kind == KIND_AUTHOR:
             shell.open(routes.route(routes.AUTHOR, getattr(item, "username", "") or card.cover_key))

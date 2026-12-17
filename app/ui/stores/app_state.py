@@ -55,6 +55,11 @@ class AppState:
     def asmr(self) -> bool:
         return self.provider == providers.ASMR
 
+    @property
+    def media_server(self) -> str:
+        """The Jellyfin or Emby kind being browsed, ``""`` on any other site."""
+        return self.provider if self.provider in providers.MEDIA_SERVERS else ""
+
 
 # Provides the ``Shell`` controller (state + actions) to every component below the root.
 ShellContext = ft.create_context(None)

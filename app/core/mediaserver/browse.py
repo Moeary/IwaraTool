@@ -9,11 +9,11 @@ from their own lists; Jellyfin has no ``/Tags`` list, so its filter values come 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ...i18n import tr
-from . import EMBY, JELLYFIN, MediaServerError, SignInRequired, TAG, YEAR, label, parse_key, parse_special
+from . import EMBY, JELLYFIN, MediaServerError, SignInRequired, TAG, label, parse_key, parse_special
 from . import client
 from .models import (CONTAINER_TYPES, SEARCH_TYPES, VIDEO_TYPES, Item, ItemsPage, parse_item, parse_page)
 

@@ -5,7 +5,7 @@ accepts which order live here, the widgets only show them.
 """
 from __future__ import annotations
 
-from ...core import asmr, hanime1, providers, site as sites
+from ...core import asmr, hanime1, mediaserver, providers, site as sites
 from ...core.search.query_params import playlist_reference, profile_reference
 from ...i18n import tr
 
@@ -14,6 +14,8 @@ SOURCE_ORENO3D = providers.ORENO3D
 
 
 def source_label(source: str, *, short: bool = False) -> str:
+    if source in mediaserver.KINDS:
+        return mediaserver.label(source)
     if source == asmr.SOURCE:
         return asmr.site_name()
     if source == hanime1.SOURCE:
@@ -35,6 +37,12 @@ def source_tooltip() -> str:
 
 
 def scope_items(source: str = "") -> list[tuple[str, str]]:
+    if source in mediaserver.KINDS:
+        return [
+            (tr("Videos", "视频", "動画"), "videos"),
+            (tr("Series & folders", "剧集与文件夹", "シリーズ・フォルダー"), "playlists"),
+            (tr("People", "人物", "人物"), "authors"),
+        ]
     if source == asmr.SOURCE:
         return [
             (tr("Works", "作品", "作品"), "videos"),
@@ -54,6 +62,8 @@ def supported_scopes(source: str) -> set[str]:
     """Scopes the online source can answer."""
     if source == hanime1.SOURCE:
         return {"videos"}
+    if source in mediaserver.KINDS:
+        return {"videos", "playlists", "authors"}
     if source == asmr.SOURCE:
         return {"videos", "authors", "tags"}
     if source == SOURCE_ORENO3D:
@@ -70,6 +80,12 @@ def sort_choices(source: str, scope: str, keyword: str) -> list[tuple[str, str]]
     relevance = (tr("Relevance", "相关度", "関連度"), "relevance")
     views = (tr("Most viewed", "播放最多", "再生数順"), "views")
     likes = (tr("Most liked", "点赞最多", "いいね順"), "likes")
+    if source in mediaserver.KINDS:
+        from ...core.mediaserver.search import sort_choices as server_sorts
+
+        if scope == "authors":
+            return [(tr("Name", "名称", "名前"), "name")]
+        return server_sorts(keyword)
     if source == hanime1.SOURCE:
         return [
             (tr("Latest uploads", "最新上传", "新規投稿"), "date"),
@@ -125,6 +141,19 @@ def keyword_placeholder(scope: str) -> str:
 def scope_hint(scope: str, source: str) -> str:
     """What the keyword box does for ``scope`` (a tooltip or a line under it)."""
 
+    if source in mediaserver.KINDS:
+        name = mediaserver.label(source)
+        if scope == "authors":
+            return tr(f"Find people (cast and crew) on {name} by name; open one to list their titles.",
+                      f"按名称查找 {name} 上的人物（演员与职员），点开即可列出其作品。",
+                      f"{name} の人物（キャスト・スタッフ）を名前で探します。開くと作品を一覧します。")
+        if scope == "playlists":
+            return tr(f"Series, collections, albums, playlists and folders on {name} whose name holds the words.",
+                      f"按名称查找 {name} 上的剧集、合集、专辑、播放列表和文件夹。",
+                      f"{name} のシリーズ・コレクション・アルバム・プレイリスト・フォルダーを名前で探します。")
+        return tr(f"Titles on {name} whose name holds the words; leave blank to list everything, newest first.",
+                  f"按名称搜索 {name} 上的条目；留空则按添加时间列出全部。",
+                  f"{name} の項目を名前で検索します。空欄なら新しい順にすべて表示します。")
     if source == asmr.SOURCE:
         if scope == "authors":
             return tr("Find circles and voice actors by name; open one to list their works.",
@@ -222,7 +251,7 @@ def keyword_route(keyword: str, scope: str, source: str, *, pinned: bool, auto_r
     from ...config import app_config
     from .keyword_language import is_chinese_keyword
 
-    if source in (hanime1.SOURCE, asmr.SOURCE):
+    if source in (hanime1.SOURCE, asmr.SOURCE, *mediaserver.KINDS):
         return None, False
     if pinned or not oreno3d_available() or scope != "videos":
         return None, auto_routed
