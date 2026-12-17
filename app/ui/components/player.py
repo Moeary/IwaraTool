@@ -300,6 +300,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     chosen = ft.use_ref(None)  # the stream quality picked in the menu (None: the usual source)
     subtitles, set_subtitles = ft.use_state(())  # (id, label) the source offers (a media server's text subtitles)
     subtitle, set_subtitle = ft.use_state(None)  # (id, VideoSubtitleTrack) on screen, None for none
+    audio_tracks, set_audio_tracks = ft.use_state(((), ""))  # ((id, label), …), the one playing: packaged clients
     reports = getattr(shell, "media_reports", None) if mediaserver.kind_of(video_id) else None
     pip = shell.caps.picture_in_picture
 
@@ -478,6 +479,46 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
 
     async def loaded(e) -> None:
         await initial.loaded(page, e.control)
+        await read_audio_tracks(e.control)
+
+    async def read_audio_tracks(video) -> None:
+        """The file's audio tracks, where the client can tell (the packaged app's patched flet-video)."""
+        try:
+            found = await video.get_tracks()
+        except Exception:
+            return  # the stock client (a source run): no track menu
+        tracks = []
+        for track in found.get("audio") or ():
+            if not isinstance(track, dict) or not str(track.get("id") or ""):
+                continue
+            parts = [str(track.get(key) or "") for key in ("title", "language")]
+            label = " · ".join(part for part in parts if part) or tr(f"Track {track['id']}", f"音轨 {track['id']}",
+                                                                      f"トラック {track['id']}")
+            if track.get("channels"):
+                label += f" ({track['channels']}ch)"
+            tracks.append((str(track["id"]), label))
+        if player.current is video:
+            set_audio_tracks((tuple(tracks), str(found.get("current_audio") or "")))
+
+    async def choose_audio_track(ident: str) -> None:
+        video = player.current
+        try:
+            switched = video is not None and await video.set_audio_track(ident)
+        except Exception:
+            switched = False
+        if switched:
+            set_audio_tracks((audio_tracks[0], ident))
+        else:
+            notice(page, "error", tr("Could not switch the audio track", "音轨切换失败", "音声トラックを切り替えられません"))
+
+    def audio_items() -> list[ft.PopupMenuItem]:
+        tracks, current = audio_tracks
+        if len(tracks) < 2:
+            return []
+        return [*[ft.PopupMenuItem(content=tr(f"Audio: {name}", f"音轨：{name}", f"音声：{name}"),
+                                   checked=current == ident,
+                                   on_click=lambda _e, ident=ident: page.run_task(choose_audio_track, ident))
+                  for ident, name in tracks], ft.PopupMenuItem()]
 
     def change_fullscreen(value: bool) -> None:
         shell.set_video_fullscreen(value)
@@ -659,6 +700,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         items = [
             *quality_items,
             ft.PopupMenuItem(),
+            *audio_items(),
             *subtitle_items(),
             *[ft.PopupMenuItem(
                 content=tr(f"{value:g}× speed", f"{value:g}× 倍速", f"{value:g}× 再生速度"),

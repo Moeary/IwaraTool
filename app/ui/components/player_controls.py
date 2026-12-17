@@ -27,6 +27,18 @@ class PlayerVideo(ftv.Video):
     on_volume_change: Optional[ft.ControlEventHandler["PlayerVideo"]] = None
     """The player's volume (0–100) changed: its own button, a gesture or a key (packaged clients only)."""
 
+    async def get_tracks(self) -> dict:
+        """The file's audio tracks and the one playing (packaged clients; others raise)."""
+        import json
+
+        value = await self._invoke_method("get_tracks")
+        data = json.loads(value) if isinstance(value, str) else {}
+        return data if isinstance(data, dict) else {}
+
+    async def set_audio_track(self, track_id: str) -> bool:
+        """Switch to one of ``get_tracks``' audio tracks (packaged clients; others raise)."""
+        return bool(await self._invoke_method("set_audio_track", {"id": str(track_id)}))
+
     async def enter_picture_in_picture(self) -> bool:
         """Shrink the app to a floating window showing this video; False where unsupported."""
         return bool(await self._invoke_method("enter_picture_in_picture"))

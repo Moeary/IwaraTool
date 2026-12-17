@@ -2,7 +2,9 @@
 
 * the mobile gesture callbacks (``player_gestures.dart``);
 * Android picture-in-picture, background playback and portrait fullscreen
-  (``player_android.dart`` and the Kotlin files in ``android/``).
+  (``player_android.dart`` and the Kotlin files in ``android/``);
+* the file's audio tracks: list them and switch (``get_tracks`` / ``set_audio_track``; flet-video
+  does not offer them, media_kit does — plan.md has the upstream proposal).
 """
 
 from __future__ import annotations
@@ -130,6 +132,48 @@ def wire_player_android(extension: Path) -> None:
     source_path.write_text(source, encoding="utf-8")
 
 
+_TRACK_METHODS = """      case "get_tracks":
+        // The file's audio tracks (mpv's "auto" and "no" left out) and the one playing, as JSON.
+        final tracks = _player.state.tracks;
+        Map<String, dynamic> describe(AudioTrack track) => {
+              "id": track.id,
+              "title": track.title,
+              "language": track.language,
+              "codec": track.codec,
+              "channels": track.audiochannels,
+              "default": track.isDefault,
+            };
+        return jsonEncode({
+          "audio": tracks.audio
+              .where((track) => track.id != "auto" && track.id != "no")
+              .map(describe)
+              .toList(),
+          "current_audio": _player.state.track.audio.id,
+        });
+      case "set_audio_track":
+        final wanted = "${args["id"]}";
+        final track =
+            _player.state.tracks.audio.firstWhereOrNull((track) => track.id == wanted);
+        if (track == null) return false;
+        await _player.setAudioTrack(track);
+        return true;
+"""
+
+
+def wire_player_tracks(extension: Path) -> None:
+    """``get_tracks`` and ``set_audio_track`` on flet-video's ``Video`` (after the other player wiring)."""
+    source_path = extension / "lib" / "src" / "video.dart"
+    source = source_path.read_text(encoding="utf-8")
+    if 'case "get_tracks":' in source:
+        return
+    source = _replace_once(source, "import 'dart:async';", "import 'dart:async';\nimport 'dart:convert';",
+                           "flet-video source")
+    source = _replace_once(source, """      default:
+        throw Exception("Unknown Video method: $name");""", _TRACK_METHODS + """      default:
+        throw Exception("Unknown Video method: $name");""", "flet-video source")
+    source_path.write_text(source, encoding="utf-8")
+
+
 def install_android_playback(android: Path) -> None:
     """The player's MainActivity, bridge and service, and picture-in-picture on the activity."""
     activities = sorted((android / "app" / "src" / "main" / "kotlin").rglob("MainActivity.kt"))
@@ -182,6 +226,7 @@ class IwaraBuild(Command):
             return  # the browser's own player: no brightness / volume gestures, no Android integration
         wire_player_gestures(self.flutter_packages_dir / "flet_video")
         wire_player_android(self.flutter_packages_dir / "flet_video")
+        wire_player_tracks(self.flutter_packages_dir / "flet_video")
 
     def copy_android_resources(self) -> None:
         super().copy_android_resources()
