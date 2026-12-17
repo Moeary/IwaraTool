@@ -5,6 +5,7 @@ of any version, may leave one out or send another shape.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -244,6 +245,19 @@ class Item:
             return image_url(self.kind, self.id, "Backdrop", self.backdrop_tags[0], width=width, index=0)
         ident, tag = self.parent_backdrop
         return image_url(self.kind, ident, "Backdrop", tag, width=width, index=0) if ident and tag else ""
+
+    def origin(self) -> tuple[str, str]:
+        """``(site, key)`` of the post this file was downloaded from, as IwaraTool's NFO names it
+        (``<uniqueid type="iwara">``); ``("", "")`` for anything else. Iwara IDs are case-insensitive,
+        and the servers keep them in lower case."""
+        ids = {name.lower(): value.strip() for name, value in self.provider_ids.items()}
+        iwara = ids.get("iwara", "")
+        if re.fullmatch(r"[A-Za-z0-9]{6,32}", iwara):
+            return "iwara", iwara.lower()
+        hanime = ids.get("hanime1", "")
+        if re.fullmatch(r"[0-9]{1,12}", hanime):
+            return "hanime1", f"hanime1-{hanime}"
+        return "", ""
 
     def file_name(self) -> str:
         """The file's own name on the server (``Clip.mkv``), else the item's name with its container."""

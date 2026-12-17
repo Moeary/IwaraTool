@@ -582,3 +582,15 @@ class SubtitleTests(Configured):
         with patch.object(client, "get", return_value=episodes):
             self.assertEqual(browse.adjacent_episodes(last)[1], None)
         self.assertEqual(browse.adjacent_episodes(models.parse_item("jellyfin", MOVIE)), (None, None))
+
+
+class OriginTests(unittest.TestCase):
+    def test_an_iwaratool_download_names_its_post(self):
+        iwara = models.parse_item("jellyfin", {"Id": "x", "Name": "x", "Type": "Video",
+                                               "ProviderIds": {"Iwara": "Q9XbKsyz3OCl14W10"}})
+        self.assertEqual(iwara.origin(), ("iwara", "q9xbksyz3ocl14w10"))  # Iwara IDs are case-insensitive
+        hanime = models.parse_item("emby", {"Id": "y", "Name": "y", "Type": "Video", "ProviderIds": {"hanime1": "12345"}})
+        self.assertEqual(hanime.origin(), ("hanime1", "hanime1-12345"))
+        for ids in ({}, {"Tmdb": "603"}, {"iwara": "../x"}, {"hanime1": "abc"}):
+            item = models.parse_item("emby", {"Id": "z", "Name": "z", "Type": "Video", "ProviderIds": ids})
+            self.assertEqual(item.origin(), ("", ""), ids)

@@ -15,11 +15,12 @@ import flet as ft
 
 from ....core import mediaserver
 from ....core.mediaserver import browse
+from ....core.rating import RATINGS, rating_label
 from ....core.mediaserver.models import Item, Source, collection_label, type_label
 from ....i18n import tr
 from ....presentation.formatting import _format_duration
 from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH, video_stage_width
-from ... import layout
+from ... import layout, routes
 from ...components.cover import Cover
 from ...components.cover_size import CoverSizeSlider
 from ...components.media_filters import open_media_filters
@@ -285,7 +286,8 @@ def _facts(item: Item) -> str:
     if item.duration:
         parts.append(_format_duration(item.duration))
     if item.official_rating:
-        parts.append(item.official_rating)
+        # IwaraTool's NFO writes the app's own content ratings (general / ecchi): their names here.
+        parts.append(rating_label(item.official_rating) if item.official_rating in RATINGS else item.official_rating)
     if item.community_rating:
         parts.append(f"★ {item.community_rating:.1f}")
     if item.critic_rating:
@@ -304,9 +306,7 @@ def _status(shell, item: Item) -> ft.Control | None:
     elif user.position_ticks and item.runtime_ticks:
         stamp = _format_duration(user.position_ticks / 10_000_000)
         chips.append((AppIcon.HISTORY, tr(f"Watched to {stamp}", f"已看至 {stamp}", f"{stamp} まで視聴")))
-    if user.favorite:
-        chips.append((StateIcon.SAVED.active, tr("Favorite", "已收藏", "お気に入り")))
-    if not chips:
+    if not chips:  # (a favorite shows on its button)
         return None
     return ft.Row(wrap=True, spacing=Space.MD, controls=[
         ft.Row(tight=True, spacing=Space.XS, controls=[
@@ -450,6 +450,17 @@ def _episodes(shell, previous: Item | None, following: Item | None) -> ft.Contro
                                      tooltip=following.search_video().title,
                                      on_click=lambda _e: play_item(shell, following.key)))
     return ft.Row(wrap=True, spacing=Space.XS, controls=buttons)
+
+
+def _origin(shell, item: Item) -> ft.Control | None:
+    """A file IwaraTool downloaded (its NFO names the post): open that post here."""
+    site, key = item.origin()
+    if not key:
+        return None
+    name = "Iwara" if site == "iwara" else "Hanime1"
+    return ft.OutlinedButton(content=tr(f"Original post on {name}", f"{name} 原帖", f"{name} の元の投稿"),
+                             icon=AppIcon.LINK, tooltip=key,
+                             on_click=lambda _e: shell.open(routes.route(routes.DETAIL, "video", key)))
 
 
 def _links(shell, item: Item) -> ft.Control | None:
@@ -603,7 +614,7 @@ def ItemPage(item: Item, autoplay: bool = False):
           if item.original_title and item.original_title != item.name else []),
         ft.Text(_facts(item), style=text_style(TYPE.meta, color=palette.on_surface_variant)),
     ]
-    for block in (_status(shell, item), _belongs(shell, item), _episodes(shell, *neighbours)):
+    for block in (_status(shell, item), _belongs(shell, item), _episodes(shell, *neighbours), _origin(shell, item)):
         if block is not None:
             record.append(block)
 
@@ -616,15 +627,15 @@ def ItemPage(item: Item, autoplay: bool = False):
     if item.taglines:
         record.append(ft.Text(item.taglines[0], style=text_style(TYPE.body, color=palette.on_surface_variant),
                               italic=True))
-    if item.overview:
-        record.append(ft.Text(item.overview, style=text_style(TYPE.body), selectable=True,
-                              max_lines=12 if side else None, overflow=ft.TextOverflow.ELLIPSIS if side else None))
+    long_story = side and len(item.overview) > 600
+    if item.overview and not long_story:
+        # (Selectable text with a line cap reserves the room of every line it may hold: none here.)
+        record.append(ft.Text(item.overview, style=text_style(TYPE.body), selectable=True))
     if side:
         main: list[ft.Control] = [ft.Row(spacing=Space.XL, vertical_alignment=ft.CrossAxisAlignment.START, controls=[
             stage, ft.Column(expand=True, spacing=Space.SM, controls=record)])]
-        if item.overview and len(item.overview) > 600:  # the whole story below, when the side cut it short
+        if long_story:  # the whole story below the picture and the record
             main.append(ft.Text(item.overview, style=text_style(TYPE.body), selectable=True))
-            record.pop()
     else:
         main = [ft.Container(alignment=ft.Alignment.TOP_CENTER, content=stage),
                 ft.Column(spacing=Space.SM, controls=record)]
