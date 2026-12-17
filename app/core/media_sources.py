@@ -474,7 +474,89 @@ class AsmrSource(MediaSource):
         return fetch
 
 
-SOURCES: tuple[MediaSource, ...] = (HanimeSource(), AsmrSource())
+class MediaServerSource(MediaSource):
+    """A Jellyfin or Emby server: its pages are browsed here; its files are not queued yet."""
+
+    writes_nfo = False
+    upgradeable = False
+    rule_filters = False
+    stable_covers = True
+    native_only = True
+
+    def __init__(self, kind: str):
+        from . import mediaserver
+
+        self.key = kind
+        self.label = mediaserver.label(kind)
+
+    def owns(self, key: object) -> bool:
+        from . import mediaserver
+
+        return mediaserver.owns(self.key, key)
+
+    def enabled(self) -> bool:
+        from . import mediaserver
+
+        return mediaserver.enabled(self.key)
+
+    def disabled_message(self) -> str:
+        from . import mediaserver
+
+        return mediaserver.disabled_message(self.key)
+
+    def is_link(self, url: str) -> bool:
+        from . import mediaserver
+
+        return bool(mediaserver.key_from_url(self.key, url))
+
+    def key_from_link(self, url: str) -> str:
+        from . import mediaserver
+
+        return mediaserver.key_from_url(self.key, url)
+
+    def invalid_link(self) -> str:
+        return tr(f"Enter a link to an item on your {self.label} server.", f"请输入你的 {self.label} 服务器上的条目链接。",
+                  f"{self.label} サーバーの項目のリンクを入力してください。")
+
+    def canonical_url(self, key: str) -> str:
+        from . import mediaserver
+        from .mediaserver import client
+
+        signed = client.account(self.key)
+        return mediaserver.watch_url(key, signed.server_id if signed else "")
+
+    def _not_yet(self):
+        return SourceError(tr(f"Downloading from {self.label} is not supported yet.",
+                              f"暂不支持从 {self.label} 下载。", f"{self.label} からのダウンロードはまだ対応していません。"))
+
+    def metadata(self, key: str) -> dict[str, Any]:
+        raise self._not_yet()
+
+    def resolve(self, task, preferred: str) -> tuple[str, str]:
+        raise self._not_yet()
+
+    def open_file(self, task, headers: dict[str, str], proxies):
+        raise self._not_yet()
+
+    def open_cover(self, key: str, url: str, proxies):
+        raise self._not_yet()
+
+    def stream(self, key: str, quality: str) -> tuple[str, str, str, tuple[str, ...]]:
+        raise SourceError(tr(f"Playing from {self.label} is not supported yet.", f"暂不支持播放 {self.label} 的内容。",
+                             f"{self.label} の再生はまだ対応していません。"))
+
+    def cover_session(self, key: str):
+        from .mediaserver.client import CoverSession
+
+        return CoverSession(self.key)
+
+    def trusted_media_url(self, url: str) -> str:
+        from . import mediaserver
+
+        return mediaserver.media_url(self.key, url) if mediaserver.enabled(self.key) else ""
+
+
+SOURCES: tuple[MediaSource, ...] = (HanimeSource(), AsmrSource(), MediaServerSource("jellyfin"), MediaServerSource("emby"))
 
 
 def source_for(key: object) -> MediaSource | None:

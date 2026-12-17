@@ -114,6 +114,15 @@ class AppConfig:
         "asmr_download_texts": True,
         "asmr_download_images": True,
         "asmr_folder_template": "ASMR/{rjid} {title}",
+        # Jellyfin and Emby media servers (opt-in): one server and one account each. The token is in
+        # secure storage; the device id stays the same so the server keeps one device entry.
+        "jellyfin_enabled": False,
+        "jellyfin_server": "",
+        "jellyfin_remembered": False,
+        "emby_enabled": False,
+        "emby_server": "",
+        "emby_remembered": False,
+        "mediaserver_device_id": "",
         "search_chinese_via_oreno3d": True,
         "media_click_action": "select",  # select / detail / play / none
         "media_double_click_action": "detail",
@@ -490,6 +499,14 @@ class AppConfig:
     asmr_download_texts = _Setting()
     asmr_download_images = _Setting()
     asmr_folder_template = _Setting()
+
+    jellyfin_enabled = _Setting()
+    jellyfin_server = _Setting()
+    jellyfin_remembered = _Setting()
+    emby_enabled = _Setting()
+    emby_server = _Setting()
+    emby_remembered = _Setting()
+    mediaserver_device_id = _Setting()
 
     @property
     def search_default_source(self) -> str:

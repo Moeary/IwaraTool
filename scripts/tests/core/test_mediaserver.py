@@ -1,0 +1,318 @@
+"""Jellyfin and Emby: keys, addresses, the sign-in, items as the API lists them, and what a page asks for."""
+from __future__ import annotations
+
+import json
+import unittest
+from unittest.mock import Mock, patch
+
+from app.config import app_config
+from app.core import mediaserver
+from app.core.mediaserver import browse, client, models
+
+JF = "https://jf.example"
+EMBY = "http://192.168.1.30:8096"
+
+MOVIE = {
+    "Id": "a1b2c3", "Name": "Big Movie", "Type": "Movie", "IsFolder": False, "ProductionYear": 2021,
+    "PremiereDate": "2021-05-01T00:00:00.0000000Z", "RunTimeTicks": 72_000_000_000, "OfficialRating": "PG-13",
+    "CommunityRating": 7.5, "Overview": "A story.", "GenreItems": [{"Name": "Drama", "Id": "g1"}],
+    "Tags": ["dance"], "Studios": [{"Name": "Studio A", "Id": "s1"}],
+    "People": [{"Name": "Ann", "Id": "p1", "Role": "Lead", "Type": "Actor", "PrimaryImageTag": "t9"}],
+    "ImageTags": {"Primary": "poster1", "Thumb": "thumb1"}, "BackdropImageTags": ["back1"],
+    "UserData": {"Played": False, "IsFavorite": True, "PlaybackPositionTicks": 600_000_000, "PlayedPercentage": 8.3},
+    "MediaSources": [{"Id": "ms1", "Container": "mkv", "Size": 1234, "Path": "/m/big.mkv",
+                      "MediaStreams": [{"Type": "Video", "Codec": "hevc", "Width": 1920, "Height": 1080},
+                                       {"Type": "Audio", "Codec": "aac", "Channels": 2},
+                                       {"Type": "Attachment"}]}],
+}
+EPISODE = {"Id": "e1", "Name": "Pilot", "Type": "Episode", "IndexNumber": 1, "ParentIndexNumber": 2,
+           "SeriesName": "Show", "SeriesId": "sr1", "SeasonId": "ss2", "ImageTags": {},
+           "ParentBackdropItemId": "sr1", "ParentBackdropImageTags": ["sb"], "SeriesPrimaryImageTag": "sp"}
+
+
+class Configured(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.multiple(type(app_config), jellyfin_enabled=True, jellyfin_server=JF + "/web/#/home",
+                                         emby_enabled=True, emby_server=EMBY, mediaserver_device_id="d" * 32))
+        self.enterContext(patch.object(mediaserver, "available", return_value=True))
+        client.clear_cache()
+        self.addCleanup(client._accounts.clear)
+        self.addCleanup(client.clear_cache)
+
+    def sign(self, kind=mediaserver.JELLYFIN, base=JF):
+        account = client.Account(kind, base, "tok", "u1", "me")
+        client.set_account(kind, account)
+        return account
+
+
+class KeyTests(unittest.TestCase):
+    def test_item_keys_carry_the_kind(self):
+        self.assertEqual(mediaserver.key("jellyfin", "a1b2"), "jellyfin-a1b2")
+        self.assertEqual(mediaserver.key("emby", "63547"), "emby-63547")
+        self.assertEqual(mediaserver.key("plex", "1"), "")
+        self.assertEqual(mediaserver.key("emby", "../x"), "")
+        self.assertEqual(mediaserver.parse_key("emby-63547"), ("emby", "63547"))
+        self.assertEqual(mediaserver.parse_key("asmr-1"), ("", ""))
+        self.assertEqual(mediaserver.native_id("jellyfin-ff"), "ff")
+
+    def test_tags_and_years_are_one_route_segment(self):
+        key = mediaserver.tag_key("jellyfin", "  big /tag? ")
+        self.assertRegex(key, r"^jellyfin-tag~[A-Za-z0-9_-]+$")
+        self.assertEqual(mediaserver.parse_special(key), ("jellyfin", "tag", "big /tag?"))
+        self.assertEqual(mediaserver.parse_key(key), ("", ""))  # not an item
+        self.assertEqual(mediaserver.kind_of(key), "jellyfin")
+        self.assertEqual(mediaserver.parse_special(mediaserver.year_key("emby", 2021)), ("emby", "year", "2021"))
+        self.assertEqual(mediaserver.year_key("emby", "21"), "")
+        self.assertEqual(mediaserver.parse_special("emby-year~abcd"), ("", "", ""))
+
+
+class AddressTests(Configured):
+    def test_a_page_of_the_web_client_gives_the_server(self):
+        for text, expected in (("https://jf.example/web/#/home", "https://jf.example"),
+                               ("https://example.com/jellyfin/web/index.html", "https://example.com/jellyfin"),
+                               ("http://192.168.1.30:8096/", "http://192.168.1.30:8096"),
+                               ("http://me@jf.example", ""), ("jf.example", ""), ("ftp://x.example", "")):
+            self.assertEqual(mediaserver.server_address(text), expected, text)
+        self.assertEqual(mediaserver.server("jellyfin"), JF)
+
+    def test_links_to_items_on_the_server(self):
+        self.assertEqual(mediaserver.key_from_url("jellyfin", JF + "/web/#/details?id=abc123&serverId=s"),
+                         "jellyfin-abc123")
+        self.assertEqual(mediaserver.key_from_url("emby", EMBY + "/web/index.html#!/item?id=42&serverId=s"), "emby-42")
+        self.assertEqual(mediaserver.key_from_url("jellyfin", "https://other.example/web/#/details?id=abc"), "")
+        self.assertEqual(mediaserver.watch_url("emby-42", "srv"), EMBY + "/web/index.html#!/item?id=42&serverId=srv")
+        self.assertTrue(mediaserver.watch_url("jellyfin-ab").startswith(JF + "/web/#/details?id=ab"))
+
+
+
+class AvailabilityTests(unittest.TestCase):
+    def test_the_web_server_mode_offers_neither(self):
+        with patch.dict("os.environ", {"IWARATOOL_HOST": "server"}):
+            self.assertFalse(mediaserver.available())
+        with patch.dict("os.environ", {"IWARATOOL_HOST": ""}), patch("sys.argv", ["main.py"]):
+            self.assertTrue(mediaserver.available())
+        with patch.multiple(type(app_config), jellyfin_enabled=False):
+            self.assertFalse(mediaserver.enabled("jellyfin"))
+
+
+class HeaderTests(Configured):
+    def test_jellyfin_gets_the_authorization_header_only(self):
+        headers = client.auth_headers("jellyfin", "tok")
+        self.assertEqual(set(headers), {"Authorization"})
+        self.assertIn('Token="tok"', headers["Authorization"])
+        self.assertIn('DeviceId="' + "d" * 32 + '"', headers["Authorization"])
+
+    def test_emby_gets_its_own_headers(self):
+        headers = client.auth_headers("emby", "tok")
+        self.assertEqual(headers["X-Emby-Token"], "tok")
+        self.assertTrue(headers["X-Emby-Authorization"].startswith("MediaBrowser Client="))
+        self.assertNotIn("X-Emby-Token", client.auth_headers("emby"))
+
+    def test_a_device_id_is_made_once(self):
+        with patch.object(type(app_config), "mediaserver_device_id", _Holder("")):
+            first = client.device_id()
+            self.assertEqual(client.device_id(), first)
+            self.assertEqual(len(first), 32)
+
+
+class _Holder:
+    """A settable stand-in for one setting."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __get__(self, obj, objtype=None):
+        return self.value
+
+    def __set__(self, obj, value):
+        self.value = value
+
+
+def _response(status=200, data=None):
+    response = Mock(status_code=status)
+    response.content = b"" if data is None else json.dumps(data).encode()
+    response.json.side_effect = lambda: data
+    return response
+
+
+class SignInTests(Configured):
+    def test_sign_in_keeps_the_token_and_who_it_is(self):
+        info = _response(data={"Id": "srv", "ServerName": "Home", "Version": "10.10.7", "ProductName": "Jellyfin Server"})
+        auth = _response(data={"AccessToken": "tok", "User": {"Id": "u1", "Name": "me",
+                                                              "Policy": {"IsAdministrator": True}}})
+        with patch.object(client, "_send", side_effect=[info, auth]) as send:
+            account = client.sign_in("jellyfin", " me ", "pw")
+        self.assertEqual((account.token, account.user_id, account.server, account.server_id), ("tok", "u1", JF, "srv"))
+        self.assertTrue(account.admin)
+        self.assertEqual(send.call_args_list[1].kwargs["body"], {"Username": "me", "Pw": "pw"})
+        stored = client.Account.from_storage(account.for_storage())
+        self.assertEqual(stored, account)
+        self.assertNotIn("pw", account.for_storage())
+
+    def test_a_wrong_password_says_so(self):
+        info = _response(data={"Id": "srv", "ProductName": "Jellyfin Server"})
+        with patch.object(client, "_send", side_effect=[info, _response(401)]):
+            with self.assertRaisesRegex(mediaserver.MediaServerError, "(?i)password|密码"):
+                client.sign_in("jellyfin", "me", "bad")
+
+    def test_the_other_kind_of_server_is_refused(self):
+        with patch.object(client, "_send", return_value=_response(data={"Id": "srv", "Version": "4.9"})):
+            with self.assertRaises(mediaserver.MediaServerError):
+                client.server_info("jellyfin", JF)
+            self.assertEqual(client.server_info("emby", EMBY).product, "Emby")
+
+    def test_a_refused_token_signs_the_kind_out(self):
+        self.sign()
+        with patch.object(client, "_send", return_value=_response(401)):
+            with self.assertRaises(mediaserver.SignInRequired):
+                client.get("jellyfin", "/Items")
+        self.assertIsNone(client.account("jellyfin"))
+
+    def test_a_token_goes_to_its_own_server_only(self):
+        self.sign()
+        with patch.multiple(type(app_config), jellyfin_server="https://elsewhere.example"):
+            self.assertIsNone(client.account("jellyfin"))
+            with patch.object(client, "_send") as send, self.assertRaises(mediaserver.SignInRequired):
+                client.get("jellyfin", "/Items")
+            send.assert_not_called()
+
+    def test_a_disabled_kind_asks_nothing(self):
+        self.sign()
+        with patch.multiple(type(app_config), jellyfin_enabled=False), patch.object(client, "_send") as send:
+            with self.assertRaises(mediaserver.MediaServerError):
+                client.get("jellyfin", "/Items")
+            send.assert_not_called()
+
+
+class ItemTests(Configured):
+    def test_a_movie_as_the_api_lists_it(self):
+        item = models.parse_item("jellyfin", MOVIE)
+        self.assertEqual((item.key, item.year, item.duration, item.playable), ("jellyfin-a1b2c3", 2021, 7200.0, True))
+        self.assertEqual(item.genres, (("g1", "Drama"),))
+        self.assertEqual(item.tags, ("dance",))
+        self.assertEqual(item.people[0].role, "Lead")
+        self.assertEqual([stream.type for stream in item.sources[0].streams], ["Video", "Audio"])
+        self.assertTrue(item.user.favorite)
+        # A poster type on a 16:9 card: the thumb first
+        self.assertIn("/Items/a1b2c3/Images/Thumb?", item.picture())
+        self.assertIn("/Images/Primary?", item.poster())
+        self.assertIn("/Images/Backdrop/0?", item.backdrop())
+
+    def test_an_episode_borrows_its_series_pictures(self):
+        item = models.parse_item("emby", EPISODE)
+        self.assertEqual(item.episode_code, "S02E01")
+        self.assertEqual(item.owner, "Show")
+        self.assertIn("/Items/sr1/Images/Backdrop/0?", item.picture())
+        video = item.search_video()
+        self.assertEqual(video.title, "S02E01 · Pilot")
+        self.assertEqual(video.video_id, "emby-e1")
+        self.assertFalse(video.downloadable)
+
+    def test_odd_shapes_do_not_break_a_page(self):
+        page = models.parse_page("jellyfin", {"Items": [None, {"Name": "no id"}, {"Id": "x", "Genres": "nope",
+                                                                                  "People": [3], "UserData": []}],
+                                              "TotalRecordCount": "many"})
+        self.assertEqual([item.id for item in page.items], ["x"])
+        self.assertEqual(page.total, 1)
+        latest = models.parse_page("emby", [MOVIE, EPISODE])
+        self.assertEqual(len(latest.items), 2)
+
+    def test_emby_tag_items(self):
+        item = models.parse_item("emby", {"Id": "1", "Name": "x", "TagItems": [{"Name": "solo", "Id": 5}]})
+        self.assertEqual(item.tags, ("solo",))
+
+
+class BrowseTests(Configured):
+    def test_jellyfin_uses_its_newer_routes(self):
+        self.sign()
+        with patch.object(client, "get", return_value={"Items": [MOVIE], "TotalRecordCount": 1}) as get:
+            page = browse.items("jellyfin", browse.Query(parent_id="lib", sort="DateCreated", descending=True,
+                                                         played=browse.UNPLAYED, favorite=True, genres=("A", "B")))
+        path, params = get.call_args.args[1], get.call_args.args[2]
+        self.assertEqual(path, "/Items")
+        self.assertEqual(params["userId"], "u1")
+        self.assertEqual((params["SortBy"], params["SortOrder"]), ("DateCreated,SortName", "Descending"))
+        self.assertEqual(params["Filters"], "IsUnplayed,IsFavorite")
+        self.assertEqual(params["Genres"], "A|B")
+        self.assertEqual(page.items[0].name, "Big Movie")
+
+    def test_emby_uses_the_user_routes(self):
+        self.sign("emby", EMBY)
+        with patch.object(client, "get", return_value={"Items": [], "TotalRecordCount": 0}) as get:
+            browse.items("emby", browse.Query())
+            browse.libraries("emby")
+        self.assertEqual(get.call_args_list[0].args[1], "/Users/u1/Items")
+        self.assertEqual(get.call_args_list[1].args[1], "/Users/u1/Views")
+
+    def test_a_playlist_keeps_its_order(self):
+        self.sign()
+        with patch.object(client, "get", return_value={"Items": []}) as get:
+            browse.items("jellyfin", browse.listing(models.Item("jellyfin", "pl", "List", type="Playlist")).query)
+        self.assertNotIn("SortBy", get.call_args.args[2])
+
+    def test_what_each_container_lists(self):
+        library = models.Item("jellyfin", "lib", "Films", type="CollectionFolder", collection_type="movies")
+        listing = browse.listing(library)
+        self.assertEqual((listing.mode, listing.query.types, listing.query.recursive), ("titles", ("Movie",), True))
+        folders = browse.listing(library, browse.MODE_FOLDERS)
+        self.assertFalse(folders.query.recursive)
+        home = models.Item("jellyfin", "h", "Clips", type="CollectionFolder", collection_type="homevideos")
+        self.assertEqual(browse.listing(home).modes, (browse.MODE_FOLDERS, browse.MODE_ALL))
+        self.assertTrue(browse.listing(home, browse.MODE_ALL).query.recursive)
+        season = models.Item("emby", "s2", "Season 2", type="Season", series_id="sr1")
+        self.assertEqual((browse.listing(season).query.series_id, browse.listing(season).query.season_id), ("sr1", "s2"))
+        person = models.Item("emby", "p1", "Ann", type="Person")
+        self.assertEqual(browse.listing(person).query.person_ids, ("p1",))
+        tag = browse.resolve(mediaserver.tag_key("emby", "dance"))
+        self.assertEqual(browse.listing(tag).query.tags, ("dance",))
+        year = browse.resolve(mediaserver.year_key("emby", 2020))
+        self.assertEqual(browse.listing(year).query.years, (2020,))
+
+    def test_seasons_page_locally(self):
+        self.sign()
+        seasons = {"Items": [{"Id": f"s{i}", "Name": f"Season {i}", "Type": "Season"} for i in range(5)]}
+        with patch.object(client, "get", return_value=seasons) as get:
+            page = browse.items("jellyfin", browse.Query(series_id="sr1"), 2, 2)
+        self.assertEqual(get.call_args.args[1], "/Shows/sr1/Seasons")
+        self.assertEqual(([item.id for item in page.items], page.total, page.has_more), (["s2", "s3"], 5, True))
+
+    def test_emby_filter_values_come_from_their_lists(self):
+        self.sign("emby", EMBY)
+        answers = {"/Genres": {"Items": [{"Name": "Drama"}]}, "/Tags": {"Items": [{"Name": "dance"}]},
+                   "/Studios": {"Items": [{"Name": "A"}, {"Name": "A"}]}, "/Years": {"Items": [{"Name": "2020"},
+                                                                                         {"Name": "x"}]}}
+        with patch.object(client, "get", side_effect=lambda _k, path, _p=None: answers[path]):
+            values = browse.filter_values("emby", browse.Query(parent_id="lib"))
+        self.assertEqual(values, browse.FilterValues(("Drama",), ("dance",), ("A",), (2020,)))
+
+    def test_jellyfin_filter_values(self):
+        self.sign()
+        answers = {"/Items/Filters": {"Genres": ["Drama"], "Tags": ["dance"], "Years": [2021, 2019]},
+                   "/Studios": {"Items": [{"Name": "A"}]}}
+        with patch.object(client, "get", side_effect=lambda _k, path, _p=None: answers[path]):
+            values = browse.filter_values("jellyfin", browse.Query(parent_id="lib"))
+        self.assertEqual(values, browse.FilterValues(("Drama",), ("dance",), ("A",), (2021, 2019)))
+
+    def test_people_search(self):
+        self.sign()
+        with patch.object(client, "get", return_value={"Items": [{"Id": "p1", "Name": "Ann", "Type": "Person"}],
+                                                       "TotalRecordCount": 1}) as get:
+            page = browse.search("jellyfin", "an", "people")
+        self.assertEqual(get.call_args.args[1], "/Persons")
+        self.assertEqual(page.items[0].type, "Person")
+        self.assertTrue(page.items[0].is_container)
+
+    def test_answers_do_not_outlive_a_sign_in(self):
+        self.sign()
+        with patch.object(client, "get", return_value={"Items": [MOVIE]}) as get:
+            browse.libraries("jellyfin")
+            browse.libraries("jellyfin")
+            self.assertEqual(get.call_count, 1)
+            self.sign()  # the same account again: kept
+            client.set_account("jellyfin", client.Account("jellyfin", JF, "other", "u2"))
+            browse.libraries("jellyfin")
+            self.assertEqual(get.call_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
