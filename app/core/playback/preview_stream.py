@@ -160,7 +160,8 @@ def open_stream(api, video_id: str, quality: str | None = None) -> PreviewStream
     fetch = owner.stream_fetch(video_id) if owner else None
     if owner:
         source = StreamSource(url, refresh=refresh, proxies=_download_proxies, fetch=fetch,
-                              headers=lambda: owner.file_headers(video_id) if fetch is None else {})
+                              headers=lambda: owner.file_headers(video_id) if fetch is None else {},
+                              closed=lambda: owner.stream_closed(video_id, url))
     else:
         source = StreamSource(url, refresh=refresh, headers=headers, proxies=_download_proxies)
     return PreviewStream(url=get_proxy().register(source), title=title, quality=str(resolved), qualities=offered)

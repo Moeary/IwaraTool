@@ -145,6 +145,9 @@ class MediaSource:
         """``(id, label)`` of the subtitles the player may load for ``key`` (blocking; none by default)."""
         return []
 
+    def stream_closed(self, key: str, url: str) -> None:
+        """The player let go of a stream ``stream`` gave (blocking, on a worker thread)."""
+
     def subtitle_text(self, key: str, ident: str) -> str:
         """One of ``subtitles``' as subtitle text (blocking; raises ``SourceError``)."""
         raise SourceError(tr("No subtitles", "没有字幕", "字幕はありません"))
@@ -609,7 +612,8 @@ class MediaServerSource(MediaSource):
         if kind != self.key:
             raise SourceError(self.invalid_link())
         item = browse.item(kind, ident)
-        return playback.stream_url(item), "Source", item.name, ()
+        url, chosen = playback.stream_for(item, quality)
+        return url, chosen, item.name, playback.qualities(item)
 
     def stream_fetch(self, key: str) -> Callable | None:
         from .mediaserver import playback
@@ -620,6 +624,11 @@ class MediaServerSource(MediaSource):
         from .mediaserver import playback
 
         return playback.subtitles(self._item(key))
+
+    def stream_closed(self, key: str, url: str) -> None:
+        from .mediaserver import playback
+
+        playback.stop_transcode(self.key, url)
 
     def subtitle_text(self, key: str, ident: str) -> str:
         from .mediaserver import playback

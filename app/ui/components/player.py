@@ -645,7 +645,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         for quality in choices:
             offered = quality in play.qualities
             label = quality_label(quality)
-            if quality == "Source" and not signed_in:
+            if quality == "Source" and not signed_in and not is_foreign(video_id):  # (Iwara's original needs an account)
                 label = tr("Source (sign in first)", "原画（需先登录）", "ソース（要ログイン）")
             elif play.local and offered:
                 label = tr(f"Stream {label}", f"在线播放 {label}", f"{label} をストリーミング")

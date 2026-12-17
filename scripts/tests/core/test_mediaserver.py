@@ -482,7 +482,7 @@ class PlaybackTests(Configured):
         self.sign()
         with patch.object(browse, "item", return_value=models.parse_item("jellyfin", MOVIE)):
             url, quality, title, offered = media_sources.source_for("jellyfin-a1b2c3").stream("jellyfin-a1b2c3", "")
-        self.assertEqual((quality, title, offered), ("Source", "Big Movie", ()))
+        self.assertEqual((quality, title, offered), ("Source", "Big Movie", ("Source", "1080", "720", "480")))
         self.assertNotIn("tok", url)
         self.assertIsNotNone(media_sources.source_for("jellyfin-a1b2c3").stream_fetch("jellyfin-a1b2c3"))
 
@@ -630,3 +630,95 @@ class PreviewPathTests(Configured):
         self.assertEqual(media_sources.source_for(video.video_id).preview_path(payload),
                          os.path.join("Jellyfin", "m", "big.mkv"))
         self.assertEqual(media_sources.source_for("emby-1").preview_path({"id": "emby-1"}), "")
+
+
+class TranscodeTests(Configured):
+    def test_the_original_by_default_and_hls_on_request(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        from app.core.mediaserver import playback
+
+        movie = models.parse_item("jellyfin", MOVIE)
+        self.assertEqual(playback.stream_for(movie, ""), (playback.stream_url(movie), "Source"))
+        url, quality = playback.stream_for(movie, "720")
+        parts = urlsplit(url)
+        params = {k: v[0] for k, v in parse_qs(parts.query).items()}
+        self.assertEqual((parts.path, quality), ("/Videos/a1b2c3/master.m3u8", "720"))
+        self.assertEqual((params["VideoCodec"], params["MaxWidth"], params["MediaSourceId"]), ("h264", "1280", "ms1"))
+        self.assertNotIn("tok", url)
+        self.assertEqual(playback.qualities(movie), ("Source", "1080", "720", "480"))
+        track = models.parse_item("emby", {"Id": "t", "Name": "t", "Type": "Audio", "MediaType": "Audio"})
+        self.assertEqual(playback.qualities(track), ("Source",))
+        self.assertEqual(playback.stream_for(track, "720")[1], "Source")
+
+
+class PlaylistProxyTests(unittest.TestCase):
+    MASTER = ("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000000\nmain.m3u8?x=1\n")
+    MEDIA = ('#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:6.0,\nhls1/main/0.ts?r=1\n#EXTINF:6.0,\n'
+             'https://jf.example/Videos/a/hls1/main/1.ts\n#EXT-X-ENDLIST\n')
+
+    def test_every_address_goes_through_the_proxy(self):
+        from app.core.playback.stream_proxy import rewrite_playlist
+
+        seen = []
+
+        def register(address):
+            seen.append(address)
+            return f"http://127.0.0.1:1/s/{len(seen)}"
+
+        out = rewrite_playlist(self.MEDIA, "https://jf.example/Videos/a/main.m3u8?x=1", register)
+        self.assertEqual(seen, ["https://jf.example/Videos/a/init.mp4", "https://jf.example/Videos/a/hls1/main/0.ts?r=1",
+                                "https://jf.example/Videos/a/hls1/main/1.ts"])
+        self.assertIn('#EXT-X-MAP:URI="http://127.0.0.1:1/s/1"', out)
+        self.assertNotIn("jf.example", out)
+        self.assertIn("#EXT-X-ENDLIST", out)
+
+    def test_a_playlist_served_end_to_end_with_its_children_released(self):
+        import urllib.request
+        from unittest.mock import Mock
+
+        from app.core.playback.stream_proxy import StreamProxy, StreamSource
+
+        bodies = {"https://jf.example/Videos/a/master.m3u8": self.MASTER,
+                  "https://jf.example/Videos/a/main.m3u8?x=1": self.MEDIA}
+        asked = []
+
+        def fetch(url, headers=None, proxies=None, timeout=30):
+            asked.append((url, dict(headers or {})))
+            response = Mock(status_code=200, url=url)
+            body = bodies.get(url, "segment").encode()
+            response.headers = {"Content-Type": "application/vnd.apple.mpegurl" if url in bodies else "video/mp2t",
+                                "Content-Length": str(len(body))}
+            response.iter_content.return_value = [body]
+            return response
+
+        proxy = StreamProxy(lambda: None)
+        self.addCleanup(proxy.stop)
+        master = proxy.register(StreamSource("https://jf.example/Videos/a/master.m3u8", fetch=fetch,
+                                             headers=lambda: {"Authorization": "secret"}))
+        text = urllib.request.urlopen(master, timeout=5).read().decode()
+        variant = text.splitlines()[-1]
+        self.assertTrue(variant.startswith("http://127.0.0.1:"))
+        media = urllib.request.urlopen(variant, timeout=5).read().decode()
+        segment = [line for line in media.splitlines() if line.startswith("http")][1]
+        self.assertEqual(urllib.request.urlopen(segment, timeout=5).read(), b"segment")
+        self.assertTrue(all(headers.get("Authorization") == "secret" for _url, headers in asked))
+        self.assertNotIn("secret", text + media)
+        proxy.unregister(master)
+        with self.assertRaises(Exception):
+            urllib.request.urlopen(segment, timeout=5)
+
+
+class StopTranscodeTests(Configured):
+    def test_a_released_transcode_is_stopped_on_the_server(self):
+        from app.core.mediaserver import playback
+
+        self.sign()
+        url = playback.transcode_url(models.parse_item("jellyfin", MOVIE), "480")
+        session = url.split("PlaySessionId=", 1)[1].split("&", 1)[0]
+        with patch.object(client, "request") as request:
+            playback.stop_transcode("jellyfin", url)
+            playback.stop_transcode("jellyfin", playback.stream_url(models.parse_item("jellyfin", MOVIE)))  # original
+            playback.stop_transcode("jellyfin", "https://elsewhere.example/Videos/a/master.m3u8?PlaySessionId=x")
+        request.assert_called_once_with("jellyfin", "DELETE", "/Videos/ActiveEncodings",
+                                        params={"DeviceId": "d" * 32, "PlaySessionId": session})

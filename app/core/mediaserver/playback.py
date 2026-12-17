@@ -7,7 +7,8 @@ into an address the player or a log sees. Start, progress and stop reports keep 
 """
 from __future__ import annotations
 
-from urllib.parse import quote, urljoin
+import uuid
+from urllib.parse import quote, urlencode, urljoin
 
 from ...i18n import tr
 from . import JELLYFIN, MediaServerError, SignInRequired, label, on_server, parse_key, server
@@ -29,6 +30,53 @@ def stream_url(item: Item) -> str:
     path = "Audio" if item.is_audio else "Videos"
     source = quote(_source_id(item), safe="")
     return f"{base}/{path}/{quote(item.id, safe='')}/stream?static=true&mediaSourceId={source}"
+
+
+# What the server transcodes to when the original is too much for the network or the device:
+# H.264 and stereo AAC in HLS segments (the loopback proxy rewrites each segment's address).
+TRANSCODED = {"1080": (1920, 8_000_000), "720": (1280, 4_000_000), "480": (854, 1_500_000)}
+SOURCE = "Source"
+QUALITIES = (SOURCE, *TRANSCODED)
+
+
+def qualities(item: Item) -> tuple[str, ...]:
+    """What the player offers: the original first; transcoded videos besides (a track plays as it is)."""
+    return (SOURCE,) if item.is_audio else QUALITIES
+
+
+def transcode_url(item: Item, quality: str) -> str:
+    """The server's HLS master playlist for ``quality`` (no token in it: the proxy's requests carry it)."""
+    if quality not in TRANSCODED or item.is_audio:
+        raise MediaServerError(tr("Unknown quality", "未知的画质", "不明な画質"))
+    width, bitrate = TRANSCODED[quality]
+    audio = 192_000
+    params = {
+        "MediaSourceId": _source_id(item), "DeviceId": client.device_id(), "PlaySessionId": uuid.uuid4().hex,
+        "VideoCodec": "h264", "AudioCodec": "aac", "MaxWidth": width, "VideoBitrate": bitrate - audio,
+        "AudioBitrate": audio, "MaxStreamingBitrate": bitrate, "TranscodingMaxAudioChannels": 2,
+        "SegmentContainer": "ts", "MinSegments": 1, "BreakOnNonKeyFrames": "True",
+    }
+    return f"{server(item.kind)}/Videos/{quote(item.id, safe='')}/master.m3u8?{urlencode(params)}"
+
+
+def stop_transcode(kind: str, url: str) -> None:
+    """End the server's transcode behind a master playlist the player let go of (an original: nothing)."""
+    from urllib.parse import parse_qs, urlsplit
+
+    parts = urlsplit(str(url or ""))
+    if not parts.path.endswith("/master.m3u8") or not on_server(kind, url):
+        return
+    session = (parse_qs(parts.query).get("PlaySessionId") or [""])[0]
+    if session:
+        client.request(kind, "DELETE", "/Videos/ActiveEncodings",
+                       params={"DeviceId": client.device_id(), "PlaySessionId": session})
+
+
+def stream_for(item: Item, quality: str) -> tuple[str, str]:
+    """``(address, quality)``: the original unless a transcoded quality was picked."""
+    if quality in TRANSCODED and not item.is_audio:
+        return transcode_url(item, quality), quality
+    return stream_url(item), SOURCE
 
 
 def open_file(kind: str, url: str, *, headers: dict | None = None, proxies: dict | None = None, timeout: float = 30):
