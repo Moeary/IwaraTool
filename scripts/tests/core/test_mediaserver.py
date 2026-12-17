@@ -206,7 +206,7 @@ class ItemTests(Configured):
         video = item.search_video()
         self.assertEqual(video.title, "S02E01 · Pilot")
         self.assertEqual(video.video_id, "emby-e1")
-        self.assertFalse(video.downloadable)
+        self.assertTrue(video.downloadable)  # an episode plays, so it can be queued
 
     def test_odd_shapes_do_not_break_a_page(self):
         page = models.parse_page("jellyfin", {"Items": [None, {"Name": "no id"}, {"Id": "x", "Genres": "nope",
@@ -387,7 +387,7 @@ class SiteTests(Configured):
 
         card = video_card(models.parse_item("emby", EPISODE).search_video())
         self.assertEqual(card.subtitle, "Show")
-        self.assertFalse(card.selectable)
+        self.assertFalse(card.selectable)  # queued from its own page, not by selecting cards
         folder = video_card(models.parse_item("jellyfin", {"Id": "f", "Name": "Clips", "Type": "Folder",
                                                            "IsFolder": True, "ChildCount": 7}).search_video())
         self.assertEqual(folder.subtitle, "")
@@ -401,8 +401,6 @@ class SiteTests(Configured):
         self.assertTrue(media_sources.is_foreign("emby-tag~ZGFuY2U"))
         self.assertEqual(source.trusted_media_url(JF + "/Items/ab/Images/Primary"), JF + "/Items/ab/Images/Primary")
         self.assertEqual(source.trusted_media_url("https://evil.example/x.jpg"), "")
-        with self.assertRaises(media_sources.SourceError):
-            source.resolve(None, "Source")
 
 
 class ShelfTests(Configured):
@@ -487,3 +485,55 @@ class PlaybackTests(Configured):
         self.assertEqual((quality, title, offered), ("Source", "Big Movie", ()))
         self.assertNotIn("tok", url)
         self.assertIsNotNone(media_sources.source_for("jellyfin-a1b2c3").stream_fetch("jellyfin-a1b2c3"))
+
+
+class DownloadTests(Configured):
+    def test_the_record_a_download_keeps(self):
+        movie = models.parse_item("jellyfin", MOVIE)
+        meta = movie.metadata()
+        self.assertEqual((meta["id"], meta["provider"], meta["file"]["duration"]), ("jellyfin-a1b2c3", "jellyfin", 7200))
+        self.assertEqual(meta["user"]["name"], "Studio A")
+        self.assertEqual(meta["tags"], ["Drama", "dance"])
+        self.assertTrue(movie.search_video().downloadable)
+        self.assertEqual((movie.file_name(), movie.folder_name()), ("big.mkv", "m"))
+        episode = models.parse_item("emby", {**EPISODE, "SeasonName": "Season 2", "Path": "/tv/Show/S2/e1.strm",
+                                             "Container": "mp4"})
+        self.assertEqual((episode.file_name(), episode.folder_name()), ("Pilot.mp4", "Show/Season 2"))
+        windows = models.parse_item("jellyfin", {"Id": "w", "Name": "W", "Type": "Video",
+                                                 "Path": "E:\\Videos\\Clips\\a.mp4"})
+        self.assertEqual((windows.file_name(), windows.folder_name()), ("a.mp4", "Clips"))
+        self.assertFalse(models.parse_item("jellyfin", {"Id": "f", "Name": "F", "Type": "Folder",
+                                                        "IsFolder": True}).search_video().downloadable)
+
+    def test_the_source_answers_the_queue(self):
+        from types import SimpleNamespace
+
+        from app.core import media_sources
+
+        self.sign()
+        source = media_sources.source_for("jellyfin-a1b2c3")
+        task = SimpleNamespace(video_id="jellyfin-a1b2c3", file_id="", url="", thumbnail_url="",
+                               download_url=JF + "/Videos/a1b2c3/stream?static=true")
+        with patch.object(browse, "item", return_value=models.parse_item("jellyfin", MOVIE)):
+            url, quality = source.resolve(task, "Source")
+            self.assertEqual((url, quality, task.file_id), (JF + "/Videos/a1b2c3/stream?static=true&mediaSourceId=ms1",
+                                                            "Source", "jellyfin-a1b2c3"))
+            self.assertEqual(source.output_path(task, {}, "Source"), "Jellyfin/m/big.mkv".replace("/", __import__("os").sep))
+            info = source.task_info(task)
+            self.assertTrue(task.url.startswith(JF + "/web/#/details?id=a1b2c3"))
+            self.assertIn("/Images/Thumb?", task.thumbnail_url)
+            self.assertEqual(source.cover_url(task), task.thumbnail_url)
+            self.assertEqual(info["title"], "Big Movie")
+        with patch("app.core.mediaserver.playback.open_file", return_value="response") as open_file:
+            self.assertEqual(source.open_file(task, {"Range": "bytes=5-"}, None), "response")
+        open_file.assert_called_once_with("jellyfin", task.download_url, headers={"Range": "bytes=5-"}, proxies=None)
+        self.assertTrue(source.native_only)
+
+    def test_a_folder_is_not_a_download(self):
+        from app.core import media_sources
+
+        self.sign()
+        with patch.object(browse, "item", return_value=models.parse_item("jellyfin", {"Id": "f", "Name": "F",
+                                                                                      "Type": "Folder", "IsFolder": True})):
+            with self.assertRaises(media_sources.SourceError):
+                media_sources.source_for("jellyfin-f").check_available("jellyfin-f")

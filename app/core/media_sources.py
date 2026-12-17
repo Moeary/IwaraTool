@@ -475,7 +475,8 @@ class AsmrSource(MediaSource):
 
 
 class MediaServerSource(MediaSource):
-    """A Jellyfin or Emby server: its pages are browsed here; its files are not queued yet."""
+    """A Jellyfin or Emby server: one task per playable item, saved under its own file name; the built-in
+    downloader only (the account's token goes in headers, never to aria2)."""
 
     writes_nfo = False
     upgradeable = False
@@ -525,21 +526,62 @@ class MediaServerSource(MediaSource):
         signed = client.account(self.key)
         return mediaserver.watch_url(key, signed.server_id if signed else "")
 
-    def _not_yet(self):
-        return SourceError(tr(f"Downloading from {self.label} is not supported yet.",
-                              f"暂不支持从 {self.label} 下载。", f"{self.label} からのダウンロードはまだ対応していません。"))
+    def _item(self, key: str):
+        from . import mediaserver
+        from .mediaserver import browse
+
+        kind, ident = mediaserver.parse_key(key)
+        if kind != self.key:
+            raise SourceError(self.invalid_link())
+        found = browse.item(kind, ident)
+        if not found.playable:
+            raise SourceError(tr("Only a playable item can be downloaded.", "只能下载可播放的条目。",
+                                 "ダウンロードできるのは再生できる項目だけです。"))
+        return found
 
     def metadata(self, key: str) -> dict[str, Any]:
-        raise self._not_yet()
+        return self._item(key).metadata()
+
+    def task_info(self, task) -> dict[str, Any]:
+        item = self._item(task.video_id)
+        task.url = item.metadata()["source_url"]
+        task.thumbnail_url = item.picture()
+        return item.metadata()
 
     def resolve(self, task, preferred: str) -> tuple[str, str]:
-        raise self._not_yet()
+        """The original file (the direct stream works where a proxy turned ``/Download`` off)."""
+        from .mediaserver import playback
+
+        item = self._item(task.video_id)
+        task.file_id = task.video_id  # the same file across restarts
+        return playback.stream_url(item), "Source"
+
+    def check_available(self, key: str) -> None:
+        self._item(key)
+
+    def output_path(self, task, meta: dict[str, Any], quality: str) -> str:
+        """``Jellyfin/<series, album or folder>/<the file's own name>``, every part made safe."""
+        from .download.paths import DownloadPathMixin
+
+        item = self._item(task.video_id)
+        parts = [self.label, *[part for part in item.folder_name().split("/") if part.strip()], item.file_name()]
+        parts = [DownloadPathMixin._sanitize_path_segment(part) for part in parts]
+        return os.path.join(*DownloadPathMixin._fit_output_path_to_windows_limit(parts))
 
     def open_file(self, task, headers: dict[str, str], proxies):
-        raise self._not_yet()
+        from .mediaserver import playback
+
+        return playback.open_file(self.key, task.download_url, headers=headers, proxies=proxies)
 
     def open_cover(self, key: str, url: str, proxies):
-        raise self._not_yet()
+        from .mediaserver import playback
+
+        return playback.open_file(self.key, url, proxies=proxies)
+
+    def cover_url(self, task) -> str:
+        from . import mediaserver
+
+        return mediaserver.media_url(self.key, task.thumbnail_url)
 
     def stream(self, key: str, quality: str) -> tuple[str, str, str, tuple[str, ...]]:
         """The original file (the server's direct stream); no other qualities are offered."""

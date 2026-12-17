@@ -243,6 +243,38 @@ class Item:
         ident, tag = self.parent_backdrop
         return image_url(self.kind, ident, "Backdrop", tag, width=width, index=0) if ident and tag else ""
 
+    def file_name(self) -> str:
+        """The file's own name on the server (``Clip.mkv``), else the item's name with its container."""
+        path = (self.sources[0].path if self.sources and self.sources[0].path else self.path).replace("\\", "/")
+        name = path.rsplit("/", 1)[-1] if "/" in path else path
+        if name and "." in name and not name.lower().endswith(".strm"):
+            return name
+        container = (self.sources[0].container if self.sources else self.container).split(",")[0].strip().lower()
+        return f"{self.name or self.id}.{container or ('mp3' if self.is_audio else 'mp4')}"
+
+    def folder_name(self) -> str:
+        """Where it sits: the series (and season), the album, or the folder on the server's disk."""
+        if self.series_name:
+            return self.series_name + (f"/{self.season_name}" if self.season_name else "")
+        if self.album:
+            return (f"{self.album_artist}/" if self.album_artist else "") + self.album
+        path = (self.sources[0].path if self.sources and self.sources[0].path else self.path).replace("\\", "/")
+        parts = [part for part in path.split("/") if part]
+        return parts[-2] if len(parts) >= 2 else ""
+
+    def metadata(self) -> dict:
+        """Stable fields for download rules, history and the library (the Iwara-shaped record)."""
+        from . import label, watch_url
+
+        owner = self.owner or label(self.kind)
+        return {
+            "id": self.key, "title": self.name or self.id, "source_url": watch_url(self.key), "provider": self.kind,
+            "body": self.overview, "createdAt": self.premiere_date or self.date_created, "rating": self.official_rating,
+            "user": {"username": owner, "name": owner}, "numViews": 0, "numLikes": 0,
+            "tags": [name for _id, name in self.genres] + list(self.tags),
+            "file": {"duration": int(self.duration)},
+        }
+
     # ── the card shape ───────────────────────────────────────────────────────
     def search_video(self) -> SearchVideo:
         title = self.name or self.id
@@ -263,7 +295,7 @@ class Item:
             tags=tuple(name for _id, name in self.genres) + self.tags,
             thumbnail_url=self.picture(),
             source_kind=self.kind,
-            downloadable=False,
+            downloadable=self.playable,
             raw={"mediaserver": info},
             width=self.width,
             height=self.height,

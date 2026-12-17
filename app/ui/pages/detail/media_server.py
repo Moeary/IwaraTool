@@ -483,7 +483,7 @@ def _play_overlay(shell, width: float, on_play) -> ft.Control:
             content=ft.Icon(AppIcon.PLAY, color=palette.on_cover_scrim, size=Size.ICON_LG * 1.6)))
 
 
-def _actions(shell, item: Item, on_play, on_mark, busy: str) -> ft.Control:
+def _actions(shell, item: Item, on_play, on_mark, busy: str, on_download=None) -> ft.Control:
     """Play (or go on from where the server says), favorite, watched."""
     user = item.user
     resume = user.position_ticks and not user.played and item.runtime_ticks
@@ -498,8 +498,10 @@ def _actions(shell, item: Item, on_play, on_mark, busy: str) -> ft.Control:
     played = ft.OutlinedButton(
         content=tr("Mark unwatched", "标为未看", "未視聴にする") if user.played else tr("Mark watched", "标为已看", "視聴済みにする"),
         icon=AppIcon.WATCHED, disabled=bool(busy), on_click=lambda _e: on_mark("played", not user.played))
+    download = [ft.OutlinedButton(content=tr("Download", "下载", "ダウンロード"), icon=AppIcon.DOWNLOAD,
+                                  on_click=lambda _e: on_download())] if on_download is not None else []
     return ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.XS, controls=[
-        ft.FilledButton(content=label, icon=AppIcon.PLAY, on_click=lambda _e: on_play()), favorite, played])
+        ft.FilledButton(content=label, icon=AppIcon.PLAY, on_click=lambda _e: on_play()), favorite, played, *download])
 
 
 @ft.component
@@ -586,7 +588,12 @@ def ItemPage(item: Item, autoplay: bool = False):
     for block in (_status(shell, item), _belongs(shell, item)):
         if block is not None:
             record.append(block)
-    record.append(_actions(shell, item, play, lambda what, on: shell.page.run_task(mark, what, on), busy))
+    async def download() -> None:
+        await shell.downloads.stage_videos([item.search_video()], rule_id=shell.downloads.page_rule("detail"),
+                                           label=item.name)
+
+    record.append(_actions(shell, item, play, lambda what, on: shell.page.run_task(mark, what, on), busy,
+                           (lambda: shell.page.run_task(download)) if shell.caps.downloads and item.playable else None))
     if item.taglines:
         record.append(ft.Text(item.taglines[0], style=text_style(TYPE.body, color=palette.on_surface_variant),
                               italic=True))
