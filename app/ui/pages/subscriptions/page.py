@@ -473,6 +473,10 @@ def SourcePage(source_id: int):
 def SubscriptionsPage(destination: str, path: str):
     shell = use_shell()
     route = routes.parse(path)
+    if getattr(shell.state, "media_server", ""):
+        from .media import MediaLists
+
+        return MediaLists(route.parts[0] if route.parts else "", key=f"media:{shell.state.media_server}")
     if getattr(shell.state, "asmr", False):
         from ...stores.asmr_account import TABS
         from .local import LocalLists
