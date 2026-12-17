@@ -542,8 +542,20 @@ class MediaServerSource(MediaSource):
         raise self._not_yet()
 
     def stream(self, key: str, quality: str) -> tuple[str, str, str, tuple[str, ...]]:
-        raise SourceError(tr(f"Playing from {self.label} is not supported yet.", f"暂不支持播放 {self.label} 的内容。",
-                             f"{self.label} の再生はまだ対応していません。"))
+        """The original file (the server's direct stream); no other qualities are offered."""
+        from . import mediaserver
+        from .mediaserver import browse, playback
+
+        kind, ident = mediaserver.parse_key(key)
+        if kind != self.key:
+            raise SourceError(self.invalid_link())
+        item = browse.item(kind, ident)
+        return playback.stream_url(item), "Source", item.name, ()
+
+    def stream_fetch(self, key: str) -> Callable | None:
+        from .mediaserver import playback
+
+        return playback.stream_fetch(self.key)
 
     def cover_session(self, key: str):
         from .mediaserver.client import CoverSession

@@ -110,3 +110,30 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAS_FLET, "Flet required")
+class ReporterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_start_progress_and_one_stop(self):
+        from app.core.mediaserver import models, playback
+        from app.ui.stores import media_playback
+
+        tasks = []
+        home = Mock()
+        shell = SimpleNamespace(page=SimpleNamespace(run_task=lambda fn, *a: tasks.append((fn, a))),
+                                media_homes={"emby": home}, media_accounts={})
+        item = models.parse_item("emby", {"Id": "7", "Name": "Clip", "Type": "Video", "RunTimeTicks": 600_000_000})
+        reporter = media_playback.PlaybackReporter(shell, item)
+        reporter.stop()  # never started: nothing to report
+        self.assertEqual(tasks, [])
+        clock = iter([0.0, 3.0, 12.0])
+        with patch.object(media_playback.time, "monotonic", side_effect=lambda: next(clock)):
+            reporter.position(1000)
+            reporter.position(4000)
+            reporter.position(13000)
+        self.assertEqual([args[0] for _fn, args in tasks], [playback.report_start, playback.report_progress])
+        reporter.stop(ended=True)
+        reporter.stop()
+        self.assertEqual(tasks[-1][1], (playback.report_stop, 60_000))
+        self.assertEqual(len(tasks), 3)
+        home.stale.assert_called_once()

@@ -18,7 +18,7 @@ from ....core.mediaserver import browse
 from ....core.mediaserver.models import Item, Source, collection_label, type_label
 from ....i18n import tr
 from ....presentation.formatting import _format_duration
-from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH
+from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH, video_stage_width
 from ... import layout
 from ...components.cover import Cover
 from ...components.cover_size import CoverSizeSlider
@@ -38,7 +38,8 @@ from ...tokens import TYPE, Radius, Size, Space
 
 
 @ft.component
-def MediaPage(key: str):
+def MediaPage(key: str, play: bool = False):
+    """``play``: start the item at once (``/detail/video/<key>/play``)."""
     shell = use_shell()
     kind = mediaserver.kind_of(key)
     session = shell.media_accounts[kind]
@@ -82,7 +83,7 @@ def MediaPage(key: str):
         return PageFrame(title=name, body=body)
     if item.is_container:
         return ContainerPage(item, key=f"list:{key}:{epoch}")
-    return ItemPage(item, key=f"item:{key}:{epoch}")
+    return ItemPage(item, autoplay=play, key=f"item:{key}:{epoch}")
 
 
 # ── a container: the grid with its tools ─────────────────────────────────────
@@ -472,19 +473,110 @@ def SimilarRow(item: Item, width: float):
                             on_open=lambda c: open_card(shell, c), key=card.key) for card in cards]))
 
 
+def _play_overlay(shell, width: float, on_play) -> ft.Control:
+    palette = palette_for(shell.page)
+    return ft.Container(
+        width=width, height=width * 9 / 16, alignment=ft.Alignment.CENTER, on_click=lambda _e: on_play(),
+        content=ft.Container(
+            width=Size.ICON_LG * 3, height=Size.ICON_LG * 3, border_radius=Radius.FULL,
+            bgcolor=palette.cover_scrim, alignment=ft.Alignment.CENTER,
+            content=ft.Icon(AppIcon.PLAY, color=palette.on_cover_scrim, size=Size.ICON_LG * 1.6)))
+
+
+def _actions(shell, item: Item, on_play, on_mark, busy: str) -> ft.Control:
+    """Play (or go on from where the server says), favorite, watched."""
+    user = item.user
+    resume = user.position_ticks and not user.played and item.runtime_ticks
+    label = (tr(f"Continue from {_format_duration(user.position_ticks / 10_000_000)}",
+                f"从 {_format_duration(user.position_ticks / 10_000_000)} 继续",
+                f"{_format_duration(user.position_ticks / 10_000_000)} から再生") if resume
+             else tr("Play", "播放", "再生"))
+    favorite = ft.OutlinedButton(
+        content=tr("Favorite", "已收藏", "お気に入り") if user.favorite else tr("Add to favorites", "收藏", "お気に入りに追加"),
+        icon=StateIcon.SAVED.pick(user.favorite), disabled=bool(busy),
+        on_click=lambda _e: on_mark("favorite", not user.favorite))
+    played = ft.OutlinedButton(
+        content=tr("Mark unwatched", "标为未看", "未視聴にする") if user.played else tr("Mark watched", "标为已看", "視聴済みにする"),
+        icon=AppIcon.WATCHED, disabled=bool(busy), on_click=lambda _e: on_mark("played", not user.played))
+    return ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.XS, controls=[
+        ft.FilledButton(content=label, icon=AppIcon.PLAY, on_click=lambda _e: on_play()), favorite, played])
+
+
 @ft.component
-def ItemPage(item: Item):
+def ItemPage(item: Item, autoplay: bool = False):
+    from dataclasses import replace as changed
+
+    from ...components.player import InlinePlayer
+    from ...stores.media_playback import PlaybackReporter, set_mark
+
     shell = use_shell()
     palette = palette_for(shell.page)
     view = shell.state.layout
     compact = view.width_class == layout.WIDTH_COMPACT
     width = min(view.body_width(CONTENT_MAX_WIDTH), CONTENT_MAX_WIDTH)
-    side = width >= 760  # the picture beside the record
+    playing, set_playing = ft.use_state(False)
+    marks, set_marks = ft.use_state(lambda: (item.user.favorite, item.user.played))
+    busy, set_busy = ft.use_state("")
+    reporter = ft.use_ref(None)
+    item = changed(item, user=changed(item.user, favorite=marks[0], played=marks[1]))
+
+    def leave():
+        return lambda: reporter.current.stop() if reporter.current is not None else None
+
+    ft.use_effect(leave, [])
+
+    def play() -> None:
+        if not item.playable:
+            return
+        user = item.user
+        if user.position_ticks and not user.played and item.runtime_ticks:
+            # The server's position for this account comes first (another device may have moved it on).
+            shell.progress.remember(item.key, user.position_ticks // 10_000, item.runtime_ticks // 10_000)
+        if reporter.current is not None:
+            reporter.current.stop()
+        reporter.current = PlaybackReporter(shell, item)
+        set_playing(True)
+
+    def start() -> None:
+        if autoplay and item.playable:
+            play()
+
+    ft.use_effect(start, [])
+
+    def closed() -> None:
+        if reporter.current is not None:
+            reporter.current.stop()
+        set_playing(False)
+
+    def ended() -> None:
+        if reporter.current is not None:
+            reporter.current.stop(ended=True)
+        set_marks((marks[0], True))
+
+    async def mark(what: str, on: bool) -> None:
+        set_busy(what)
+        try:
+            if await set_mark(shell, item, what, on):
+                set_marks((on, marks[1]) if what == "favorite" else (marks[0], on))
+        finally:
+            set_busy("")
+
+    side = width >= 760 and not playing  # the picture beside the record (the player takes the full width)
     picture_width = min(width * 0.45, 560) if side else width
     picture_width = min(picture_width, max(240.0, (view.usable_height - 220) * 16 / 9))
-    picture = item.backdrop() if item.type == "Movie" and item.backdrop() else item.picture(width=1280)
-    stage = Cover("ms_backdrop", item.key, picture, picture_width, radius=Radius.CARD,
-                  icon=AppIcon.AUDIO if item.is_audio else AppIcon.VIDEO)
+    if playing:
+        stage_width = video_stage_width(width, view.usable_height)
+        position = reporter.current.position if reporter.current is not None else None
+        stage: ft.Control = ft.Container(alignment=ft.Alignment.TOP_CENTER, content=InlinePlayer(
+            item.key, item.name, shell.state.site, stage_width, on_close=closed, on_complete=ended, handoff=True,
+            on_position=position, key=f"player:{item.key}"))
+    else:
+        picture = item.backdrop() if item.type == "Movie" and item.backdrop() else item.picture(width=1280)
+        stage = ft.Stack(width=picture_width, height=picture_width * 9 / 16, controls=[
+            Cover("ms_backdrop", item.key, picture, picture_width, radius=Radius.CARD,
+                  icon=AppIcon.AUDIO if item.is_audio else AppIcon.VIDEO),
+            *([_play_overlay(shell, picture_width, play)] if item.playable else []),
+        ])
     record: list[ft.Control] = [
         ft.Text(item.name, style=text_style(TYPE.section_title_compact if compact else TYPE.section_title), selectable=True),
         *([ft.Text(item.original_title, style=text_style(TYPE.body, color=palette.on_surface_variant), selectable=True)]
@@ -494,11 +586,7 @@ def ItemPage(item: Item):
     for block in (_status(shell, item), _belongs(shell, item)):
         if block is not None:
             record.append(block)
-    record.append(ft.Text(tr("Playing from the media server comes in a later version; open it in the web client "
-                             "meanwhile.",
-                             "播放功能将在后续版本加入；目前可在网页端打开播放。",
-                             "メディアサーバーからの再生は今後のバージョンで対応します。当面は Web クライアントで開いてください。"),
-                          style=text_style(TYPE.meta, color=palette.on_surface_variant)))
+    record.append(_actions(shell, item, play, lambda what, on: shell.page.run_task(mark, what, on), busy))
     if item.taglines:
         record.append(ft.Text(item.taglines[0], style=text_style(TYPE.body, color=palette.on_surface_variant),
                               italic=True))

@@ -368,7 +368,7 @@ def DetailPage(destination: str, path: str):
     if mediaserver.kind_of(item_id):
         from .media_server import MediaPage
 
-        return MediaPage(item_id, key=f"media:{item_id}")
+        return MediaPage(item_id, play=route.parts[2:3] == ("play",), key=f"media:{item_id}")
     if asmr.native_id(item_id):
         from .asmr import WorkPage
 

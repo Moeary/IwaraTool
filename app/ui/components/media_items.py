@@ -31,6 +31,12 @@ def open_card(shell, card: CardView) -> None:
     open_item(shell, card.cover_key)
 
 
+def play_item(shell, key: str) -> None:
+    """Open a playable item and start it; anything else just opens."""
+    if key:
+        shell.open(routes.route(routes.DETAIL, "video", key, "play"))
+
+
 class MediaMenu:
     """A card's menu: open it, open it in the server's web client, copy that link."""
 
@@ -47,6 +53,8 @@ class MediaMenu:
     async def actions(self, card: CardView, *, touch: bool = False) -> list[va.VideoAction]:
         key = card.cover_key
         found = [va.VideoAction(va.DETAIL, tr("Open", "打开", "開く"), va.GROUP_DETAIL)]
+        if card.duration:  # what plays shows its length
+            found.append(va.VideoAction(va.PLAY, tr("Play", "播放", "再生"), va.GROUP_PLAY))
         link = self._link(key)
         if link:
             found += [va.VideoAction(va.OPEN_BROWSER, tr("Open in the web client", "在网页端打开", "Web クライアントで開く"),
@@ -57,6 +65,8 @@ class MediaMenu:
     async def run(self, card: CardView, action: va.VideoAction) -> None:
         if action.id == va.DETAIL:
             open_card(self.shell, card)
+        elif action.id == va.PLAY:
+            play_item(self.shell, card.cover_key)
         elif action.id == va.OPEN_BROWSER and action.value:
             await ft.UrlLauncher().launch_url(action.value)
         elif action.id == va.COPY_LINK and action.value:
@@ -64,7 +74,10 @@ class MediaMenu:
             notice(self.shell.page, "success", tr("Link copied", "链接已复制", "リンクをコピーしました"))
 
     async def play(self, card: CardView) -> None:
-        open_card(self.shell, card)
+        if card.duration:
+            play_item(self.shell, card.cover_key)
+        else:
+            open_card(self.shell, card)
 
     async def choose_player(self, card: CardView) -> bool:
         return False

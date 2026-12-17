@@ -420,3 +420,70 @@ class ShelfTests(Configured):
         with patch.object(browse, "next_up", return_value=models.ItemsPage()) as call:
             load_shelf("jellyfin", cont, cont.tab("next_up"))
         call.assert_called_once()
+
+
+class PlaybackTests(Configured):
+    def test_the_original_file_without_a_token(self):
+        from app.core.mediaserver import playback
+
+        movie = models.parse_item("jellyfin", MOVIE)
+        self.assertEqual(playback.stream_url(movie), JF + "/Videos/a1b2c3/stream?static=true&mediaSourceId=ms1")
+        track = models.parse_item("emby", {"Id": "t1", "Name": "Song", "Type": "Audio", "MediaType": "Audio"})
+        self.assertEqual(playback.stream_url(track), EMBY + "/Audio/t1/stream?static=true&mediaSourceId=t1")
+        folder = models.parse_item("jellyfin", {"Id": "f", "Name": "F", "Type": "Folder", "IsFolder": True})
+        with self.assertRaises(mediaserver.MediaServerError):
+            playback.stream_url(folder)
+
+    def test_the_token_goes_to_the_server_only(self):
+        from app.core.mediaserver import playback
+
+        self.sign()
+        hop = Mock(status_code=302, headers={"Location": "https://cdn.example/file.mp4"})
+        final = Mock(status_code=206, headers={})
+        session = Mock()
+        session.get.side_effect = [hop, final]
+        with patch.object(client, "_session", return_value=session):
+            response = playback.open_file("jellyfin", JF + "/Videos/a/stream?static=true", headers={"Range": "bytes=0-"})
+        self.assertIs(response, final)
+        first, second = session.get.call_args_list
+        self.assertIn('Token="tok"', first.kwargs["headers"]["Authorization"])
+        self.assertEqual(second.args[0], "https://cdn.example/file.mp4")
+        self.assertEqual(second.kwargs["headers"], {"Range": "bytes=0-"})
+
+    def test_no_redirect_to_plain_http_elsewhere(self):
+        from app.core.mediaserver import playback
+
+        self.sign()
+        session = Mock()
+        session.get.return_value = Mock(status_code=302, headers={"Location": "http://elsewhere.example/f"})
+        with patch.object(client, "_session", return_value=session), self.assertRaises(mediaserver.MediaServerError):
+            playback.open_file("jellyfin", JF + "/Videos/a/stream")
+
+    def test_reports_and_marks_use_each_kinds_routes(self):
+        from app.core.mediaserver import playback
+
+        self.sign()
+        self.sign("emby", EMBY)
+        movie = models.parse_item("jellyfin", MOVIE)
+        with patch.object(client, "request", return_value={}) as request:
+            playback.report_start(movie, 1500)
+            playback.report_stop(movie, 60_000)
+            playback.set_favorite("jellyfin-a1b2c3", True)
+            playback.set_played("emby-42", False)
+        start, stop, favorite, unplayed = request.call_args_list
+        self.assertEqual((start.args[2], start.kwargs["body"]["PositionTicks"]), ("/Sessions/Playing", 15_000_000))
+        self.assertEqual(start.kwargs["body"]["MediaSourceId"], "ms1")
+        self.assertEqual(stop.args[2], "/Sessions/Playing/Stopped")
+        self.assertEqual((favorite.args[1:3], favorite.kwargs["params"]), (("POST", "/UserFavoriteItems/a1b2c3"),
+                                                                           {"userId": "u1"}))
+        self.assertEqual(unplayed.args[1:3], ("DELETE", "/Users/u1/PlayedItems/42"))
+
+    def test_the_player_asks_the_source(self):
+        from app.core import media_sources
+
+        self.sign()
+        with patch.object(browse, "item", return_value=models.parse_item("jellyfin", MOVIE)):
+            url, quality, title, offered = media_sources.source_for("jellyfin-a1b2c3").stream("jellyfin-a1b2c3", "")
+        self.assertEqual((quality, title, offered), ("Source", "Big Movie", ()))
+        self.assertNotIn("tok", url)
+        self.assertIsNotNone(media_sources.source_for("jellyfin-a1b2c3").stream_fetch("jellyfin-a1b2c3"))

@@ -268,6 +268,11 @@ class MediaHomeStore(HomeRows):
         if self.shell.state.provider == self.kind:
             self.run(self.reload_all)
 
+    def stale(self) -> None:
+        """Something was played or marked: the shelves read the server again when Home shows next."""
+        for row in self.rows:
+            row._saved_at = 0.0
+
     def pause(self) -> None:
         for row in self.rows:
             row.cancel()
