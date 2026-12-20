@@ -56,13 +56,15 @@ def open_media_filters(shell, query: browse.Query, values: browse.FilterValues,
             hidden = len(found) - SHOWN
             count.value = tr(f"{hidden} more; type to narrow", f"另有 {hidden} 项，输入文字筛选",
                              f"ほか {hidden} 件。入力して絞り込み") if hidden > 0 else ""
-            if wrap.page:
+            if shown:  # (a control not on the page yet raises on .page / .update())
                 wrap.update()
                 count.update()
 
         search = ft.TextField(dense=True, hint_text=tr("Find", "查找", "検索"), visible=len(options) > 12,
                               on_change=lambda e: fill(e.control.value or ""))
+        shown = False
         fill("")
+        shown = True
         return ft.Column(spacing=Space.XS, controls=[search, wrap, count])
 
     sections: list[ft.Control] = [

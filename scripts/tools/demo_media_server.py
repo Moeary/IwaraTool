@@ -570,6 +570,9 @@ def _start_app(address: str, args: list[str]) -> None:
     app_config.jellyfin_enabled = True
     app_config.jellyfin_server = address
     app_config.set_ui_value("browse_source", "jellyfin")
+    from app.ui.services.classic_import import OFFERED_KEY
+
+    app_config.set_ui_value(OFFERED_KEY, True)  # no offer to import this Mac's real data into the throw-away folder
     client.set_account("jellyfin", client.sign_in("jellyfin", "demo", ""))
     import runpy
 

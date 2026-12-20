@@ -104,5 +104,25 @@ class SearchLibraryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(store._filters().media_filter.favorite)
 
 
+
+@unittest.skipUnless(HAS_FLET, "Flet required")
+class FilterFormTests(unittest.TestCase):
+    def test_the_form_opens_with_its_chips(self):
+        # Filling the chips before the form is on the page used to raise (Control.page), so it never opened.
+        from unittest.mock import Mock
+
+        from app.ui.components.media_filters import open_media_filters
+
+        page = Mock()
+        page.platform_brightness = None
+        shell = SimpleNamespace(page=page, state=SimpleNamespace(layout=SimpleNamespace(nav_mode="rail",
+                                                                                        usable_height=800)))
+        applied = []
+        with patch("app.ui.components.media_filters.palette_for", return_value=Mock()):
+            open_media_filters(shell, browse.Query(), browse.FilterValues(genres=("Drama", "Sci-fi"), years=(2020,)),
+                               applied.append)
+        page.show_dialog.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
