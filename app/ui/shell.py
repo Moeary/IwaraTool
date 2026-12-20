@@ -26,6 +26,7 @@ from ..presentation.updates import apk_for, release_offer
 from . import layout, routes
 from .browsing import BrowsingActions, startup_site
 from .navigation import ShellNavigator
+from .platform import privacy
 from .platform.capabilities import MOBILE_PLATFORMS, Capabilities, capabilities, current_host
 from .services.dialogs import confirm
 from .services.downloads import DownloadService
@@ -49,6 +50,7 @@ from .stores.media_playback import MediaReports
 from .stores.media_server import MediaServerSessions
 from .stores.media_views import MediaViews
 from .stores.library import LibraryStore
+from .stores.play_history import HistoryStore
 from .stores.playback_progress import PlaybackProgress
 from .stores.repair import RepairStore
 from .stores.rules import RulesStore
@@ -108,6 +110,7 @@ class Shell(BrowsingActions, WindowActions):
         local_path = app_config.history_db_path if persistent else None
         self.bookmarks = BookmarkStores(self, download_manager, local_path)
         self.progress = PlaybackProgress(persistent=persistent)
+        self.play_history = HistoryStore(self, local_path)
         self.hanime_account = HanimeSession(self)
         self.asmr_account = AsmrSession(self, download_manager)
         self.media_accounts = MediaServerSessions(self)
@@ -261,6 +264,10 @@ class Shell(BrowsingActions, WindowActions):
         self.tasks.attach(self)
         self.page.run_task(self.progress.prepare)
         self.page.run_task(self._watch_remote)
+        if self.caps.native and not self.page.web and privacy.enabled():
+            self.page.run_task(privacy.apply)
+        if self.caps.native and not self.page.web:
+            self.page.run_task(self.audio.restore)
 
     @property
     def remote(self) -> bool:
@@ -343,6 +350,7 @@ class Shell(BrowsingActions, WindowActions):
         for store in self.media_homes.values():
             store.close()
         self.bookmarks.close()
+        self.play_history.close()
         self.details.close()
         self.asmr_works.close()
         self.audio.close()

@@ -64,7 +64,8 @@ def _stage(shell, model: DetailModel, width: float, playing: bool, set_playing) 
     width = video_stage_width(width, shell.state.layout.usable_height)
     if playing and video is not None:
         return InlinePlayer(video.video_id, video.title, model.site, width, on_close=lambda: set_playing(False),
-                            handoff=True, key=f"player:{video.video_id}")
+                            handoff=True, author=video.author_name or video.author_username,
+                            cover=video.thumbnail_url, key=f"player:{video.video_id}")
     overlays: list[ft.Control] = [
         # No cover URL (opened from a library record whose post did not load): the cover cache finds it by id.
         Cover("video" if model.is_hanime or (video and video.thumbnail_url) else SUBSCRIPTION, model.item_id,

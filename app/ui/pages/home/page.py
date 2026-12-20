@@ -29,6 +29,7 @@ from ...stores.app_state import subscribe, use_shell
 from ...stores.home import RowControls
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .continue_row import continue_row, use_continue
 
 SCOPE = "home"
 SHELF_CARD = 168  # dp, phones (7.1)
@@ -281,6 +282,7 @@ def HomeFeed(provider: str):
         store.run(store.reload_all)
 
     ft.use_effect(first_show, [shell.state.home_revision, login_epoch])
+    resumable = use_continue(shell, provider)
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     menu = ft.PopupMenuButton(
         icon=AppIcon.MORE,
@@ -303,8 +305,9 @@ def HomeFeed(provider: str):
         spacing=Space.XL if not compact else Space.LG,
         padding=ft.Padding.only(bottom=Space.XL),
         # A rebuilt row is another object: a new key, so its view follows the new row's state.
-        controls=[HomeRowView(row, key=f"{row.section.id}:{store.revision}" if media_server else row.section.id)
-                  for row in store.visible_rows()],
+        controls=[*([continue_row(shell, provider, resumable)] if resumable else []),
+                  *[HomeRowView(row, key=f"{row.section.id}:{store.revision}" if media_server else row.section.id)
+                    for row in store.visible_rows()]],
     )
     customize = ft.IconButton(icon=AppIcon.TUNE, tooltip=tr("Customize Home", "自定义首页", "ホームをカスタマイズ"),
                               key="customize-home", on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "home", "rows")))

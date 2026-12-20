@@ -124,6 +124,14 @@ class AppConfig:
         "site_folder_hanime1": "Hanime1",
         "site_folder_jellyfin": "Jellyfin",
         "site_folder_emby": "Emby",
+        # The local play history (core/play_history.py): on, the sites left out ("iwara,asmr"), the
+        # "Continue" row on Home; privacy: the system's media controls and the recent-apps preview hide
+        # what plays.
+        "play_history_enabled": True,
+        "play_history_off_sites": "",
+        "play_history_continue_row": True,
+        "audio_restore_queue": True,  # put the last ASMR work back in the bar (paused) at start-up
+        "privacy_mode": False,
         "jellyfin_enabled": False,
         "jellyfin_server": "",
         "jellyfin_remembered": False,
@@ -521,6 +529,11 @@ class AppConfig:
     site_folder_hanime1 = _Setting()
     site_folder_jellyfin = _Setting()
     site_folder_emby = _Setting()
+    play_history_enabled = _Setting()
+    play_history_off_sites = _Setting()
+    play_history_continue_row = _Setting()
+    audio_restore_queue = _Setting()
+    privacy_mode = _Setting()
     jellyfin_enabled = _Setting()
     jellyfin_server = _Setting()
     jellyfin_remembered = _Setting()

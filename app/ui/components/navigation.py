@@ -36,6 +36,7 @@ SETTINGS_GROUP_ICONS: dict[str, IconPair] = {
     "appearance": SettingsIcon.APPEARANCE,
     "browsing": SettingsIcon.BROWSING,
     "network": SettingsIcon.NETWORK,
+    "privacy": SettingsIcon.PRIVACY,
     "iwara": SettingsIcon.SITE_VIDEO,
     "hanime1": SettingsIcon.SITE_ANIME,
     "asmr": SettingsIcon.SITE_AUDIO,

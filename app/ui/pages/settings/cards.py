@@ -26,6 +26,7 @@ from .nas import NasCard, PairedDevicesCard
 from .support import AboutCard, DataPathsCard, FeedbackCard, MaintenanceCard, UpdatesCard
 from .sites import (EmbyCard, EmbyDownloadsCard, HanimeMediaCard, HanimeSiteCard, IwaraMediaCard, JellyfinCard,
                     JellyfinDownloadsCard)
+from .history import PlayHistoryCard, PrivacyCard
 from .tools import FfmpegCard, ShortcutsCard
 
 CARDS = {
@@ -63,6 +64,8 @@ CARDS = {
     "window": WindowCard,
     "card_clicks": CardClicksCard,
     "playback": PlaybackCard,
+    "play_history": PlayHistoryCard,
+    "privacy_mode": PrivacyCard,
     "request_policy": RequestPolicyCard,
     "maintenance": MaintenanceCard,
     "shortcuts": ShortcutsCard,

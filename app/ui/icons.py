@@ -65,6 +65,7 @@ class SettingsIcon:
     SITE_AUDIO = IconPair(_I.HEADPHONES_OUTLINED, _I.HEADPHONES_ROUNDED)
     SITE_SERVER = IconPair(_I.DNS_OUTLINED, _I.DNS_ROUNDED)
     RATING = IconPair(_I.SHIELD_OUTLINED, _I.SHIELD_ROUNDED)  # the content-rating button
+    PRIVACY = IconPair(_I.HISTORY_TOGGLE_OFF_ROUNDED, _I.MANAGE_HISTORY_ROUNDED)
 
 
 class StateIcon:

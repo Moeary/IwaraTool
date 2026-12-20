@@ -632,7 +632,9 @@ def ItemPage(item: Item, autoplay: bool = False):
         stage_width = video_stage_width(width, view.usable_height)
         stage: ft.Control = ft.Container(alignment=ft.Alignment.TOP_CENTER, content=InlinePlayer(
             item.key, item.name, shell.state.site, stage_width, on_close=closed, on_complete=ended, handoff=True,
-            subtitle=item.series_name or item.album,
+            media_line=item.series_name or item.album,
+            author=item.series_name or item.album or ", ".join(name for _id, name in item.artists[:2]),
+            cover=item.picture(width=480),
             on_previous=(lambda: play_item(shell, neighbours[0].key)) if neighbours[0] is not None else None,
             on_next=(lambda: play_item(shell, neighbours[1].key)) if neighbours[1] is not None else None,
             key=f"player:{item.key}"))

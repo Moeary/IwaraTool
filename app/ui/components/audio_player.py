@@ -15,6 +15,7 @@ from ...i18n import tr
 from ...presentation.formatting import _format_duration
 from .. import layout, routes
 from ..icons import AppIcon, StateIcon
+from ..platform import privacy
 from ..services.media_urls import browser_src
 from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
@@ -73,8 +74,8 @@ def _player(shell) -> ft.Control:
     video = PlayerVideo(
         key=f"audio:{state.serial}",
         playlist=[ftv.VideoMedia(browser_src(page, url)) for url in state.sources],
-        title=(track.title if track else "") or state.work_title or "IwaraTool",
-        media_subtitle=(_line(shell) if state.lyrics else "") or state.work_title,
+        title=privacy.media_title((track.title if track else "") or state.work_title or "IwaraTool"),
+        media_subtitle=privacy.media_subtitle((_line(shell) if state.lyrics else "") or state.work_title),
         has_previous=bool(state.tracks),  # back restarts the track first, like the bar's button
         has_next=state.index < len(state.tracks) - 1,
         on_media_command=media_command,

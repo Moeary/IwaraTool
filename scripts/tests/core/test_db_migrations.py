@@ -64,6 +64,15 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(saved, (7, "hanime1-7", "Studio", "", ""))
             self.assertEqual(conn.execute("SELECT creator FROM creator_bookmarks").fetchone(), ("Studio",))
 
+    def test_v6_adds_an_empty_play_history_and_keeps_bookmarks(self):
+        with self.connect() as conn:
+            migrate(conn, STEPS[:5])
+            conn.execute("INSERT INTO creator_bookmarks(site, creator) VALUES ('iwara', 'Someone')")
+            migrate(conn)
+            self.assert_current(conn)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM play_history").fetchone(), (0,))
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM creator_bookmarks").fetchone(), (1,))
+
     def test_v2_media_sites_are_backfilled_without_changing_ids_paths_dates_or_tags(self):
         with self.connect() as conn:
             migrate(conn, STEPS[:2])

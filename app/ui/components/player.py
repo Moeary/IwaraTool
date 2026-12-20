@@ -41,6 +41,7 @@ from ...logging_setup import get_logger
 from .. import routes
 from ..icons import AppIcon
 from ..lifecycle import keeps_playing_hidden
+from ..platform import privacy
 from ..platform.capabilities import HOST_BROWSER, current_host
 from ..services.media_urls import browser_src
 from ..services.notify import notice
@@ -275,12 +276,13 @@ async def pause_players() -> None:
 
 @ft.component
 def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=None, on_complete=None, *,
-                 handoff: bool = False, mini: bool = False, on_position=None, subtitle: str = "",
-                 on_previous=None, on_next=None):
+                 handoff: bool = False, mini: bool = False, on_position=None, media_line: str = "",
+                 on_previous=None, on_next=None, author: str = "", cover: str = ""):
     """``handoff``: leaving while it plays continues in the mini player; ``mini``: that player
     (no other player stops it); ``on_position(ms)``: the position about once a second.
-    ``subtitle``: the line under the title in the system's media controls (a series' name);
-    ``on_previous`` / ``on_next``: an episode's neighbours, offered there and on headsets."""
+    ``media_line``: the line under the title in the system's media controls (a series' name);
+    ``on_previous`` / ``on_next``: an episode's neighbours, offered there and on headsets.
+    ``author`` / ``cover``: for the local play history (its title is ``title``)."""
     shell = use_shell()
     page = shell.page
     palette = palette_for(page)
@@ -383,9 +385,14 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             note_quality()
             # Expanding while the mini player buffers must keep the previous checkpoint.
             handed = (shell.handoff_positions.get if mini else shell.handoff_positions.pop)(video_id, None)
+            history = getattr(shell, "play_history", None)
             if handed is not None:  # from the other player: on from the same second, no "continuing" notice
                 initial.schedule(handed)
+                if history is not None:
+                    history.continued(video_id)
             else:
+                if history is not None:
+                    history.started(video_id, title=title, author=author, cover=cover)
                 start = await shell.progress.resume_position(video_id)
                 if alive.current is not session:
                     return
@@ -422,6 +429,9 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                         if audio is not None and audio.active and audio.state.playing:
                             page.run_task(audio.pause)
                     playing_now.current = is_playing
+                    history = getattr(shell, "play_history", None)
+                    if history is not None:
+                        history.progress(video_id, *last.current, playing=is_playing)
                     if on_position is not None:
                         on_position(last.current[0])
                     if reports is not None:
@@ -439,6 +449,9 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             held.current = []
             if last.current:
                 shell.progress.remember(video_id, *last.current)
+            history = getattr(shell, "play_history", None)
+            if history is not None:
+                history.stopped(video_id)
             _keep_volume()
             own_page = routes.route(routes.DETAIL, "video", video_id)
             rebuilding = shell.state.path == own_page
@@ -478,6 +491,9 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         last.current = None
         playing_now.current = False
         shell.progress.remember(video_id, 0, 0)
+        history = getattr(shell, "play_history", None)
+        if history is not None:
+            history.finished(video_id)
         if reports is not None:
             reports.stop(video_id, ended=True)
         stopped_at_end = _sleep_at_end(page)
@@ -793,7 +809,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 on_click=lambda _e: rotate()))
         content = PlayerVideo(
             playlist=[ftv.VideoMedia(browser_src(page, play.url))],
-            title=title,
+            title=privacy.media_title(title),
             autoplay=source.get("autoplay", True),
             fill_color=palette.scrim,
             fit=ft.BoxFit.COVER if crop else ft.BoxFit.CONTAIN,
@@ -815,7 +831,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             on_duration_change=loaded,
             on_enter_fullscreen=lambda _e: change_fullscreen(True),
             on_exit_fullscreen=lambda _e: change_fullscreen(False),
-            media_subtitle=subtitle,
+            media_subtitle=privacy.media_subtitle(media_line),
             # (None leaves the notification's 10-second jumps in place of previous / next)
             has_previous=True if on_previous is not None else None,
             has_next=True if on_next is not None else None,
