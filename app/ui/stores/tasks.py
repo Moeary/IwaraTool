@@ -54,6 +54,25 @@ def tab_of(status: TaskStatus) -> str:
     return TAB_ALL
 
 
+IWARA_SITE = "iwara"
+
+
+def site_of(task: DownloadTask) -> str:
+    """The site a task downloads from: its source's key, ``iwara`` for Iwara's own IDs."""
+    from ...core.media_sources import source_for
+
+    source = source_for(task.video_id)
+    return source.key if source is not None else IWARA_SITE
+
+
+def site_label(site: str) -> str:
+    from ...core.media_sources import SOURCES
+
+    if site == IWARA_SITE:
+        return "Iwara"
+    return next((source.label for source in SOURCES if source.key == site), site)
+
+
 def sort_key(task: DownloadTask) -> tuple:
     """Waiting-to-confirm first, then downloading … completed; higher priority first inside a group."""
     return (_DEFAULT_STATUS_PRIORITY.get(task.status, 99), -int(task.priority or 0))
@@ -72,6 +91,8 @@ class TaskIndex:
     counts: dict[str, int] = field(default_factory=dict)
     tab: str = TAB_ALL
     query: str = ""
+    site: str = ""  # one site's tasks only ("" every site)
+    sites: dict[str, int] = field(default_factory=dict)  # tasks per site, in the order they first appear
     loaded: bool = False
     revision: int = 0
     offline: str = ""  # the NAS cannot be reached (core/remote): why
@@ -91,6 +112,8 @@ class TaskStore:
         self.log = LogState()
         self.items: dict[str, TaskItem] = {}
         self._search_text: dict[str, str] = {}
+        self._sites: dict[str, str] = {}  # task id → its site
+        self._tasks: list[DownloadTask] = []
         self._reload_pending = False
         self.badges: tuple[int, int] = (0, 0)  # (in progress, waiting to confirm) of the last read
 
@@ -106,6 +129,8 @@ class TaskStore:
                 continue
             if statuses is not None and item.task.status not in statuses:
                 continue
+            if self.index.site and self._sites.get(task_id) != self.index.site:
+                continue
             if query and query not in self._search_text.get(task_id, ""):
                 continue
             result.append(task_id)
@@ -116,6 +141,12 @@ class TaskStore:
 
     def set_query(self, text: str) -> None:
         self.index.query = str(text or "")
+
+    def set_site(self, site: str) -> None:
+        """Show one site's tasks (the tab counts follow); ``""`` shows every site."""
+        self.index.site = site if site in self.index.sites else ""
+        self._count()
+        self.index.revision += 1
 
     def active_count(self) -> int:
         return sum(1 for item in self.items.values() if item.task.status in _ACTIVE_STATUSES)
@@ -158,23 +189,41 @@ class TaskStore:
             elif _changed(item.task, task):
                 item.task = task
             self._search_text[task.task_id] = task_search_text(task)
+            if task.task_id not in self._sites:
+                self._sites[task.task_id] = site_of(task)
         for gone in set(self.items) - seen:
             self.items.pop(gone, None)
             self._search_text.pop(gone, None)
+            self._sites.pop(gone, None)
+        self._tasks = tasks
+        sites: dict[str, int] = {}
+        for task in tasks:
+            site = self._sites[task.task_id]
+            sites[site] = sites.get(site, 0) + 1
+        order = [task.task_id for task in tasks]
+        index = self.index
+        if index.order != order:
+            index.order = order
+        if index.sites != sites:
+            index.sites = sites
+        if index.site and index.site not in sites:
+            index.site = ""  # that site's last task is gone
+        self._count()
+        index.loaded = True
+        index.revision += 1
+
+    def _count(self) -> None:
+        """Tasks per status tab, within the site shown."""
+        site = self.index.site
+        tasks = [task for task in self._tasks if not site or self._sites.get(task.task_id) == site]
         counts = {tab: 0 for tab in TABS}
         counts[TAB_ALL] = len(tasks)
         for task in tasks:
             tab = tab_of(task.status)
             if tab != TAB_ALL:
                 counts[tab] += 1
-        order = [task.task_id for task in tasks]
-        index = self.index
-        if index.order != order:
-            index.order = order
-        if index.counts != counts:
-            index.counts = counts
-        index.loaded = True
-        index.revision += 1
+        if self.index.counts != counts:
+            self.index.counts = counts
 
     def schedule_reload(self, page: ft.Page) -> None:
         if self._reload_pending:
