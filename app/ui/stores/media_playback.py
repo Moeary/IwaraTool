@@ -92,7 +92,7 @@ class MediaReports:
         self.shell = shell
         self._reporters: dict[str, PlaybackReporter] = {}
         self._loading: dict[str, object] = {}  # key → the account its play began under, while looked up
-        self._lookups: dict[str, int] = {}  # key → the lookup still wanted (a stop drops it)
+        self._lookups: dict[str, object] = {}  # key → the lookup running for it (a stop drops it)
         self._items: dict[str, tuple[Item, object]] = {}  # key → (item, the account its play began under)
 
     def register(self, item: Item) -> None:
@@ -109,16 +109,16 @@ class MediaReports:
                 return  # paused or played to its end: no new play until it plays again
             known = self._items.get(key)
             if known is None:
-                if self._lookups.get(key, 0) <= 0:
+                if key not in self._lookups:
                     # The play began now: its account is kept for a retried lookup too, until it stops.
                     account = self._loading.setdefault(key, client.account(mediaserver.kind_of(key)))
-                    serial = self._lookups[key] = abs(self._lookups.get(key, 0)) + 1
-                    self.shell.page.run_task(self._load, key, account, serial)
+                    token = self._lookups[key] = object()
+                    self.shell.page.run_task(self._load, key, account, token)
                 return
             reporter = self._reporters[key] = PlaybackReporter(self.shell, *known)
         reporter.position(position_ms, playing)
 
-    async def _load(self, key: str, account, serial: int) -> None:
+    async def _load(self, key: str, account, token: object) -> None:
         from ...core.mediaserver import browse
 
         kind, ident = mediaserver.parse_key(key)
@@ -127,9 +127,9 @@ class MediaReports:
         except Exception:
             found = None
             logger.debug("No item to report playback of %s", key, exc_info=True)
-        if self._lookups.get(key) != serial:
+        if self._lookups.get(key) is not token:
             return  # the play stopped meanwhile
-        self._lookups[key] = -serial  # done: the next position uses it, or looks it up again
+        del self._lookups[key]  # done: the next position uses it, or looks it up again
         if found is not None:
             self._items[key] = (found, account)
 
@@ -138,7 +138,7 @@ class MediaReports:
         # A later play is registered (or looked up) again, under the account signed in then.
         self._items.pop(key, None)
         self._loading.pop(key, None)
-        self._lookups[key] = -abs(self._lookups.get(key, 0)) - 1  # a lookup still running is dropped
+        self._lookups.pop(key, None)  # a lookup still running is dropped
         if reporter is not None:
             reporter.stop(ended=ended)
 
