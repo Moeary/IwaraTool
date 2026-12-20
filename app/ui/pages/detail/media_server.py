@@ -33,6 +33,7 @@ from ...icons import AppIcon, StateIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...stores.media_browse import ItemList
+from ...stores.provenance import note_place
 from ...stores.media_views import ContainerView, starting_view
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
@@ -143,6 +144,7 @@ def ContainerPage(item: Item, sort: str = ""):
     # the library's own saved view.
     row_order = sort if library and sort in home_layout.ROW_SORTS else ""
     view_key = f"{item.key}#{row_order}" if row_order else item.key
+    note_place(shell, _title(item))
 
     def opening() -> ContainerView:
         # Back from an item: the page as it was left (its view, order, filters and loaded cards).
@@ -589,6 +591,7 @@ def ItemPage(item: Item, autoplay: bool = False):
     neighbours, set_neighbours = ft.use_state((None, None))  # an episode's previous and next
     skippable, set_skippable = ft.use_state(())  # intro, credits… (segments.py)
     item = changed(item, user=changed(item.user, favorite=marks[0], played=marks[1]))
+    note_place(shell, item.name)
 
     async def load_neighbours() -> None:
         if item.type != "Episode":

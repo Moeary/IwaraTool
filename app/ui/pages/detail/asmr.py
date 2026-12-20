@@ -30,6 +30,7 @@ from ...components.video_grid import cover_size_for
 from ...icons import AppIcon, StateIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
+from ...stores.provenance import note_place
 from ...stores.asmr_work import WorkModel, folder_path
 from .asmr_marks import AccountMarks
 from .asmr_preview import preview_file, previewable
@@ -363,6 +364,8 @@ def WorkBody(model: WorkModel):
     ft.use_effect(recheck, [shell.state.download_marks_revision])
     history = shell.play_history
     subscribe(history.state)
+    if state.work is not None:
+        note_place(shell, state.work.title)
     last, set_last = ft.use_state(None)
 
     async def read_history() -> None:

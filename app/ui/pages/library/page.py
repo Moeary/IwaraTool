@@ -390,7 +390,7 @@ def LibraryPage(destination: str, path: str):
     if route.parts and route.parts[0] == TEMP_PART:
         return TemporaryPage(key="temporary")
     if route.parts and route.parts[0] == PLAYED_PART:
-        return PlayedPage(key="played")
+        return PlayedPage(route.parts[1] if len(route.parts) > 1 else "", key="played")
     if route.parts:
         video_id = shell.library.row_id(route.parts[0])
         if shell.state.layout.content_width >= SIDE_MIN_WIDTH:

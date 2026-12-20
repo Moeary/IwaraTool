@@ -10,7 +10,7 @@ import time
 
 import flet as ft
 
-from ....core.play_history import Entry
+from ....core.play_history import Entry, Session
 from ....i18n import tr
 from ....presentation import play_history as words
 from ... import layout, routes
@@ -21,10 +21,12 @@ from ...services.dialogs import confirm
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...stores.play_history import site_label
+from ...stores.provenance import open_step
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 
 PLAYED_PART = "played"  # /library/played
+ITEMS, TIMELINE = "items", "timeline"
 THUMB_W = 136
 PAGE = 300
 
@@ -51,6 +53,25 @@ async def _clear(shell, site: str) -> None:
         return
     removed = await store.clear(site)
     notice(shell.page, "success", tr(f"Removed {removed}", f"已删除 {removed} 条", f"{removed} 件消去しました"))
+
+
+def _trail(shell, trail) -> ft.Control | None:
+    """"From: Search “rain” › City Lights › Season 1", each step opening its page (or search) again."""
+    if not trail:
+        return None
+    palette = palette_for(shell.page)
+    controls: list[ft.Control] = [ft.Icon(AppIcon.ROUTE, size=14, color=palette.on_surface_variant)]
+    for index, (path, label) in enumerate(trail):
+        if index:
+            controls.append(ft.Text("›", style=text_style(TYPE.meta, color=palette.on_surface_variant)))
+        controls.append(ft.Container(
+            border_radius=Radius.CHIP, padding=ft.Padding.symmetric(horizontal=2),
+            tooltip=tr("Go back there", "回到这里", "ここへ戻る"),
+            on_click=lambda _e, path=path: open_step(shell, path),
+            content=ft.Text(label, style=text_style(TYPE.meta, color=palette.primary), max_lines=1,
+                            overflow=ft.TextOverflow.ELLIPSIS)))
+    return ft.Row(spacing=Space.XS, wrap=True, run_spacing=0, controls=controls,
+                  vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
 
 def _row(shell, entry: Entry, now: float, thumb: float) -> ft.Control:
@@ -84,10 +105,63 @@ def _row(shell, entry: Entry, now: float, thumb: float) -> ft.Control:
                            max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)] if entry.part_title and not entry.finished else []),
                 ft.Text(meta, style=text_style(TYPE.meta, color=palette.on_surface_variant), max_lines=2,
                         overflow=ft.TextOverflow.ELLIPSIS),
+                *[line for line in (_trail(shell, entry.trail),) if line is not None],
             ]),
             menu,
         ]),
     )
+
+
+def _session_row(shell, session: Session, thumb: float) -> ft.Control:
+    """One play in the timeline: when, what, how long, and the way to it."""
+    palette = palette_for(shell.page)
+    meta = "  ·  ".join(part for part in (
+        session.author, site_label(session.site),
+        tr(f"played {words.amount_text(session.listened_ms)}", f"看了 {words.amount_text(session.listened_ms)}",
+           f"{words.amount_text(session.listened_ms)} 再生") if session.listened_ms else "") if part)
+    return ft.Container(
+        key=f"session:{session.id}",
+        padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XS),
+        border_radius=Radius.CONTROL,
+        on_click=lambda _e: shell.open(routes.route(routes.DETAIL, "video", session.key)),
+        content=ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.START, controls=[
+            ft.Container(width=104, padding=ft.Padding.only(top=2), content=ft.Text(
+                words.span_text(session.started, session.ended),
+                style=text_style(TYPE.label, color=palette.on_surface_variant))),
+            ft.Container(border_radius=Radius.CHIP, clip_behavior=ft.ClipBehavior.ANTI_ALIAS, content=Cover(
+                "video", session.key, session.cover, thumb, icon=AppIcon.VIDEO)),
+            ft.Column(spacing=2, expand=True, controls=[
+                ft.Text(session.title or session.key, style=text_style(TYPE.card_title), max_lines=2,
+                        overflow=ft.TextOverflow.ELLIPSIS),
+                *([ft.Text(session.part_title, style=text_style(TYPE.meta, color=palette.on_surface_variant),
+                           max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)] if session.part_title else []),
+                ft.Text(meta, style=text_style(TYPE.meta, color=palette.on_surface_variant), max_lines=2,
+                        overflow=ft.TextOverflow.ELLIPSIS),
+                *[line for line in (_trail(shell, session.trail),) if line is not None],
+            ]),
+        ]),
+    )
+
+
+def _day_header(shell, title: str, sessions: list[Session]) -> ft.Control:
+    """"Today · 1 h 20 min — Iwara 40 min · ASMR.one 40 min"."""
+    palette = palette_for(shell.page)
+    by_site: dict[str, int] = {}
+    for session in sessions:
+        by_site[session.site] = by_site.get(session.site, 0) + session.listened_ms
+    total = sum(by_site.values())
+    parts = "  ·  ".join(f"{site_label(site)} {words.amount_text(ms)}"
+                         for site, ms in sorted(by_site.items(), key=lambda pair: -pair[1]) if ms)
+    return ft.Container(padding=ft.Padding.only(left=Space.SM, top=Space.MD, bottom=Space.XS), content=ft.Column(
+        spacing=0, controls=[
+            ft.Row(spacing=Space.SM, controls=[
+                ft.Text(title, style=text_style(TYPE.subtitle)),
+                *([ft.Text(words.amount_text(total), style=text_style(TYPE.label, color=palette.primary))]
+                  if total else []),
+            ]),
+            *([ft.Text(parts, style=text_style(TYPE.meta, color=palette.on_surface_variant))]
+              if len(by_site) > 1 and parts else []),
+        ]))
 
 
 def _site_menu(shell, sites: dict[str, int], site: str, on_pick) -> list[ft.Control]:
@@ -114,7 +188,8 @@ def _site_menu(shell, sites: dict[str, int], site: str, on_pick) -> list[ft.Cont
 
 
 @ft.component
-def PlayedPage():
+def PlayedPage(start: str = ""):
+    """``start``: "timeline" opens on the timeline (/library/played/timeline)."""
     shell = use_shell()
     store = shell.play_history
     subscribe(store.state)
@@ -125,13 +200,17 @@ def PlayedPage():
     query, set_query = ft.use_state("")
     limit, set_limit = ft.use_state(PAGE)
     found, set_found = ft.use_state(lambda: {"entries": None, "sites": {}})
+    mode, set_mode = ft.use_state(TIMELINE if start == TIMELINE else ITEMS)  # one row per item, or each play on the timeline
 
     async def load() -> None:
-        entries = await store.recent(site=site, query=query, limit=limit + 1)
+        if mode == TIMELINE:
+            entries = await store.sessions(site=site, query=query, limit=limit + 1)
+        else:
+            entries = await store.recent(site=site, query=query, limit=limit + 1)
         sites = await store.sites()
-        set_found({"entries": entries, "sites": sites})
+        set_found({"entries": entries, "sites": sites, "mode": mode})
 
-    ft.use_effect(lambda: shell.page.run_task(load), [site, query, limit, store.state.revision])
+    ft.use_effect(lambda: shell.page.run_task(load), [site, query, limit, mode, store.state.revision])
 
     from ....config import app_config
 
@@ -146,7 +225,11 @@ def PlayedPage():
         value=query, dense=True, expand=True, prefix_icon=AppIcon.SEARCH, border_radius=Radius.CONTROL,
         hint_text=tr("Search titles, authors, tracks", "搜索标题、作者、音轨", "タイトル・作者・トラックを検索"),
         on_change=lambda e: set_query(e.control.value or ""))
-    top: list[ft.Control] = [ft.Row(spacing=Space.SM, controls=[*_site_menu(shell, found["sites"], site, set_site), field])]
+    modes = ft.Row(tight=True, spacing=Space.XS, controls=[
+        ft.Chip(label=text, selected=mode == key, show_checkmark=False, on_select=lambda _e, key=key: set_mode(key))
+        for key, text in ((ITEMS, tr("By item", "按内容", "項目ごと")), (TIMELINE, tr("Timeline", "时间线", "タイムライン")))])
+    top: list[ft.Control] = [ft.Row(spacing=Space.SM, wrap=compact, run_spacing=Space.SM, controls=[
+        modes, *_site_menu(shell, found["sites"], site, set_site), field])]
     if not app_config.play_history_enabled:
         top.append(ft.Text(tr("Recording is paused in Settings: new plays are not added.",
                               "已在设置中暂停记录：新的播放不会加入历史。",
@@ -164,6 +247,18 @@ def PlayedPage():
                            "まだ再生記録がありません。" if not query else "一致する記録がありません。"),
                         text_align=ft.TextAlign.CENTER, color=palette.on_surface_variant),
             ])))
+    elif found.get("mode") == TIMELINE:
+        now = time.time()
+        thumb = THUMB_W * (0.6 if compact else 0.75)
+        days: dict[str, list[Session]] = {}
+        for entry in entries[:limit]:
+            days.setdefault(words.day_key(entry.started), []).append(entry)
+        for day in days.values():
+            body.append(_day_header(shell, words.date_title(day[0].started, now), day))
+            body += [_session_row(shell, entry, thumb) for entry in day]
+        if len(entries) > limit:
+            body.append(ft.Container(alignment=ft.Alignment.CENTER, padding=Space.MD, content=ft.OutlinedButton(
+                content=tr("Show more", "显示更多", "さらに表示"), on_click=lambda _e: set_limit(limit + PAGE))))
     else:
         now = time.time()
         thumb = THUMB_W * (0.8 if compact else 1)

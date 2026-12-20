@@ -26,6 +26,7 @@ from ...icons import AppIcon, StateIcon
 from ...services.images import SUBSCRIPTION
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
+from ...stores.provenance import note_place
 from ...stores.detail import DetailModel
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
@@ -258,6 +259,8 @@ def DetailBody(model: DetailModel):
     shell = use_shell()
     state = model.state
     subscribe(state)
+    if state.video is not None:
+        note_place(shell, state.video.title)
     local = shell.bookmarks.current
     subscribe(local.state)
 

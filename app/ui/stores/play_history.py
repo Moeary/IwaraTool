@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import flet as ft
 
 from ...config import app_config
-from ...core.play_history import Entry, PlayHistory
+from ...core.play_history import Entry, PlayHistory, Session
 from ...logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -80,12 +80,19 @@ class HistoryStore:
 
     # ── from the players ─────────────────────────────────────────────────────
 
-    def started(self, key: str, *, title: str = "", author: str = "", cover: str = "") -> None:
+    def started(self, key: str, *, title: str = "", author: str = "", cover: str = "", trail=None) -> None:
+        """``trail``: the way to it (provenance.py); None: the pages behind the one showing now."""
         site = site_of(key)
         if not key or not recorded(site):
             return
+        from .provenance import current_trail, from_history
+
+        if trail is None:
+            trail = current_trail(self.shell)
+        if from_history(trail):
+            trail = ()  # played again from the history: the way to it stays what it was
         self._plays[key] = _Play(seen_at=time.monotonic(), written_at=time.monotonic())
-        self._run(self.core.started, key, site, title=title, author=author, cover=cover)
+        self._run(self.core.started, key, site, title=title, author=author, cover=cover, trail=trail)
 
     def continued(self, key: str) -> None:
         """The same play goes on in another player (the mini player and back): not counted again."""
@@ -129,6 +136,9 @@ class HistoryStore:
 
     async def recent(self, **kwargs) -> list[Entry]:
         return await asyncio.to_thread(self.core.recent, **kwargs)
+
+    async def sessions(self, **kwargs) -> list[Session]:
+        return await asyncio.to_thread(self.core.sessions, **kwargs)
 
     async def resumable(self, **kwargs) -> list[Entry]:
         return await asyncio.to_thread(self.core.resumable, **kwargs)

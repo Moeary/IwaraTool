@@ -153,8 +153,11 @@ class AudioSession:
         session = self._session
         account = getattr(self.shell, "asmr_account", None)
         self._to_mark = (work.work_id, account.state.epoch) if account is not None and account.signed_in else None
+        from .provenance import current_trail
+
         self._history_meta = {"title": work.title, "author": work.circle.name if work.circle else "",
-                              "cover": work.thumbnail or work.cover}
+                              "cover": work.thumbnail or work.cover,
+                              "trail": () if quiet else current_trail(self.shell)}  # () keeps the known way
         # Set with the session, before anything is awaited: a stale request never writes them.
         self._adult, self._offline = work.adult, offline
         state = self.state

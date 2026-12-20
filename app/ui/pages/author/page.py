@@ -25,6 +25,7 @@ from ...components.page_frame import PageFrame
 from ...components.scroll_collapse import use_scroll_collapse
 from ...icons import AppIcon
 from ...stores.app_state import use_shell
+from ...stores.provenance import note_place
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Space
 
@@ -43,6 +44,7 @@ def AuthorBody(username: str):
     tab_id, set_tab_id = ft.use_state("videos")
     # Scrolling the works down swaps the header card for one slim line (it took half a tablet's height).
     collapsed, on_scroll = use_scroll_collapse()
+    note_place(shell, profile["name"] or username)
 
     async def load_profile() -> None:
         result, error = await asyncio.to_thread(call_with_client, shell.home.manager,
