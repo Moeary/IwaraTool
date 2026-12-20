@@ -168,6 +168,9 @@ def build() -> None:
                     "SeriesPrimaryImageTag": series["Id"][:8],
                 }, sid)
                 _media(episode)
+                # Chapters as an anime release names them: the app finds the OP and ED in them.
+                episode["Chapters"] = [{"Name": name, "StartPositionTicks": at * TICKS}
+                                       for name, at in (("冷开场", 0), ("OP", 3), ("本篇", 9), ("ED", CLIP_SECONDS - 8))]
                 if season == 1 and e <= 2 + s:
                     episode["UserData"].update(Played=True, PlayCount=1, LastPlayedDate=_date(e))
     home = _id("lib", "homevideos")
@@ -422,6 +425,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(204)
         if path == "/Sessions/Logout":
             return self._send(204)
+        user_data = re.match(r"^/UserItems/([^/]+)/UserData$", path)
+        if user_data and ITEMS.get(user_data.group(1)):
+            body = json.loads(raw or b"{}")
+            with LOCK:
+                ITEMS[user_data.group(1)]["UserData"].update(
+                    PlaybackPositionTicks=int(body.get("PlaybackPositionTicks") or 0))
+            return self._json(ITEMS[user_data.group(1)]["UserData"])
         self._mark(True)
 
     def _mark(self, on: bool) -> None:
@@ -493,6 +503,15 @@ class Handler(BaseHTTPRequestHandler):
             term = _value(query, "SearchTerm").lower()
             if term:
                 found = [i for i in found if term in i["Name"].lower()]
+            return {"Items": found, "TotalRecordCount": len(found)}
+        segments = re.match(r"^/MediaSegments/([^/]+)$", path)
+        if segments:  # Jellyfin 10.10's own detection, for the first series (the rest use their chapter names)
+            item = ITEMS.get(segments.group(1))
+            if item is None or item.get("Type") != "Episode" or item.get("SeriesId") != _id("series", 0):
+                return {"Items": [], "TotalRecordCount": 0}
+            found = [{"Id": f"{item['Id']}-{kind}", "ItemId": item["Id"], "Type": kind,
+                      "StartTicks": start * TICKS, "EndTicks": end * TICKS}
+                     for kind, start, end in (("Intro", 2, 9), ("Outro", CLIP_SECONDS - 8, CLIP_SECONDS))]
             return {"Items": found, "TotalRecordCount": len(found)}
         match = re.match(r"^/Shows/([^/]+)/(Seasons|Episodes)$", path)
         if match:

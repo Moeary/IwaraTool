@@ -227,9 +227,11 @@ def HomeRowView(row: RowControls):
     media = bool(shell.state.media_server)
     badges = {} if media else card_badges(shell, state.cards, row.statuses)
     if media:
+        from ...stores.media_home import CONTINUE, section_kind
         from .media import card_menu
 
-        menu = card_menu(shell)
+        menu = card_menu(shell, resume=section_kind(row.section) == CONTINUE,
+                         on_change=lambda: shell.page.run_task(row.reload, True))
     else:
         menu = VideoMenu(shell, scope=SCOPE, item_for=lambda c: row.videos.get(c.key), on_select=row.toggle)
 

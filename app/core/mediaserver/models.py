@@ -91,6 +91,13 @@ class Stream:
 
 
 @dataclass(frozen=True)
+class Chapter:
+    start_ms: int
+    name: str = ""
+    marker: str = ""  # Emby's IntroStart / IntroEnd / CreditsStart (its own intro detection)
+
+
+@dataclass(frozen=True)
 class Source:
     """One version of a playable item (a file, a ``.strm`` address…)."""
     id: str
@@ -168,7 +175,7 @@ class Item:
     external_urls: tuple[tuple[str, str], ...] = ()
     user: UserData = field(default_factory=UserData)
     sources: tuple[Source, ...] = ()
-    chapters: int = 0
+    chapters: tuple[Chapter, ...] = ()
     can_download: bool = False
 
     # ── identity ─────────────────────────────────────────────────────────────
@@ -363,6 +370,17 @@ def _sources(value: Any) -> tuple[Source, ...]:
 _TEXT_SUBTITLES = frozenset({"srt", "subrip", "ass", "ssa", "vtt", "webvtt", "mov_text", "text", "smi", "sami"})
 
 
+def _chapters(value: Any) -> tuple[Chapter, ...]:
+    if not isinstance(value, list):
+        return ()
+    found = []
+    for entry in value[:400]:
+        if isinstance(entry, dict):
+            found.append(Chapter(max(0, _int(entry.get("StartPositionTicks")) // 10_000), _text(entry.get("Name"), 200),
+                                 _text(entry.get("MarkerType"), 40)))
+    return tuple(sorted(found, key=lambda chapter: chapter.start_ms))
+
+
 def _people(value: Any) -> tuple[Person, ...]:
     found = []
     for item in value if isinstance(value, list) else ():
@@ -427,7 +445,7 @@ def parse_item(kind: str, data: Any) -> Item | None:
         parent_primary=next((pair for pair in (_tag_pair(data, "SeriesId", "SeriesPrimaryImageTag"),
                                                _tag_pair(data, "AlbumId", "AlbumPrimaryImageTag")) if pair[0]), ("", "")),
         provider_ids=provider_ids, external_urls=tuple(urls[:12]), user=_user_data(data.get("UserData")),
-        sources=sources, chapters=len(chapters) if isinstance(chapters, list) else 0,
+        sources=sources, chapters=_chapters(chapters),
         can_download=bool(data.get("CanDownload")),
     )
 

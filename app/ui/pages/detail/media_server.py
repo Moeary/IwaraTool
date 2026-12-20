@@ -14,7 +14,7 @@ from dataclasses import replace
 import flet as ft
 
 from ....core import mediaserver
-from ....core.mediaserver import browse, home_layout
+from ....core.mediaserver import browse, home_layout, segments
 from ....core.rating import RATINGS, rating_label
 from ....core.mediaserver.models import Item, Source, collection_label, type_label
 from ....i18n import tr
@@ -25,6 +25,7 @@ from ...components.cover import Cover
 from ...components.cover_size import CoverSizeSlider
 from ...components.media_filters import open_media_filters
 from ...components.media_items import ItemGrid, MediaMenu, SignInPrompt, open_card, open_item, play_item
+from ...components import player_extras
 from ...components.page_frame import PageFrame
 from ...components.video_card import VideoCard, text_height
 from ...components.video_grid import cover_size_for
@@ -532,6 +533,13 @@ def SimilarRow(item: Item, width: float):
                             on_open=lambda c: open_card(shell, c), key=card.key) for card in cards]))
 
 
+def _next_title(following: Item | None) -> str:
+    if following is None:
+        return ""
+    code = following.episode_code
+    return f"{code} · {following.name}" if code else following.name
+
+
 def _play_overlay(shell, width: float, on_play) -> ft.Control:
     palette = palette_for(shell.page)
     return ft.Container(
@@ -579,6 +587,7 @@ def ItemPage(item: Item, autoplay: bool = False):
     marks, set_marks = ft.use_state(lambda: (item.user.favorite, item.user.played))
     busy, set_busy = ft.use_state("")
     neighbours, set_neighbours = ft.use_state((None, None))  # an episode's previous and next
+    skippable, set_skippable = ft.use_state(())  # intro, credits… (segments.py)
     item = changed(item, user=changed(item.user, favorite=marks[0], played=marks[1]))
 
     async def load_neighbours() -> None:
@@ -591,6 +600,16 @@ def ItemPage(item: Item, autoplay: bool = False):
 
     ft.use_effect(lambda: shell.page.run_task(load_neighbours), [item.key])
 
+    async def load_segments() -> None:
+        if not item.playable or item.is_audio:
+            return
+        try:
+            set_skippable(await shell.media_accounts[item.kind].call(segments.segments, item))
+        except Exception:
+            pass  # nothing to skip
+
+    ft.use_effect(lambda: shell.page.run_task(load_segments), [item.key])
+
     def play() -> None:
         if not item.playable:
             return
@@ -600,6 +619,10 @@ def ItemPage(item: Item, autoplay: bool = False):
             shell.progress.remember(item.key, user.position_ticks // 10_000, item.runtime_ticks // 10_000)
         shell.media_reports.register(item)
         set_playing(True)
+
+    def play_pressed() -> None:
+        player_extras.count_run(shell, False)  # the viewer is here: "Still watching?" counts again
+        play()
 
     def start() -> None:
         if autoplay and item.playable:
@@ -611,11 +634,7 @@ def ItemPage(item: Item, autoplay: bool = False):
         set_playing(False)
 
     def ended() -> None:
-        set_marks((marks[0], True))  # (the player told the server it played to the end)
-        following = neighbours[1]
-        if following is not None:
-            notice(shell.page, "info", tr("Next episode", "下一集", "次のエピソード"), following.name, duration_ms=3000)
-            play_item(shell, following.key)
+        set_marks((marks[0], True))  # (the player told the server it played to the end; the player offers the next)
 
     async def mark(what: str, on: bool) -> None:
         set_busy(what)
@@ -633,6 +652,9 @@ def ItemPage(item: Item, autoplay: bool = False):
         stage: ft.Control = ft.Container(alignment=ft.Alignment.TOP_CENTER, content=InlinePlayer(
             item.key, item.name, shell.state.site, stage_width, on_close=closed, on_complete=ended, handoff=True,
             media_line=item.series_name or item.album,
+            segments=skippable, chapters=segments.chapter_list(item),
+            next_title=_next_title(neighbours[1]),
+            subtitle_memory=f"{item.kind}:{item.series_id}" if item.series_id else "",
             author=item.series_name or item.album or ", ".join(name for _id, name in item.artists[:2]),
             cover=item.picture(width=480),
             on_previous=(lambda: play_item(shell, neighbours[0].key)) if neighbours[0] is not None else None,
@@ -643,7 +665,7 @@ def ItemPage(item: Item, autoplay: bool = False):
         stage = ft.Stack(width=picture_width, height=picture_width * 9 / 16, controls=[
             Cover("ms_backdrop", item.key, picture, picture_width, radius=Radius.CARD,
                   icon=AppIcon.AUDIO if item.is_audio else AppIcon.VIDEO),
-            *([_play_overlay(shell, picture_width, play)] if item.playable else []),
+            *([_play_overlay(shell, picture_width, play_pressed)] if item.playable else []),
         ])
     record: list[ft.Control] = [
         ft.Text(item.name, style=text_style(TYPE.section_title_compact if compact else TYPE.section_title), selectable=True),
@@ -659,7 +681,7 @@ def ItemPage(item: Item, autoplay: bool = False):
         await shell.downloads.stage_videos([item.search_video()], rule_id=shell.downloads.page_rule("detail"),
                                            label=item.name)
 
-    record.append(_actions(shell, item, play, lambda what, on: shell.page.run_task(mark, what, on), busy,
+    record.append(_actions(shell, item, play_pressed, lambda what, on: shell.page.run_task(mark, what, on), busy,
                            (lambda: shell.page.run_task(download)) if shell.caps.downloads and item.playable else None))
     if item.taglines:
         record.append(ft.Text(item.taglines[0], style=text_style(TYPE.body, color=palette.on_surface_variant),

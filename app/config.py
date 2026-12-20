@@ -132,6 +132,13 @@ class AppConfig:
         "play_history_continue_row": True,
         "audio_restore_queue": True,  # put the last ASMR work back in the bar (paused) at start-up
         "privacy_mode": False,
+        # Jellyfin / Emby playback (ui/components/player_extras.py): intros and credits "button" / "auto" /
+        # "off"; the next episode after a countdown (seconds; 0 waits for a tap); "Still watching?" after
+        # that many episodes in a row (0: never); a series' subtitle language kept for its next episodes.
+        "media_skip_segments": "button",
+        "media_next_countdown": 10,
+        "media_still_watching": 3,
+        "media_subtitle_memory": True,
         "jellyfin_enabled": False,
         "jellyfin_server": "",
         "jellyfin_remembered": False,
@@ -534,6 +541,10 @@ class AppConfig:
     play_history_continue_row = _Setting()
     audio_restore_queue = _Setting()
     privacy_mode = _Setting()
+    media_skip_segments = _Setting()
+    media_next_countdown = _Setting()
+    media_still_watching = _Setting()
+    media_subtitle_memory = _Setting()
     jellyfin_enabled = _Setting()
     jellyfin_server = _Setting()
     jellyfin_remembered = _Setting()

@@ -42,6 +42,8 @@ from .. import routes
 from ..icons import AppIcon
 from ..lifecycle import keeps_playing_hidden
 from ..platform import privacy
+from . import player_extras
+from ...core.mediaserver.segments import skip_label
 from ..platform.capabilities import HOST_BROWSER, current_host
 from ..services.media_urls import browser_src
 from ..services.notify import notice
@@ -277,12 +279,16 @@ async def pause_players() -> None:
 @ft.component
 def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=None, on_complete=None, *,
                  handoff: bool = False, mini: bool = False, on_position=None, media_line: str = "",
-                 on_previous=None, on_next=None, author: str = "", cover: str = ""):
+                 on_previous=None, on_next=None, author: str = "", cover: str = "", segments=(), chapters=(),
+                 next_title: str = "", subtitle_memory: str = ""):
     """``handoff``: leaving while it plays continues in the mini player; ``mini``: that player
     (no other player stops it); ``on_position(ms)``: the position about once a second.
     ``media_line``: the line under the title in the system's media controls (a series' name);
     ``on_previous`` / ``on_next``: an episode's neighbours, offered there and on headsets.
-    ``author`` / ``cover``: for the local play history (its title is ``title``)."""
+    ``author`` / ``cover``: for the local play history (its title is ``title``).
+    ``segments`` / ``chapters`` / ``next_title`` / ``subtitle_memory``: a media server's episode
+    (player_extras.py): skip buttons, the chapter menu, the next episode at the end, and the key its
+    subtitle choice is kept under."""
     shell = use_shell()
     page = shell.page
     palette = palette_for(page)
@@ -298,6 +304,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     orientation, set_orientation = ft.use_state(lambda: app_config.playback_fullscreen_orientation)
     _sleep_tick, set_sleep_tick = ft.use_state(0)  # re-render the menu after the timer changes
     player = ft.use_ref(None)
+    skip_shown, set_skip_shown = ft.use_state(None)  # the segment whose skip button shows
+    up_next, set_up_next = ft.use_state("")
+    skip_shown_ref = ft.use_ref(None)  # the end card: "", "countdown", "manual" or "ask"
+    marks = ft.use_ref(None)  # (segments, the ones skipped already): read by the position loop
+    if marks.current is None or marks.current[0] != tuple(segments):
+        marks.current = (tuple(segments), set())
     alive = ft.use_ref(None)  # this mount's session token; None once left
     held = ft.use_ref(None)  # proxy entries this player owns
     initial, _ = ft.use_state(lambda: InitialSeek())
@@ -315,7 +327,41 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         # Previous / next from the notification, the lock screen or a headset.
         target = on_previous if e.data == "previous" else on_next if e.data == "next" else None
         if target is not None:
+            player_extras.count_run(shell, False)
             target()
+
+    def go_next(auto: bool = False) -> None:
+        set_up_next("")
+        player_extras.count_run(shell, auto)
+        if on_next is not None:
+            on_next()
+
+    async def seek_to(position_ms: int) -> None:
+        video = player.current
+        if video is not None:
+            try:
+                await video.seek(max(0, int(position_ms)))
+            except Exception:
+                logger.debug("Seeking failed", exc_info=True)
+
+    def skip(segment) -> None:
+        marks.current[1].add(segment)
+        set_skip_shown(None)
+        page.run_task(seek_to, segment.end_ms)
+
+    def follow_segments(position_ms: int) -> None:
+        """About once a second: the segment playing now gets its button, or is skipped."""
+        mode = player_extras.skip_mode()
+        found = None
+        if mode != player_extras.SKIP_OFF:
+            found = next((seg for seg in marks.current[0] if seg.holds(position_ms)), None)
+        if found is not None and mode == player_extras.SKIP_AUTO and found not in marks.current[1]:
+            notice(page, "info", skip_label(found.kind), duration_ms=1500)
+            skip(found)
+            return
+        if found != skip_shown_ref.current:
+            skip_shown_ref.current = found
+            set_skip_shown(found)
 
     def set_rate(value: float) -> None:
         set_rate_state(value)
@@ -409,6 +455,10 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 return
             if alive.current is mine:
                 set_subtitles(tuple(found))
+                wanted = player_extras.remembered_subtitle(subtitle_memory)
+                ident = player_extras.matching_subtitle(found, wanted) if wanted else ""
+                if ident:  # the series' language, chosen on an earlier episode
+                    await show_subtitle(ident, dict(found).get(ident, ""))
 
         async def track() -> None:
             while alive.current is session:
@@ -434,6 +484,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                         history.progress(video_id, *last.current, playing=is_playing)
                     if on_position is not None:
                         on_position(last.current[0])
+                    if marks.current[0]:
+                        follow_segments(last.current[0])
                     if reports is not None:
                         reports.position(video_id, last.current[0])
 
@@ -503,6 +555,9 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 return  # no next video in the library's autoplay: the timer was for this one
         if not loop and on_complete is not None:
             on_complete()
+        if not loop and not mini and next_title and on_next is not None:
+            set_skip_shown(None)
+            set_up_next(player_extras.next_mode(shell))
 
     async def loaded(e) -> None:
         await initial.loaded(page, e.control)
@@ -680,7 +735,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     async def choose_subtitle(ident: str) -> None:
         if not ident or (subtitle is not None and subtitle[0] == ident):
             set_subtitle(None)
+            player_extras.remember_subtitle(subtitle_memory, "")
             return
+        player_extras.remember_subtitle(subtitle_memory, dict(subtitles).get(ident, ""))
+        await show_subtitle(ident, dict(subtitles).get(ident, ""))
+
+    async def show_subtitle(ident: str, label: str) -> None:
         owner = source_for(video_id)
         try:
             text = await asyncio.to_thread(owner.subtitle_text, video_id, ident) if owner else ""
@@ -688,7 +748,6 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             notice(page, "error", tr("Could not load the subtitle", "字幕加载失败", "字幕を読み込めません"),
                    str(exc) if isinstance(exc, SourceError) else "")
             return
-        label = dict(subtitles).get(ident, "")
         set_subtitle((ident, ftv.VideoSubtitleTrack(src=text, title=label)) if text else None)
 
     def subtitle_items() -> list[ft.PopupMenuItem]:
@@ -796,6 +855,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         extras: list[ft.Control] = []
         if not play.local and play.quality:
             extras.append(ft.Text(quality_label(play.quality), style=text_style(TYPE.badge, color=palette.on_cover_scrim)))
+        if chapters:
+            extras.append(player_extras.chapter_menu(page, chapters, lambda start: page.run_task(seek_to, start)))
         extras.append(settings_menu(play))
         if pip:
             extras.append(ft.IconButton(
@@ -839,6 +900,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         )
         player.current = content
     stack: list[ft.Control] = [ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=content)]
+    if up_next and next_title:
+        stack.append(player_extras.UpNext(next_title, up_next, go_next, lambda: set_up_next(""),
+                                          key=f"up-next:{video_id}:{up_next}"))
+    elif skip_shown is not None and play is not None:
+        stack.append(player_extras.skip_button(page, skip_shown, skip,
+                                               (lambda: go_next(False)) if next_title and on_next is not None else None))
     if on_close is not None:
         stack.append(ft.Container(
             right=Space.XS, top=Space.XS,

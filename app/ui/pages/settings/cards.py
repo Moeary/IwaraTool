@@ -27,6 +27,7 @@ from .support import AboutCard, DataPathsCard, FeedbackCard, MaintenanceCard, Up
 from .sites import (EmbyCard, EmbyDownloadsCard, HanimeMediaCard, HanimeSiteCard, IwaraMediaCard, JellyfinCard,
                     JellyfinDownloadsCard)
 from .history import PlayHistoryCard, PrivacyCard
+from .media_playback import MediaPlaybackCard
 from .tools import FfmpegCard, ShortcutsCard
 
 CARDS = {
@@ -66,6 +67,7 @@ CARDS = {
     "playback": PlaybackCard,
     "play_history": PlayHistoryCard,
     "privacy_mode": PrivacyCard,
+    "media_playback": MediaPlaybackCard,
     "request_policy": RequestPolicyCard,
     "maintenance": MaintenanceCard,
     "shortcuts": ShortcutsCard,

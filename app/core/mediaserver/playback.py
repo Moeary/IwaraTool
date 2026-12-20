@@ -212,3 +212,23 @@ def set_favorite(key: str, on: bool) -> dict:
 def set_played(key: str, on: bool) -> dict:
     kind, ident = parse_key(key)
     return _mark(kind, ident, "played", on)
+
+
+def hide_from_resume(key: str) -> None:
+    """Out of "Continue watching": Emby hides it; Jellyfin forgets the position (as its web client does)."""
+    kind, ident = parse_key(key)
+    signed = client.account(kind)
+    if signed is None:
+        raise SignInRequired()
+    item_id = quote(ident, safe="")
+    if kind == JELLYFIN:
+        try:
+            client.request(kind, "POST", f"/UserItems/{item_id}/UserData", params={"userId": signed.user_id},
+                           body={"PlaybackPositionTicks": 0})
+        except MediaServerError:  # before 10.9: the user's own route
+            client.request(kind, "POST", f"/Users/{signed.user_id}/Items/{item_id}/UserData",
+                           body={"PlaybackPositionTicks": 0})
+    else:
+        client.request(kind, "POST", f"/Users/{signed.user_id}/Items/{item_id}/HideFromResume",
+                       params={"Hide": "true"})
+    client.drop(kind, ("item", ident))

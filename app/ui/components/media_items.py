@@ -20,6 +20,7 @@ from .media_server_account import open_login, setup_text, sign_in_label
 from .video_grid import VideoGrid
 
 SCOPE = "mediaserver"
+MARK_PLAYED, HIDE_RESUME = "mark_played", "hide_resume"
 
 
 def open_item(shell, key: str) -> None:
@@ -40,9 +41,11 @@ def play_item(shell, key: str) -> None:
 class MediaMenu:
     """A card's menu: open it, open it in the server's web client, copy that link."""
 
-    def __init__(self, shell, scope: str = SCOPE):
+    def __init__(self, shell, scope: str = SCOPE, *, resume: bool = False, on_change=None):
         self.shell = shell
         self.scope = scope  # "search" makes the cards follow Settings' click and double-click actions
+        self.resume = resume  # the cards of "Continue watching": they can leave it
+        self.on_change = on_change  # after a mark changed on the server (the row reads itself again)
 
     def _link(self, key: str) -> str:
         kind = mediaserver.kind_of(key)
@@ -54,6 +57,10 @@ class MediaMenu:
         found = [va.VideoAction(va.DETAIL, tr("Open", "打开", "開く"), va.GROUP_DETAIL)]
         if card.duration:  # what plays shows its length
             found.append(va.VideoAction(va.PLAY, tr("Play", "播放", "再生"), va.GROUP_PLAY))
+            found.append(va.VideoAction(MARK_PLAYED, tr("Mark watched", "标为已看", "視聴済みにする"), va.GROUP_PLAY))
+            if self.resume:
+                found.append(va.VideoAction(HIDE_RESUME, tr("Remove from Continue watching", "从继续观看中移除",
+                                                            "「続きを見る」から外す"), va.GROUP_PLAY))
         link = self._link(key)
         if link:
             found += [va.VideoAction(va.OPEN_BROWSER, tr("Open in the web client", "在网页端打开", "Web クライアントで開く"),
@@ -66,11 +73,32 @@ class MediaMenu:
             open_card(self.shell, card)
         elif action.id == va.PLAY:
             play_item(self.shell, card.cover_key)
+        elif action.id in (MARK_PLAYED, HIDE_RESUME):
+            await self._change(card.cover_key, action.id)
         elif action.id == va.OPEN_BROWSER and action.value:
             await ft.UrlLauncher().launch_url(action.value)
         elif action.id == va.COPY_LINK and action.value:
             await ft.Clipboard().set(action.value)
             notice(self.shell.page, "success", tr("Link copied", "链接已复制", "リンクをコピーしました"))
+
+    async def _change(self, key: str, what: str) -> None:
+        from ...core.mediaserver import playback
+
+        kind = mediaserver.kind_of(key)
+        session = self.shell.media_accounts.get(kind) if kind else None
+        if session is None:
+            return
+        try:
+            if what == MARK_PLAYED:
+                await session.call(playback.set_played, key, True)
+            else:
+                await session.call(playback.hide_from_resume, key)
+        except Exception as exc:
+            notice(self.shell.page, "error", tr("The server did not take the change", "服务器未接受此更改",
+                                                "サーバーが変更を受け付けませんでした"), str(exc))
+            return
+        if self.on_change is not None:
+            self.on_change()
 
     async def play(self, card: CardView) -> None:
         if card.duration:
@@ -82,8 +110,8 @@ class MediaMenu:
         return False
 
 
-def card_menu(shell, scope: str = SCOPE) -> MediaMenu:
-    return MediaMenu(shell, scope)
+def card_menu(shell, scope: str = SCOPE, *, resume: bool = False, on_change=None) -> MediaMenu:
+    return MediaMenu(shell, scope, resume=resume, on_change=on_change)
 
 
 @ft.component
