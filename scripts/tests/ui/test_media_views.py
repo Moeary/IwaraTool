@@ -124,5 +124,27 @@ class FilterFormTests(unittest.TestCase):
         page.show_dialog.assert_called_once()
 
 
+@unittest.skipUnless(HAS_FLET, "Flet required")
+class LibraryPickerTests(unittest.TestCase):
+    def test_the_dialog_lists_every_library_and_picks_one(self):
+        from unittest.mock import Mock
+
+        from app.ui.components.media_library_picker import library_label, open_library_picker
+
+        libraries = tuple((f"id{n}", f"Library {n}") for n in range(30))
+        page = Mock()
+        shell = SimpleNamespace(page=page, state=SimpleNamespace(layout=SimpleNamespace(nav_mode="rail",
+                                                                                        usable_height=800)))
+        picked = []
+        with patch("app.ui.components.media_library_picker.palette_for", return_value=Mock()):
+            open_library_picker(shell, libraries, "id3", picked.append)
+        dialog = page.show_dialog.call_args.args[0]
+        rows = dialog.content.content.controls[1].controls[0].controls
+        self.assertEqual(len(rows), 31)  # "All libraries" and the 30
+        rows[4].on_click(None)
+        self.assertEqual(picked, ["id3"])
+        self.assertEqual(library_label(libraries, "id3"), "Library 3")
+
+
 if __name__ == "__main__":
     unittest.main()

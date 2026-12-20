@@ -9,16 +9,16 @@ from ....presentation.search import options
 from ....presentation.search import post_filter_text
 from ... import layout
 from ...components.field_clear import clear_suffix
+from ...components.media_library_picker import library_button
 from ...components.quick_search import quick_search_button
 from ...components.filter_sheet import open_filter_sheet
 from ...components.cover_size import PerRowMenu
-from ...icons import AppIcon, NavIcon, StateIcon
+from ...icons import AppIcon, StateIcon
 from ...services.dialogs import prompt_text
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
-from .categories import picker
 from .filters import HanimeOptions, compact_filters, size_in_options, sort_controls
 
 # ── query bar ────────────────────────────────────────────────────────────────
@@ -280,7 +280,6 @@ def _server_options(shell) -> ft.Control:
 
     store = shell.search
     state = store.state
-    palette = palette_for(shell.page)
     condensed = compact_filters(shell.state.layout)
     people = state.scope == "authors"
     chips: list[ft.Control] = [
@@ -289,18 +288,9 @@ def _server_options(shell) -> ft.Control:
         for label, key in options.scope_items(state.source)
     ]
     libraries = store.media_libraries()
-    every = tr("All libraries", "全部媒体库", "すべてのライブラリ")
-    places: list[ft.Control] = []
-    if libraries and not people:
-        if condensed:
-            places.append(picker(shell, tr("Library", "媒体库", "ライブラリ"), state.library,
-                                 [("", every), *libraries], store.set_library, icon=NavIcon.LIBRARY.rest))
-        else:
-            places = [ft.Icon(NavIcon.LIBRARY.rest, size=Size.ICON_SM, color=palette.on_surface_variant)] + [
-                ft.Chip(label=name, selected=state.library == ident, show_checkmark=False,
-                        on_select=lambda _e, ident=ident: store.set_library(ident))
-                for ident, name in (("", every), *libraries)
-            ]
+    # One chip naming the library; the dialog lists them all (a server may hold dozens).
+    places: list[ft.Control] = ([library_button(shell, libraries, state.library, store.set_library)]
+                                if libraries and not people else [])
     tools: list[ft.Control] = []
     if not people:
         active = isinstance(state.media_filter, browse.Query) and state.media_filter.filtered()
@@ -313,11 +303,9 @@ def _server_options(shell) -> ft.Control:
     orders = sort_controls(shell, store.sort_choices(), state.sort, store.set_sort) if not people else []
     if condensed:
         return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=[*places, *chips, *orders, *tools])
-    rows: list[ft.Control] = []
-    if places:
-        rows.append(ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS,
-                           vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=places))
-    rows.append(ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS, controls=[*chips, *tools]))
+    rows: list[ft.Control] = [ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS,
+                                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                     controls=[*places, *chips, *tools])]
     if orders:
         rows.append(ft.Row(spacing=Space.XS, wrap=True, run_spacing=Space.XS, controls=orders))
     return ft.Column(spacing=Space.XS, controls=rows)

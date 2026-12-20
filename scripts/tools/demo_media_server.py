@@ -102,6 +102,8 @@ def build() -> None:
     if ITEMS:
         return
     libraries = [("电影", "movies"), ("剧集", "tvshows"), ("家庭视频", "homevideos"), ("音乐", "music")]
+    # IWARATOOL_DEMO_LIBRARIES=N adds N empty movie libraries, for a server with many of them.
+    libraries += [(f"片库 {n + 1:02d}", f"extra{n}") for n in range(int(os.environ.get("IWARATOOL_DEMO_LIBRARIES") or 0))]
     for name, ctype in libraries:
         _add({"Id": _id("lib", ctype), "Name": name, "Type": "CollectionFolder", "CollectionType": ctype,
               "IsFolder": True})
@@ -467,8 +469,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == f"/Users/{USER_ID}":
             return self._user()
         if path == "/UserViews":
-            return {"Items": [i for i in ITEMS.values() if i["Type"] == "CollectionFolder"],
-                    "TotalRecordCount": 4}
+            views = [i for i in ITEMS.values() if i["Type"] == "CollectionFolder"]
+            return {"Items": views, "TotalRecordCount": len(views)}
         if path == "/Items":
             return query_items(query)
         if path == "/Items/Latest":
@@ -574,9 +576,42 @@ def _start_app(address: str, args: list[str]) -> None:
 
     app_config.set_ui_value(OFFERED_KEY, True)  # no offer to import this Mac's real data into the throw-away folder
     client.set_account("jellyfin", client.sign_in("jellyfin", "demo", ""))
+    step = os.environ.get("IWARATOOL_DEMO_STEP", "")
+    if step:
+        _after_mount(step)
     import runpy
 
     runpy.run_path(str(ROOT / "main.py"), run_name="__main__")
+
+
+def _after_mount(step: str) -> None:
+    """IWARATOOL_DEMO_STEP: something to do once the window is up, before --shot takes it
+    (``libraries``: the Search page's library dialog; ``filters``: its filter form)."""
+    from app.ui.stores import app_state
+
+    mounted = app_state.register_shell
+
+    def register(shell) -> None:
+        mounted(shell)
+
+        async def later() -> None:
+            import asyncio
+
+            await asyncio.sleep(2.0)
+            if step == "libraries":
+                from app.ui.components.media_library_picker import open_library_picker
+
+                store = shell.search
+                await store.load_media_libraries()
+                open_library_picker(shell, store.media_libraries(), store.state.library, store.set_library)
+            elif step == "filters":
+                from app.ui.pages.search.controls import _server_filters
+
+                _server_filters(shell)
+
+        shell.page.run_task(later)
+
+    app_state.register_shell = register
 
 
 if __name__ == "__main__":
