@@ -32,6 +32,7 @@ from ...icons import AppIcon, StateIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...stores.media_browse import ItemList
+from ...stores.media_views import ContainerView, starting_view
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 
@@ -134,18 +135,39 @@ def ContainerPage(item: Item):
     session = shell.media_accounts[kind]
     palette = palette_for(shell.page)
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
-    items, _ = ft.use_state(lambda: ItemList(shell, kind))
+    epoch = session.state.epoch
+    library = item.type == "CollectionFolder"
+
+    def opening() -> ContainerView:
+        # Back from an item: the page as it was left (its view, order, filters and loaded cards).
+        found = shell.media_views.get(item.key, epoch)
+        if found is not None:
+            return found
+        start_mode, start_query = starting_view(lambda value: browse.listing(item, value), item.key, library)
+        return ContainerView(epoch, start_mode, start_query, ItemList(shell, kind))
+
+    view, _ = ft.use_state(opening)
+    items = view.items
     subscribe(items.state)
-    mode, set_mode = ft.use_state("")
+    mode, set_mode = ft.use_state(view.mode)
     listing = browse.listing(item, mode)
-    query, set_query = ft.use_state(listing.query)
+    query, set_query = ft.use_state(view.query)
     trail, set_trail = ft.use_state(())
     values, set_values = ft.use_state(None)
 
-    def reload() -> None:
+    def reload(force: bool = False) -> None:
+        if not force and items.source == query and (items.state.loaded or items.state.loading):
+            return  # the cards kept from the last visit
+        items.source = query
         shell.page.run_task(items.load, lambda start, limit: browse.items(kind, query, start, limit))
 
+    def keep() -> None:
+        shell.media_views.put(item.key, ContainerView(epoch, listing.mode, query, items))
+        if library:
+            shell.media_views.remember(item.key, listing.mode, query)
+
     ft.use_effect(reload, [query])
+    ft.use_effect(keep, [listing.mode, query])
 
     async def load_trail() -> None:
         if item.type in ("Tag", "Year", "Person", "Genre", "MusicGenre", "Studio", "CollectionFolder"):
@@ -202,7 +224,7 @@ def ContainerPage(item: Item):
                 on_click=lambda _e: set_query(replace(query, descending=not query.descending))))
         else:
             tools.append(ft.IconButton(icon=AppIcon.RANDOM, tooltip=tr("Shuffle again", "重新随机", "もう一度シャッフル"),
-                                       on_click=lambda _e: reload()))
+                                       on_click=lambda _e: reload(force=True)))
     if listing.filters:
         active = query.filtered(listing.query)
         tools.append(ft.IconButton(

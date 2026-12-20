@@ -12,12 +12,13 @@ from ...components.field_clear import clear_suffix
 from ...components.quick_search import quick_search_button
 from ...components.filter_sheet import open_filter_sheet
 from ...components.cover_size import PerRowMenu
-from ...icons import AppIcon, StateIcon
+from ...icons import AppIcon, NavIcon, StateIcon
 from ...services.dialogs import prompt_text
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .categories import picker
 from .filters import HanimeOptions, compact_filters, size_in_options, sort_controls
 
 # ── query bar ────────────────────────────────────────────────────────────────
@@ -246,22 +247,80 @@ def _asmr_options(shell) -> ft.Control:
     ])
 
 
-def _server_options(shell) -> ft.Control:
-    """Jellyfin / Emby: scope and sort (no post-filter: the grids have their own filters)."""
+def _server_filters(shell) -> None:
+    """The grid filters (watched, favorites, genres, tags, studios, years) of the library searched."""
+    from ....core import mediaserver
+    from ....core.mediaserver import browse
+    from ...components.media_filters import open_media_filters
+
     store = shell.search
     state = store.state
+    kind = state.source
+    session = shell.media_accounts[kind]
+    which = "collections" if state.scope == "playlists" else "videos"
+    place = browse.Query(parent_id=state.library, types=browse.SEARCH_SCOPE_TYPES[which])
+
+    async def show() -> None:
+        try:
+            values = await session.call(browse.filter_values, kind, place)
+        except Exception as exc:
+            notice(shell.page, "error", tr("Could not read the filters", "无法读取筛选项", "絞り込み項目を読めません"),
+                   str(exc) if isinstance(exc, mediaserver.MediaServerError) else "")
+            return
+        current = state.media_filter if isinstance(state.media_filter, browse.Query) else browse.Query()
+        open_media_filters(shell, current, values,
+                           lambda query: store.set_media_filter(query if query.filtered() else None))
+
+    shell.page.run_task(show)
+
+
+def _server_options(shell) -> ft.Control:
+    """Jellyfin / Emby: which library, scope, sort and the grid filters (watched, genres, tags…)."""
+    from ....core.mediaserver import browse
+
+    store = shell.search
+    state = store.state
+    palette = palette_for(shell.page)
+    condensed = compact_filters(shell.state.layout)
+    people = state.scope == "authors"
     chips: list[ft.Control] = [
         ft.Chip(label=label, selected=state.scope == key, show_checkmark=False,
                 on_select=lambda _e, key=key: store.set_scope(key))
         for label, key in options.scope_items(state.source)
     ]
-    orders = sort_controls(shell, store.sort_choices(), state.sort, store.set_sort) if state.scope != "authors" else []
-    if compact_filters(shell.state.layout):
-        return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=[*chips, *orders])
-    return ft.Column(spacing=Space.XS, controls=[
-        ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS, controls=chips),
-        *([ft.Row(spacing=Space.XS, wrap=True, run_spacing=Space.XS, controls=orders)] if orders else []),
-    ])
+    libraries = store.media_libraries()
+    every = tr("All libraries", "全部媒体库", "すべてのライブラリ")
+    places: list[ft.Control] = []
+    if libraries and not people:
+        if condensed:
+            places.append(picker(shell, tr("Library", "媒体库", "ライブラリ"), state.library,
+                                 [("", every), *libraries], store.set_library, icon=NavIcon.LIBRARY.rest))
+        else:
+            places = [ft.Icon(NavIcon.LIBRARY.rest, size=Size.ICON_SM, color=palette.on_surface_variant)] + [
+                ft.Chip(label=name, selected=state.library == ident, show_checkmark=False,
+                        on_select=lambda _e, ident=ident: store.set_library(ident))
+                for ident, name in (("", every), *libraries)
+            ]
+    tools: list[ft.Control] = []
+    if not people:
+        active = isinstance(state.media_filter, browse.Query) and state.media_filter.filtered()
+        tools.append(ft.Chip(
+            label=tr("Filter", "筛选", "絞り込み"), leading=ft.Icon(AppIcon.FILTER, size=Size.ICON_SM),
+            selected=active, show_checkmark=False, on_click=lambda _e: _server_filters(shell)))
+        if active:
+            tools.append(ft.Chip(label=tr("Clear filters", "清除筛选", "絞り込みを解除"),
+                                 on_click=lambda _e: store.set_media_filter(None)))
+    orders = sort_controls(shell, store.sort_choices(), state.sort, store.set_sort) if not people else []
+    if condensed:
+        return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=[*places, *chips, *orders, *tools])
+    rows: list[ft.Control] = []
+    if places:
+        rows.append(ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS,
+                           vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=places))
+    rows.append(ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS, controls=[*chips, *tools]))
+    if orders:
+        rows.append(ft.Row(spacing=Space.XS, wrap=True, run_spacing=Space.XS, controls=orders))
+    return ft.Column(spacing=Space.XS, controls=rows)
 
 
 @ft.component
@@ -270,11 +329,14 @@ def OptionsRow():
     store = shell.search
     state = store.state
     subscribe(state)
+    media = state.source in providers.MEDIA_SERVERS
+    ft.use_effect(lambda: shell.page.run_task(store.load_media_libraries) if media else None,
+                  [state.source, shell.media_accounts[state.source].state.epoch if media else 0])
     if state.source == hanime1.SOURCE:
         return HanimeOptions()
     if state.source == asmr.SOURCE:
         return _asmr_options(shell)
-    if state.source in providers.MEDIA_SERVERS:
+    if media:
         return _server_options(shell)
     supported = options.supported_scopes(state.source)
     condensed = compact_filters(shell.state.layout)

@@ -261,18 +261,30 @@ def recently_played(kind: str, start: int = 0, limit: int = SHELF_SIZE) -> Items
     return items(kind, query, start, limit)
 
 
-def search(kind: str, text: str, scope: str = "videos", start: int = 0, limit: int = PAGE_SIZE,
-           sort: str = "", descending: bool = False) -> ItemsPage:
-    """Items whose name holds ``text``: ``videos`` (what plays), ``collections`` (series, albums,
-    folders, collections), ``people``, or ``all``."""
+SEARCH_SCOPE_TYPES = {"videos": (*VIDEO_TYPES, "Audio"),
+                      "collections": ("Series", "BoxSet", "MusicAlbum", "Playlist", "Folder", "MusicArtist")}
+
+
+def search_query(text: str, scope: str = "videos", sort: str = "", descending: bool = False, *,
+                 library: str = "", filters: Query | None = None) -> Query:
+    """The listing a search asks for: ``scope``'s types below ``library`` (every library when ""),
+    with ``filters``' watched state, favorites, genres, tags, studios and years."""
     words = " ".join(str(text or "").split())[:200]
+    base = filters or Query()
+    return replace(base, parent_id=str(library or ""), recursive=True, search=words,
+                   types=SEARCH_SCOPE_TYPES.get(scope, SEARCH_TYPES),
+                   sort=sort if sort in SORTS else ("SortName" if words else "DateCreated"),
+                   descending=descending if sort in SORTS else not words, series_id="", season_id="")
+
+
+def search(kind: str, text: str, scope: str = "videos", start: int = 0, limit: int = PAGE_SIZE,
+           sort: str = "", descending: bool = False, *, library: str = "",
+           filters: Query | None = None) -> ItemsPage:
+    """Items whose name holds ``text``: ``videos`` (what plays), ``collections`` (series, albums,
+    folders, collections), ``people``, or ``all``; within ``library`` when one is given."""
     if scope == "people":
-        return people(kind, words, start, limit)
-    types = {"videos": (*VIDEO_TYPES, "Audio"), "collections": ("Series", "BoxSet", "MusicAlbum", "Playlist",
-                                                               "Folder", "MusicArtist")}.get(scope, SEARCH_TYPES)
-    query = Query(recursive=True, search=words, types=types,
-                  sort=sort if sort in SORTS else ("SortName" if words else "DateCreated"),
-                  descending=descending if sort in SORTS else not words)
+        return people(kind, " ".join(str(text or "").split())[:200], start, limit)
+    query = search_query(text, scope, sort, descending, library=library, filters=filters)
     return items(kind, query, start, limit)
 
 

@@ -359,7 +359,34 @@ class SearchTests(Configured):
         self.assertEqual(found.playlists[0].video_count, 3)
         self.assertEqual((found.current_page, found.last_page, found.next_page), (1, 2, 2))
         self.assertEqual(call.call_args.args[2:4], ("collections", 48))
-        self.assertEqual(call.call_args.kwargs, {"sort": "CommunityRating", "descending": True})
+        self.assertEqual(call.call_args.kwargs, {"sort": "CommunityRating", "descending": True, "library": "",
+                                                 "filters": None})
+
+    def test_a_search_keeps_to_a_library_with_the_grid_filters(self):
+        from app.core.mediaserver import search
+        from app.core.search.models import SearchFilters
+
+        self.sign()
+        chosen = browse.Query(played=browse.UNPLAYED, genres=("Drama",), years=(2020,), sort="Runtime")
+        with patch.object(client, "get", return_value={"Items": [MOVIE], "TotalRecordCount": 1}) as get:
+            search.run("jellyfin", SearchFilters(keyword="", sort="random", library="lib1", media_filter=chosen),
+                       "videos", 0)
+        params = get.call_args.args[2]
+        self.assertEqual(params["ParentId"], "lib1")
+        self.assertEqual(params["Recursive"], "true")
+        self.assertEqual(params["SortBy"], "Random")  # the page's sort, not the filter's
+        self.assertEqual(params["Filters"], "IsUnplayed")
+        self.assertEqual((params["Genres"], params["Years"]), ("Drama", "2020"))
+        self.assertIn("Movie", params["IncludeItemTypes"])
+        self.assertNotIn("SearchTerm", params)
+
+    def test_a_search_query_drops_a_series_listing(self):
+        query = browse.search_query("rain", "collections", library="lib",
+                                    filters=browse.Query(series_id="s", season_id="x", favorite=True))
+        self.assertEqual((query.series_id, query.season_id, query.parent_id), ("", "", "lib"))
+        self.assertTrue(query.favorite)
+        self.assertEqual((query.search, query.sort, query.descending), ("rain", "SortName", False))
+        self.assertIn("Series", query.types)
 
     def test_the_search_page_offers_the_servers_own_choices(self):
         from app.presentation.search import options

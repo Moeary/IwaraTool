@@ -70,6 +70,8 @@ class SearchFilters:
     genre: str = ""  # Hanime1 category, independent of the Iwara tag dictionary
     hanime: Refinements = field(default_factory=Refinements)
     subtitle_only: bool = False  # ASMR.one: works with subtitles only
+    library: str = ""  # Jellyfin / Emby: search one library (its id), "" = every library
+    media_filter: object = None  # Jellyfin / Emby: a ``mediaserver.browse.Query`` whose filters apply
 
 
 @dataclass(slots=True)

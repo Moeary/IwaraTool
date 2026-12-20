@@ -1,0 +1,108 @@
+"""A Jellyfin / Emby container page comes back as it was left; a library keeps its view and sort."""
+from __future__ import annotations
+
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from app.core.mediaserver import browse
+from app.core.mediaserver.models import Item
+from scripts.tests.ui.hanime_fixtures import HAS_FLET
+
+
+@unittest.skipUnless(HAS_FLET, "Flet required")
+class MediaViewsTests(unittest.TestCase):
+    def setUp(self):
+        self.saved: dict[str, str] = {}
+        for p in (patch("app.ui.stores.media_views.app_config.get_ui_value",
+                        side_effect=lambda key, default="": self.saved.get(key, default)),
+                  patch("app.ui.stores.media_views.app_config.set_ui_value",
+                        side_effect=lambda key, value, **_kw: self.saved.__setitem__(key, value))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def items(self, kind: str = "jellyfin"):
+        return SimpleNamespace(kind=kind, source=None)
+
+    def test_a_page_is_kept_for_its_sign_in_only(self):
+        from app.ui.stores.media_views import ContainerView, MediaViews
+
+        views = MediaViews()
+        kept = ContainerView(3, "all", browse.Query(sort="Random"), self.items())
+        views.put("jellyfin-a", kept)
+        self.assertIs(views.get("jellyfin-a", 3), kept)
+        self.assertIsNone(views.get("jellyfin-a", 4))  # another sign-in reads again
+
+    def test_only_the_last_pages_are_kept(self):
+        from app.ui.stores.media_views import KEPT, ContainerView, MediaViews
+
+        views = MediaViews()
+        for n in range(KEPT + 2):
+            views.put(f"jellyfin-{n}", ContainerView(1, "", browse.Query(), self.items()))
+        self.assertIsNone(views.get("jellyfin-0", 1))
+        self.assertIsNotNone(views.get(f"jellyfin-{KEPT + 1}", 1))
+
+    def test_playing_or_marking_reloads_kept_lists_but_not_a_random_order(self):
+        from app.ui.stores.media_views import ContainerView, MediaViews
+
+        views = MediaViews()
+        named, shuffled, other = self.items(), self.items(), self.items("emby")
+        for key, query, items in (("a", browse.Query(sort="SortName"), named),
+                                  ("b", browse.Query(sort="Random"), shuffled), ("c", browse.Query(), other)):
+            items.source = query
+            views.put(key, ContainerView(1, "", query, items))
+        views.stale("jellyfin")
+        self.assertIsNone(named.source)
+        self.assertIsNotNone(shuffled.source)
+        self.assertIsNotNone(other.source)
+
+    def test_a_library_opens_with_its_saved_view_and_sort(self):
+        from app.ui.stores.media_views import MediaViews, starting_view
+
+        library = Item(kind="jellyfin", id="lib", name="Movies", type="CollectionFolder", is_folder=True,
+                       collection_type="movies")
+        listing = lambda mode: browse.listing(library, mode)  # noqa: E731
+        self.assertEqual(starting_view(listing, library.key, True)[0], browse.MODE_TITLES)
+        MediaViews.remember(library.key, browse.MODE_FOLDERS, browse.Query(sort="DateCreated", descending=True))
+        mode, query = starting_view(listing, library.key, True)
+        self.assertEqual((mode, query.sort, query.descending), (browse.MODE_FOLDERS, "DateCreated", True))
+        self.assertEqual(query.parent_id, "lib")
+        # A view or sort the library no longer offers falls back to its default.
+        MediaViews.remember(library.key, "gone", browse.Query(sort="Nonsense"))
+        mode, query = starting_view(listing, library.key, True)
+        self.assertEqual((mode, query.sort), (browse.MODE_TITLES, "SortName"))
+
+
+@unittest.skipUnless(HAS_FLET, "Flet required")
+class SearchLibraryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_the_search_keeps_to_the_library_chosen(self):
+        from unittest.mock import AsyncMock, Mock
+
+        from app.config import app_config
+        from app.core import mediaserver
+        from app.ui.stores.search import SearchStore
+
+        self.enterContext(patch.multiple(type(app_config), jellyfin_enabled=True, jellyfin_server="https://jf.example",
+                                         search_auto_search_enabled=False))
+        self.enterContext(patch.object(mediaserver, "available", return_value=True))
+        library = Item(kind="jellyfin", id="lib", name="Movies", type="CollectionFolder", is_folder=True,
+                       collection_type="movies")
+        session = SimpleNamespace(signed_in=True, state=SimpleNamespace(epoch=1),
+                                  call=AsyncMock(return_value=(library,)))
+        shell = SimpleNamespace(page=Mock(), state=SimpleNamespace(hanime=False),
+                                media_accounts={"jellyfin": session})
+        store = SearchStore(shell, Mock(), provider="jellyfin", persistent=False)
+        self.assertEqual(store.state.source, "jellyfin")
+        await store.load_media_libraries()
+        self.assertEqual(store.media_libraries(), (("lib", "Movies"),))
+        store.set_media_filter(browse.Query(genres=("Drama",)))
+        store.set_library("lib")
+        self.assertIsNone(store.state.media_filter)  # another library has other genres
+        filters = store._filters()
+        self.assertEqual(filters.library, "lib")
+        store.set_media_filter(browse.Query(favorite=True))
+        self.assertTrue(store._filters().media_filter.favorite)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -47,6 +47,7 @@ from .stores.home import HomeStore
 from .stores.media_home import MediaHomeStore
 from .stores.media_playback import MediaReports
 from .stores.media_server import MediaServerSessions
+from .stores.media_views import MediaViews
 from .stores.library import LibraryStore
 from .stores.playback_progress import PlaybackProgress
 from .stores.repair import RepairStore
@@ -110,6 +111,7 @@ class Shell(BrowsingActions, WindowActions):
         self.hanime_account = HanimeSession(self)
         self.asmr_account = AsmrSession(self, download_manager)
         self.media_accounts = MediaServerSessions(self)
+        self.media_views = MediaViews()  # how each Jellyfin / Emby container page was left
         self.media_reports = MediaReports(self)
         self.home = HomeStore(self, download_manager)
         self.hanime_home = HanimeHomeStore(self, download_manager)

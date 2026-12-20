@@ -7,7 +7,9 @@ Scopes:
   (cards in the playlist shape; opening one lists what it holds).
 * ``authors`` — people (cast and crew), in the author shape.
 
-A blank keyword lists everything in the chosen order (newest first by default).
+A blank keyword lists everything in the chosen order (newest first by default). The search can
+keep to one library and take a grid's filters (watched state, favorites, genres, tags, studios,
+years), so the page also browses a library in any order.
 """
 from __future__ import annotations
 
@@ -65,8 +67,9 @@ def run(kind: str, filters: SearchFilters, scope: str, page: int) -> SearchPageR
     else:
         sort = filters.sort if filters.sort in SORTS else ("name" if keyword else "date_added")
         which = "collections" if scope == "playlists" else "videos"
+        media_filter = filters.media_filter if isinstance(filters.media_filter, browse.Query) else None
         found = browse.search(kind, keyword, which, start, PAGE_SIZE, sort=SORTS[sort],
-                              descending=sort in _DESCENDING)
+                              descending=sort in _DESCENDING, library=filters.library, filters=media_filter)
     last = max(0, -(-found.total // PAGE_SIZE) - 1)
     result = SearchPageResult(scope=scope, total=found.total, has_more=page < last,
                               next_page=page + 1 if page < last else None, scanned_pages=1, current_page=page,

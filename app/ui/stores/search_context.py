@@ -40,6 +40,8 @@ class SearchState:
     suggestions: list[tuple[str, str, str]] = field(default_factory=list)  # (tag key, label, tooltip)
     options_open: bool = True  # scope / sort / filter row under the query bar
     subtitle: bool = False  # ASMR.one: only works with subtitles
+    library: str = ""  # Jellyfin / Emby: the library searched (its id), "" = every library
+    media_filter: object = None  # Jellyfin / Emby: a ``browse.Query`` with the grid filters chosen
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +67,8 @@ class SearchSnapshot:
     options_open: bool
     pinned: bool
     auto_routed: bool
+    library: str = ""
+    media_filter: object = None
 
 
 class SearchContext:
@@ -164,6 +168,8 @@ class SearchContext:
         self.state.hanime = Refinements.from_history(entry) if source == hanime1.SOURCE else Refinements()
         self.state.post_filter = local_filters(entry) if source not in (hanime1.SOURCE, "asmr") else PostFilter()
         self.state.subtitle = source == "asmr" and str(entry.get("subtitle", "")) in {"1", "true", "True"}
+        if source not in providers.MEDIA_SERVERS:  # a media server keeps the library and filters chosen
+            self.state.library, self.state.media_filter = "", None
         self.state.keyword = entry.get("keyword", "")
         self.state.sort = entry.get("sort", "date")
         self._fix_sort()
@@ -199,6 +205,7 @@ class SearchContext:
             state.source, state.keyword, state.scope, state.sort, self.history_genre(), state.hanime, state.post_filter,
             self._request if not state.loading and not self.notice_text() else None, self.results, self._page_starts,
             self._scroll_id, state.options_open, self._source_pinned, self._auto_routed,
+            state.library, state.media_filter,
         )
         self.site_key = site_key
         saved = self._snapshots.pop(site_key, None)
@@ -210,6 +217,9 @@ class SearchContext:
         state.sort = saved.sort if saved else "date"
         state.genre = saved.genre if saved and source == hanime1.SOURCE else ""
         state.subtitle = bool(saved) and source == providers.ASMR and saved.genre == SUBTITLED
+        media = bool(saved) and source in providers.MEDIA_SERVERS and saved.source == source
+        state.library = saved.library if media else ""
+        state.media_filter = saved.media_filter if media else None
         state.hanime = saved.hanime if saved else Refinements()
         state.post_filter = saved.post_filter if saved else PostFilter()
         state.options_open = saved.options_open if saved else True

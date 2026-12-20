@@ -45,6 +45,7 @@ class ItemList:
         self.videos: dict[str, SearchVideo] = {}
         self.items: dict[str, Item] = {}
         self._loader: Loader | None = None
+        self.source: object = None  # what the page loaded the list for (its query), to keep it on return
         self._token = 0
         self._next = 0
 

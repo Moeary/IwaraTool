@@ -43,15 +43,16 @@ def sections(kind: str, libraries: tuple[tuple[str, str], ...] = ()) -> list[Fee
     prefix = kind
     latest = [_tab(ALL, tr("All libraries", "全部媒体库", "すべてのライブラリ"))]
     latest += [_tab(f"lib-{ident}", name, ident) for ident, name in libraries]
+    # The libraries first, as the servers' own clients put "My media": the way into each one.
     return [
+        FeedSection(f"{prefix}_{LIBRARIES}", tr("Libraries", "媒体库", "ライブラリ"), (
+            _tab(LIBRARIES, tr("Libraries", "媒体库", "ライブラリ")),
+        )),
         FeedSection(f"{prefix}_{CONTINUE}", tr("Continue watching", "继续观看", "続きを見る"), (
             _tab(RESUME, tr("Continue watching", "继续观看", "続きを見る")),
             _tab(NEXT_UP, tr("Next up", "接下来", "次のエピソード")),
         )),
         FeedSection(f"{prefix}_{LATEST}", tr("Recently added", "最近添加", "最近追加"), tuple(latest)),
-        FeedSection(f"{prefix}_{LIBRARIES}", tr("Libraries", "媒体库", "ライブラリ"), (
-            _tab(LIBRARIES, tr("Libraries", "媒体库", "ライブラリ")),
-        )),
         FeedSection(f"{prefix}_{FAVORITES}", tr("Favorites", "收藏", "お気に入り"), (
             _tab(FAVORITES, tr("Favorites", "收藏", "お気に入り")),
         )),
@@ -269,9 +270,13 @@ class MediaHomeStore(HomeRows):
             self.run(self.reload_all)
 
     def stale(self) -> None:
-        """Something was played or marked: the shelves read the server again when Home shows next."""
+        """Something was played or marked: the shelves read the server again when Home shows next,
+        and so do the library and folder pages kept for Back."""
         for row in self.rows:
             row._saved_at = 0.0
+        views = getattr(self.shell, "media_views", None)
+        if views is not None:
+            views.stale(self.kind)
 
     def pause(self) -> None:
         for row in self.rows:
