@@ -614,6 +614,7 @@ def ItemPage(item: Item, autoplay: bool = False):
     ft.use_effect(lambda: shell.page.run_task(load_segments), [item.key])
 
     synced = ft.use_ref(False)
+    subscribe(shell.progress.state)  # the resume point a closed player wrote
 
     def play() -> None:
         if not item.playable:
@@ -692,7 +693,8 @@ def ItemPage(item: Item, autoplay: bool = False):
     shown = item  # the button names where a play would start: after a play here, where that one stopped
     if synced.current:
         point = shell.progress.get(item.key)
-        shown = changed(item, user=changed(item.user, position_ticks=point.position_ms * 10_000 if point else 0))
+        shown = changed(item, user=changed(item.user, position_ticks=point.position_ms * 10_000 if point else 0,
+                                           played=item.user.played and point is None))
     record.append(_actions(shell, shown, play_pressed, lambda what, on: shell.page.run_task(mark, what, on), busy,
                            (lambda: shell.page.run_task(download)) if shell.caps.downloads and item.playable and item.can_download else None))
     if item.taglines:

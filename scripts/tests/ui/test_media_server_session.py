@@ -176,7 +176,8 @@ class SharedReportTests(unittest.IsolatedAsyncioTestCase):
         reports.stop("emby-7")
         reports.stop("emby-7")
         self.assertEqual([args[0] for _fn, args in tasks], [playback.report_start, playback.report_stop])
-        reports.position("emby-7", 5000)  # played again: a new report
+        reports.register(item)  # played again from its page
+        reports.position("emby-7", 5000)  # a new report
         self.assertEqual(tasks[-1][1][0], playback.report_start)
 
     async def test_no_report_while_paused_or_under_another_account(self):
@@ -200,6 +201,7 @@ class SharedReportTests(unittest.IsolatedAsyncioTestCase):
         reports.position("emby-7", 4000)  # the same play goes on: still nothing, and no new report
         reports.stop("emby-7")
         self.assertEqual(len(tasks), 2)  # nothing for the new account
+        reports.register(item)
         reports.position("emby-7", 0)  # a new play: under the new account
         self.assertEqual(tasks[-1][1][0], playback.report_start)
 

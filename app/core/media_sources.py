@@ -588,7 +588,7 @@ class MediaServerSource(MediaSource):
     def output_path(self, task, meta: dict[str, Any], quality: str) -> str:
         """``Jellyfin/<series, album or folder>/<the file's own name>`` (the site's folder as set on its
         settings page), every part made safe."""
-        item = self._item(task.video_id)
+        item = self._downloadable(task.video_id)
         return self._path(item.folder_name(), item.file_name())
 
     def preview_path(self, video: dict[str, Any]) -> str:

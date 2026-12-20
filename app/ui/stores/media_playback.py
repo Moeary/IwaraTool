@@ -18,7 +18,8 @@ PROGRESS_SECONDS = 10
 class PlaybackReporter:
     """One play of one item: started on the first position, progress every few seconds, stopped once."""
 
-    def __init__(self, shell, item: Item):
+    def __init__(self, shell, item: Item, account=None):
+        """``account``: the one signed in when the play began (default: the one now)."""
         self.shell = shell
         self.item = item
         self.position_ms = 0
@@ -29,7 +30,7 @@ class PlaybackReporter:
         # The account it plays under: once that changes (signed out, another account, in any window),
         # nothing more is reported, so another account's watched state is never written.
         self.epoch = self.session.state.epoch
-        self.account = client.account(item.kind)
+        self.account = account if account is not None else client.account(item.kind)
 
     @property
     def session(self):
@@ -90,11 +91,12 @@ class MediaReports:
         self.shell = shell
         self._reporters: dict[str, PlaybackReporter] = {}
         self._loading: set[str] = set()
-        self._items: dict[str, Item] = {}
+        self._items: dict[str, tuple[Item, object]] = {}  # key → (item, the account its play began under)
 
     def register(self, item: Item) -> None:
-        """The item a page is about to play (saves looking it up on the first position)."""
-        self._items[item.key] = item
+        """The item a page is about to play (saves looking it up on the first position), under the
+        account signed in now."""
+        self._items[item.key] = (item, client.account(item.kind))
 
     def position(self, key: str, position_ms: int, playing: bool = True) -> None:
         if not mediaserver.kind_of(key):
@@ -103,21 +105,21 @@ class MediaReports:
         if reporter is None:
             if not playing:
                 return  # paused or played to its end: no new play until it plays again
-            item = self._items.get(key)
-            if item is None:
+            known = self._items.get(key)
+            if known is None:
                 if key not in self._loading:
                     self._loading.add(key)
-                    self.shell.page.run_task(self._load, key)
+                    self.shell.page.run_task(self._load, key, client.account(mediaserver.kind_of(key)))
                 return
-            reporter = self._reporters[key] = PlaybackReporter(self.shell, item)
+            reporter = self._reporters[key] = PlaybackReporter(self.shell, *known)
         reporter.position(position_ms, playing)
 
-    async def _load(self, key: str) -> None:
+    async def _load(self, key: str, account) -> None:
         from ...core.mediaserver import browse
 
         kind, ident = mediaserver.parse_key(key)
         try:
-            self._items[key] = await asyncio.to_thread(browse.item, kind, ident)
+            self._items[key] = (await asyncio.to_thread(browse.item, kind, ident), account)
         except Exception:
             logger.debug("No item to report playback of %s", key, exc_info=True)
         finally:
@@ -125,6 +127,8 @@ class MediaReports:
 
     def stop(self, key: str, *, ended: bool = False) -> None:
         reporter = self._reporters.pop(key, None)
+        if reporter is not None:
+            self._items.pop(key, None)  # a later play is registered (or looked up) again, under its account
         if reporter is not None:
             reporter.stop(ended=ended)
 
