@@ -24,8 +24,17 @@ class PlayerVideo(ftv.Video):
     background_playback: bool = False
     auto_picture_in_picture: bool = False
     fullscreen_orientation: str = "auto"  # auto (by the video's shape) / landscape / portrait
+    media_subtitle: str = ""
+    """The line under the title in Android's media controls (the subtitle line spoken, the work)."""
+    has_previous: Optional[bool] = None
+    """Android's media controls offer previous (None: when the playlist has an earlier item)."""
+    has_next: Optional[bool] = None
+    """Android's media controls offer next (None: when the playlist has a later item)."""
     on_volume_change: Optional[ft.ControlEventHandler["PlayerVideo"]] = None
     """The player's volume (0–100) changed: its own button, a gesture or a key (packaged clients only)."""
+    on_media_command: Optional[ft.ControlEventHandler["PlayerVideo"]] = None
+    """Previous / next from Android's media controls or a headset (``data``: ``previous`` / ``next``).
+    Without a handler the player steps through its playlist itself."""
 
     async def get_tracks(self) -> dict:
         """The file's audio tracks and the one playing (packaged clients; others raise)."""

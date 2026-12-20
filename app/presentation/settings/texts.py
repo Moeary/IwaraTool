@@ -219,7 +219,7 @@ TEXTS: dict[str, tuple[str, str, str]] = {
     'source_quality_needs_an_account': ('Iwara serves the original file only to signed-in accounts; without one, streaming uses 540p at most. The player can switch quality while it plays.', 'Iwara 只向已登录账号提供原画；未登录时在线播放最高 540p。播放时也可在播放器里切换画质。', 'Iwara は元ファイルをログイン済みアカウントにのみ提供します。未ログインではストリーミングは最大 540p です。再生中もプレイヤーで画質を切り替えられます。'),
     'resume_where_playback_stopped': ('Continue videos where playback stopped', '从上次停止的位置继续播放', '前回停止した位置から再生を続ける'),
     'keep_playing_in_the_background': ('Keep playing in the background', '后台播放', 'バックグラウンド再生'),
-    'keep_playing_in_the_background_help': ('The sound goes on after leaving the app or locking the screen, with a notification to pause or stop it.', '离开应用或锁屏后继续播放声音，并在通知栏显示暂停与停止按钮。', 'アプリを離れたり画面をロックしても音声の再生を続け、通知から一時停止・停止できます。'),
+    'keep_playing_in_the_background_help': ('The sound goes on after leaving the app or locking the screen; the media controls in the notification pause, seek or stop it.', '离开应用或锁屏后继续播放声音，可在通知栏的媒体控件里暂停、拖动进度或停止。', 'アプリを離れたり画面をロックしても音声の再生を続け、通知のメディアコントロールで一時停止・シーク・停止できます。'),
     'keep_playing_in_the_background_desktop_help': ('Minimizing the window or closing it to the tray does not pause the video.', '最小化窗口或关闭到托盘时视频不暂停。', 'ウィンドウを最小化したりトレイに閉じても動画を一時停止しません。'),
     'mini_player_on_leaving': ('Keep playing in a small window after leaving the video', '离开视频页后以小窗继续播放', '動画ページを離れても小さなウィンドウで再生を続ける'),
     'mini_player_on_leaving_help': ('While you browse other pages the video plays on in a corner; its enlarge button returns to the video.', '浏览其他页面时，视频缩到角落继续播放；点放大按钮回到视频页。', '他のページを見ている間も動画は隅で再生を続けます。拡大ボタンで動画ページに戻ります。'),

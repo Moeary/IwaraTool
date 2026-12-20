@@ -103,9 +103,11 @@ def listen_text(on: bool, phone: bool) -> tuple[str, str]:
     if not on:
         return tr("Listen mode off", "已关闭听音模式", "リスニングモードをオフにしました"), ""
     return (tr("Listen mode on", "已开启听音模式", "リスニングモードをオンにしました"),
-            tr("The sound goes on when you lock the screen or leave the app; the notification pauses or stops it.",
-               "锁屏或离开应用后继续播放声音，可在通知栏暂停或停止。",
-               "画面をロックしたりアプリを離れても音声の再生を続けます。通知から一時停止・停止できます。") if phone else
+            tr("The sound goes on when you lock the screen or leave the app; the media controls in the notification "
+               "pause, seek or stop it.",
+               "锁屏或离开应用后继续播放声音，可在通知栏的媒体控件里暂停、拖动进度或停止。",
+               "画面をロックしたりアプリを離れても音声の再生を続けます。通知のメディアコントロールで一時停止・シーク・停止できます。")
+            if phone else
             tr("Minimizing the window or closing it to the tray keeps the sound going.",
                "最小化窗口或关闭到托盘后继续播放声音。",
                "ウィンドウを最小化したりトレイに閉じても音声の再生を続けます。"))

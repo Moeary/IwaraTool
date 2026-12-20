@@ -61,6 +61,12 @@ def _player(shell) -> ft.Control:
     async def duration(_e) -> None:
         await session.duration_known()
 
+    async def media_command(e) -> None:
+        # Previous / next from the notification, the lock screen or a headset: the queue's own rules.
+        if e.data in ("previous", "next"):
+            await session.step(-1 if e.data == "previous" else 1)
+
+    track = session.track
     loop = state.loop
     if (loop == "one" or loop == "all" and len(state.sources) == 1) and sleep_choice(page) == SLEEP_END_OF_VIDEO:
         loop = "off"  # "end of this track" waits for the track to end: looping it would never end it
@@ -68,7 +74,11 @@ def _player(shell) -> ft.Control:
     video = PlayerVideo(
         key=f"audio:{state.serial}",
         playlist=[ftv.VideoMedia(browser_src(page, url)) for url in state.sources],
-        title=state.work_title or "IwaraTool",
+        title=(track.title if track else "") or state.work_title or "IwaraTool",
+        media_subtitle=(_line(shell) if state.lyrics else "") or state.work_title,
+        has_previous=bool(state.tracks),  # back restarts the track first, like the bar's button
+        has_next=state.index < len(state.tracks) - 1,
+        on_media_command=media_command,
         autoplay=False,
         playlist_mode=mode,
         volume=_start_volume(),

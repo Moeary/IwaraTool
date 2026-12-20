@@ -7,13 +7,14 @@ import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-/// Android picture-in-picture and background playback for the built-in player.
+/// Android picture-in-picture, background playback and media controls for the built-in player.
 ///
 /// The app's MainActivity (scripts/tools/android/PlaybackBridge.kt) owns the
-/// window and the playback service; this side tells it which player is current
-/// and whether it plays, and follows the commands of the picture-in-picture
-/// window and the notification. In picture-in-picture the whole app window
-/// shrinks, so an overlay shows only the video while it lasts.
+/// window, the playback service and its media session; this side tells it which
+/// player is current, what it plays, where it is and whether it plays, and
+/// follows the commands of the picture-in-picture window, the notification, the
+/// system's media controls and headset buttons. In picture-in-picture the whole
+/// app window shrinks, so an overlay shows only the video while it lasts.
 class PlayerAndroid {
   PlayerAndroid._() {
     if (supported) _channel.setMethodCallHandler(_handle);
@@ -58,14 +59,22 @@ class PlayerAndroid {
     final player = session?.player;
     final width = player?.state.width ?? 0;
     final height = player?.state.height ?? 0;
+    final position = player?.state.position ?? Duration.zero;
+    session?._pushed(position);
     unawaited(_channel.invokeMethod('update', {
       'active': session != null,
       'playing': player?.state.playing ?? false,
       'title': session?.title ?? '',
+      'subtitle': session?.subtitle ?? '',
       'background': session?.background ?? false,
       'autoPip': session?.autoPip ?? false,
       'width': width,
       'height': height,
+      'position': position.inMilliseconds,
+      'duration': player?.state.duration.inMilliseconds ?? 0,
+      'rate': player?.state.rate ?? 1.0,
+      'canPrevious': session?.canPrevious ?? false,
+      'canNext': session?.canNext ?? false,
     }).catchError((Object error) {
       debugPrint('Updating playback state failed: $error');
     }));
@@ -100,7 +109,17 @@ class PlayerAndroid {
       case 'command':
         final player = session?.player;
         if (player == null) return null;
-        switch (call.arguments as String?) {
+        final command = call.arguments as String? ?? '';
+        if (command.startsWith('seek:')) {
+          final ms = int.tryParse(command.substring(5));
+          if (ms != null) await player.seek(Duration(milliseconds: ms));
+          break;
+        }
+        switch (command) {
+          case 'next':
+          case 'previous':
+            await session!._step(command);
+            break;
           case 'toggle':
             await player.playOrPause();
             break;
@@ -171,10 +190,14 @@ class PlayerSession {
     _subscriptions.addAll([
       player.stream.playing.listen((playing) {
         if (playing) _owner._promote(this);
-        if (identical(this, _owner._current)) _owner._push();
+        _changed();
       }),
-      player.stream.width.listen((_) => _changedSize()),
-      player.stream.height.listen((_) => _changedSize()),
+      player.stream.width.listen((_) => _changed()),
+      player.stream.height.listen((_) => _changed()),
+      player.stream.duration.listen((_) => _changed()),
+      player.stream.rate.listen((_) => _changed()),
+      player.stream.playlist.listen((_) => _changed()),
+      player.stream.position.listen(_moved),
     ]);
   }
 
@@ -183,29 +206,83 @@ class PlayerSession {
   final VideoController controller;
   final List<StreamSubscription> _subscriptions = [];
   BuildContext? context;
+  Control? _control;
   String title = '';
+  String subtitle = '';
   bool background = false;
   bool autoPip = false;
+  bool? _hasPrevious;
+  bool? _hasNext;
+  Duration _pushedPosition = Duration.zero;
+  DateTime _pushedAt = DateTime.now();
 
-  void _changedSize() {
+  /// The page says whether a previous / next item exists; otherwise the playlist does.
+  bool get canPrevious => _hasPrevious ?? player.state.playlist.index > 0;
+  bool get canNext =>
+      _hasNext ??
+      player.state.playlist.index < player.state.playlist.medias.length - 1;
+
+  void _changed() {
     if (identical(this, _owner._current)) _owner._push();
+  }
+
+  void _pushed(Duration position) {
+    _pushedPosition = position;
+    _pushedAt = DateTime.now();
+  }
+
+  /// The system extrapolates the position from the last report: report again
+  /// only when it jumped (a seek, a stall), not on every tick.
+  void _moved(Duration position) {
+    if (!identical(this, _owner._current)) return;
+    var expected = _pushedPosition;
+    if (player.state.playing) {
+      final elapsed = DateTime.now().difference(_pushedAt).inMilliseconds;
+      expected += Duration(milliseconds: (elapsed * player.state.rate).round());
+    }
+    if ((position - expected).inMilliseconds.abs() > 2000) _owner._push();
+  }
+
+  /// Previous / next: the page's own when it listens (a queue with its own
+  /// rules), else the playlist's.
+  Future<void> _step(String which) async {
+    final control = _control;
+    if (control != null && control.hasEventHandler('media_command')) {
+      control.triggerEvent('media_command', which);
+      return;
+    }
+    if (which == 'next') {
+      await player.next();
+    } else {
+      await player.previous();
+    }
   }
 
   /// Takes the switches the Python side sets on the control (``PlayerVideo``).
   void configure(Control control, BuildContext context) {
     this.context = context;
+    _control = control;
     final title = control.getString('title', '')!;
+    final subtitle = control.getString('media_subtitle', '')!;
     final background = control.getBool('background_playback', false)!;
     final autoPip = control.getBool('auto_picture_in_picture', false)!;
+    final hasPrevious = control.getBool('has_previous');
+    final hasNext = control.getBool('has_next');
     if (title == this.title &&
+        subtitle == this.subtitle &&
         background == this.background &&
-        autoPip == this.autoPip) {
+        autoPip == this.autoPip &&
+        hasPrevious == _hasPrevious &&
+        hasNext == _hasNext) {
       return;
     }
     this.title = title;
+    this.subtitle = subtitle;
     this.background = background;
     this.autoPip = autoPip;
-    if (identical(this, _owner._current)) _owner._push();
+    _hasPrevious = hasPrevious;
+    _hasNext = hasNext;
+    _changed();
   }
 
   Future<bool> enterPictureInPicture() => _owner._enter(this);
@@ -216,6 +293,7 @@ class PlayerSession {
     }
     _subscriptions.clear();
     context = null;
+    _control = null;
     _owner._detach(this);
   }
 }

@@ -115,7 +115,7 @@ extract_packages = ["cloudscraper"]
 "android.permission.MANAGE_EXTERNAL_STORAGE" = true
 "android.permission.READ_EXTERNAL_STORAGE" = {{ maxSdkVersion = "32" }}
 "android.permission.WRITE_EXTERNAL_STORAGE" = {{ maxSdkVersion = "29" }}
-# Background playback: a media playback service with a pause / stop notification
+# Playback: a media playback service with its media notification and session
 # (scripts/tools/android/PlaybackService.kt, wired in by scripts/tools/flet_build.py).
 "android.permission.FOREGROUND_SERVICE" = true
 "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" = true
