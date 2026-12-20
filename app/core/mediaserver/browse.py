@@ -39,6 +39,13 @@ _LIBRARY_TYPES = {
     "playlists": ("Playlist",),
     "books": ("Book", "AudioBook"),
 }
+
+
+def library_title_types(collection_type: str) -> tuple[str, ...]:
+    """The item types a library of this kind lists as its titles; ``()`` for a library of folders."""
+    return _LIBRARY_TYPES.get(collection_type, ())
+
+
 MODE_TITLES = "titles"  # a library's titles (movies, series, albums…)
 MODE_FOLDERS = "folders"  # the folder tree as it is on disk
 MODE_ALL = "all"  # every video below, however deep

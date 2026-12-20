@@ -576,6 +576,13 @@ def _start_app(address: str, args: list[str]) -> None:
 
     app_config.set_ui_value(OFFERED_KEY, True)  # no offer to import this Mac's real data into the throw-away folder
     client.set_account("jellyfin", client.sign_in("jellyfin", "demo", ""))
+    if os.environ.get("IWARATOOL_DEMO_PIN"):  # a customized Home: home videos on top, music left out
+        from app.core.mediaserver import home_layout as hl
+
+        build()
+        homevideos, music = _id("lib", "homevideos"), _id("lib", "music")
+        hl.save("jellyfin", hl.HomeLayout(rows=(hl.library_row(homevideos, "家庭视频", "Random"), *hl.default_rows()),
+                                          order=(homevideos,), hidden=(music,)))
     step = os.environ.get("IWARATOOL_DEMO_STEP", "")
     if step:
         _after_mount(step)

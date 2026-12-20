@@ -125,6 +125,10 @@ def SettingsPage(destination: str, path: str):
     route = routes.parse(path)
     parts = list(route.parts)
     hanime = shell.state.hanime
+    if parts[:2] == ["home", "rows"] and shell.state.media_server:
+        from .media_home_rows import MediaHomeRowsPage
+
+        return MediaHomeRowsPage(shell.state.media_server, key=f"home-rows:{shell.state.provider}")
     if parts[:2] == ["home", "rows"]:
         return HomeRowsPage(parts[2] if len(parts) > 2 else "", key=f"home-rows:{shell.state.provider}")
     view = shell.state.layout

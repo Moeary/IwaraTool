@@ -447,6 +447,41 @@ class ShelfTests(Configured):
         call.assert_called_once()
 
 
+class HomeLayoutTests(Configured):
+    def test_rows_and_libraries_follow_the_saved_layout(self):
+        from app.core.mediaserver import home_layout as hl
+        from app.ui.stores.media_home import is_library_row, load_shelf, sections
+
+        libraries = (("a", "Films"), ("b", "AV"), ("c", "Music"))
+        pinned = hl.library_row("b", "AV", "Random")
+        rows = (pinned, *(hl.RowSpec(id=r.id, what=r.what, enabled=r.what != hl.FAVORITES) for r in hl.default_rows()))
+        layout = hl.HomeLayout(rows=rows, order=("b",), hidden=("c",))
+        found = sections("jellyfin", libraries, layout, {"b": "homevideos"})
+        self.assertEqual([section.id for section in found],
+                         [f"jellyfin_{pinned.id}", "jellyfin_libraries", "jellyfin_continue", "jellyfin_latest"])
+        self.assertTrue(is_library_row(found[0]))
+        self.assertEqual(found[0].title, "AV · " + browse.sort_label("Random"))
+        latest = found[3]
+        self.assertEqual([tab.id for tab in latest.tabs], ["all", "lib-b", "lib-a"])  # AV first, Music hidden
+        with patch.object(browse, "items", return_value=models.ItemsPage()) as call:
+            load_shelf("jellyfin", found[0], found[0].tabs[0])
+        query = call.call_args.args[1]
+        self.assertEqual((query.parent_id, query.sort, query.recursive), ("b", "Random", True))
+        self.assertEqual(query.types, models.VIDEO_TYPES)  # a library of folders: its videos, however deep
+
+    def test_the_layout_survives_a_round_trip_and_bad_data(self):
+        from app.core.mediaserver import home_layout as hl
+
+        layout = hl.HomeLayout(rows=(hl.library_row("x", "X"), *hl.default_rows()), order=("x",), hidden=("y",))
+        again = hl.HomeLayout.from_json(layout.to_json())
+        self.assertEqual(again, layout)
+        self.assertEqual(hl.HomeLayout.from_json({"rows": [{"id": "z", "what": "nope"}]}).rows, hl.default_rows())
+        partial = hl.HomeLayout.from_json({"rows": [{"id": "latest", "what": "latest"}]})
+        self.assertEqual([row.id for row in partial.rows], ["latest", "libraries", "continue", "favorites"])
+        self.assertEqual(hl.move(("a", "b", "c"), 2, 1), ("a", "b", "c"))
+        self.assertEqual(hl.move(("a", "b", "c"), 2, -1), ("a", "c", "b"))
+
+
 class PlaybackTests(Configured):
     def test_the_original_file_without_a_token(self):
         from app.core.mediaserver import playback

@@ -12,15 +12,15 @@ from ...components.page_frame import PageFrame
 from ...stores.app_state import subscribe, use_shell
 from ...stores.home import RowControls
 from ...stores.media_browse import ItemList
-from ...stores.media_home import LATEST, LIBRARIES, load_shelf, section_kind
+from ...stores.media_home import LATEST, LIBRARIES, is_library_row, load_shelf, section_kind
 
 
 def show_more(shell, row: RowControls) -> None:
-    """A library's latest opens the library (newest first); any other shelf, in full."""
+    """A library's latest, or a library row, opens the library; any other shelf, in full."""
     kind = shell.state.media_server
     tab = row.feed.tab
     value = dict(tab.params).get("value", "")
-    if section_kind(row.section) == LATEST and value:
+    if (section_kind(row.section) == LATEST or is_library_row(row.section)) and value:
         open_item(shell, mediaserver.key(kind, value))
         return
     shell.open(routes.route(routes.HOME, row.section.id, tab.id))

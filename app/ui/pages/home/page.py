@@ -308,7 +308,7 @@ def HomeFeed(provider: str):
     )
     customize = ft.IconButton(icon=AppIcon.TUNE, tooltip=tr("Customize Home", "自定义首页", "ホームをカスタマイズ"),
                               key="customize-home", on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "home", "rows")))
-    actions = [CoverSizeSlider(), *([] if media_server else [customize]), menu]
+    actions = [CoverSizeSlider(), customize, menu]
     return PageFrame(title=routes.label(routes.HOME), body=body, actions=actions)
 
 

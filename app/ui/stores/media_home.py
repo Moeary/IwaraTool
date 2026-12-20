@@ -14,7 +14,7 @@ import flet as ft
 
 from ...core import mediaserver
 from ...core.home.feed import FeedSection, FeedTab
-from ...core.mediaserver import browse
+from ...core.mediaserver import browse, home_layout
 from ...core.mediaserver.models import ItemsPage
 from ...core.search.models import SearchVideo
 from ...i18n import tr
@@ -26,7 +26,7 @@ from .home import HomeRows, RowControls
 logger = get_logger(__name__)
 
 CONTINUE, LATEST, LIBRARIES, FAVORITES = "continue", "latest", "libraries", "favorites"
-RESUME, NEXT_UP, ALL = "resume", "next_up", "all"
+RESUME, NEXT_UP, ALL, ITEMS = "resume", "next_up", "all", "items"
 
 
 @ft.observable
@@ -35,39 +35,55 @@ class HomeView:
     revision: int = 0  # the rows changed (the libraries became known)
 
 
-def _tab(tab_id: str, label: str, value: str = "") -> FeedTab:
-    return FeedTab(tab_id, label, "video", (("value", value),))
+def _tab(tab_id: str, label: str, value: str = "", **more: str) -> FeedTab:
+    return FeedTab(tab_id, label, "video", (("value", value), *sorted(more.items())))
 
 
-def sections(kind: str, libraries: tuple[tuple[str, str], ...] = ()) -> list[FeedSection]:
-    prefix = kind
-    latest = [_tab(ALL, tr("All libraries", "全部媒体库", "すべてのライブラリ"))]
-    latest += [_tab(f"lib-{ident}", name, ident) for ident, name in libraries]
-    # The libraries first, as the servers' own clients put "My media": the way into each one.
-    return [
-        FeedSection(f"{prefix}_{LIBRARIES}", tr("Libraries", "媒体库", "ライブラリ"), (
-            _tab(LIBRARIES, tr("Libraries", "媒体库", "ライブラリ")),
-        )),
-        FeedSection(f"{prefix}_{CONTINUE}", tr("Continue watching", "继续观看", "続きを見る"), (
-            _tab(RESUME, tr("Continue watching", "继续观看", "続きを見る")),
-            _tab(NEXT_UP, tr("Next up", "接下来", "次のエピソード")),
-        )),
-        FeedSection(f"{prefix}_{LATEST}", tr("Recently added", "最近添加", "最近追加"), tuple(latest)),
-        FeedSection(f"{prefix}_{FAVORITES}", tr("Favorites", "收藏", "お気に入り"), (
-            _tab(FAVORITES, tr("Favorites", "收藏", "お気に入り")),
-        )),
-    ]
+def sections(kind: str, libraries: tuple[tuple[str, str], ...] = (), layout: home_layout.HomeLayout | None = None,
+             library_types: dict[str, str] | None = None) -> list[FeedSection]:
+    """The rows as arranged in Customize Home (``home_layout``): built-in ones and library rows."""
+    layout = layout or home_layout.HomeLayout()
+    names = dict(libraries)
+    shown = layout.arrange(libraries)
+    found: list[FeedSection] = []
+    for row in layout.rows:
+        if not row.enabled:
+            continue
+        title = row.display_title(names)
+        section_id = f"{kind}_{row.id}"
+        if row.what == LIBRARIES:
+            tabs = (_tab(LIBRARIES, title),)
+        elif row.what == CONTINUE:
+            tabs = (_tab(RESUME, tr("Continue watching", "继续观看", "続きを見る")),
+                    _tab(NEXT_UP, tr("Next up", "接下来", "次のエピソード")))
+        elif row.what == LATEST:
+            tabs = (_tab(ALL, tr("All libraries", "全部媒体库", "すべてのライブラリ")),
+                    *(_tab(f"lib-{ident}", name, ident) for ident, name in shown[:home_layout.LATEST_TABS]))
+        elif row.what == FAVORITES:
+            tabs = (_tab(FAVORITES, title),)
+        else:  # a library's items in its order
+            if libraries and row.library not in names:
+                continue  # a library this account no longer sees
+            tabs = (_tab(ITEMS, title, row.library, sort=row.sort,
+                         type=(library_types or {}).get(row.library, "")),)
+        found.append(FeedSection(section_id, title, tabs))
+    return found
 
 
 def section_kind(section: FeedSection) -> str:
     return section.id.split("_", 1)[1] if "_" in section.id else section.id
 
 
+def is_library_row(section: FeedSection) -> bool:
+    return section_kind(section).startswith(f"{home_layout.LIBRARY}-")
+
+
 def load_shelf(kind: str, section: FeedSection, tab: FeedTab, start: int = 0,
                limit: int = browse.SHELF_SIZE) -> ItemsPage:
     """One page of a shelf (blocking)."""
     which = section_kind(section)
-    value = dict(tab.params).get("value", "")
+    params = dict(tab.params)
+    value = params.get("value", "")
     if which == CONTINUE:
         return browse.next_up(kind, start, limit) if tab.id == NEXT_UP else browse.resume(kind, start, limit)
     if which == LATEST:
@@ -76,7 +92,13 @@ def load_shelf(kind: str, section: FeedSection, tab: FeedTab, start: int = 0,
         return browse.latest(kind, value, limit)
     if which == LIBRARIES:
         found = browse.libraries(kind)
+        place = {entry[0]: n for n, entry in enumerate(home_layout.load(kind).arrange(
+            tuple((item.id, item.name) for item in found)))}
+        found = tuple(sorted((item for item in found if item.id in place), key=lambda item: place[item.id]))
         return ItemsPage(found[start:start + limit], len(found), start)
+    if is_library_row(section):
+        query = home_layout.row_query(value, params.get("type", ""), params.get("sort", "DateCreated"))
+        return browse.items(kind, query, start, limit)
     return browse.favorites(kind, start, limit)
 
 
@@ -217,10 +239,11 @@ class MediaHomeStore(HomeRows):
         self.slots = asyncio.Semaphore(3)
         self.view = HomeView()
         self.libraries: tuple[tuple[str, str], ...] = ()
+        self.library_types: dict[str, str] = {}
         super().__init__(shell, manager)
 
     def sections(self) -> list[FeedSection]:
-        return sections(self.kind, self.libraries)
+        return sections(self.kind, self.libraries, home_layout.load(self.kind), self.library_types)
 
     def rebuild(self) -> None:
         self.close()
@@ -243,6 +266,7 @@ class MediaHomeStore(HomeRows):
         named = tuple((item.id, item.name) for item in found if item.collection_type not in ("playlists", "boxsets"))
         if named != self.libraries and self.shell.state.provider == self.kind:
             self.libraries = named
+            self.library_types = {item.id: item.collection_type for item in found}
             self.rebuild()  # (each row's saved tab, a library's included, is chosen again)
 
     async def reload_all(self, force: bool = False) -> None:
@@ -265,6 +289,7 @@ class MediaHomeStore(HomeRows):
     def account_changed(self) -> None:
         """Another account (or none): nothing read for the last one stays."""
         self.libraries = ()
+        self.library_types = {}
         self.rebuild()
         if self.shell.state.provider == self.kind:
             self.run(self.reload_all)
