@@ -117,6 +117,20 @@ class ClickTests(unittest.TestCase):
         with patch.object(type(app_config), "media_click_action", ACTION_SELECT):
             self.assertEqual(click_action("asmr-900104"), ACTION_DETAIL)  # a work is opened, never ticked
 
+    def test_a_media_server_card_opens_or_plays_but_is_never_ticked(self):
+        from unittest.mock import patch
+
+        from app.config import app_config
+        from app.core import mediaserver
+        from app.presentation.click_actions import ACTION_PLAY, click_action, double_click_action
+
+        key = mediaserver.key(mediaserver.JELLYFIN, "a1b2")
+        with patch.object(type(app_config), "media_click_action", ACTION_SELECT):
+            self.assertEqual(click_action(key), ACTION_DETAIL)
+        with patch.object(type(app_config), "media_click_action", ACTION_PLAY):
+            self.assertEqual(click_action(key), ACTION_PLAY)
+        self.assertEqual(double_click_action(key), ACTION_PLAY)
+
 
 class StagingTests(unittest.TestCase):
     def test_notices(self):

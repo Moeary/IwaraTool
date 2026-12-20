@@ -9,6 +9,7 @@ from ....presentation.media.cards import KIND_AUTHOR, KIND_IMAGE, KIND_PLAYLIST,
 from ....presentation.search import options
 from ... import layout, routes
 from ...components.download_badges import card_badges
+from ...components.media_items import card_menu
 from ...components.video_actions import VideoMenu
 from ...components.video_grid import VideoGrid
 from ...icons import AppIcon
@@ -125,8 +126,9 @@ def Results(on_scroll=None):
         on_open=open_card,
         on_toggle=store.toggle,
         on_end_reached=end_reached if compact and state.has_next else None,
-        menu=VideoMenu(shell, scope=SCOPE, item_for=lambda c: store.items.get(c.key),
-                       on_select=store.toggle),
+        # A Jellyfin / Emby result plays, opens and links through the server's own menu.
+        menu=(card_menu(shell, SCOPE) if state.source in mediaserver.KINDS
+              else VideoMenu(shell, scope=SCOPE, item_for=lambda c: store.items.get(c.key), on_select=store.toggle)),
         wide_touch_cover_size=True,
         on_scroll=on_scroll,
         scroll_key=store.scroll_key,  # back from a video's page: where it was, not the top

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from ....core import hanime1, providers
 from ....core.home.feed import MODE_AUTHOR
 from ....i18n import tr
 from ....presentation.home import hanime as hanime_layout
@@ -261,13 +262,16 @@ def HomeRowView(row: RowControls):
 
 
 @ft.component
-def HomeFeed():
+def HomeFeed(provider: str):
+    # The site comes in as an argument: a feed still queued to redraw after the site changed
+    # must not read the new site and call another set of hooks than it mounted with.
     shell = use_shell()
-    store = shell.homes[shell.state.provider]
+    store = shell.homes[provider]
+    media_server = provider if provider in providers.MEDIA_SERVERS else ""
     subscribe(shell.hanime_account.state)
-    login_epoch = shell.hanime_account.state.epoch if shell.state.hanime else 0
-    if shell.state.media_server:
-        session = shell.media_accounts[shell.state.media_server]
+    login_epoch = shell.hanime_account.state.epoch if provider == hanime1.SOURCE else 0
+    if media_server:
+        session = shell.media_accounts[media_server]
         subscribe(session.state)
         subscribe(store.view)
         login_epoch = session.state.epoch
@@ -290,21 +294,21 @@ def HomeFeed():
                              on_click=lambda _e: store.fold_all(False)),
         ],
     )
-    if shell.state.media_server and not shell.media_accounts[shell.state.media_server].signed_in:
+    if media_server and not shell.media_accounts[media_server].signed_in:
         from .media import SignInPrompt
 
-        return PageFrame(title=routes.label(routes.HOME), body=SignInPrompt(shell.state.media_server))
+        return PageFrame(title=routes.label(routes.HOME), body=SignInPrompt(media_server))
     body = ft.ListView(
         expand=True,
         spacing=Space.XL if not compact else Space.LG,
         padding=ft.Padding.only(bottom=Space.XL),
         # A rebuilt row is another object: a new key, so its view follows the new row's state.
-        controls=[HomeRowView(row, key=f"{row.section.id}:{store.revision}" if shell.state.media_server else row.section.id)
+        controls=[HomeRowView(row, key=f"{row.section.id}:{store.revision}" if media_server else row.section.id)
                   for row in store.visible_rows()],
     )
     customize = ft.IconButton(icon=AppIcon.TUNE, tooltip=tr("Customize Home", "自定义首页", "ホームをカスタマイズ"),
                               key="customize-home", on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "home", "rows")))
-    actions = [CoverSizeSlider(), *([] if shell.state.media_server else [customize]), menu]
+    actions = [CoverSizeSlider(), *([] if media_server else [customize]), menu]
     return PageFrame(title=routes.label(routes.HOME), body=body, actions=actions)
 
 
@@ -330,4 +334,4 @@ def HomePage(destination: str, path: str):
         return ShelfPage(route.parts[0], route.parts[1], key=f"{shell.state.media_server}:{path}")
     if not shell.state.hanime and not shell.state.asmr and len(route.parts) >= 2:
         return HomeBrowse(route.parts[0], route.parts[1])
-    return HomeFeed(key=shell.state.provider)
+    return HomeFeed(shell.state.provider, key=shell.state.provider)

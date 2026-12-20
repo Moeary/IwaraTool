@@ -40,10 +40,9 @@ def play_item(shell, key: str) -> None:
 class MediaMenu:
     """A card's menu: open it, open it in the server's web client, copy that link."""
 
-    scope = SCOPE
-
-    def __init__(self, shell):
+    def __init__(self, shell, scope: str = SCOPE):
         self.shell = shell
+        self.scope = scope  # "search" makes the cards follow Settings' click and double-click actions
 
     def _link(self, key: str) -> str:
         kind = mediaserver.kind_of(key)
@@ -83,8 +82,8 @@ class MediaMenu:
         return False
 
 
-def card_menu(shell) -> MediaMenu:
-    return MediaMenu(shell)
+def card_menu(shell, scope: str = SCOPE) -> MediaMenu:
+    return MediaMenu(shell, scope)
 
 
 @ft.component

@@ -39,16 +39,24 @@ def click_action(video_id: str = "") -> str:
     """Hanime1 is browsed to watch, so its cards have their own click (opening the video by default).
     An ASMR.one work is a folder of files, not one video: a click always opens it."""
 
-    from ..core import asmr, hanime1
+    from ..core import asmr, hanime1, mediaserver
 
     if asmr.is_work_key(video_id):
         return ACTION_DETAIL
     if hanime1.native_id(video_id):
         return app_config.hanime1_media_click_action
+    if mediaserver.kind_of(video_id):
+        # A Jellyfin / Emby item cannot be selected (it is streamed, downloaded from its page): a click plays
+        # it when clicks play, else opens it.
+        return ACTION_PLAY if app_config.media_click_action == ACTION_PLAY else ACTION_DETAIL
     return app_config.media_click_action
 
 
-def double_click_action() -> str:
+def double_click_action(video_id: str = "") -> str:
+    from ..core import mediaserver
+
+    if mediaserver.kind_of(video_id):
+        return ACTION_PLAY
     return app_config.media_double_click_action
 
 
