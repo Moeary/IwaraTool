@@ -682,5 +682,8 @@ def ItemPage(item: Item, autoplay: bool = False):
     body = ft.ListView(expand=True, padding=ft.Padding.only(bottom=Space.XL), controls=[
         ft.Column(spacing=Space.MD if compact else Space.LG, controls=main)])
     actions = [_web_button(shell, item)]
-    return PageFrame(title=type_label(item.type), body=body, actions=[a for a in actions if a is not None],
+    # An episode or a track is named by what holds it (the item's own name is right below).
+    heading = item.series_name if item.type == "Episode" and item.series_name else (
+        item.album if item.type == "Audio" and item.album else type_label(item.type))
+    return PageFrame(title=heading, body=body, actions=[a for a in actions if a is not None],
                      max_width=CONTENT_MAX_WIDTH, compact_header=view.is_mobile)
