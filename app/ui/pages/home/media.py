@@ -20,7 +20,11 @@ def show_more(shell, row: RowControls) -> None:
     kind = shell.state.media_server
     tab = row.feed.tab
     value = dict(tab.params).get("value", "")
-    if (section_kind(row.section) == LATEST or is_library_row(row.section)) and value:
+    if is_library_row(row.section) and value:  # the library, in the row's order
+        sort = dict(tab.params).get("sort", "")
+        shell.open(routes.route(routes.DETAIL, "video", mediaserver.key(kind, value), f"sort-{sort}"))
+        return
+    if section_kind(row.section) == LATEST and value:
         open_item(shell, mediaserver.key(kind, value))
         return
     shell.open(routes.route(routes.HOME, row.section.id, tab.id))

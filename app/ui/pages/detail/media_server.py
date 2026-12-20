@@ -14,7 +14,7 @@ from dataclasses import replace
 import flet as ft
 
 from ....core import mediaserver
-from ....core.mediaserver import browse
+from ....core.mediaserver import browse, home_layout
 from ....core.rating import RATINGS, rating_label
 from ....core.mediaserver.models import Item, Source, collection_label, type_label
 from ....i18n import tr
@@ -40,8 +40,9 @@ from ...tokens import TYPE, Radius, Size, Space
 
 
 @ft.component
-def MediaPage(key: str, play: bool = False):
-    """``play``: start the item at once (``/detail/video/<key>/play``)."""
+def MediaPage(key: str, play: bool = False, sort: str = ""):
+    """``play``: start the item at once (``/detail/video/<key>/play``); ``sort``: a library opened from a
+    Home library row in that row's order (``/detail/video/<key>/sort-<Sort>``)."""
     shell = use_shell()
     kind = mediaserver.kind_of(key)
     session = shell.media_accounts[kind]
@@ -84,7 +85,7 @@ def MediaPage(key: str, play: bool = False):
             ]) if error else ft.ProgressRing())
         return PageFrame(title=name, body=body)
     if item.is_container:
-        return ContainerPage(item, key=f"list:{key}:{epoch}")
+        return ContainerPage(item, sort, key=f"list:{key}:{sort}:{epoch}")
     return ItemPage(item, autoplay=play, key=f"item:{key}:{epoch}")
 
 
@@ -129,7 +130,7 @@ def _summary(item: Item, total: int) -> str:
 
 
 @ft.component
-def ContainerPage(item: Item):
+def ContainerPage(item: Item, sort: str = ""):
     shell = use_shell()
     kind = item.kind
     session = shell.media_accounts[kind]
@@ -137,12 +138,21 @@ def ContainerPage(item: Item):
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     epoch = session.state.epoch
     library = item.type == "CollectionFolder"
+    # A library opened from a Home library row shows that row's items in its order, kept apart from
+    # the library's own saved view.
+    row_order = sort if library and sort in home_layout.ROW_SORTS else ""
+    view_key = f"{item.key}#{row_order}" if row_order else item.key
 
     def opening() -> ContainerView:
         # Back from an item: the page as it was left (its view, order, filters and loaded cards).
-        found = shell.media_views.get(item.key, epoch)
+        found = shell.media_views.get(view_key, epoch)
         if found is not None:
             return found
+        if row_order:
+            # (a library of titles lists them; one of folders, every video below: as the row did)
+            start_mode = browse.MODE_TITLES if browse.library_title_types(item.collection_type) else browse.MODE_ALL
+            return ContainerView(epoch, start_mode, home_layout.row_query(item.id, item.collection_type, row_order),
+                                 ItemList(shell, kind))
         start_mode, start_query = starting_view(lambda value: browse.listing(item, value), item.key, library)
         return ContainerView(epoch, start_mode, start_query, ItemList(shell, kind))
 
@@ -162,8 +172,8 @@ def ContainerPage(item: Item):
         shell.page.run_task(items.load, lambda start, limit: browse.items(kind, query, start, limit))
 
     def keep() -> None:
-        shell.media_views.put(item.key, ContainerView(epoch, listing.mode, query, items))
-        if library:
+        shell.media_views.put(view_key, ContainerView(epoch, listing.mode, query, items))
+        if library and not row_order:
             shell.media_views.remember(item.key, listing.mode, query)
 
     ft.use_effect(reload, [query])
