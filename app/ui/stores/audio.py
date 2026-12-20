@@ -51,6 +51,7 @@ class AudioState:
     expanded: bool = False
     start_index: int = 0
     loop: str = "off"  # off / one / all
+    panel: str = ""  # the expanded view's side: "lyrics" / "queue", "" = by the track (subtitles first)
     revision: int = field(default=0)
 
 
@@ -373,6 +374,9 @@ class AudioSession:
 
     def set_loop(self, mode: str) -> None:
         self.state.loop = mode if mode in ("off", "one", "all") else "off"
+
+    def set_panel(self, panel: str) -> None:
+        self.state.panel = panel if panel in ("lyrics", "queue") else ""
 
     def set_expanded(self, expanded: bool) -> None:
         self.state.expanded = bool(expanded) and self.active
