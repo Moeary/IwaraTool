@@ -99,7 +99,7 @@ def SignInPrompt(kind: str):
         controls += [
             ft.Text(setup_text(kind), style=text_style(TYPE.body), text_align=ft.TextAlign.CENTER),
             ft.OutlinedButton(content=tr("Open Settings", "打开设置", "設定を開く"), icon=NavIcon.SETTINGS.rest,
-                              on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "browsing"))),
+                              on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, kind))),
         ]
     elif state.busy:
         controls += [ft.ProgressRing(),

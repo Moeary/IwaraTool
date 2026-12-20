@@ -96,8 +96,8 @@ def enabled(kind: str) -> bool:
 
 def disabled_message(kind: str) -> str:
     name = label(kind)
-    return tr(f"Enable {name} in Settings → Browsing first.", f"请先在设置的浏览选项中启用 {name}。",
-              f"設定の閲覧項目で {name} を有効にしてください。")
+    return tr(f"Enable {name} in Settings → Sites → {name} first.", f"请先在「设置 → 站点 → {name}」中启用。",
+              f"設定の「サイト → {name}」で有効にしてください。")
 
 
 # Keys -----------------------------------------------------------------------
