@@ -108,7 +108,7 @@ class HistoryStore:
         if playing and play.seen_at:
             moved, passed = position_ms - play.position, (now - play.seen_at) * 1000
             if 0 < moved <= passed * 2.5 + 1500:  # playing along (a jump or a seek is not listening)
-                play.listened += int(moved)
+                play.listened += int(min(passed, moved * 2))  # the time it took (2× speed: half the media)
         play.seen_at, play.position, play.duration, play.part = now, int(position_ms), int(duration_ms), part
         if now - play.written_at >= WRITE_EVERY:
             self._write(key, play)

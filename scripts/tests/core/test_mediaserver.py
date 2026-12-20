@@ -770,6 +770,21 @@ class PlaylistProxyTests(unittest.TestCase):
         with self.assertRaises(Exception):
             urllib.request.urlopen(segment, timeout=5)
 
+    def test_another_hosts_address_gets_no_headers(self):
+        from app.core.playback.stream_proxy import StreamProxy, StreamSource
+
+        proxy = StreamProxy(lambda: None)
+        self.addCleanup(proxy.stop)
+        fetch = Mock()
+        parent = StreamSource("https://jf.example/a/master.m3u8", fetch=fetch, headers=lambda: {"Authorization": "x"})
+        proxy.register(parent)
+        same = proxy.source_for("/s/" + proxy.register_child(parent, "https://JF.example:443/a/1.ts").rsplit("/s/", 1)[1])
+        other = proxy.source_for("/s/" + proxy.register_child(parent, "https://cdn.example/a/1.ts").rsplit("/s/", 1)[1])
+        self.assertIs(same.fetch, fetch)
+        self.assertEqual(same.headers(), {"Authorization": "x"})
+        self.assertIsNone(other.fetch)
+        self.assertEqual(other.headers(), {})
+
 
 class StopTranscodeTests(Configured):
     def test_a_released_transcode_is_stopped_on_the_server(self):

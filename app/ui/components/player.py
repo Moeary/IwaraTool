@@ -318,7 +318,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     closing = ft.use_ref(False)  # stopped by its close button: nothing to hand on
     chosen = ft.use_ref(None)  # the stream quality picked in the menu (None: the usual source)
     subtitles, set_subtitles = ft.use_state(())  # (id, label) the source offers (a media server's text subtitles)
-    subtitle, set_subtitle = ft.use_state(None)  # (id, VideoSubtitleTrack) on screen, None for none
+    subtitle, set_subtitle = ft.use_state(None)  # (id, VideoSubtitleTrack) on screen; None, or ("", none) once turned off
     audio_tracks, set_audio_tracks = ft.use_state(((), ""))  # ((id, label), …), the one playing: packaged clients
     reports = getattr(shell, "media_reports", None) if mediaserver.kind_of(video_id) else None
     pip = shell.caps.picture_in_picture
@@ -487,7 +487,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                     if marks.current[0]:
                         follow_segments(last.current[0])
                     if reports is not None:
-                        reports.position(video_id, last.current[0])
+                        reports.position(video_id, last.current[0], is_playing)
 
         # Let an in-flight source lookup finish, so a newly registered proxy entry can still be released.
         page.run_task(resolve)
@@ -734,7 +734,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
 
     async def choose_subtitle(ident: str) -> None:
         if not ident or (subtitle is not None and subtitle[0] == ident):
-            set_subtitle(None)
+            # An explicit "no track": None alone leaves a loaded subtitle on screen.
+            set_subtitle(("", ftv.VideoSubtitleTrack(src="none")))
             player_extras.remember_subtitle(subtitle_memory, "")
             return
         player_extras.remember_subtitle(subtitle_memory, dict(subtitles).get(ident, ""))

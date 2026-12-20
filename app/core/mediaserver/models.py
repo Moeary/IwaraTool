@@ -176,7 +176,7 @@ class Item:
     user: UserData = field(default_factory=UserData)
     sources: tuple[Source, ...] = ()
     chapters: tuple[Chapter, ...] = ()
-    can_download: bool = False
+    can_download: bool = True  # the server says False when the account may stream but not download
 
     # ── identity ─────────────────────────────────────────────────────────────
     @property
@@ -446,7 +446,7 @@ def parse_item(kind: str, data: Any) -> Item | None:
                                                _tag_pair(data, "AlbumId", "AlbumPrimaryImageTag")) if pair[0]), ("", "")),
         provider_ids=provider_ids, external_urls=tuple(urls[:12]), user=_user_data(data.get("UserData")),
         sources=sources, chapters=_chapters(chapters),
-        can_download=bool(data.get("CanDownload")),
+        can_download=data.get("CanDownload") is not False,  # only an explicit "no" forbids it
     )
 
 

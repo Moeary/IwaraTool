@@ -613,13 +613,18 @@ def ItemPage(item: Item, autoplay: bool = False):
 
     ft.use_effect(lambda: shell.page.run_task(load_segments), [item.key])
 
+    synced = ft.use_ref(False)
+
     def play() -> None:
         if not item.playable:
             return
         user = item.user
-        if user.position_ticks and not user.played and item.runtime_ticks:
-            # The server's position for this account comes first (another device may have moved it on).
-            shell.progress.remember(item.key, user.position_ticks // 10_000, item.runtime_ticks // 10_000)
+        if not synced.current and item.runtime_ticks:
+            # The server's position for this account comes first (another device may have moved it on, or
+            # marked it watched); once only: a later play on this page goes on from where this one stopped.
+            synced.current = True
+            position = user.position_ticks // 10_000 if user.position_ticks and not user.played else 0
+            shell.progress.remember(item.key, position, item.runtime_ticks // 10_000)
         shell.media_reports.register(item)
         set_playing(True)
 
@@ -685,7 +690,7 @@ def ItemPage(item: Item, autoplay: bool = False):
                                            label=item.name)
 
     record.append(_actions(shell, item, play_pressed, lambda what, on: shell.page.run_task(mark, what, on), busy,
-                           (lambda: shell.page.run_task(download)) if shell.caps.downloads and item.playable else None))
+                           (lambda: shell.page.run_task(download)) if shell.caps.downloads and item.playable and item.can_download else None))
     if item.taglines:
         record.append(ft.Text(item.taglines[0], style=text_style(TYPE.body, color=palette.on_surface_variant),
                               italic=True))

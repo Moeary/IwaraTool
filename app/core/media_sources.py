@@ -30,6 +30,7 @@ class MediaSource:
     keeps_cover = False  # save the cover even when the rule leaves covers off (one per work folder)
     always_recorded = False  # a rule that keeps downloads out of history still records these
     native_only = False  # never handed to aria2 on this machine (a remote download still uses the host's)
+    local_only = False  # always downloaded here, also with a remote aria2 (it could not sign in)
     # Iwara-style NFO next to each file; filename-template paths; quality upgrades.
     writes_nfo = True
     upgradeable = True
@@ -494,6 +495,8 @@ class MediaServerSource(MediaSource):
     rule_filters = False
     stable_covers = True
     native_only = True
+    local_only = True  # the account's token never leaves this machine, so a remote aria2 cannot fetch it
+    always_recorded = True  # saved under the server's own folder, never as a temporary copy
 
     def __init__(self, kind: str):
         from . import mediaserver
@@ -548,6 +551,10 @@ class MediaServerSource(MediaSource):
         if not found.playable:
             raise SourceError(tr("Only a playable item can be downloaded.", "只能下载可播放的条目。",
                                  "ダウンロードできるのは再生できる項目だけです。"))
+        if not found.can_download:
+            raise SourceError(tr(f"This {mediaserver.label(kind)} account may play this item but not download it.",
+                                 f"此 {mediaserver.label(kind)} 账号可以播放该条目，但没有下载权限。",
+                                 f"この {mediaserver.label(kind)} アカウントは再生できますが、ダウンロードは許可されていません。"))
         return found
 
     def metadata(self, key: str) -> dict[str, Any]:

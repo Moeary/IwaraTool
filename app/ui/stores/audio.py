@@ -287,7 +287,10 @@ class AudioSession:
         from ...core.asmr import client
 
         history = getattr(self.shell, "play_history", None)
-        if history is None or not app_config.audio_restore_queue or not asmr.enabled():
+        from .play_history import recorded
+
+        if (history is None or not app_config.audio_restore_queue or not asmr.enabled()
+                or not recorded(asmr.SOURCE)):  # the history is off (or keeps no ASMR.one plays)
             return
         token = self.requests
         try:

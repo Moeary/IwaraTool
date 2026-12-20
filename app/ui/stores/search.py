@@ -359,6 +359,29 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             self._start_request(current, scope, source)
             await self._run_page(0, replace=True)
 
+    def media_account_changed(self, kind: str) -> None:
+        """Signed out of a Jellyfin / Emby server, or into another account: what the last account found
+        (results, saved drafts' results, its libraries) is gone, and a search still running is dropped."""
+        self.invalidate_results(providers.search_provider(kind))
+        self._libraries.pop(kind, None)
+        state = self.state
+        if state.source != kind:
+            return
+        self._restart()
+        self._request = None
+        self.results.clear()
+        self.items.clear()
+        self.cards = []
+        self.statuses.clear()
+        self._page_starts = []
+        state.loading = False
+        state.status = ""
+        state.library = ""
+        state.selected = frozenset()
+        state.selecting = False
+        state.searched = False
+        state.revision += 1
+
     def _restart(self) -> None:
         self._token.cancel("superseded")
         self._token = CancelToken()

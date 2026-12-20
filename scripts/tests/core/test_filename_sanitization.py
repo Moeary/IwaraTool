@@ -174,3 +174,11 @@ class SiteFolderMigrationTests(unittest.TestCase):
             for folder, expected in ((fresh, True), (old, False)):
                 with unittest.mock.patch.object(config_module, "_app_data_dir", return_value=folder):
                     self.assertIs(config_module.AppConfig().download_site_folders, expected, folder)
+
+    def test_a_new_install_keeps_site_folders_on_its_next_start(self):
+        from app import config as config_module
+
+        with tempfile.TemporaryDirectory() as fresh:
+            with unittest.mock.patch.object(config_module, "_app_data_dir", return_value=fresh):
+                self.assertIs(config_module.AppConfig().download_site_folders, True)
+                self.assertIs(config_module.AppConfig().download_site_folders, True)  # the second start

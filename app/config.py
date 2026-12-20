@@ -284,9 +284,10 @@ class AppConfig:
             self._qs.sync()
 
     def _migrate_site_folders(self):
-        """Per-site folders arrived in 1.7: an installation from before keeps its files where they go now."""
-        if self._existing_install and not self._qs.contains("download_site_folders"):
-            self._qs.setValue("download_site_folders", False)
+        """Per-site folders arrived in 1.6.1: an installation from before keeps its files where they go now,
+        and a new one writes its choice down at once (its next start is no longer a new installation)."""
+        if not self._qs.contains("download_site_folders"):
+            self._qs.setValue("download_site_folders", not self._existing_install)
             self._qs.sync()
 
     # ── helpers ──────────────────────────────────────────────────────────────

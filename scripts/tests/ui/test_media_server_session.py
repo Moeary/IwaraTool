@@ -121,7 +121,8 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
         tasks = []
         home = Mock()
         shell = SimpleNamespace(page=SimpleNamespace(run_task=lambda fn, *a: tasks.append((fn, a))),
-                                media_homes={"emby": home}, media_accounts={})
+                                media_homes={"emby": home},
+                                media_accounts={"emby": SimpleNamespace(state=SimpleNamespace(epoch=0))})
         item = models.parse_item("emby", {"Id": "7", "Name": "Clip", "Type": "Video", "RunTimeTicks": 600_000_000})
         reporter = media_playback.PlaybackReporter(shell, item)
         reporter.stop()  # never started: nothing to report
@@ -147,7 +148,7 @@ class SharedReportTests(unittest.IsolatedAsyncioTestCase):
 
         tasks = []
         shell = SimpleNamespace(page=SimpleNamespace(run_task=lambda fn, *a: tasks.append((fn, a))),
-                                media_homes={}, media_accounts={})
+                                media_homes={}, media_accounts={"emby": SimpleNamespace(state=SimpleNamespace(epoch=0))})
         reports = media_playback.MediaReports(shell)
         item = models.parse_item("emby", {"Id": "7", "Name": "Clip", "Type": "Video", "RunTimeTicks": 600_000_000})
         reports.position("abc123", 1000)  # an Iwara video: nothing
@@ -161,6 +162,27 @@ class SharedReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([args[0] for _fn, args in tasks], [playback.report_start, playback.report_stop])
         reports.position("emby-7", 5000)  # played again: a new report
         self.assertEqual(tasks[-1][1][0], playback.report_start)
+
+    async def test_no_report_while_paused_or_under_another_account(self):
+        from app.core.mediaserver import models, playback
+        from app.ui.stores import media_playback
+
+        tasks = []
+        account = SimpleNamespace(state=SimpleNamespace(epoch=0))
+        shell = SimpleNamespace(page=SimpleNamespace(run_task=lambda fn, *a: tasks.append((fn, a))),
+                                media_homes={}, media_accounts={"emby": account})
+        reports = media_playback.MediaReports(shell)
+        item = models.parse_item("emby", {"Id": "7", "Name": "Clip", "Type": "Video", "RunTimeTicks": 600_000_000})
+        reports.register(item)
+        reports.position("emby-7", 60_000, playing=False)  # ended (or paused) before playing: no new play
+        self.assertEqual(tasks, [])
+        reports.position("emby-7", 1000)
+        reports.position("emby-7", 2000, playing=False)  # paused: told at once
+        self.assertEqual([(args[0], args[-1]) for _fn, args in tasks][1:], [(playback.report_progress, True)])
+        account.state.epoch += 1  # signed in as someone else
+        reports.position("emby-7", 3000, playing=False)
+        reports.stop("emby-7")
+        self.assertEqual(len(tasks), 2)  # nothing for the new account
 
     async def test_an_unknown_item_is_looked_up_first(self):
         from app.ui.stores import media_playback

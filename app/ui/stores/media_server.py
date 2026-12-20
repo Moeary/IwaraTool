@@ -117,6 +117,9 @@ class MediaServerSession:
         home = getattr(self.shell, "media_homes", {}).get(self.kind)
         if home is not None:
             home.account_changed()
+        search = getattr(self.shell, "search", None)
+        if search is not None:
+            search.media_account_changed(self.kind)
 
     async def restore(self) -> None:
         """The kept sign-in, once per window (when the site is chosen or the app starts on it)."""
@@ -226,6 +229,7 @@ class MediaServerSession:
         self._account = None
         self._tried = False
         self.state.epoch += 1
+        self.state.busy = False  # a sign-in or restore still running belongs to the last address
         self.state.name = self.state.server_name = ""
         self.state.error = ""
         self.state.remembered = False

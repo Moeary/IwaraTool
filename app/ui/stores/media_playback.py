@@ -24,13 +24,24 @@ class PlaybackReporter:
         self.position_ms = 0
         self.started = False
         self.stopped = False
+        self.paused = False
         self._sent_at = 0.0
+        # The account it plays under: once that changes (signed out, another account), nothing more is
+        # reported, so another account's watched state is never written.
+        self.epoch = self.session.state.epoch
 
     @property
     def session(self):
         return self.shell.media_accounts[self.item.kind]
 
+    @property
+    def current(self) -> bool:
+        return self.session.state.epoch == self.epoch
+
     async def _send(self, function, *args) -> None:
+        if not self.current:
+            self.stopped = True
+            return
         try:
             await asyncio.to_thread(function, self.item, *args)
         except mediaserver.SignInRequired:
@@ -38,18 +49,23 @@ class PlaybackReporter:
         except Exception:
             logger.debug("A %s playback report failed", self.item.kind, exc_info=True)
 
-    def position(self, position_ms: int) -> None:
-        """The player's position (about once a second)."""
+    def position(self, position_ms: int, playing: bool = True) -> None:
+        """The player's position (about once a second) and whether it is playing or paused."""
         if self.stopped:
+            return
+        if not self.current:
+            self.stopped = True
             return
         self.position_ms = max(0, int(position_ms or 0))
         now = time.monotonic()
         if not self.started:
+            if not playing:
+                return  # starts with the play itself
             self.started, self._sent_at = True, now
             self.shell.page.run_task(self._send, playback.report_start, self.position_ms)
-        elif now - self._sent_at >= PROGRESS_SECONDS:
-            self._sent_at = now
-            self.shell.page.run_task(self._send, playback.report_progress, self.position_ms)
+        elif now - self._sent_at >= PROGRESS_SECONDS or self.paused == playing:
+            self._sent_at, self.paused = now, not playing
+            self.shell.page.run_task(self._send, playback.report_progress, self.position_ms, not playing)
 
     def stop(self, *, ended: bool = False) -> None:
         """The player closed, the page was left, or the item played to its end (marked watched)."""
@@ -77,11 +93,16 @@ class MediaReports:
         """The item a page is about to play (saves looking it up on the first position)."""
         self._items[item.key] = item
 
-    def position(self, key: str, position_ms: int) -> None:
+    def position(self, key: str, position_ms: int, playing: bool = True) -> None:
         if not mediaserver.kind_of(key):
             return
         reporter = self._reporters.get(key)
+        if reporter is not None and reporter.stopped:  # its account changed: a play from now is a new one
+            self._reporters.pop(key, None)
+            reporter = None
         if reporter is None:
+            if not playing:
+                return  # paused or played to its end: no new play until it plays again
             item = self._items.get(key)
             if item is None:
                 if key not in self._loading:
@@ -89,7 +110,7 @@ class MediaReports:
                     self.shell.page.run_task(self._load, key)
                 return
             reporter = self._reporters[key] = PlaybackReporter(self.shell, item)
-        reporter.position(position_ms)
+        reporter.position(position_ms, playing)
 
     async def _load(self, key: str) -> None:
         from ...core.mediaserver import browse

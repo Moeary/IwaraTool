@@ -137,8 +137,12 @@ class StreamProxy:
             if token is None or token not in self._sources:
                 token = secrets.token_urlsafe(16)
                 children[url] = token
-                self._sources[token] = StreamSource(url, headers=parent.headers, proxies=parent.proxies,
-                                                    fetch=parent.fetch, root=root)
+                # The parent's headers and fetch (which may carry an account's token) go only to its
+                # own origin; an address on another host is fetched plainly.
+                same = _origin(url) == _origin(parent.url)
+                self._sources[token] = StreamSource(url, headers=parent.headers if same else None,
+                                                    proxies=parent.proxies, fetch=parent.fetch if same else None,
+                                                    root=root)
         return self._url(token)
 
     def unregister(self, url: str) -> None:
@@ -164,6 +168,15 @@ class StreamProxy:
             return self._sources.get(path[len(prefix):].split("?", 1)[0])
 
 
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parts = urlsplit(str(url or ""))
+    try:
+        port = parts.port or {"http": 80, "https": 443}.get(parts.scheme.lower())
+    except ValueError:
+        port = None
+    return parts.scheme.lower(), (parts.hostname or "").lower(), port
+
+
 class _Handler(BaseHTTPRequestHandler):
     owner: StreamProxy
     protocol_version = "HTTP/1.1"
@@ -187,6 +200,10 @@ class _Handler(BaseHTTPRequestHandler):
         response = None
         try:
             response = open_upstream(session, source, range_header, head_only)
+            if not head_only and range_header and response.status_code == 206 and is_playlist(response, source.url):
+                # A playlist is rewritten whole: read it again without the player's range.
+                response.close()
+                response = open_upstream(session, source, None, head_only)
             if not head_only and response.status_code == 200 and is_playlist(response, source.url):
                 body = rewrite_playlist(read_playlist(response), str(getattr(response, "url", "") or source.url),
                                         lambda address: self.owner.register_child(source, address))
