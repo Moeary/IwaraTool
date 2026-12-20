@@ -275,9 +275,12 @@ async def pause_players() -> None:
 
 @ft.component
 def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=None, on_complete=None, *,
-                 handoff: bool = False, mini: bool = False, on_position=None):
+                 handoff: bool = False, mini: bool = False, on_position=None, subtitle: str = "",
+                 on_previous=None, on_next=None):
     """``handoff``: leaving while it plays continues in the mini player; ``mini``: that player
-    (no other player stops it); ``on_position(ms)``: the position about once a second."""
+    (no other player stops it); ``on_position(ms)``: the position about once a second.
+    ``subtitle``: the line under the title in the system's media controls (a series' name);
+    ``on_previous`` / ``on_next``: an episode's neighbours, offered there and on headsets."""
     shell = use_shell()
     page = shell.page
     palette = palette_for(page)
@@ -305,6 +308,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     audio_tracks, set_audio_tracks = ft.use_state(((), ""))  # ((id, label), …), the one playing: packaged clients
     reports = getattr(shell, "media_reports", None) if mediaserver.kind_of(video_id) else None
     pip = shell.caps.picture_in_picture
+
+    def media_command(e) -> None:
+        # Previous / next from the notification, the lock screen or a headset.
+        target = on_previous if e.data == "previous" else on_next if e.data == "next" else None
+        if target is not None:
+            target()
 
     def set_rate(value: float) -> None:
         set_rate_state(value)
@@ -806,6 +815,11 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             on_duration_change=loaded,
             on_enter_fullscreen=lambda _e: change_fullscreen(True),
             on_exit_fullscreen=lambda _e: change_fullscreen(False),
+            media_subtitle=subtitle,
+            # (None leaves the notification's 10-second jumps in place of previous / next)
+            has_previous=True if on_previous is not None else None,
+            has_next=True if on_next is not None else None,
+            on_media_command=media_command,
         )
         player.current = content
     stack: list[ft.Control] = [ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=content)]
