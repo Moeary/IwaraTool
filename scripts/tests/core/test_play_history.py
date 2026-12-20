@@ -136,3 +136,19 @@ class HistoryStoreTests(unittest.TestCase):
         entry = store.core.get("abc")
         self.assertEqual((entry.position_ms, entry.listened_ms, entry.plays), (300_000, 3000, 1))
         self.assertIsNone(store.core.get("hanime1-5"))
+
+
+class SessionLogTests(unittest.TestCase):
+    def test_each_play_is_logged_with_its_trail(self):
+        h = PlayHistory(None)
+        trail = (("/search", "搜索「城市」"), ("/detail/video/jellyfin-s", "城市之光"))
+        h.started("jellyfin-e", "jellyfin", title="第 3 集", trail=trail, now=100)
+        h.progress("jellyfin-e", 60_000, 600_000, listened_ms=60_000, now=160)
+        h.started("jellyfin-e", "jellyfin", now=200)  # again later, from nowhere new: the way is kept
+        found = h.sessions()
+        self.assertEqual([(s.started, s.title) for s in found], [(200, "第 3 集"), (100, "第 3 集")])
+        self.assertEqual(found[1].listened_ms, 60_000)
+        self.assertEqual(found[0].trail, trail)
+        self.assertEqual(h.get("jellyfin-e").trail, trail)
+        h.delete(["jellyfin-e"])
+        self.assertEqual(h.sessions(), [])

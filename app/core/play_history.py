@@ -10,6 +10,7 @@ a NAS); a server UI gets one memory-only database per browser session.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -21,6 +22,22 @@ from .db.migrate import ensure_current
 from .sqlite_utils import connect
 
 KEEP = 5000  # rows kept; the oldest go first
+KEEP_SESSIONS = 20000
+TRAIL_STEPS = 5  # pages kept on the way to an item
+
+
+def trail_json(trail) -> str:
+    steps = [[str(path), str(label)] for path, label in list(trail or ())[-TRAIL_STEPS:] if path]
+    return json.dumps(steps, ensure_ascii=False) if steps else ""
+
+
+def parse_trail(text: str) -> tuple[tuple[str, str], ...]:
+    try:
+        data = json.loads(text) if text else []
+    except (TypeError, ValueError):
+        return ()
+    return tuple((str(step[0]), str(step[1])) for step in data
+                 if isinstance(step, list) and len(step) == 2 and step[0])
 FINISHED_SHARE = 0.95  # past this share of its length a video counts as played to the end
 MIN_RESUME_MS = 30_000  # less than this in, nothing worth continuing
 
@@ -43,6 +60,7 @@ class Entry:
     part_title: str = ""
     part_index: int = 0
     part_count: int = 0
+    trail: tuple[tuple[str, str], ...] = ()  # (path, label) of the pages that led to it, oldest first
 
     @property
     def resumable(self) -> bool:
@@ -65,13 +83,32 @@ class Entry:
 
 
 _COLUMNS = ("key", "site", "title", "author", "cover", "first_played", "last_played", "plays", "position_ms",
-            "duration_ms", "finished", "listened_ms", "part_key", "part_title", "part_index", "part_count")
+            "duration_ms", "finished", "listened_ms", "part_key", "part_title", "part_index", "part_count", "trail")
 
 
 def _entry(row) -> Entry:
     data = dict(zip(_COLUMNS, row))
     data["finished"] = bool(data["finished"])
+    data["trail"] = parse_trail(data["trail"])
     return Entry(**data)
+
+
+@dataclass(frozen=True)
+class Session:
+    """One play: from when to when, how much of it was really played, and the way to it."""
+    id: int
+    key: str
+    site: str
+    started: float
+    ended: float
+    listened_ms: int = 0
+    position_ms: int = 0
+    part_title: str = ""
+    trail: tuple[tuple[str, str], ...] = ()
+    title: str = ""
+    author: str = ""
+    cover: str = ""
+    duration_ms: int = 0
 
 
 class PlayHistory:
@@ -99,25 +136,35 @@ class PlayHistory:
     # ── writing ──────────────────────────────────────────────────────────────
 
     def started(self, key: str, site: str, *, title: str = "", author: str = "", cover: str = "",
-                now: float | None = None) -> None:
-        """A play began: counted once, and the item moves to the top. Empty fields keep what is known."""
+                trail=(), now: float | None = None) -> None:
+        """A play began: counted once, logged as a session, and the item moves to the top. Empty fields
+        (and an empty ``trail``) keep what is known."""
         if not key:
             return
         now = time.time() if now is None else now
+        way = trail_json(trail)
         with self._db() as conn:
             conn.execute("""
-                INSERT INTO play_history(key, site, title, author, cover, first_played, last_played, plays)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+                INSERT INTO play_history(key, site, title, author, cover, first_played, last_played, plays, trail)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
                 ON CONFLICT(key) DO UPDATE SET
                     site=excluded.site, last_played=excluded.last_played, plays=plays + 1, finished=0,
                     title=CASE WHEN excluded.title != '' THEN excluded.title ELSE title END,
                     author=CASE WHEN excluded.author != '' THEN excluded.author ELSE author END,
-                    cover=CASE WHEN excluded.cover != '' THEN excluded.cover ELSE cover END
-            """, (key, site, title, author, cover, now, now))
+                    cover=CASE WHEN excluded.cover != '' THEN excluded.cover ELSE cover END,
+                    trail=CASE WHEN excluded.trail != '' THEN excluded.trail ELSE trail END
+            """, (key, site, title, author, cover, now, now, way))
+            if not way:  # the session keeps the item's known way to it
+                row = conn.execute("SELECT trail FROM play_history WHERE key=?", (key,)).fetchone()
+                way = row[0] if row else ""
+            conn.execute("INSERT INTO play_sessions(key, site, started, ended, trail) VALUES (?, ?, ?, ?, ?)",
+                         (key, site, now, now, way))
             conn.execute("""
                 DELETE FROM play_history WHERE key IN (
                     SELECT key FROM play_history ORDER BY last_played DESC LIMIT -1 OFFSET ?)
             """, (KEEP,))
+            conn.execute("DELETE FROM play_sessions WHERE id IN (SELECT id FROM play_sessions ORDER BY id DESC "
+                         "LIMIT -1 OFFSET ?)", (KEEP_SESSIONS,))
 
     def progress(self, key: str, position_ms: int, duration_ms: int, *, listened_ms: int = 0,
                  part: tuple[str, str, int, int] | None = None, finished: bool | None = None,
@@ -137,6 +184,12 @@ class PlayHistory:
             values += [part[0], part[1], int(part[2]), int(part[3])]
         with self._db() as conn:
             conn.execute(f"UPDATE play_history SET {', '.join(fields)} WHERE key=?", (*values, key))
+            conn.execute("""
+                UPDATE play_sessions SET ended=?, listened_ms=listened_ms + ?, position_ms=?,
+                    part_title=CASE WHEN ? != '' THEN ? ELSE part_title END
+                WHERE id=(SELECT MAX(id) FROM play_sessions WHERE key=?)
+            """, (now, max(0, int(listened_ms)), max(0, int(position_ms)), part[1] if part else "",
+                  part[1] if part else "", key))
 
     def delete(self, keys) -> None:
         keys = [key for key in keys if key]
@@ -144,11 +197,14 @@ class PlayHistory:
             return
         with self._db() as conn:
             conn.executemany("DELETE FROM play_history WHERE key=?", [(key,) for key in keys])
+            conn.executemany("DELETE FROM play_sessions WHERE key=?", [(key,) for key in keys])
 
     def clear(self, site: str = "") -> int:
         with self._db() as conn:
             if site:
+                conn.execute("DELETE FROM play_sessions WHERE site=?", (site,))
                 return conn.execute("DELETE FROM play_history WHERE site=?", (site,)).rowcount
+            conn.execute("DELETE FROM play_sessions")
             return conn.execute("DELETE FROM play_history").rowcount
 
     # ── reading ──────────────────────────────────────────────────────────────
@@ -177,6 +233,26 @@ class PlayHistory:
         """What was left part-way, most recent first (the "Continue" rows)."""
         found = [entry for entry in self.recent(site=site, limit=limit * 4) if entry.resumable]
         return found[:limit]
+
+    def sessions(self, *, site: str = "", query: str = "", since: float = 0.0, limit: int = 300,
+                 offset: int = 0) -> list[Session]:
+        """Plays newest first, with the item's title, author and cover."""
+        where, params = ["s.started >= ?"], [since]
+        if site:
+            where.append("s.site=?")
+            params.append(site)
+        if query.strip():
+            like = "%" + query.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            where.append("(h.title LIKE ? ESCAPE '\\' OR h.author LIKE ? ESCAPE '\\' OR s.part_title LIKE ? ESCAPE '\\')")
+            params += [like, like, like]
+        with self._db() as conn:
+            rows = conn.execute(f"""
+                SELECT s.id, s.key, s.site, s.started, s.ended, s.listened_ms, s.position_ms, s.part_title, s.trail,
+                       COALESCE(h.title, ''), COALESCE(h.author, ''), COALESCE(h.cover, ''), COALESCE(h.duration_ms, 0)
+                FROM play_sessions s LEFT JOIN play_history h ON h.key = s.key
+                WHERE {' AND '.join(where)} ORDER BY s.started DESC, s.id DESC LIMIT ? OFFSET ?
+            """, (*params, limit, offset)).fetchall()
+        return [Session(*row[:8], parse_trail(row[8]), *row[9:]) for row in rows]
 
     def sites(self) -> dict[str, int]:
         with self._db() as conn:
