@@ -15,6 +15,9 @@ from ...i18n import tr
 GROUP_KEY = "settings_group_v2"  # the group shown last
 
 
+GENERAL, SITES = "general", "sites"
+
+
 @dataclass(frozen=True)
 class Group:
     key: str
@@ -22,6 +25,19 @@ class Group:
     summary: str
     cards: tuple[str, ...]
     desktop_only: bool = False
+    section: str = GENERAL  # shared by every site, or one site's own page
+
+
+def section_title(section: str) -> str:
+    return {GENERAL: tr("General", "通用", "全般"), SITES: tr("Sites", "站点", "サイト")}.get(section, section)
+
+
+def site_group(provider: str) -> str:
+    """The settings page of a site (its account, quality and download folder)."""
+    from ...core import providers
+
+    return {providers.IWARA: "iwara", hanime1.SOURCE: "hanime1", providers.ASMR: "asmr",
+            providers.JELLYFIN: "jellyfin", providers.EMBY: "emby"}.get(provider, "iwara")
 
 
 def groups() -> tuple[Group, ...]:
@@ -37,19 +53,19 @@ def groups() -> tuple[Group, ...]:
               tr("Site, content rating, the Home rows, clicks on covers and playback",
                  "站点、内容分级、首页栏目、点击封面的动作与播放",
                  "サイト・コンテンツ区分・ホームの欄・カバーのクリック・再生"),
-              ("source", "asmr", "media_servers", "home_layout", "card_clicks", "playback")),
-        Group("account", tr("Account and network", "账号与网络", "アカウントとネットワーク"),
-              tr("Iwara sign-in, proxy and request pacing", "Iwara 登录、代理与请求节奏", "Iwara ログイン・プロキシ・リクエスト間隔"),
-              ("account", "proxy", "request_policy")),
+              ("source", "home_layout", "card_clicks", "playback")),
+        Group("network", tr("Network", "网络", "ネットワーク"),
+              tr("Proxy and request pacing", "代理与请求节奏", "プロキシ・リクエスト間隔"),
+              ("proxy", "request_policy")),
         Group("downloads", tr("Downloads", "下载", "ダウンロード"),
-              tr("The NAS and its paired devices, quality, what a download saves, concurrency and aria2",
-                 "NAS 与配对设备、画质、下载内容、并发与 aria2",
-                 "NAS とペアリング端末・画質・保存内容・同時実行・aria2"),
-              ("nas", "paired_devices", "quality", "behavior", "concurrency", "download_policy", "aria2")),
+              tr("The download folder and a folder per site, the NAS, what a download does, concurrency and aria2",
+                 "下载目录与按站点分文件夹、NAS、下载行为、并发与 aria2",
+                 "保存先とサイト別フォルダー・NAS・ダウンロードの動作・同時実行・aria2"),
+              ("download_dir", "nas", "paired_devices", "behavior", "concurrency", "download_policy", "aria2")),
         Group("storage", tr("Storage", "存储", "ストレージ"),
-              tr("Download folder, data folder, caches, backup and logs", "下载目录、数据目录、缓存、备份与日志",
-                 "保存先・データフォルダー・キャッシュ・バックアップとログ"),
-              ("download_dir", "data_paths", "home_cache", "maintenance")),
+              tr("Data folder, caches, backup and logs", "数据目录、缓存、备份与日志",
+                 "データフォルダー・キャッシュ・バックアップとログ"),
+              ("data_paths", "home_cache", "maintenance")),
         Group("search", tr("Search", "搜索", "検索"),
               tr("Search engine, quick search, history, limits and tags", "搜索方式、快捷搜索、历史、数量上限与标签词典",
                  "検索方式・クイック検索・履歴・上限・タグ辞書"),
@@ -65,6 +81,22 @@ def groups() -> tuple[Group, ...]:
         Group("shortcuts", tr("Keyboard shortcuts", "键盘快捷键", "キーボードショートカット"),
               tr("Shortcuts for every page and the app", "各页面与全局的快捷键", "各ページと全体のショートカット"),
               ("shortcuts",), desktop_only=True),
+        Group("iwara", "Iwara", tr("Account, quality and its download folder", "账号、画质与下载文件夹",
+                                   "アカウント・画質・保存フォルダー"),
+              ("iwara_account", "iwara_media"), section=SITES),
+        Group("hanime1", "Hanime1", tr("Turn it on, account, quality and its download folder",
+                                       "启用、账号、画质与下载文件夹", "有効化・アカウント・画質・保存フォルダー"),
+              ("hanime_site", "hanime_account", "hanime_media"), section=SITES),
+        Group("asmr", "ASMR.one", tr("Turn it on, the server, account, formats and what a work's download takes",
+                                     "启用、服务器、账号、格式与作品下载内容",
+                                     "有効化・サーバー・アカウント・形式・作品のダウンロード内容"),
+              ("asmr", "asmr_account"), section=SITES),
+        Group("jellyfin", "Jellyfin", tr("Server, account and its download folder", "服务器、账号与下载文件夹",
+                                         "サーバー・アカウント・保存フォルダー"),
+              ("jellyfin", "jellyfin_downloads"), section=SITES),
+        Group("emby", "Emby", tr("Server, account and its download folder", "服务器、账号与下载文件夹",
+                                 "サーバー・アカウント・保存フォルダー"),
+              ("emby", "emby_downloads"), section=SITES),
         Group("about", tr("About", "关于", "情報"),
               tr("Version, author, licence, updates and feedback", "版本、作者、许可、更新与问题反馈",
                  "バージョン・作者・ライセンス・更新・フィードバック"),
@@ -77,6 +109,9 @@ MERGED = {
     "look": ("appearance", "language", "font"),
     "source": ("site", "rating"),
     "about": ("about", "updates"),
+    # The Classic sign-in and quality cards follow the site; here each site's page has its own.
+    "iwara_account": ("account",),
+    "iwara_media": ("quality",),
 }
 
 
@@ -92,11 +127,21 @@ def card_titles(*, hanime: bool = False) -> dict[str, tuple[str, ...]]:
     from .texts import stext
 
     about, feedback = about_texts(), feedback_texts()
+    folder = tr("Download folder", "下载文件夹", "保存フォルダー")
     titles = {
         "look": (stext("appearance"), stext("font"), stext("interface_language")),
         "source": (stext("site"), about["rating_title"]),
         "asmr": ("ASMR.one", tr("Audio works", "音声", "音声作品"), tr("Mirror", "镜像", "ミラー")),
-        "media_servers": ("Jellyfin", "Emby", tr("Media servers", "媒体服务器", "メディアサーバー")),
+        "asmr_account": ("ASMR.one", stext("account_login")),
+        "iwara_account": ("Iwara", stext("account_login")),
+        "iwara_media": ("Iwara", stext("preferred_quality"), stext("streaming_quality"), folder),
+        "hanime_site": ("Hanime1", "18+"),
+        "hanime_account": ("Hanime1", stext("account_login")),
+        "hanime_media": ("Hanime1", stext("preferred_quality"), stext("streaming_quality"), folder),
+        "jellyfin": ("Jellyfin", tr("Media servers", "媒体服务器", "メディアサーバー")),
+        "jellyfin_downloads": ("Jellyfin", folder),
+        "emby": ("Emby", tr("Media servers", "媒体服务器", "メディアサーバー")),
+        "emby_downloads": ("Emby", folder),
         "home_layout": (stext("home_rows"),),
         "card_clicks": (stext("clicking_results"),),
         "playback": (stext("video_playback"),),
@@ -129,13 +174,10 @@ def card_titles(*, hanime: bool = False) -> dict[str, tuple[str, ...]]:
     }
     if hanime1.available():
         titles["source"] += ("Hanime1",)
-    titles["account"] += ("Hanime1" if hanime else "Iwara",)
     if hanime:
         titles["home_layout"] = (tr("Hanime1 home", "Hanime1 首页", "Hanime1 ホーム"),
                                  tr("Category", "分类", "カテゴリー"), tr("Chart", "榜单", "ランキング"))
         titles["home_layout"] += (stext("home_rows"), tr("Subscriptions", "订阅", "購読"))
-        for card in ("quality", "playback"):
-            titles[card] += ("Hanime1",)
     return titles
 
 
@@ -155,7 +197,9 @@ def search(query: str, shown: list[tuple[Group, str]], *, hanime: bool = False) 
 
 # Classic categories and card names → the group that holds them now.
 ALIASES = {
-    "general": "appearance", "home": "browsing", "network": "account", "tools": "system",
+    "general": "appearance", "home": "browsing", "tools": "system",
+    # Cards that moved to a site's page (the account and quality follow the site in ``SettingsPage``).
+    "media_servers": "jellyfin",
     **{card: g.key for g in groups() for card in shared_cards(g) if card != g.key},
 }
 
@@ -178,8 +222,6 @@ _IWARA_ONLY = {"subscription_automation", "subscription_prompt", "request_policy
 
 def _hanime_group(group: Group) -> Group:
     summaries = {
-        "account": tr("Hanime1 sign-in and shared proxies",
-                      "Hanime1 登录与共用代理", "Hanime1 ログイン・共通プロキシ"),
         "browsing": tr("Site, Hanime1 home rows and playback", "站点、Hanime1 首页栏目与播放",
                        "サイト・Hanime1 ホームの行・再生"),
         "search": tr("Quick search, history and limits", "快捷搜索、搜索历史与数量上限", "クイック検索・履歴・件数制限"),
@@ -195,7 +237,8 @@ def visible(*, desktop: bool, hanime: bool = False) -> tuple[Group, ...]:
     all_groups = groups()
     if hanime:
         all_groups = tuple(_hanime_group(g) for g in all_groups)
-    return tuple(g for g in all_groups if (desktop or not g.desktop_only) and any(map(card_shown, g.cards)))
+    return tuple(g for g in all_groups if (desktop or not g.desktop_only) and any(map(card_shown, g.cards))
+                 and (g.key != "hanime1" or hanime1.available()))
 
 
 def find(key: str, *, desktop: bool = True, hanime: bool = False) -> Group | None:

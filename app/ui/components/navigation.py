@@ -35,7 +35,12 @@ DESTINATION_ICONS: dict[str, IconPair] = {
 SETTINGS_GROUP_ICONS: dict[str, IconPair] = {
     "appearance": SettingsIcon.APPEARANCE,
     "browsing": SettingsIcon.BROWSING,
-    "account": NavIcon.ACCOUNT,
+    "network": SettingsIcon.NETWORK,
+    "iwara": SettingsIcon.SITE_VIDEO,
+    "hanime1": SettingsIcon.SITE_ANIME,
+    "asmr": SettingsIcon.SITE_AUDIO,
+    "jellyfin": SettingsIcon.SITE_SERVER,
+    "emby": SettingsIcon.SITE_SERVER,
     "downloads": NavIcon.DOWNLOADS,
     "search": NavIcon.SEARCH,
     "subscriptions": NavIcon.SUBSCRIPTIONS,

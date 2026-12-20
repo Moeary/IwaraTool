@@ -571,7 +571,8 @@ class MediaServerSource(MediaSource):
         self._item(key)
 
     def output_path(self, task, meta: dict[str, Any], quality: str) -> str:
-        """``Jellyfin/<series, album or folder>/<the file's own name>``, every part made safe."""
+        """``Jellyfin/<series, album or folder>/<the file's own name>`` (the site's folder as set on its
+        settings page), every part made safe."""
         item = self._item(task.video_id)
         return self._path(item.folder_name(), item.file_name())
 
@@ -582,9 +583,9 @@ class MediaServerSource(MediaSource):
         return self._path(str(info.get("folder") or ""), str(info["file"]))
 
     def _path(self, folder: str, file_name: str) -> str:
-        from .download.paths import DownloadPathMixin
+        from .download.paths import DownloadPathMixin, site_folder_name
 
-        parts = [self.label, *[part for part in folder.split("/") if part.strip()], file_name]
+        parts = [*site_folder_name(self.key).split("/"), *[part for part in folder.split("/") if part.strip()], file_name]
         parts = [DownloadPathMixin._sanitize_path_segment(part) for part in parts]
         return os.path.join(*DownloadPathMixin._fit_output_path_to_windows_limit(parts))
 

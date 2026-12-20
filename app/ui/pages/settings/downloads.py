@@ -17,7 +17,7 @@ from ...services.notify import notice
 from ...stores.app_state import use_shell
 from ...theme import text_style
 from ...tokens import TYPE, Size, Space
-from .common import emit_setting, hanime_quality, is_compact, iwara_title, open_folder, shared_title
+from .common import emit_setting, hanime_quality, is_compact, iwara_title, open_folder
 from .rows import buttons, card, dropdown, hint, number_field, row, switch_row, text_field, use_refresh
 
 
@@ -59,7 +59,7 @@ def DownloadDirCard():
         emit_setting("log_message", log)
         notice(page, "success" if ok else "warning", title, content)
 
-    return card(page, shared_title(stext("download_directory")), [
+    return card(page, stext("download_directory"), [
         ft.Row(controls=[text_field(folder, set_folder, error=error, key=f"dir:{tick}")]),
         buttons(
             ft.OutlinedButton(content=stext("browse"), icon=AppIcon.FOLDER, on_click=lambda _e: page.run_task(browse)),
@@ -70,14 +70,15 @@ def DownloadDirCard():
         hint(page, stext("clean_stale_temp_files_in_download")),
         switch_row(page, tr("A folder per site", "按网站分文件夹", "サイトごとのフォルダー"),
                    bool(app_config.download_site_folders), set_site_folders,
-                   help=tr("New Iwara and Hanime1 downloads go into Iwara/ and Hanime1/ below this folder, the file "
-                           "name template inside it. ASMR.one, Jellyfin and Emby always have their own folders. Files "
-                           "already downloaded stay where they are and are still found.",
-                           "新的 Iwara、Hanime1 下载分别放进此目录下的 Iwara/、Hanime1/，文件名模板在其中生效。"
-                           "ASMR.one、Jellyfin、Emby 始终有各自的文件夹。已下载的文件不会移动，仍能被识别。",
-                           "新しい Iwara・Hanime1 のダウンロードはこのフォルダーの Iwara/・Hanime1/ に入り、"
-                           "ファイル名テンプレートはその中で使われます。ASMR.one・Jellyfin・Emby は常に専用フォルダーです。"
-                           "ダウンロード済みのファイルは移動せず、引き続き認識されます。")),
+                   help=tr("New downloads of each site go into its own folder below this one (Iwara/, Hanime1/; "
+                           "each site's page under Sites names it), the file name template inside it. ASMR.one, "
+                           "Jellyfin and Emby always have their own folders. Files already downloaded stay where "
+                           "they are and are still found.",
+                           "各站点的新下载放进此目录下各自的文件夹（Iwara/、Hanime1/，名称可在“站点”里该站的页面中修改），"
+                           "文件名模板在其中生效。ASMR.one、Jellyfin、Emby 始终有各自的文件夹。已下载的文件不会移动，仍能被识别。",
+                           "各サイトの新しいダウンロードはこのフォルダーの下のサイト別フォルダー（Iwara/・Hanime1/。名前は"
+                           "「サイト」の各ページで変更可）に入り、ファイル名テンプレートはその中で使われます。ASMR.one・Jellyfin・"
+                           "Emby は常に専用フォルダーです。ダウンロード済みのファイルは移動せず、引き続き認識されます。")),
     ], description=stext("video_files_are_saved_here_and"))
 
 

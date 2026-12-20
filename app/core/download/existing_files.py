@@ -107,5 +107,5 @@ class ExistingFilesMixin:
                 dirs.add(os.path.normcase(os.path.abspath(os.path.join(root, *prefix))))
                 # (with per-site folders on, the same fixed folder sits under each site's folder)
                 for folder in site_folders():
-                    dirs.add(os.path.normcase(os.path.abspath(os.path.join(root, folder, *prefix))))
+                    dirs.add(os.path.normcase(os.path.abspath(os.path.join(root, *folder.split("/"), *prefix))))
         return dirs

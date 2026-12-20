@@ -150,6 +150,19 @@ class SiteFolderTests(unittest.TestCase):
         self.assertEqual(site_folder("jellyfin-ab"), "")  # Jellyfin/… comes from the source itself
         self.assertEqual(site_folder("asmr-123"), "")  # ASMR/… from its folder template
 
+    def test_a_site_folder_can_be_renamed_on_its_page(self):
+        from unittest.mock import patch
+
+        from app.core.download.paths import clean_site_folder, site_folder_name
+
+        app_config.download_site_folders = True
+        with patch.object(type(app_config), "site_folder_iwara", "Videos/MMD"):
+            self.assertEqual(self.path("iwara01"), os.path.join("Videos", "MMD", "alice", "2024-12-25_Dance_iwara01.mp4"))
+            self.assertEqual(self.path("iwara01", "Videos/MMD/{id}.mp4"), os.path.join("Videos", "MMD", "iwara01.mp4"))
+        with patch.object(type(app_config), "site_folder_iwara", "../.."):
+            self.assertEqual(site_folder_name("iwara"), "Iwara")  # nothing usable: the default
+        self.assertEqual(clean_site_folder(" a\\b / ../c "), "a/b/c")
+
 
 class SiteFolderMigrationTests(unittest.TestCase):
     def test_new_installs_get_site_folders_and_old_ones_keep_their_layout(self):

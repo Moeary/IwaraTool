@@ -23,9 +23,9 @@ class SettingsTests(unittest.TestCase):
             shown = [(g, c) for g in visible for c in g.cards]
             self.assertFalse(any(g.key == "subscriptions" for g in visible))
             self.assertFalse(any(c in ("search_bridge", "search_engine", "home_cache", "request_policy") for g, c in shown))
-            self.assertNotIn("Iwara", groups.find("account", desktop=desktop, hanime=True).summary)
-            self.assertIn("account", [c for _, c in groups.search("Hanime1", shown, hanime=True)])
-            self.assertNotIn("account", [c for _, c in groups.search("Iwara", shown, hanime=True)])
+            self.assertNotIn("Iwara", groups.find("hanime1", desktop=desktop, hanime=True).summary)
+            self.assertIn("hanime_account", [c for _, c in groups.search("Hanime1", shown, hanime=True)])
+            self.assertNotIn("hanime_account", [c for _, c in groups.search("Iwara", shown, hanime=True)])
             self.assertIsNotNone(groups.find("subscriptions", desktop=desktop))
             self.assertIn("search_engine", groups.find("search", desktop=desktop).cards)
             self.assertIsNone(groups.find("subscriptions", desktop=desktop, hanime=True))

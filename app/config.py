@@ -119,6 +119,11 @@ class AppConfig:
         # Downloads that follow the rule's file name template go into a folder per site (Iwara/, Hanime1/).
         # On for new installations; one that already had settings keeps its layout (see migration).
         "download_site_folders": True,
+        # Each site's folder below the download folder (Settings → the site): a name or a relative path.
+        "site_folder_iwara": "Iwara",
+        "site_folder_hanime1": "Hanime1",
+        "site_folder_jellyfin": "Jellyfin",
+        "site_folder_emby": "Emby",
         "jellyfin_enabled": False,
         "jellyfin_server": "",
         "jellyfin_remembered": False,
@@ -512,6 +517,10 @@ class AppConfig:
     asmr_folder_template = _Setting()
 
     download_site_folders = _Setting()
+    site_folder_iwara = _Setting()
+    site_folder_hanime1 = _Setting()
+    site_folder_jellyfin = _Setting()
+    site_folder_emby = _Setting()
     jellyfin_enabled = _Setting()
     jellyfin_server = _Setting()
     jellyfin_remembered = _Setting()
