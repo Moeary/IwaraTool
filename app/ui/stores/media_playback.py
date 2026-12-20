@@ -6,7 +6,7 @@ import asyncio
 import time
 
 from ...core import mediaserver
-from ...core.mediaserver import playback
+from ...core.mediaserver import client, playback
 from ...core.mediaserver.models import TICKS, Item
 from ...logging_setup import get_logger
 
@@ -26,9 +26,10 @@ class PlaybackReporter:
         self.stopped = False
         self.paused = False
         self._sent_at = 0.0
-        # The account it plays under: once that changes (signed out, another account), nothing more is
-        # reported, so another account's watched state is never written.
+        # The account it plays under: once that changes (signed out, another account, in any window),
+        # nothing more is reported, so another account's watched state is never written.
         self.epoch = self.session.state.epoch
+        self.account = client.account(item.kind)
 
     @property
     def session(self):
@@ -36,14 +37,16 @@ class PlaybackReporter:
 
     @property
     def current(self) -> bool:
-        return self.session.state.epoch == self.epoch
+        return (self.account is not None and self.session.state.epoch == self.epoch
+                and client.account(self.item.kind) is self.account)
 
     async def _send(self, function, *args) -> None:
         if not self.current:
             self.stopped = True
             return
         try:
-            await asyncio.to_thread(function, self.item, *args)
+            # (bound to the account: the core sends nothing once another one is in use)
+            await asyncio.to_thread(function, self.item, *args, signed=self.account)
         except mediaserver.SignInRequired:
             self.session.expired()
         except Exception:
@@ -97,9 +100,6 @@ class MediaReports:
         if not mediaserver.kind_of(key):
             return
         reporter = self._reporters.get(key)
-        if reporter is not None and reporter.stopped:  # its account changed: a play from now is a new one
-            self._reporters.pop(key, None)
-            reporter = None
         if reporter is None:
             if not playing:
                 return  # paused or played to its end: no new play until it plays again

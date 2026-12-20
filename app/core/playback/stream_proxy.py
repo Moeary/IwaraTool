@@ -137,12 +137,12 @@ class StreamProxy:
             if token is None or token not in self._sources:
                 token = secrets.token_urlsafe(16)
                 children[url] = token
-                # The parent's headers and fetch (which may carry an account's token) go only to its
-                # own origin; an address on another host is fetched plainly.
+                # The parent's headers (which may carry an account's token) go only to its own origin.
+                # Its fetch stays: a source's fetch signs only its own server and keeps its rules
+                # (https only elsewhere, the site still on) for any address.
                 same = _origin(url) == _origin(parent.url)
                 self._sources[token] = StreamSource(url, headers=parent.headers if same else None,
-                                                    proxies=parent.proxies, fetch=parent.fetch if same else None,
-                                                    root=root)
+                                                    proxies=parent.proxies, fetch=parent.fetch, root=root)
         return self._url(token)
 
     def unregister(self, url: str) -> None:

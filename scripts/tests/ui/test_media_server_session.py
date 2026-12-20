@@ -114,6 +114,14 @@ if __name__ == "__main__":
 
 @unittest.skipUnless(HAS_FLET, "Flet required")
 class ReporterTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from app.ui.stores import media_playback
+
+        self.signed = object()
+        patcher = patch.object(media_playback.client, "account", side_effect=lambda _kind: self.signed)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     async def test_start_progress_and_one_stop(self):
         from app.core.mediaserver import models, playback
         from app.ui.stores import media_playback
@@ -142,6 +150,14 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipUnless(HAS_FLET, "Flet required")
 class SharedReportTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from app.ui.stores import media_playback
+
+        self.signed = object()
+        patcher = patch.object(media_playback.client, "account", side_effect=lambda _kind: self.signed)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     async def test_one_report_across_players_and_none_for_other_sites(self):
         from app.core.mediaserver import models, playback
         from app.ui.stores import media_playback
@@ -179,10 +195,13 @@ class SharedReportTests(unittest.IsolatedAsyncioTestCase):
         reports.position("emby-7", 1000)
         reports.position("emby-7", 2000, playing=False)  # paused: told at once
         self.assertEqual([(args[0], args[-1]) for _fn, args in tasks][1:], [(playback.report_progress, True)])
-        account.state.epoch += 1  # signed in as someone else
-        reports.position("emby-7", 3000, playing=False)
+        self.signed = object()  # signed in as someone else (in another window: this one's epoch is the same)
+        reports.position("emby-7", 3000)
+        reports.position("emby-7", 4000)  # the same play goes on: still nothing, and no new report
         reports.stop("emby-7")
         self.assertEqual(len(tasks), 2)  # nothing for the new account
+        reports.position("emby-7", 0)  # a new play: under the new account
+        self.assertEqual(tasks[-1][1][0], playback.report_start)
 
     async def test_an_unknown_item_is_looked_up_first(self):
         from app.ui.stores import media_playback

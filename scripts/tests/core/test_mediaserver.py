@@ -782,7 +782,7 @@ class PlaylistProxyTests(unittest.TestCase):
         other = proxy.source_for("/s/" + proxy.register_child(parent, "https://cdn.example/a/1.ts").rsplit("/s/", 1)[1])
         self.assertIs(same.fetch, fetch)
         self.assertEqual(same.headers(), {"Authorization": "x"})
-        self.assertIsNone(other.fetch)
+        self.assertIs(other.fetch, fetch)  # signs only its own server, and keeps its https-only rule
         self.assertEqual(other.headers(), {})
 
 

@@ -689,7 +689,11 @@ def ItemPage(item: Item, autoplay: bool = False):
         await shell.downloads.stage_videos([item.search_video()], rule_id=shell.downloads.page_rule("detail"),
                                            label=item.name)
 
-    record.append(_actions(shell, item, play_pressed, lambda what, on: shell.page.run_task(mark, what, on), busy,
+    shown = item  # the button names where a play would start: after a play here, where that one stopped
+    if synced.current:
+        point = shell.progress.get(item.key)
+        shown = changed(item, user=changed(item.user, position_ticks=point.position_ms * 10_000 if point else 0))
+    record.append(_actions(shell, shown, play_pressed, lambda what, on: shell.page.run_task(mark, what, on), busy,
                            (lambda: shell.page.run_task(download)) if shell.caps.downloads and item.playable and item.can_download else None))
     if item.taglines:
         record.append(ft.Text(item.taglines[0], style=text_style(TYPE.body, color=palette.on_surface_variant),

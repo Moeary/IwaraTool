@@ -164,8 +164,11 @@ def subtitle_text(item: Item, index: str) -> str:
 
 # Reports --------------------------------------------------------------------------
 
-def _report(kind: str, path: str, body: dict) -> None:
-    client.request(kind, "POST", path, body=body)
+def _report(kind: str, path: str, body: dict, signed=None) -> None:
+    """``signed``: the account the play began under; once another is in use, nothing is sent."""
+    if signed is not None and client.account(kind) is not signed:
+        return
+    client.request(kind, "POST", path, body=body, signed=signed)
 
 
 def _body(item: Item, position_ms: int, paused: bool = False) -> dict:
@@ -173,16 +176,17 @@ def _body(item: Item, position_ms: int, paused: bool = False) -> dict:
             "IsPaused": bool(paused), "CanSeek": True, "PlayMethod": "DirectStream"}
 
 
-def report_start(item: Item, position_ms: int = 0) -> None:
-    _report(item.kind, "/Sessions/Playing", _body(item, position_ms))
+def report_start(item: Item, position_ms: int = 0, signed=None) -> None:
+    _report(item.kind, "/Sessions/Playing", _body(item, position_ms), signed)
 
 
-def report_progress(item: Item, position_ms: int, paused: bool = False) -> None:
-    _report(item.kind, "/Sessions/Playing/Progress", {**_body(item, position_ms, paused), "EventName": "TimeUpdate"})
+def report_progress(item: Item, position_ms: int, paused: bool = False, signed=None) -> None:
+    _report(item.kind, "/Sessions/Playing/Progress", {**_body(item, position_ms, paused), "EventName": "TimeUpdate"},
+            signed)
 
 
-def report_stop(item: Item, position_ms: int) -> None:
-    _report(item.kind, "/Sessions/Playing/Stopped", _body(item, position_ms))
+def report_stop(item: Item, position_ms: int, signed=None) -> None:
+    _report(item.kind, "/Sessions/Playing/Stopped", _body(item, position_ms), signed)
     client.drop(item.kind, ("item", item.id))
 
 

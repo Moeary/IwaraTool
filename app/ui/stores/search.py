@@ -364,6 +364,9 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         (results, saved drafts' results, its libraries) is gone, and a search still running is dropped."""
         self.invalidate_results(providers.search_provider(kind))
         self._libraries.pop(kind, None)
+        for saved in self._snapshots.values():  # a library or filters the last account chose
+            if saved.source == kind:
+                saved.library, saved.media_filter = "", None
         state = self.state
         if state.source != kind:
             return
@@ -377,6 +380,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         state.loading = False
         state.status = ""
         state.library = ""
+        state.media_filter = None
         state.selected = frozenset()
         state.selecting = False
         state.searched = False

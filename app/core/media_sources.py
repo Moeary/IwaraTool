@@ -551,17 +551,25 @@ class MediaServerSource(MediaSource):
         if not found.playable:
             raise SourceError(tr("Only a playable item can be downloaded.", "只能下载可播放的条目。",
                                  "ダウンロードできるのは再生できる項目だけです。"))
+        return found
+
+    def _downloadable(self, key: str):
+        """The item, when this account may download it (playing and its subtitles need no permission)."""
+        from . import mediaserver
+
+        found = self._item(key)
         if not found.can_download:
-            raise SourceError(tr(f"This {mediaserver.label(kind)} account may play this item but not download it.",
-                                 f"此 {mediaserver.label(kind)} 账号可以播放该条目，但没有下载权限。",
-                                 f"この {mediaserver.label(kind)} アカウントは再生できますが、ダウンロードは許可されていません。"))
+            label = mediaserver.label(found.kind)
+            raise SourceError(tr(f"This {label} account may play this item but not download it.",
+                                 f"此 {label} 账号可以播放该条目，但没有下载权限。",
+                                 f"この {label} アカウントは再生できますが、ダウンロードは許可されていません。"))
         return found
 
     def metadata(self, key: str) -> dict[str, Any]:
         return self._item(key).metadata()
 
     def task_info(self, task) -> dict[str, Any]:
-        item = self._item(task.video_id)
+        item = self._downloadable(task.video_id)
         task.url = item.metadata()["source_url"]
         task.thumbnail_url = item.picture(width=1280)  # the rule's cover beside the file
         return item.metadata()
@@ -570,12 +578,12 @@ class MediaServerSource(MediaSource):
         """The original file (the direct stream works where a proxy turned ``/Download`` off)."""
         from .mediaserver import playback
 
-        item = self._item(task.video_id)
+        item = self._downloadable(task.video_id)
         task.file_id = task.video_id  # the same file across restarts
         return playback.stream_url(item), "Source"
 
     def check_available(self, key: str) -> None:
-        self._item(key)
+        self._downloadable(key)
 
     def output_path(self, task, meta: dict[str, Any], quality: str) -> str:
         """``Jellyfin/<series, album or folder>/<the file's own name>`` (the site's folder as set on its
