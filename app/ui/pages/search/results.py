@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import flet as ft
 
-from ....core import asmr, hanime1
+from ....core import asmr, hanime1, mediaserver
 from ....i18n import tr
 from ....presentation.media.cards import KIND_AUTHOR, KIND_IMAGE, KIND_PLAYLIST, CardView
 from ....presentation.search import options
 from ... import layout, routes
 from ...components.download_badges import card_badges
+from ...components.media_items import card_menu
 from ...components.video_actions import VideoMenu
 from ...components.video_grid import VideoGrid
 from ...icons import AppIcon
@@ -67,7 +68,7 @@ def Results(on_scroll=None):
     if not store.cards and state.loading:
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
     if not state.searched:
-        if state.source in (hanime1.SOURCE, asmr.SOURCE) or state.scope != "videos":
+        if state.source in (hanime1.SOURCE, asmr.SOURCE, *mediaserver.KINDS) or state.scope != "videos":
             return _empty(AppIcon.SEARCH, options.scope_hint(state.scope, state.source))
         return _empty(AppIcon.SEARCH, tr("Search Iwara or Oreno3D, or leave the box empty to browse the latest videos.",
                                          "搜索 Iwara 或 Oreno3D；留空直接搜索可浏览最新视频。",
@@ -81,7 +82,9 @@ def Results(on_scroll=None):
 
     def open_card(card: CardView) -> None:
         item = store.items.get(card.key)
-        if card.kind == KIND_AUTHOR and state.source == asmr.SOURCE:
+        if mediaserver.kind_of(card.cover_key):  # a Jellyfin / Emby item, person or collection: its own page
+            shell.open(routes.route(routes.DETAIL, "video", card.cover_key))
+        elif card.kind == KIND_AUTHOR and state.source == asmr.SOURCE:
             store.search_for(asmr.SOURCE, str(getattr(item, "raw", {}).get("keyword") or card.title))
         elif card.kind == KIND_AUTHOR:
             shell.open(routes.route(routes.AUTHOR, getattr(item, "username", "") or card.cover_key))
@@ -123,8 +126,9 @@ def Results(on_scroll=None):
         on_open=open_card,
         on_toggle=store.toggle,
         on_end_reached=end_reached if compact and state.has_next else None,
-        menu=VideoMenu(shell, scope=SCOPE, item_for=lambda c: store.items.get(c.key),
-                       on_select=store.toggle),
+        # A Jellyfin / Emby result plays, opens and links through the server's own menu.
+        menu=(card_menu(shell, SCOPE) if state.source in mediaserver.KINDS
+              else VideoMenu(shell, scope=SCOPE, item_for=lambda c: store.items.get(c.key), on_select=store.toggle)),
         wide_touch_cover_size=True,
         on_scroll=on_scroll,
         scroll_key=store.scroll_key,  # back from a video's page: where it was, not the top

@@ -10,7 +10,9 @@ Runs inside the packaged app, against its temporary smoke-test data folder:
 - launch at login: the entry for this executable is written, read back and
   removed (macOS / Linux in a temporary home; Windows in the real Run key, left
   as it was);
-- a system notification is accepted by the OS command.
+- a system notification is accepted by the OS command;
+- audio tracks (``IWARATOOL_SMOKE_TRACKS``: a short file with two of them, made by ``build.py``): the
+  patched flet-video lists both, switches to the second and reports it playing.
 
 Returns a report; ``failures`` lists what did not work.
 """
@@ -119,8 +121,51 @@ def _login_item(report: dict) -> None:
         report["failures"].append("the launch-at-login entry could not be written, read and removed")
 
 
+async def _audio_tracks(page: ft.Page, report: dict, path: str) -> None:
+    """``get_tracks`` / ``set_audio_track`` (scripts/tools/flet_build.py) on a file with two audio tracks."""
+    import flet_video as ftv
+
+    from .components.player_controls import PlayerVideo
+
+    video = PlayerVideo(playlist=[ftv.VideoMedia(path)], autoplay=True, volume=0, width=160, height=90)
+    page.overlay.append(video)
+    page.update()
+    try:
+        found: dict = {}
+        deadline = asyncio.get_running_loop().time() + WAIT
+        while asyncio.get_running_loop().time() < deadline:  # the tracks are known once the file opened
+            found = await video.get_tracks()
+            if len(found.get("audio") or ()) >= 2:
+                break
+            await asyncio.sleep(0.3)
+        tracks = [str(track.get("id")) for track in found.get("audio") or ()]
+        report["audio_tracks"] = tracks
+        if len(tracks) < 2:
+            report["failures"].append(f"audio tracks: expected two, got {found!r}")
+            return
+        if not await video.set_audio_track(tracks[1]):
+            report["failures"].append("audio tracks: set_audio_track refused the second track")
+            return
+        await asyncio.sleep(0.5)
+        now = str((await video.get_tracks()).get("current_audio") or "")
+        report["audio_track_after_switch"] = now
+        if now != tracks[1]:
+            report["failures"].append(f"audio tracks: still playing {now!r} after switching to {tracks[1]!r}")
+    finally:
+        page.overlay.remove(video)
+        page.update()
+
+
 async def run(page: ft.Page) -> dict:
     report: dict = {"failures": []}
+    import os
+
+    tracks_file = os.environ.get("IWARATOOL_SMOKE_TRACKS", "")
+    if tracks_file:
+        try:
+            await asyncio.wait_for(_audio_tracks(page, report, tracks_file), 2 * STEP)
+        except Exception as exc:
+            report["failures"].append(f"audio track check: {exc!r}")
     if tray.available():
         try:
             await asyncio.wait_for(_window(page, report), 4 * STEP)

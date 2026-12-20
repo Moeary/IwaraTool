@@ -24,8 +24,29 @@ class PlayerVideo(ftv.Video):
     background_playback: bool = False
     auto_picture_in_picture: bool = False
     fullscreen_orientation: str = "auto"  # auto (by the video's shape) / landscape / portrait
+    media_subtitle: str = ""
+    """The line under the title in Android's media controls (the subtitle line spoken, the work)."""
+    has_previous: Optional[bool] = None
+    """Android's media controls offer previous (None: when the playlist has an earlier item)."""
+    has_next: Optional[bool] = None
+    """Android's media controls offer next (None: when the playlist has a later item)."""
     on_volume_change: Optional[ft.ControlEventHandler["PlayerVideo"]] = None
     """The player's volume (0–100) changed: its own button, a gesture or a key (packaged clients only)."""
+    on_media_command: Optional[ft.ControlEventHandler["PlayerVideo"]] = None
+    """Previous / next from Android's media controls or a headset (``data``: ``previous`` / ``next``).
+    Without a handler the player steps through its playlist itself."""
+
+    async def get_tracks(self) -> dict:
+        """The file's audio tracks and the one playing (packaged clients; others raise)."""
+        import json
+
+        value = await self._invoke_method("get_tracks")
+        data = json.loads(value) if isinstance(value, str) else {}
+        return data if isinstance(data, dict) else {}
+
+    async def set_audio_track(self, track_id: str) -> bool:
+        """Switch to one of ``get_tracks``' audio tracks (packaged clients; others raise)."""
+        return bool(await self._invoke_method("set_audio_track", {"id": str(track_id)}))
 
     async def enter_picture_in_picture(self) -> bool:
         """Shrink the app to a floating window showing this video; False where unsupported."""

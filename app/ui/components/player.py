@@ -33,14 +33,17 @@ import flet as ft
 import flet_video as ftv
 
 from ...config import app_config
-from ...core import site as sites
-from ...core.media_sources import is_foreign
+from ...core import mediaserver, site as sites
+from ...core.media_sources import SourceError, is_foreign, source_for
 from ...core.playback import preview_stream, snapshots, video_player
 from ...i18n import tr
 from ...logging_setup import get_logger
 from .. import routes
 from ..icons import AppIcon
 from ..lifecycle import keeps_playing_hidden
+from ..platform import privacy
+from . import player_extras
+from ...core.mediaserver.segments import skip_label
 from ..platform.capabilities import HOST_BROWSER, current_host
 from ..services.media_urls import browser_src
 from ..services.notify import notice
@@ -103,9 +106,11 @@ def listen_text(on: bool, phone: bool) -> tuple[str, str]:
     if not on:
         return tr("Listen mode off", "已关闭听音模式", "リスニングモードをオフにしました"), ""
     return (tr("Listen mode on", "已开启听音模式", "リスニングモードをオンにしました"),
-            tr("The sound goes on when you lock the screen or leave the app; the notification pauses or stops it.",
-               "锁屏或离开应用后继续播放声音，可在通知栏暂停或停止。",
-               "画面をロックしたりアプリを離れても音声の再生を続けます。通知から一時停止・停止できます。") if phone else
+            tr("The sound goes on when you lock the screen or leave the app; the media controls in the notification "
+               "pause, seek or stop it.",
+               "锁屏或离开应用后继续播放声音，可在通知栏的媒体控件里暂停、拖动进度或停止。",
+               "画面をロックしたりアプリを離れても音声の再生を続けます。通知のメディアコントロールで一時停止・シーク・停止できます。")
+            if phone else
             tr("Minimizing the window or closing it to the tray keeps the sound going.",
                "最小化窗口或关闭到托盘后继续播放声音。",
                "ウィンドウを最小化したりトレイに閉じても音声の再生を続けます。"))
@@ -273,9 +278,17 @@ async def pause_players() -> None:
 
 @ft.component
 def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=None, on_complete=None, *,
-                 handoff: bool = False, mini: bool = False, on_position=None):
+                 handoff: bool = False, mini: bool = False, on_position=None, media_line: str = "",
+                 on_previous=None, on_next=None, author: str = "", cover: str = "", segments=(), chapters=(),
+                 next_title: str = "", subtitle_memory: str = ""):
     """``handoff``: leaving while it plays continues in the mini player; ``mini``: that player
-    (no other player stops it); ``on_position(ms)``: the position about once a second."""
+    (no other player stops it); ``on_position(ms)``: the position about once a second.
+    ``media_line``: the line under the title in the system's media controls (a series' name);
+    ``on_previous`` / ``on_next``: an episode's neighbours, offered there and on headsets.
+    ``author`` / ``cover``: for the local play history (its title is ``title``).
+    ``segments`` / ``chapters`` / ``next_title`` / ``subtitle_memory``: a media server's episode
+    (player_extras.py): skip buttons, the chapter menu, the next episode at the end, and the key its
+    subtitle choice is kept under."""
     shell = use_shell()
     page = shell.page
     palette = palette_for(page)
@@ -291,6 +304,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     orientation, set_orientation = ft.use_state(lambda: app_config.playback_fullscreen_orientation)
     _sleep_tick, set_sleep_tick = ft.use_state(0)  # re-render the menu after the timer changes
     player = ft.use_ref(None)
+    skip_shown, set_skip_shown = ft.use_state(None)  # the segment whose skip button shows
+    up_next, set_up_next = ft.use_state("")
+    skip_shown_ref = ft.use_ref(None)  # the end card: "", "countdown", "manual" or "ask"
+    marks = ft.use_ref(None)  # (segments, the ones skipped already): read by the position loop
+    if marks.current is None or marks.current[0] != tuple(segments):
+        marks.current = (tuple(segments), set())
     alive = ft.use_ref(None)  # this mount's session token; None once left
     held = ft.use_ref(None)  # proxy entries this player owns
     initial, _ = ft.use_state(lambda: InitialSeek())
@@ -298,7 +317,51 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     playing_now = ft.use_ref(False)  # last read "is playing": a paused video is not handed on
     closing = ft.use_ref(False)  # stopped by its close button: nothing to hand on
     chosen = ft.use_ref(None)  # the stream quality picked in the menu (None: the usual source)
+    subtitles, set_subtitles = ft.use_state(())  # (id, label) the source offers (a media server's text subtitles)
+    subtitle, set_subtitle = ft.use_state(None)  # (id, VideoSubtitleTrack) on screen; None, or ("", none) once turned off
+    audio_tracks, set_audio_tracks = ft.use_state(((), ""))  # ((id, label), …), the one playing: packaged clients
+    reports = getattr(shell, "media_reports", None) if mediaserver.kind_of(video_id) else None
     pip = shell.caps.picture_in_picture
+
+    def media_command(e) -> None:
+        # Previous / next from the notification, the lock screen or a headset.
+        target = on_previous if e.data == "previous" else on_next if e.data == "next" else None
+        if target is not None:
+            player_extras.count_run(shell, False)
+            target()
+
+    def go_next(auto: bool = False) -> None:
+        set_up_next("")
+        player_extras.count_run(shell, auto)
+        if on_next is not None:
+            on_next()
+
+    async def seek_to(position_ms: int) -> None:
+        video = player.current
+        if video is not None:
+            try:
+                await video.seek(max(0, int(position_ms)))
+            except Exception:
+                logger.debug("Seeking failed", exc_info=True)
+
+    def skip(segment) -> None:
+        marks.current[1].add(segment)
+        set_skip_shown(None)
+        page.run_task(seek_to, segment.end_ms)
+
+    def follow_segments(position_ms: int) -> None:
+        """About once a second: the segment playing now gets its button, or is skipped."""
+        mode = player_extras.skip_mode()
+        found = None
+        if mode != player_extras.SKIP_OFF:
+            found = next((seg for seg in marks.current[0] if seg.holds(position_ms)), None)
+        if found is not None and mode == player_extras.SKIP_AUTO and found not in marks.current[1]:
+            notice(page, "info", skip_label(found.kind), duration_ms=1500)
+            skip(found)
+            return
+        if found != skip_shown_ref.current:
+            skip_shown_ref.current = found
+            set_skip_shown(found)
 
     def set_rate(value: float) -> None:
         set_rate_state(value)
@@ -362,12 +425,20 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 return
             if play.proxied:
                 held.current.append(play.url)
+            owner = source_for(video_id)
+            if owner is not None and not play.local:
+                page.run_task(load_subtitles, owner, session)
             note_quality()
             # Expanding while the mini player buffers must keep the previous checkpoint.
             handed = (shell.handoff_positions.get if mini else shell.handoff_positions.pop)(video_id, None)
+            history = getattr(shell, "play_history", None)
             if handed is not None:  # from the other player: on from the same second, no "continuing" notice
                 initial.schedule(handed)
+                if history is not None:
+                    history.continued(video_id)
             else:
+                if history is not None:
+                    history.started(video_id, title=title, author=author, cover=cover)
                 start = await shell.progress.resume_position(video_id)
                 if alive.current is not session:
                     return
@@ -375,6 +446,19 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             # Loaded while the window is minimized or in the tray: wait for the user unless it may play there.
             hidden = _WINDOW["hidden"] and not keeps_playing_hidden()
             set_source({"play": play, "error": "", "autoplay": not hidden})
+
+        async def load_subtitles(owner, mine) -> None:
+            try:
+                found = await asyncio.to_thread(owner.subtitles, video_id)
+            except Exception:
+                logger.debug("No subtitles for %s", video_id, exc_info=True)
+                return
+            if alive.current is mine:
+                set_subtitles(tuple(found))
+                wanted = player_extras.remembered_subtitle(subtitle_memory)
+                ident = player_extras.matching_subtitle(found, wanted) if wanted else ""
+                if ident:  # the series' language, chosen on an earlier episode
+                    await show_subtitle(ident, dict(found).get(ident, ""))
 
         async def track() -> None:
             while alive.current is session:
@@ -395,8 +479,15 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                         if audio is not None and audio.active and audio.state.playing:
                             page.run_task(audio.pause)
                     playing_now.current = is_playing
+                    history = getattr(shell, "play_history", None)
+                    if history is not None:
+                        history.progress(video_id, *last.current, playing=is_playing)
                     if on_position is not None:
                         on_position(last.current[0])
+                    if marks.current[0]:
+                        follow_segments(last.current[0])
+                    if reports is not None:
+                        reports.position(video_id, last.current[0], is_playing)
 
         # Let an in-flight source lookup finish, so a newly registered proxy entry can still be released.
         page.run_task(resolve)
@@ -410,6 +501,9 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             held.current = []
             if last.current:
                 shell.progress.remember(video_id, *last.current)
+            history = getattr(shell, "play_history", None)
+            if history is not None:
+                history.stopped(video_id)
             _keep_volume()
             own_page = routes.route(routes.DETAIL, "video", video_id)
             rebuilding = shell.state.path == own_page
@@ -422,6 +516,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                     shell.handoff_quality[video_id] = chosen.current
                 if not rebuilding:
                     shell.loop.call_soon(shell.start_mini, video_id, title, site)
+            elif reports is not None:
+                reports.stop(video_id)  # no other player goes on with it: the server hears it stopped
             player.current = None
             shell.set_video_fullscreen(False)
 
@@ -447,6 +543,11 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         last.current = None
         playing_now.current = False
         shell.progress.remember(video_id, 0, 0)
+        history = getattr(shell, "play_history", None)
+        if history is not None:
+            history.finished(video_id)
+        if reports is not None:
+            reports.stop(video_id, ended=True)
         stopped_at_end = _sleep_at_end(page)
         if stopped_at_end:
             set_sleep_tick(_sleep_tick + 1)
@@ -454,9 +555,52 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 return  # no next video in the library's autoplay: the timer was for this one
         if not loop and on_complete is not None:
             on_complete()
+        if not loop and not mini and next_title and on_next is not None:
+            set_skip_shown(None)
+            set_up_next(player_extras.next_mode(shell))
 
     async def loaded(e) -> None:
         await initial.loaded(page, e.control)
+        await read_audio_tracks(e.control)
+
+    async def read_audio_tracks(video) -> None:
+        """The file's audio tracks, where the client can tell (the packaged app's patched flet-video)."""
+        try:
+            found = await video.get_tracks()
+        except Exception:
+            return  # the stock client (a source run): no track menu
+        tracks = []
+        for track in found.get("audio") or ():
+            if not isinstance(track, dict) or not str(track.get("id") or ""):
+                continue
+            parts = [str(track.get(key) or "") for key in ("title", "language")]
+            label = " · ".join(part for part in parts if part) or tr(f"Track {track['id']}", f"音轨 {track['id']}",
+                                                                      f"トラック {track['id']}")
+            if track.get("channels"):
+                label += f" ({track['channels']}ch)"
+            tracks.append((str(track["id"]), label))
+        if player.current is video:
+            set_audio_tracks((tuple(tracks), str(found.get("current_audio") or "")))
+
+    async def choose_audio_track(ident: str) -> None:
+        video = player.current
+        try:
+            switched = video is not None and await video.set_audio_track(ident)
+        except Exception:
+            switched = False
+        if switched:
+            set_audio_tracks((audio_tracks[0], ident))
+        else:
+            notice(page, "error", tr("Could not switch the audio track", "音轨切换失败", "音声トラックを切り替えられません"))
+
+    def audio_items() -> list[ft.PopupMenuItem]:
+        tracks, current = audio_tracks
+        if len(tracks) < 2:
+            return []
+        return [*[ft.PopupMenuItem(content=tr(f"Audio: {name}", f"音轨：{name}", f"音声：{name}"),
+                                   checked=current == ident,
+                                   on_click=lambda _e, ident=ident: page.run_task(choose_audio_track, ident))
+                  for ident, name in tracks], ft.PopupMenuItem()]
 
     def change_fullscreen(value: bool) -> None:
         shell.set_video_fullscreen(value)
@@ -588,6 +732,37 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             checked=chosen_sleep == SLEEP_END_OF_VIDEO, on_click=lambda _e: choose_sleep(SLEEP_END_OF_VIDEO)))
         return items  # choosing the checked one again turns the timer off
 
+    async def choose_subtitle(ident: str) -> None:
+        if not ident or (subtitle is not None and subtitle[0] == ident):
+            # An explicit "no track": None alone leaves a loaded subtitle on screen.
+            set_subtitle(("", ftv.VideoSubtitleTrack(src="none")))
+            player_extras.remember_subtitle(subtitle_memory, "")
+            return
+        player_extras.remember_subtitle(subtitle_memory, dict(subtitles).get(ident, ""))
+        await show_subtitle(ident, dict(subtitles).get(ident, ""))
+
+    async def show_subtitle(ident: str, label: str) -> None:
+        owner = source_for(video_id)
+        try:
+            text = await asyncio.to_thread(owner.subtitle_text, video_id, ident) if owner else ""
+        except Exception as exc:
+            notice(page, "error", tr("Could not load the subtitle", "字幕加载失败", "字幕を読み込めません"),
+                   str(exc) if isinstance(exc, SourceError) else "")
+            return
+        set_subtitle((ident, ftv.VideoSubtitleTrack(src=text, title=label)) if text else None)
+
+    def subtitle_items() -> list[ft.PopupMenuItem]:
+        if not subtitles:
+            return []
+        current = subtitle[0] if subtitle is not None else ""
+        items = [ft.PopupMenuItem(content=tr("Subtitles: off", "字幕：关闭", "字幕：オフ"), checked=not current,
+                                  on_click=lambda _e: page.run_task(choose_subtitle, ""))]
+        items += [ft.PopupMenuItem(content=tr(f"Subtitles: {name}", f"字幕：{name}", f"字幕：{name}"),
+                                   checked=current == ident,
+                                   on_click=lambda _e, ident=ident: page.run_task(choose_subtitle, ident))
+                  for ident, name in subtitles]
+        return [*items, ft.PopupMenuItem()]
+
     def settings_menu(play: PlaySource) -> ft.Control:
         signed_in = shell.state.logged_in
         quality_items: list[ft.PopupMenuItem] = []
@@ -598,7 +773,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         for quality in choices:
             offered = quality in play.qualities
             label = quality_label(quality)
-            if quality == "Source" and not signed_in:
+            if quality == "Source" and not signed_in and not is_foreign(video_id):  # (Iwara's original needs an account)
                 label = tr("Source (sign in first)", "原画（需先登录）", "ソース（要ログイン）")
             elif play.local and offered:
                 label = tr(f"Stream {label}", f"在线播放 {label}", f"{label} をストリーミング")
@@ -612,6 +787,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         items = [
             *quality_items,
             ft.PopupMenuItem(),
+            *audio_items(),
+            *subtitle_items(),
             *[ft.PopupMenuItem(
                 content=tr(f"{value:g}× speed", f"{value:g}× 倍速", f"{value:g}× 再生速度"),
                 checked=rate == value, on_click=lambda _e, value=value: set_rate(value),
@@ -679,6 +856,8 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
         extras: list[ft.Control] = []
         if not play.local and play.quality:
             extras.append(ft.Text(quality_label(play.quality), style=text_style(TYPE.badge, color=palette.on_cover_scrim)))
+        if chapters:
+            extras.append(player_extras.chapter_menu(page, chapters, lambda start: page.run_task(seek_to, start)))
         extras.append(settings_menu(play))
         if pip:
             extras.append(ft.IconButton(
@@ -692,12 +871,13 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 on_click=lambda _e: rotate()))
         content = PlayerVideo(
             playlist=[ftv.VideoMedia(browser_src(page, play.url))],
-            title=title,
+            title=privacy.media_title(title),
             autoplay=source.get("autoplay", True),
             fill_color=palette.scrim,
             fit=ft.BoxFit.COVER if crop else ft.BoxFit.CONTAIN,
             playback_rate=rate,
             volume=start_volume,
+            subtitle_track=subtitle[1] if subtitle is not None else None,
             on_volume_change=lambda e: _volume_changed(e.data),
             playlist_mode=ftv.PlaylistMode.SINGLE if loop and sleep_choice(page) != SLEEP_END_OF_VIDEO else ftv.PlaylistMode.NONE,
             fullscreen=fullscreen,
@@ -713,9 +893,20 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             on_duration_change=loaded,
             on_enter_fullscreen=lambda _e: change_fullscreen(True),
             on_exit_fullscreen=lambda _e: change_fullscreen(False),
+            media_subtitle=privacy.media_subtitle(media_line),
+            # (None leaves the notification's 10-second jumps in place of previous / next)
+            has_previous=True if on_previous is not None else None,
+            has_next=True if on_next is not None else None,
+            on_media_command=media_command,
         )
         player.current = content
     stack: list[ft.Control] = [ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=content)]
+    if up_next and next_title:
+        stack.append(player_extras.UpNext(next_title, up_next, go_next, lambda: set_up_next(""),
+                                          key=f"up-next:{video_id}:{up_next}"))
+    elif skip_shown is not None and play is not None:
+        stack.append(player_extras.skip_button(page, skip_shown, skip,
+                                               (lambda: go_next(False)) if next_title and on_next is not None else None))
     if on_close is not None:
         stack.append(ft.Container(
             right=Space.XS, top=Space.XS,

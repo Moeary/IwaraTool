@@ -18,10 +18,22 @@ class GroupTests(unittest.TestCase):
         for key in [c.key for c in catalog.CATEGORIES] + ["account", "proxy", "site", "aria2", "ffmpeg", "updates"]:
             self.assertIsNotNone(groups.find(key), key)
         self.assertEqual(groups.find("tools").key, "system")
-        self.assertEqual(groups.find("download_dir").key, "storage")
+        self.assertEqual(groups.find("download_dir").key, "downloads")
+        self.assertEqual(groups.find("account").key, "iwara")
+        self.assertEqual(groups.find("quality").key, "iwara")
+        self.assertEqual(groups.find("media_servers").key, "jellyfin")
         self.assertEqual(groups.find("language").key, "appearance")
         self.assertIsNone(groups.find("shortcuts", desktop=False))
         self.assertEqual(groups.visible(desktop=True)[-1].key, "about")
+
+    def test_shared_pages_come_first_then_one_page_per_site(self):
+        every = groups.visible(desktop=True)
+        sites = [g.key for g in every if g.section == groups.SITES]
+        self.assertEqual(sites, ["iwara", "hanime1", "asmr", "jellyfin", "emby"])
+        general = [g for g in every if g.section == groups.GENERAL and g.key != "about"]
+        self.assertFalse({"quality", "account", "asmr", "media_servers"} & {c for g in general for c in g.cards})
+        self.assertEqual(groups.site_group("hanime1"), "hanime1")
+        self.assertEqual(groups.site_group("emby"), "emby")
 
 
     def test_saved_search_and_quick_search_names_find_the_shared_card_for_both_sites(self):

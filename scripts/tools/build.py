@@ -115,7 +115,7 @@ extract_packages = ["cloudscraper"]
 "android.permission.MANAGE_EXTERNAL_STORAGE" = true
 "android.permission.READ_EXTERNAL_STORAGE" = {{ maxSdkVersion = "32" }}
 "android.permission.WRITE_EXTERNAL_STORAGE" = {{ maxSdkVersion = "29" }}
-# Background playback: a media playback service with a pause / stop notification
+# Playback: a media playback service with its media notification and session
 # (scripts/tools/android/PlaybackService.kt, wired in by scripts/tools/flet_build.py).
 "android.permission.FOREGROUND_SERVICE" = true
 "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" = true
@@ -316,6 +316,26 @@ def _archive_problems(archive: zipfile.ZipFile, label: str) -> list[str]:
     return problems
 
 
+def _tracks_file(folder: Path) -> str:
+    """A three-second video with two labelled audio tracks for the player's track check; "" without ffmpeg."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        print("WARNING: no ffmpeg on PATH, the audio track check is skipped")
+        return ""
+    target = folder / "two-audio-tracks.mkv"
+    command = [ffmpeg, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10",
+               "-f", "lavfi", "-i", "sine=frequency=440", "-f", "lavfi", "-i", "sine=frequency=880", "-t", "3",
+               "-map", "0:v", "-map", "1:a", "-map", "2:a",
+               "-metadata:s:a:0", "language=jpn", "-metadata:s:a:0", "title=Japanese",
+               "-metadata:s:a:1", "language=eng", "-metadata:s:a:1", "title=English",
+               "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(target)]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0 or not target.is_file():
+        print(f"WARNING: could not make the audio track test file ({result.stderr.strip()[:200]})")
+        return ""
+    return str(target)
+
+
 def smoke(executable: Path, out: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="iwaratool-smoke-") as tmp:
         report_path = Path(tmp) / "report.json"
@@ -329,6 +349,7 @@ def smoke(executable: Path, out: Path) -> None:
             IWARATOOL_SMOKE_DESKTOP="1",  # close to tray / Dock, login item, notification (desktop_check.py)
             IWARATOOL_DATA_DIR=str(data_dir),
             IWARATOOL_DOWNLOAD_DIR=str(Path(tmp) / "downloads"),
+            IWARATOOL_SMOKE_TRACKS=_tracks_file(Path(tmp)),  # the patched flet-video's audio tracks
         )
         env.pop("FLET_PLATFORM", None)
         process = subprocess.Popen([str(executable)], env=env, cwd=tmp)

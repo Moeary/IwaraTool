@@ -38,6 +38,8 @@ from .record import (
     toggle_watched,
 )
 from .rows import TABLE_ROW_H, ListRow, TableRow, table_columns, table_header
+from .played import PLAYED_PART, PlayedPage
+from .played import title_text as played_title
 from .temporary import TEMP_PART, TemporaryPage
 from .temporary import title_text as temporary_title
 
@@ -282,6 +284,12 @@ def LibraryOverview():
                  if compact else
                  ft.TextButton(content=temporary_title(), icon=AppIcon.TEMPORARY,
                                on_click=lambda _e: shell.open(routes.route(routes.LIBRARY, TEMP_PART))))
+    # What was played on this device, downloaded or not: its own page.
+    played = (ft.IconButton(icon=AppIcon.HISTORY, tooltip=played_title(),
+                            on_click=lambda _e: shell.open(routes.route(routes.LIBRARY, PLAYED_PART)))
+              if compact else
+              ft.TextButton(content=played_title(), icon=AppIcon.HISTORY,
+                            on_click=lambda _e: shell.open(routes.route(routes.LIBRARY, PLAYED_PART))))
     title = routes.label(routes.LIBRARY)
     side = view.content_width >= SIDE_MIN_WIDTH
     author_pane = state.scope == lib.SCOPE_AUTHOR and view.two_pane
@@ -355,7 +363,7 @@ def LibraryOverview():
         *top, ft.Row(expand=True, spacing=Space.LG, vertical_alignment=ft.CrossAxisAlignment.STRETCH, controls=row),
     ])
     return PageFrame(title=title, body=ft.Stack(expand=True, controls=[content, CoverViewer()]),
-                     actions=[temporary, refresh, menu])
+                     actions=[played, temporary, refresh, menu])
 
 
 @ft.component
@@ -381,6 +389,8 @@ def LibraryPage(destination: str, path: str):
     route = routes.parse(path)
     if route.parts and route.parts[0] == TEMP_PART:
         return TemporaryPage(key="temporary")
+    if route.parts and route.parts[0] == PLAYED_PART:
+        return PlayedPage(route.parts[1] if len(route.parts) > 1 else "", key="played")
     if route.parts:
         video_id = shell.library.row_id(route.parts[0])
         if shell.state.layout.content_width >= SIDE_MIN_WIDTH:

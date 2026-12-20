@@ -147,7 +147,7 @@ def VideoCard(
             now_card = latest.current[0]
             if asmr.is_work_key(now_card.history_id or now_card.cover_key):
                 return click_actions.ACTION_NONE  # a work opens at once, without waiting for a second click
-            return click_actions.double_click_action()
+            return click_actions.double_click_action(now_card.history_id or now_card.cover_key)
 
         clicks.current = (click_actions.ClickDecider(perform, start_timer=start_timer, stop_timer=stop_timer,
                                                      single=single, double=double), timing)

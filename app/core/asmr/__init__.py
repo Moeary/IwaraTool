@@ -140,8 +140,8 @@ def enabled() -> bool:
 
 
 def disabled_message() -> str:
-    return tr("Enable ASMR.one in Settings → Browsing first.", "请先在设置的浏览选项中启用 ASMR.one。",
-              "設定の閲覧項目で ASMR.one を有効にしてください。")
+    return tr("Enable ASMR.one in Settings → Sites → ASMR.one first.", "请先在「设置 → 站点 → ASMR.one」中启用。",
+              "設定の「サイト → ASMR.one」で有効にしてください。")
 
 
 def invalid_link() -> str:

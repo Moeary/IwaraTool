@@ -23,7 +23,7 @@ from ..oreno3d.search_query import (
 )
 from ..rating import filter_by_rating
 from ...i18n import tr
-from .. import asmr, hanime1
+from .. import asmr, hanime1, mediaserver
 from .filtering import filter_videos, sort_videos
 from .models import SearchFilters, SearchPageResult, SearchScope, SearchVideo
 from .normalize import (
@@ -84,6 +84,10 @@ class _SearchRun:
                 from ..asmr.search import run
 
                 return run(self.filters, self.scope, self.page)
+            if self.source in mediaserver.KINDS:
+                from ..mediaserver.search import run as server_search
+
+                return server_search(self.source, self.filters, self.scope, self.page)
             if self.source == "oreno3d" and self.scope in {"videos", "tags"}:
                 return self._run_oreno3d_search()
             if self.scope == "authors":

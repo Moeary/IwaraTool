@@ -7,13 +7,17 @@ work's folders and files (a click plays a track or previews a picture or a scrip
 """
 from __future__ import annotations
 
+import functools
+
 import flet as ft
 
 from ....core import asmr
 from ....core.asmr import search as asmr_search
 from ....core.asmr.models import IMAGE, TEXT, Node, files
+from ....core.play_history import Entry
 from ....i18n import tr
 from ....presentation import asmr as text
+from ....presentation import play_history as words
 from ....presentation.media import detail_info
 from ....presentation.media.cards import CardView
 from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH
@@ -26,6 +30,7 @@ from ...components.video_grid import cover_size_for
 from ...icons import AppIcon, StateIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
+from ...stores.provenance import note_place
 from ...stores.asmr_work import WorkModel, folder_path
 from .asmr_marks import AccountMarks
 from .asmr_preview import preview_file, previewable
@@ -84,7 +89,8 @@ def _tags(shell, model: WorkModel) -> ft.Control | None:
     ])
 
 
-def _actions(shell, model: WorkModel) -> ft.Control:
+def _actions(shell, model: WorkModel, last: Entry | None = None) -> ft.Control:
+    """``last``: the work in the play history, part-way: "Continue" at its track, "Play" starts over."""
     work = model.state.work
 
     async def copy_link() -> None:
@@ -99,9 +105,18 @@ def _actions(shell, model: WorkModel) -> ft.Control:
             controls.append(ft.FilledButton(content=tr("Now playing", "正在播放", "再生中"), icon=AppIcon.AUDIO,
                                             on_click=lambda _e: audio.set_expanded(True)))
         else:
-            controls.append(ft.FilledButton(
-                key="play", content=tr("Play", "播放", "再生"), icon=AppIcon.PLAY,
-                disabled=not any(node.is_audio for node in model.files()),
+            playable = any(node.is_audio for node in model.files())
+            resume = last is not None and last.resumable and bool(last.part_key)
+            if resume:
+                controls.append(ft.FilledButton(
+                    key="continue", content=words.continue_label(last), icon=AppIcon.PLAY, disabled=not playable,
+                    tooltip=last.part_title or None,
+                    on_click=lambda _e: shell.page.run_task(
+                        functools.partial(audio.play, work, model.state.nodes, None, at=last.part_key))))
+            play = ft.FilledButton if not resume else ft.OutlinedButton
+            controls.append(play(
+                key="play", content=tr("Play", "播放", "再生") if not resume else tr("From the start", "从头播放", "最初から"),
+                icon=AppIcon.PLAY if not resume else AppIcon.RETRY, disabled=not playable,
                 on_click=lambda _e: shell.page.run_task(audio.play, work, model.state.nodes, None)))
     if work is not None:
         save, _ = bookmarks.detail_buttons(shell, work.search_video(), "", icon_only=False)
@@ -121,7 +136,7 @@ def _actions(shell, model: WorkModel) -> ft.Control:
     return ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=controls)
 
 
-def _header(shell, model: WorkModel, width: float) -> ft.Control:
+def _header(shell, model: WorkModel, width: float, last: Entry | None = None) -> ft.Control:
     state = model.state
     work = state.work
     palette = palette_for(shell.page)
@@ -155,7 +170,7 @@ def _header(shell, model: WorkModel, width: float) -> ft.Control:
     if state.error:
         info.append(ft.Text(detail_info.load_failed_text(state.error), style=text_style(TYPE.body, color=palette.danger.fg),
                             max_lines=4, overflow=ft.TextOverflow.ELLIPSIS, selectable=True))
-    info.append(_actions(shell, model))
+    info.append(_actions(shell, model, last))
     if work is not None and shell.asmr_account.signed_in:
         info.append(AccountMarks(model.work_id, work.code or asmr.rj_code(work.work_id), key=f"marks:{model.work_id}"))
     column = ft.Column(spacing=Space.SM, expand=side, controls=info)
@@ -347,6 +362,16 @@ def WorkBody(model: WorkModel):
         await model.check_downloaded()
 
     ft.use_effect(recheck, [shell.state.download_marks_revision])
+    history = shell.play_history
+    subscribe(history.state)
+    if state.work is not None:
+        note_place(shell, state.work.title)
+    last, set_last = ft.use_state(None)
+
+    async def read_history() -> None:
+        set_last(await history.get(model.key))
+
+    ft.use_effect(lambda: shell.page.run_task(read_history), [model.key, history.state.revision])
     if shell.state.rating == "general" and state.work is None:
         # SFW: nothing of the work (files, a cover from the card) shows before it is known all-ages.
         failed = getattr(state, "error", "")
@@ -357,7 +382,7 @@ def WorkBody(model: WorkModel):
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.Text(
             tr("This work is not shown under the SFW rating.", "SFW 分级下不显示该作品。",
                "SFW ではこの作品を表示しません。"), text_align=ft.TextAlign.CENTER))
-    controls: list[ft.Control] = [_header(shell, model, width)]
+    controls: list[ft.Control] = [_header(shell, model, width, last)]
     tags = _tags(shell, model)
     if tags is not None:
         controls.append(tags)

@@ -10,6 +10,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Build
 import android.util.Log
 import android.util.Rational
@@ -17,13 +20,17 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Picture-in-picture and background playback for the built-in player.
+ * Picture-in-picture, background playback and the media controls for the built-in player.
  *
  * The Dart side (scripts/tools/player_android.dart) reports the current
  * player's state over the "iwaratool/playback" channel; this keeps the
  * picture-in-picture parameters and the playback service in step with it and
- * sends the commands of the picture-in-picture buttons and the notification
- * back.
+ * sends the commands of the picture-in-picture buttons, the notification and
+ * the media session back.
+ *
+ * Like any media app it pauses when headphones are pulled out (or a Bluetooth
+ * headset drops), when another app starts playing, and during a call (resuming
+ * after it).
  */
 class PlaybackBridge(private val activity: Activity) {
     companion object {
@@ -68,6 +75,30 @@ class PlaybackBridge(private val activity: Activity) {
     private var playing = false
     private var title = ""
     private var background = false
+    private var noisy: BroadcastReceiver? = null
+    private var focus: AudioFocusRequest? = null
+    private var holdsFocus = false
+    private var resumeOnFocus = false
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                // Another app plays now: pause for good (until the user resumes).
+                resumeOnFocus = false
+                holdsFocus = false
+                if (playing) command("pause")
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                // A call or a voice assistant: pause and resume once it is over.
+                resumeOnFocus = resumeOnFocus || playing
+                if (playing) command("pause")
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (resumeOnFocus && active) command("play")
+                resumeOnFocus = false
+            }
+            // AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK: the system lowers the volume by itself.
+        }
+    }
     private var autoPip = false
     private var width = 0
     private var height = 0
@@ -85,16 +116,12 @@ class PlaybackBridge(private val activity: Activity) {
                 }
             }
         }
+        PlaybackService.commands = { name -> activity.runOnUiThread { command(name) } }
         if (receiver != null) return
         val commands = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (!isOwn(intent)) return
-                val command = intent.getStringExtra(EXTRA_COMMAND) ?: return
-                if (command == "stop") {
-                    active = false
-                    PlaybackService.stop(activity)
-                }
-                channel?.invokeMethod("command", command)
+                command(intent.getStringExtra(EXTRA_COMMAND) ?: return)
             }
         }
         val filter = IntentFilter(action(activity))
@@ -105,20 +132,84 @@ class PlaybackBridge(private val activity: Activity) {
             activity.registerReceiver(commands, filter)
         }
         receiver = commands
+        // Headphones pulled out: a protected system broadcast, delivered to an unexported receiver too.
+        val unplugged = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && playing) command("pause")
+            }
+        }
+        val noise = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            activity.registerReceiver(unplugged, noise, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            activity.registerReceiver(unplugged, noise)
+        }
+        noisy = unplugged
+    }
+
+    /** A command from a button, the media session or the system, for the current player. */
+    private fun command(command: String) {
+        if (command == "stop") {
+            active = false
+            resumeOnFocus = false
+            PlaybackService.stop(activity)
+            releaseFocus()
+        }
+        channel?.invokeMethod("command", command)
+    }
+
+    private fun audio(): AudioManager? = activity.getSystemService(AudioManager::class.java)
+
+    /** Asked for when playback starts; kept while paused, so a call's end can resume it. */
+    private fun requestFocus() {
+        if (holdsFocus) return
+        val manager = audio() ?: return
+        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build(),
+                )
+                .setOnAudioFocusChangeListener(focusListener)
+                .build()
+                .also { focus = it }
+            manager.requestAudioFocus(request)
+        } else {
+            @Suppress("DEPRECATION")
+            manager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+        }
+        holdsFocus = granted == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun releaseFocus() {
+        if (!holdsFocus) return
+        holdsFocus = false
+        val manager = audio() ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focus?.let { manager.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            manager.abandonAudioFocus(focusListener)
+        }
     }
 
     fun detach() {
-        receiver?.let {
+        for (registered in listOfNotNull(receiver, noisy)) {
             try {
-                activity.unregisterReceiver(it)
+                activity.unregisterReceiver(registered)
             } catch (error: IllegalArgumentException) {
                 Log.w(TAG, "Receiver was not registered", error)
             }
         }
         receiver = null
+        noisy = null
         channel?.setMethodCallHandler(null)
         channel = null
-        PlaybackService.stop(activity)
+        releaseFocus()
+        PlaybackService.release(activity)
     }
 
     private fun update(args: Map<*, *>) {
@@ -130,8 +221,28 @@ class PlaybackBridge(private val activity: Activity) {
         width = (args["width"] as? Number)?.toInt() ?: 0
         height = (args["height"] as? Number)?.toInt() ?: 0
         applyParams()
-        if (active && background && (playing || PlaybackService.wanted)) {
-            PlaybackService.show(activity, title, playing)
+        if (playing) {
+            requestFocus()
+        } else if (!active) {
+            resumeOnFocus = false
+            releaseFocus()
+        }
+        // Shown for any player that plays (the media controls), kept while it is only paused.
+        if (active && (playing || PlaybackService.wanted)) {
+            PlaybackService.show(
+                activity,
+                NowPlaying(
+                    title = title,
+                    subtitle = args["subtitle"] as? String ?: "",
+                    playing = playing,
+                    positionMs = (args["position"] as? Number)?.toLong() ?: 0L,
+                    durationMs = (args["duration"] as? Number)?.toLong() ?: 0L,
+                    rate = (args["rate"] as? Number)?.toFloat() ?: 1f,
+                    canPrevious = args["canPrevious"] == true,
+                    canNext = args["canNext"] == true,
+                    background = background,
+                ),
+            )
         } else {
             PlaybackService.stop(activity)
         }

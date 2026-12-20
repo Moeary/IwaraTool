@@ -344,7 +344,7 @@ class ResolvingMixin:
             filename = os.path.basename(file_path)
             exists = False
             skipped_text = ""
-        elif remote_mode_enabled():
+        elif remote_mode_enabled() and not (source and source.local_only):
             # aria2 on the NAS / server writes straight into its own folder.
             storage = STORAGE_REMOTE
             remote_path = join_remote_path(app_config.aria2_remote_dir, output_rel_path)

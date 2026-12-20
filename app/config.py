@@ -114,6 +114,38 @@ class AppConfig:
         "asmr_download_texts": True,
         "asmr_download_images": True,
         "asmr_folder_template": "ASMR/{rjid} {title}",
+        # Jellyfin and Emby media servers (opt-in): one server and one account each. The token is in
+        # secure storage; the device id stays the same so the server keeps one device entry.
+        # Downloads that follow the rule's file name template go into a folder per site (Iwara/, Hanime1/).
+        # On for new installations; one that already had settings keeps its layout (see migration).
+        "download_site_folders": True,
+        # Each site's folder below the download folder (Settings → the site): a name or a relative path.
+        "site_folder_iwara": "Iwara",
+        "site_folder_hanime1": "Hanime1",
+        "site_folder_jellyfin": "Jellyfin",
+        "site_folder_emby": "Emby",
+        # The local play history (core/play_history.py): on, the sites left out ("iwara,asmr"), the
+        # "Continue" row on Home; privacy: the system's media controls and the recent-apps preview hide
+        # what plays.
+        "play_history_enabled": True,
+        "play_history_off_sites": "",
+        "play_history_continue_row": True,
+        "audio_restore_queue": True,  # put the last ASMR work back in the bar (paused) at start-up
+        "privacy_mode": False,
+        # Jellyfin / Emby playback (ui/components/player_extras.py): intros and credits "button" / "auto" /
+        # "off"; the next episode after a countdown (seconds; 0 waits for a tap); "Still watching?" after
+        # that many episodes in a row (0: never); a series' subtitle language kept for its next episodes.
+        "media_skip_segments": "button",
+        "media_next_countdown": 10,
+        "media_still_watching": 3,
+        "media_subtitle_memory": True,
+        "jellyfin_enabled": False,
+        "jellyfin_server": "",
+        "jellyfin_remembered": False,
+        "emby_enabled": False,
+        "emby_server": "",
+        "emby_remembered": False,
+        "mediaserver_device_id": "",
         "search_chinese_via_oreno3d": True,
         "media_click_action": "select",  # select / detail / play / none
         "media_double_click_action": "detail",
@@ -181,6 +213,7 @@ class AppConfig:
         self._image_cache_dir = ""
 
         self._qs = open_settings(self._config_path)
+        self._existing_install = bool(self._qs.allKeys())
         # QSettings is reentrant, not thread-safe: the download watchdog and
         # subscription workers read settings while the GUI thread writes them.
         self._lock = threading.RLock()
@@ -189,6 +222,7 @@ class AppConfig:
         self._migrate_download_dir_if_needed()
         self._migrate_split_proxy_settings()
         self._migrate_filename_template_if_needed()
+        self._migrate_site_folders()
 
         # Ensure default download directory exists
         os.makedirs(self.download_dir, exist_ok=True)
@@ -247,6 +281,13 @@ class AppConfig:
         current = str(self._qs.value("filename_template", "") or "").strip()
         if current in LEGACY_FILENAME_TEMPLATES:
             self._qs.setValue("filename_template", DEFAULT_FILENAME_TEMPLATE)
+            self._qs.sync()
+
+    def _migrate_site_folders(self):
+        """Per-site folders arrived in 1.6.1: an installation from before keeps its files where they go now,
+        and a new one writes its choice down at once (its next start is no longer a new installation)."""
+        if not self._qs.contains("download_site_folders"):
+            self._qs.setValue("download_site_folders", not self._existing_install)
             self._qs.sync()
 
     # ── helpers ──────────────────────────────────────────────────────────────
@@ -490,6 +531,28 @@ class AppConfig:
     asmr_download_texts = _Setting()
     asmr_download_images = _Setting()
     asmr_folder_template = _Setting()
+
+    download_site_folders = _Setting()
+    site_folder_iwara = _Setting()
+    site_folder_hanime1 = _Setting()
+    site_folder_jellyfin = _Setting()
+    site_folder_emby = _Setting()
+    play_history_enabled = _Setting()
+    play_history_off_sites = _Setting()
+    play_history_continue_row = _Setting()
+    audio_restore_queue = _Setting()
+    privacy_mode = _Setting()
+    media_skip_segments = _Setting()
+    media_next_countdown = _Setting()
+    media_still_watching = _Setting()
+    media_subtitle_memory = _Setting()
+    jellyfin_enabled = _Setting()
+    jellyfin_server = _Setting()
+    jellyfin_remembered = _Setting()
+    emby_enabled = _Setting()
+    emby_server = _Setting()
+    emby_remembered = _Setting()
+    mediaserver_device_id = _Setting()
 
     @property
     def search_default_source(self) -> str:

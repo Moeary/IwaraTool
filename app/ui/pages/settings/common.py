@@ -19,9 +19,8 @@ def is_compact(shell) -> bool:
 
 
 def shared_title(title: str) -> str:
-    if not providers.multiple_providers():
-        return title
-    return title + " · " + tr("Shared across sites", "各站共用", "サイト共通")
+    """A shared card's title: the General pages hold only shared settings, so it needs no mark."""
+    return title
 
 
 def iwara_title(title: str) -> str:
@@ -39,11 +38,11 @@ async def open_folder(path: str) -> None:
         await ft.UrlLauncher().launch_url(Path(path).resolve().as_uri())
 
 
-def hanime_quality(shell, *, streaming: bool, refresh) -> ft.Control:
+def hanime_quality(shell, *, streaming: bool, refresh, labelled: bool = True) -> ft.Control:
     key = "hanime1_preview_quality" if streaming else "hanime1_download_quality"
     label = stext("streaming_quality" if streaming else "preferred_quality")
     choices = [("Source", tr("Highest available", "站点最高画质", "利用可能な最高画質")),
                *((v, f"{v}p") for v in hanime1.QUALITY_CAPS)]
-    return row(shell.page, f"Hanime1 · {label}",
+    return row(shell.page, f"Hanime1 · {label}" if labelled else label,
                dropdown(hanime1.preferred_quality(streaming=streaming), choices,
                         lambda v: (setattr(app_config, key, v), refresh()), width=200), compact=is_compact(shell))

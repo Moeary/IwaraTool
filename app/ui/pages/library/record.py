@@ -195,7 +195,7 @@ def stage(shell, store: LibraryStore, card, video_id: str, width: float, playabl
     if state.playing == video_id:
         site = record_site(store.record(video_id) or {})
         return InlinePlayer(video_id, card.title, site, width, on_close=store.stop, on_complete=finished,
-                            key=f"library-play:{video_id}")
+                            author=card.subtitle, cover=card.cover_url, key=f"library-play:{video_id}")
     cover = ft.Container(
         on_click=lambda _e: store.view_cover(video_id), tooltip=library_text.enlarge_text(), border_radius=Radius.CARD,
         clip_behavior=ft.ClipBehavior.ANTI_ALIAS,

@@ -71,6 +71,43 @@ def validate_filename_template(template: str) -> tuple[bool, str]:
     return True, ""
 
 
+SITE_FOLDER_DEFAULTS = {"iwara": "Iwara", "hanime1": "Hanime1", "jellyfin": "Jellyfin", "emby": "Emby"}
+
+
+def clean_site_folder(text: str) -> str:
+    """A site folder as typed: a relative path, each part made safe; ``""`` when nothing usable is left."""
+    parts = [part.strip() for part in str(text or "").replace("\\", "/").split("/")]
+    parts = [DownloadPathMixin._sanitize_path_segment(part) for part in parts if part and part not in (".", "..")]
+    return "/".join(part for part in parts if part)
+
+
+def site_folder_name(site: str) -> str:
+    """The folder a site's files go into below the download folder (Settings → the site's page)."""
+    default = SITE_FOLDER_DEFAULTS.get(site, "")
+    value = clean_site_folder(str(getattr(app_config, f"site_folder_{site}", "") or "")) if default else ""
+    return value or default
+
+
+def site_folder(video_id: str) -> str:
+    """The folder a site's downloads go into under the download folder (Settings → Downloads), ``""`` when
+    that is off. Only sources that follow the rule's file name template: ASMR.one works and media server
+    files have their own folders (``ASMR/…``, ``Jellyfin/…``)."""
+    if not app_config.download_site_folders:
+        return ""
+    from ..media_sources import source_for
+
+    source = source_for(video_id)
+    if source is None:
+        return site_folder_name("iwara")
+    return site_folder_name(hanime1.SOURCE) if source.key == hanime1.SOURCE else ""
+
+
+def site_folders() -> tuple[str, ...]:
+    """Every folder ``site_folder`` may add."""
+    return tuple(dict.fromkeys((site_folder_name("iwara"), site_folder_name(hanime1.SOURCE),
+                                "Iwara", "Hanime1")))
+
+
 class DownloadPathMixin:
     """Build and sanitize download paths without coupling them to scheduling."""
 
@@ -130,6 +167,9 @@ class DownloadPathMixin:
         if not parts:
             parts = [f"{date_text}_{title}_{video_id}.mp4"]
 
+        folder = [part for part in site_folder(video_id).split("/") if part]
+        if folder and [part.casefold() for part in parts[:len(folder)]] != [part.casefold() for part in folder]:
+            parts[:0] = folder
         parts = [self._sanitize_path_segment(part) for part in parts]
         if not parts[-1].lower().endswith(".mp4"):
             parts[-1] += ".mp4"

@@ -4,12 +4,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from . import asmr, hanime1, site
-from .rating import RATING_ECCHI
+from . import asmr, hanime1, mediaserver, site
+from .rating import RATING_ALL, RATING_ECCHI
 
 IWARA = "iwara"
 ORENO3D = "oreno3d"  # auxiliary search engine for the Iwara provider
 ASMR = asmr.SOURCE
+JELLYFIN = mediaserver.JELLYFIN
+EMBY = mediaserver.EMBY
+MEDIA_SERVERS = mediaserver.KINDS
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,18 @@ class _AsmrSite(BrowseSite):
         return super().__getattribute__(name)
 
 
+def _media_server(kind: str, short: str) -> BrowseSite:
+    """A Jellyfin or Emby server: offered once its address is set; its content filter is the server's own."""
+    return BrowseSite(
+        kind, mediaserver.label(kind), short, kind, fixed_rating=RATING_ALL, opt_in=f"{kind}_enabled",
+        available=lambda: mediaserver.available() and bool(mediaserver.server(kind)),
+        active=lambda: mediaserver.enabled(kind),
+        media_keys=MediaKeys(f"{kind}-", lambda key: mediaserver.native_id(key) if mediaserver.owns(kind, key) else "",
+                             lambda url: mediaserver.key_from_url(kind, url),
+                             lambda url: mediaserver.is_site_url(kind, url), mediaserver.watch_url),
+    )
+
+
 # Keep insertion order for the site menu, keyboard shortcut and library filters.
 BROWSE_SITES = {
     **{key: BrowseSite(key, item.label, key.upper(), IWARA) for key, item in site.SITES.items()},
@@ -76,6 +91,8 @@ BROWSE_SITES = {
         media_keys=MediaKeys(asmr.PREFIX, asmr.native_key, asmr.key_from_url, asmr.is_site_url, asmr.watch_url,
                              asmr.cover_url, parent=asmr.work_of),
     ),
+    JELLYFIN: _media_server(JELLYFIN, "JF"),
+    EMBY: _media_server(EMBY, "EMBY"),
 }
 
 

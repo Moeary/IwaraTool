@@ -13,7 +13,7 @@ from ... import layout, routes
 from ...components.download_sheet import open_download_sheet
 from ...components.page_frame import PageFrame
 from ...components.task_row import TaskRow
-from ...icons import AppIcon
+from ...icons import AppIcon, StateIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...stores.tasks import (
@@ -220,7 +220,36 @@ def TaskTabs():
                 on_select=lambda _e, tab=tab: shell.tasks.set_tab(tab),
             )
         )
-    return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=chips)
+    return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=[*_site_picker(shell), *chips])
+
+
+def _site_picker(shell) -> list[ft.Control]:
+    """Which site's tasks show, once there are tasks from more than one."""
+    from ...stores.tasks import site_label
+
+    index = shell.tasks.index
+    if len(index.sites) < 2 and not index.site:
+        return []
+    total = sum(index.sites.values())
+    choices = [("", f"{tr('All sites', '全部站点', 'すべてのサイト')} {total}"),
+               *((site, f"{site_label(site)} {count}") for site, count in index.sites.items())]
+    label = site_label(index.site) if index.site else tr("All sites", "全部站点", "すべてのサイト")
+    return [ft.PopupMenuButton(
+        tooltip=tr("Show one site's tasks", "只看某个站点的任务", "1 つのサイトのタスクだけ表示"),
+        content=ft.Container(
+            padding=ft.Padding.symmetric(horizontal=Space.MD, vertical=Space.SM - 2), border_radius=Radius.CONTROL,
+            bgcolor=palette_for(shell.page).primary_container if index.site else None,
+            border=ft.Border.all(1, palette_for(shell.page).outline_variant),
+            content=ft.Row(tight=True, spacing=Space.XS, controls=[
+                ft.Icon(AppIcon.SITE, size=Size.ICON_SM),
+                ft.Text(label, style=text_style(TYPE.label)),
+                ft.Icon(StateIcon.EXPAND.rest, size=Size.ICON_SM),
+            ]),
+        ),
+        items=[ft.PopupMenuItem(content=text, checked=index.site == site,
+                                on_click=lambda _e, site=site: shell.tasks.set_site(site))
+               for site, text in choices],
+    )]
 
 
 @ft.component

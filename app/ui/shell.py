@@ -26,6 +26,7 @@ from ..presentation.updates import apk_for, release_offer
 from . import layout, routes
 from .browsing import BrowsingActions, startup_site
 from .navigation import ShellNavigator
+from .platform import privacy
 from .platform.capabilities import MOBILE_PLATFORMS, Capabilities, capabilities, current_host
 from .services.dialogs import confirm
 from .services.downloads import DownloadService
@@ -44,7 +45,12 @@ from .stores.asmr_account import AsmrSession
 from .stores.hanime import HanimeSession
 from .stores.hanime_home import HanimeHomeStore
 from .stores.home import HomeStore
+from .stores.media_home import MediaHomeStore
+from .stores.media_playback import MediaReports
+from .stores.media_server import MediaServerSessions
+from .stores.media_views import MediaViews
 from .stores.library import LibraryStore
+from .stores.play_history import HistoryStore
 from .stores.playback_progress import PlaybackProgress
 from .stores.repair import RepairStore
 from .stores.rules import RulesStore
@@ -104,12 +110,18 @@ class Shell(BrowsingActions, WindowActions):
         local_path = app_config.history_db_path if persistent else None
         self.bookmarks = BookmarkStores(self, download_manager, local_path)
         self.progress = PlaybackProgress(persistent=persistent)
+        self.play_history = HistoryStore(self, local_path)
         self.hanime_account = HanimeSession(self)
         self.asmr_account = AsmrSession(self, download_manager)
+        self.media_accounts = MediaServerSessions(self)
+        self.media_views = MediaViews()  # how each Jellyfin / Emby container page was left
+        self.media_reports = MediaReports(self)
         self.home = HomeStore(self, download_manager)
         self.hanime_home = HanimeHomeStore(self, download_manager)
         self.asmr_home = AsmrHomeStore(self, download_manager)
-        self.homes = {providers.IWARA: self.home, hanime1.SOURCE: self.hanime_home, providers.ASMR: self.asmr_home}
+        self.media_homes = {kind: MediaHomeStore(self, download_manager, kind) for kind in providers.MEDIA_SERVERS}
+        self.homes = {providers.IWARA: self.home, hanime1.SOURCE: self.hanime_home, providers.ASMR: self.asmr_home,
+                      **self.media_homes}
         self.details = DetailStore(self, download_manager)
         self.asmr_works = AsmrWorks(self, download_manager)
         self.audio = AudioSession(self, download_manager)
@@ -252,6 +264,10 @@ class Shell(BrowsingActions, WindowActions):
         self.tasks.attach(self)
         self.page.run_task(self.progress.prepare)
         self.page.run_task(self._watch_remote)
+        if self.caps.native and not self.page.web and privacy.enabled():
+            self.page.run_task(privacy.apply)
+        if self.caps.native and not self.page.web:
+            self.page.run_task(self.audio.restore)
 
     @property
     def remote(self) -> bool:
@@ -329,7 +345,12 @@ class Shell(BrowsingActions, WindowActions):
         self.likes.clear()
         self.hanime_account.close()
         self.asmr_account.close()
+        self.media_reports.close()
+        self.media_accounts.close()
+        for store in self.media_homes.values():
+            store.close()
         self.bookmarks.close()
+        self.play_history.close()
         self.details.close()
         self.asmr_works.close()
         self.audio.close()
@@ -494,6 +515,8 @@ class Shell(BrowsingActions, WindowActions):
             self.page.run_task(self.hanime_account.restore)
         if self.state.asmr:
             self.page.run_task(self.asmr_account.restore)
+        if self.state.media_server:
+            self.page.run_task(self.media_accounts[self.state.media_server].restore)
         try:
             await asyncio.to_thread(account.restore_login, download_manager)
         except Exception:

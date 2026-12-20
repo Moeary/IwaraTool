@@ -9,6 +9,7 @@ from ....presentation.search import options
 from ....presentation.search import post_filter_text
 from ... import layout
 from ...components.field_clear import clear_suffix
+from ...components.media_library_picker import library_button
 from ...components.quick_search import quick_search_button
 from ...components.filter_sheet import open_filter_sheet
 from ...components.cover_size import PerRowMenu
@@ -141,7 +142,11 @@ def QueryBar():
         await store.submit()
 
     hint = options.keyword_placeholder(state.scope)
-    if state.source == asmr.SOURCE:
+    if state.source in providers.MEDIA_SERVERS:
+        hint = {"authors": tr("Person's name…", "人物名称…", "人物の名前…"),
+                "playlists": tr("Series, album or folder name…", "剧集、专辑或文件夹名…", "シリーズ・アルバム・フォルダー名…")}.get(
+            state.scope, tr("Title…", "标题…", "タイトル…"))
+    elif state.source == asmr.SOURCE:
         hint = {"authors": tr("Circle or voice actor…", "社团或声优名…", "サークル・声優名…"),
                 "tags": options.keyword_placeholder("tags")}.get(
             state.scope, tr("Title, RJ code or link…", "标题、RJ 号或链接…", "タイトル、RJ 番号、リンク…"))
@@ -184,7 +189,7 @@ def QueryBar():
                          ft.FilledIconButton(icon=AppIcon.SEARCH, tooltip=tr("Search", "搜索", "検索"), on_click=submit,
                                              disabled=state.loading))
         controls = [
-            *([_source_menu(shell)] if state.source not in (hanime1.SOURCE, asmr.SOURCE)
+            *([_source_menu(shell)] if state.source not in (hanime1.SOURCE, asmr.SOURCE, *providers.MEDIA_SERVERS)
               and _source_in_header(view) else []),
             field,
             search_button,
@@ -242,16 +247,85 @@ def _asmr_options(shell) -> ft.Control:
     ])
 
 
+def _server_filters(shell) -> None:
+    """The grid filters (watched, favorites, genres, tags, studios, years) of the library searched."""
+    from ....core import mediaserver
+    from ....core.mediaserver import browse
+    from ...components.media_filters import open_media_filters
+
+    store = shell.search
+    state = store.state
+    kind = state.source
+    session = shell.media_accounts[kind]
+    which = "collections" if state.scope == "playlists" else "videos"
+    place = browse.Query(parent_id=state.library, types=browse.SEARCH_SCOPE_TYPES[which])
+
+    async def show() -> None:
+        try:
+            values = await session.call(browse.filter_values, kind, place)
+        except Exception as exc:
+            notice(shell.page, "error", tr("Could not read the filters", "无法读取筛选项", "絞り込み項目を読めません"),
+                   str(exc) if isinstance(exc, mediaserver.MediaServerError) else "")
+            return
+        current = state.media_filter if isinstance(state.media_filter, browse.Query) else browse.Query()
+        open_media_filters(shell, current, values,
+                           lambda query: store.set_media_filter(query if query.filtered() else None))
+
+    shell.page.run_task(show)
+
+
+def _server_options(shell) -> ft.Control:
+    """Jellyfin / Emby: which library, scope, sort and the grid filters (watched, genres, tags…)."""
+    from ....core.mediaserver import browse
+
+    store = shell.search
+    state = store.state
+    condensed = compact_filters(shell.state.layout)
+    people = state.scope == "authors"
+    chips: list[ft.Control] = [
+        ft.Chip(label=label, selected=state.scope == key, show_checkmark=False,
+                on_select=lambda _e, key=key: store.set_scope(key))
+        for label, key in options.scope_items(state.source)
+    ]
+    libraries = store.media_libraries()
+    # One chip naming the library; the dialog lists them all (a server may hold dozens).
+    places: list[ft.Control] = ([library_button(shell, libraries, state.library, store.set_library)]
+                                if libraries and not people else [])
+    tools: list[ft.Control] = []
+    if not people:
+        active = isinstance(state.media_filter, browse.Query) and state.media_filter.filtered()
+        tools.append(ft.Chip(
+            label=tr("Filter", "筛选", "絞り込み"), leading=ft.Icon(AppIcon.FILTER, size=Size.ICON_SM),
+            selected=active, show_checkmark=False, on_click=lambda _e: _server_filters(shell)))
+        if active:
+            tools.append(ft.Chip(label=tr("Clear filters", "清除筛选", "絞り込みを解除"),
+                                 on_click=lambda _e: store.set_media_filter(None)))
+    orders = sort_controls(shell, store.sort_choices(), state.sort, store.set_sort) if not people else []
+    if condensed:
+        return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=[*places, *chips, *orders, *tools])
+    rows: list[ft.Control] = [ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS,
+                                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                     controls=[*places, *chips, *tools])]
+    if orders:
+        rows.append(ft.Row(spacing=Space.XS, wrap=True, run_spacing=Space.XS, controls=orders))
+    return ft.Column(spacing=Space.XS, controls=rows)
+
+
 @ft.component
 def OptionsRow():
     shell = use_shell()
     store = shell.search
     state = store.state
     subscribe(state)
+    media = state.source in providers.MEDIA_SERVERS
+    ft.use_effect(lambda: shell.page.run_task(store.load_media_libraries) if media else None,
+                  [state.source, shell.media_accounts[state.source].state.epoch if media else 0])
     if state.source == hanime1.SOURCE:
         return HanimeOptions()
     if state.source == asmr.SOURCE:
         return _asmr_options(shell)
+    if media:
+        return _server_options(shell)
     supported = options.supported_scopes(state.source)
     condensed = compact_filters(shell.state.layout)
     chips: list[ft.Control] = [] if _source_in_header(shell.state.layout) else [_source_menu(shell)]

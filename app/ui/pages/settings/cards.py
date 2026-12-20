@@ -1,6 +1,8 @@
 """Settings card registry. Group order and site visibility live in presentation.settings.groups."""
 from .asmr import AsmrCard
-from .accounts import AccountCard, ProxyCard, RequestPolicyCard
+from .media_servers import MediaServersCard
+from .accounts import (AccountCard, AsmrAccountCard, HanimeAccountCard, IwaraAccountCard, ProxyCard,
+                       RequestPolicyCard)
 from .appearance import AppearanceCard, CoverPerformanceCard, FontCard, LanguageCard, LookCard, WindowCard
 from .browsing import (
     CardClicksCard,
@@ -22,6 +24,10 @@ from .discovery import (
 from .downloads import Aria2Card, BehaviorCard, ConcurrencyCard, DownloadDirCard, DownloadPolicyCard, QualityCard
 from .nas import NasCard, PairedDevicesCard
 from .support import AboutCard, DataPathsCard, FeedbackCard, MaintenanceCard, UpdatesCard
+from .sites import (EmbyCard, EmbyDownloadsCard, HanimeMediaCard, HanimeSiteCard, IwaraMediaCard, JellyfinCard,
+                    JellyfinDownloadsCard)
+from .history import PlayHistoryCard, PrivacyCard
+from .media_playback import MediaPlaybackCard
 from .tools import FfmpegCard, ShortcutsCard
 
 CARDS = {
@@ -59,8 +65,23 @@ CARDS = {
     "window": WindowCard,
     "card_clicks": CardClicksCard,
     "playback": PlaybackCard,
+    "play_history": PlayHistoryCard,
+    "privacy_mode": PrivacyCard,
+    "media_playback": MediaPlaybackCard,
     "request_policy": RequestPolicyCard,
     "maintenance": MaintenanceCard,
     "shortcuts": ShortcutsCard,
     "asmr": AsmrCard,
+    "media_servers": MediaServersCard,
+    # A site's own page
+    "iwara_account": IwaraAccountCard,
+    "iwara_media": IwaraMediaCard,
+    "hanime_site": HanimeSiteCard,
+    "hanime_account": HanimeAccountCard,
+    "hanime_media": HanimeMediaCard,
+    "asmr_account": AsmrAccountCard,
+    "jellyfin": JellyfinCard,
+    "jellyfin_downloads": JellyfinDownloadsCard,
+    "emby": EmbyCard,
+    "emby_downloads": EmbyDownloadsCard,
 }

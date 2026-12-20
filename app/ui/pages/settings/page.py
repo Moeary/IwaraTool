@@ -111,9 +111,19 @@ def GroupList(selected: str, on_pick):
         )
 
     every = groups.visible(desktop=shell.state.layout.is_desktop, hanime=shell.state.hanime)
+
+    def heading(section: str) -> ft.Control:
+        return ft.Container(padding=ft.Padding.only(left=Space.MD, top=Space.SM, bottom=Space.XXS), content=ft.Text(
+            groups.section_title(section), style=text_style(TYPE.meta, color=palette.on_surface_variant)))
+
+    listed: list[ft.Control] = []
+    for section in (groups.GENERAL, groups.SITES):
+        members = [g for g in every if g.section == section and g.key != "about"]
+        if members:
+            listed += [heading(section), *[item(g) for g in members]]
     # "About" sits apart at the foot of the list.
     return ft.Column(expand=True, spacing=Space.XXS, controls=[
-        ft.ListView(expand=True, spacing=Space.XXS, controls=[item(g) for g in every if g.key != "about"]),
+        ft.ListView(expand=True, spacing=Space.XXS, controls=listed),
         ft.Divider(height=1),
         *[item(g) for g in every if g.key == "about"],
     ])
@@ -125,6 +135,10 @@ def SettingsPage(destination: str, path: str):
     route = routes.parse(path)
     parts = list(route.parts)
     hanime = shell.state.hanime
+    if parts[:2] == ["home", "rows"] and shell.state.media_server:
+        from .media_home_rows import MediaHomeRowsPage
+
+        return MediaHomeRowsPage(shell.state.media_server, key=f"home-rows:{shell.state.provider}")
     if parts[:2] == ["home", "rows"]:
         return HomeRowsPage(parts[2] if len(parts) > 2 else "", key=f"home-rows:{shell.state.provider}")
     view = shell.state.layout
@@ -134,8 +148,9 @@ def SettingsPage(destination: str, path: str):
     query, set_query = ft.use_state("")
     searching = bool(query.strip())
     asked = groups.find(parts[0], desktop=desktop, hanime=hanime) if parts else None
-    if hanime and parts[:1] == ["subscriptions"]:
-        asked = groups.find("account", desktop=desktop, hanime=True)
+    if parts[:1] == ["account"] or (hanime and parts[:1] == ["subscriptions"]):
+        # "Sign in" from anywhere opens the page of the site in use.
+        asked = groups.find(groups.site_group(shell.state.provider), desktop=desktop, hanime=hanime)
     # On phones the site selector normally lives a drawer away.
     actions = [site_button(shell, compact=view.content_width < 400, width=176)] if not view.two_pane else []
 
@@ -159,10 +174,8 @@ def SettingsPage(destination: str, path: str):
                                  search_field(query, set_query), ft.Container(expand=True, content=found)]))
         title = asked.title
         switcher = []
-        if view.nav_mode == layout.NAV_BAR and asked.key in {"account", "downloads", "search", "subscriptions"}:
+        if view.nav_mode == layout.NAV_BAR and asked.key in {"search", "subscriptions"}:
             switcher = [site_button(shell, compact=True)]
-            if asked.key == "account" and view.content_width < 480:
-                title = tr("Account", "账号与网络", "アカウント")
         return PageFrame(title=title, actions=switcher, max_width=layout.MAX_WIDTH_FORM,
                          body=GroupCards(asked.key, view.body_width(layout.MAX_WIDTH_FORM),
                                          key=f"cards:{asked.key}"))

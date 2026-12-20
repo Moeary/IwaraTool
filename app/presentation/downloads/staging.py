@@ -46,6 +46,8 @@ def video_payload(video: SearchVideo, video_id: str = "") -> dict[str, Any]:
     if source:
         fields.update(source_url=source.canonical_url(video_id), provider=source.key,
                       file={"duration": int(video.duration)})
+        if isinstance(raw.get("mediaserver"), dict):  # a Jellyfin / Emby file's own name and folder
+            fields["mediaserver"] = raw["mediaserver"]
     return fields
 
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from ....core import hanime1, providers
 from ....core.home.feed import MODE_AUTHOR
 from ....i18n import tr
 from ....presentation.home import hanime as hanime_layout
@@ -28,6 +29,7 @@ from ...stores.app_state import subscribe, use_shell
 from ...stores.home import RowControls
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .continue_row import continue_row, use_continue
 
 SCOPE = "home"
 SHELF_CARD = 168  # dp, phones (7.1)
@@ -41,6 +43,11 @@ def open_card(shell, card: CardView, videos: dict | None = None) -> None:
 
 def show_more(shell, row: RowControls) -> None:
     tab = row.feed.tab
+    if getattr(shell.state, "media_server", ""):
+        from .media import show_more as media_more
+
+        media_more(shell, row)
+        return
     if getattr(shell.state, "asmr", False):
         params = dict(tab.params)
         shell.search.browse_asmr(sort=params.get("sort", "create_date"), subtitle=bool(params.get("subtitle")))
@@ -138,7 +145,7 @@ def _header(shell, row: RowControls, compact: bool) -> ft.Control:
         ft.PopupMenuItem(content=rules.refresh_tooltip(False), icon=AppIcon.REFRESH,
                          on_click=lambda _e: shell.page.run_task(row.reload, True)),
     ]
-    if row.feed.tab.kind == "video" and shell.caps.downloads and not state.selected:
+    if row.feed.tab.kind == "video" and shell.caps.downloads and not state.selected and not shell.state.media_server:
         count = len(_queueable(shell, row))
         menu_items.insert(0, ft.PopupMenuItem(content=rules.queue_text(len(state.selected), count), icon=AppIcon.DOWNLOAD,
                                               disabled=count == 0, on_click=lambda _e: queue_row(shell, row)))
@@ -153,7 +160,7 @@ def _header(shell, row: RowControls, compact: bool) -> ft.Control:
     trailing += [
         ft.PopupMenuButton(icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=menu_items),
         ft.TextButton(key=f"more-{row.section.id}", content=(
-            tr("More ›", "查看更多 ›", "もっと見る ›") if compact else row.feed.more_text()),
+            tr("More ›", "查看更多 ›", "もっと見る ›") if compact or shell.state.media_server else row.feed.more_text()),
             on_click=lambda _e: show_more(shell, row)),
     ]
     rows: list[ft.Control] = [ft.Row(
@@ -186,6 +193,15 @@ def _message(shell, row: RowControls) -> ft.Control:
         wrap=True, spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=controls))
 
 
+def _sign_in(shell) -> None:
+    if shell.state.media_server:
+        from ...components.media_server_account import open_login
+
+        open_login(shell, shell.state.media_server)
+    else:
+        shell.open_account()
+
+
 @ft.component
 def HomeRowView(row: RowControls):
     shell = use_shell()
@@ -200,7 +216,7 @@ def HomeRowView(row: RowControls):
             ft.Text(_title(row, compact), style=text_style(TYPE.section_title_compact), expand=True,
                     max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, tooltip=state.message),
             ft.TextButton(content=tr("Sign in", "登录", "ログイン") if compact else label, icon=AppIcon.LOGIN,
-                          tooltip=label, on_click=lambda _e: shell.open_account()),
+                          tooltip=label, on_click=lambda _e: _sign_in(shell)),
         ])
     header = _header(shell, row, compact)
     if state.collapsed:
@@ -208,8 +224,16 @@ def HomeRowView(row: RowControls):
     if not state.cards:
         return ft.Column(spacing=Space.SM, controls=[header, _message(shell, row)])
 
-    badges = card_badges(shell, state.cards, row.statuses)
-    menu = VideoMenu(shell, scope=SCOPE, item_for=lambda c: row.videos.get(c.key), on_select=row.toggle)
+    media = bool(shell.state.media_server)
+    badges = {} if media else card_badges(shell, state.cards, row.statuses)
+    if media:
+        from ...stores.media_home import CONTINUE, section_kind
+        from .media import card_menu
+
+        menu = card_menu(shell, resume=section_kind(row.section) == CONTINUE,
+                         on_change=lambda: shell.page.run_task(row.reload, True))
+    else:
+        menu = VideoMenu(shell, scope=SCOPE, item_for=lambda c: row.videos.get(c.key), on_select=row.toggle)
 
     def card(item: CardView, width: float) -> ft.Control:
         return VideoCard(item, width, shell.page, selected=item.key in state.selected, selecting=bool(state.selected),
@@ -241,17 +265,26 @@ def HomeRowView(row: RowControls):
 
 
 @ft.component
-def HomeFeed():
+def HomeFeed(provider: str):
+    # The site comes in as an argument: a feed still queued to redraw after the site changed
+    # must not read the new site and call another set of hooks than it mounted with.
     shell = use_shell()
-    store = shell.homes[shell.state.provider]
+    store = shell.homes[provider]
+    media_server = provider if provider in providers.MEDIA_SERVERS else ""
     subscribe(shell.hanime_account.state)
-    login_epoch = shell.hanime_account.state.epoch if shell.state.hanime else 0
+    login_epoch = shell.hanime_account.state.epoch if provider == hanime1.SOURCE else 0
+    if media_server:
+        session = shell.media_accounts[media_server]
+        subscribe(session.state)
+        subscribe(store.view)
+        login_epoch = session.state.epoch
 
     def first_show() -> None:
         store.refresh_ages()
         store.run(store.reload_all)
 
     ft.use_effect(first_show, [shell.state.home_revision, login_epoch])
+    resumable = use_continue(shell, provider)
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     menu = ft.PopupMenuButton(
         icon=AppIcon.MORE,
@@ -265,15 +298,23 @@ def HomeFeed():
                              on_click=lambda _e: store.fold_all(False)),
         ],
     )
+    if media_server and not shell.media_accounts[media_server].signed_in:
+        from .media import SignInPrompt
+
+        return PageFrame(title=routes.label(routes.HOME), body=SignInPrompt(media_server))
     body = ft.ListView(
         expand=True,
         spacing=Space.XL if not compact else Space.LG,
         padding=ft.Padding.only(bottom=Space.XL),
-        controls=[HomeRowView(row, key=row.section.id) for row in store.visible_rows()],
+        # A rebuilt row is another object: a new key, so its view follows the new row's state.
+        controls=[*([continue_row(shell, provider, resumable)] if resumable else []),
+                  *[HomeRowView(row, key=f"{row.section.id}:{store.revision}" if media_server else row.section.id)
+                    for row in store.visible_rows()]],
     )
     customize = ft.IconButton(icon=AppIcon.TUNE, tooltip=tr("Customize Home", "自定义首页", "ホームをカスタマイズ"),
                               key="customize-home", on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "home", "rows")))
-    return PageFrame(title=routes.label(routes.HOME), body=body, actions=[CoverSizeSlider(), customize, menu])
+    actions = [CoverSizeSlider(), customize, menu]
+    return PageFrame(title=routes.label(routes.HOME), body=body, actions=actions)
 
 
 @ft.component
@@ -292,6 +333,10 @@ def HomeBrowse(section_id: str, tab_id: str):
 def HomePage(destination: str, path: str):
     route = routes.parse(path)
     shell = use_shell()
+    if shell.state.media_server and len(route.parts) >= 2:
+        from .media import ShelfPage
+
+        return ShelfPage(route.parts[0], route.parts[1], key=f"{shell.state.media_server}:{path}")
     if not shell.state.hanime and not shell.state.asmr and len(route.parts) >= 2:
         return HomeBrowse(route.parts[0], route.parts[1])
-    return HomeFeed(key=shell.state.provider)
+    return HomeFeed(shell.state.provider, key=shell.state.provider)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from dataclasses import dataclass, field
 
 import flet as ft
@@ -28,6 +29,7 @@ logger = get_logger(__name__)
 POLL_SECONDS = 0.5
 SAVE_EVERY = 10  # polls between progress checkpoints
 RESUME_MIN_MS = 5000
+RESTORE_DAYS = 14  # an older queue is not put back at start-up
 
 
 @ft.observable
@@ -51,6 +53,7 @@ class AudioState:
     expanded: bool = False
     start_index: int = 0
     loop: str = "off"  # off / one / all
+    panel: str = ""  # the expanded view's side: "lyrics" / "queue", "" = by the track (subtitles first)
     revision: int = field(default=0)
 
 
@@ -90,6 +93,7 @@ class AudioSession:
         self._offline = False  # the queue plays the downloaded files only
         self._starting = False  # the player reports its first track before it jumps to the chosen one
         self._to_mark: tuple[int, int] | None = None  # (work, sign-in) marked "Listening" once a track plays
+        self._history_meta: dict | None = None  # the work's history entry, written once a track plays
         self.requests = 0  # play requests so far (a work card's "Play" checks it is still the latest)
         self._session = 0
         self._registered = False
@@ -114,12 +118,18 @@ class AudioSession:
         return self.requests
 
     async def play(self, work: Work, nodes: tuple[Node, ...], start: Node | None = None, *,
-                   offline: bool = False) -> None:
-        """``offline``: the downloaded files (the library); a queue streaming the same tracks is rebuilt."""
+                   offline: bool = False, at: str = "", quiet: bool = False) -> None:
+        """``offline``: the downloaded files (the library); a queue streaming the same tracks is rebuilt.
+        ``at``: the work's queue, from this track on (continuing where the history says it stopped).
+        ``quiet``: put back at start-up: it waits paused, stops nothing else and reports no failure."""
         from ..components.player import _pause_all, release, resolve_source  # one player module owns streams
 
         tracks, index = queue(work.work_id, nodes, start)
+        if at and start is None:
+            index = next((i for i, track in enumerate(tracks) if track.key == at), index)
         if not tracks:
+            if quiet:
+                return
             from ..services.notify import notice
 
             notice(self.shell.page, "warning", tr("Nothing to play", "没有可播放的音轨", "再生できるトラックがありません"))
@@ -139,10 +149,15 @@ class AudioSession:
             return
         self.stop()
         self._session += 1
-        self._autoplay = True
+        self._autoplay = not quiet
         session = self._session
         account = getattr(self.shell, "asmr_account", None)
         self._to_mark = (work.work_id, account.state.epoch) if account is not None and account.signed_in else None
+        from .provenance import current_trail
+
+        self._history_meta = {"title": work.title, "author": work.circle.name if work.circle else "",
+                              "cover": work.thumbnail or work.cover,
+                              "trail": () if quiet else current_trail(self.shell)}  # () keeps the known way
         # Set with the session, before anything is awaited: a stale request never writes them.
         self._adult, self._offline = work.adult, offline
         state = self.state
@@ -151,8 +166,9 @@ class AudioSession:
         state.loading, state.error, state.sources = True, "", ()
         state.position = state.duration = 0
         state.lyrics, state.lyric = (), -1
-        self.shell.stop_mini()
-        await _pause_all(self.shell.page)
+        if not quiet:
+            self.shell.stop_mini()
+            await _pause_all(self.shell.page)
         manager = self.manager
 
         held: list[str] = []  # streams registered so far, released when anything fails
@@ -228,6 +244,8 @@ class AudioSession:
             if session == self._session:
                 logger.warning("Could not prepare the queue", exc_info=True)
                 self.stop()  # nothing half-made: playing the work again starts over
+                if quiet:
+                    return
                 from ..services.notify import notice
 
                 notice(self.shell.page, "error", tr("Could not play the work", "无法播放该作品", "作品を再生できません"),
@@ -243,7 +261,7 @@ class AudioSession:
                 release(url)
             if session == self._session:
                 self.stop()
-                if not found and not sfw:
+                if not found and not sfw and not quiet:
                     from ..services.notify import notice
 
                     notice(self.shell.page, "warning", tr("Nothing to play", "没有可播放的音轨", "再生できるトラックがありません"))
@@ -261,6 +279,43 @@ class AudioSession:
         await self._prepare_track(index)
         self.shell.page.run_task(self._follow, session)
 
+    async def restore(self) -> None:
+        """Start-up: the work last left part-way (within ``RESTORE_DAYS``) waits in the bar, paused at
+        its track, as Settings → History and privacy allows. Anything played meanwhile wins."""
+        from ...config import app_config
+        from ...core import asmr
+        from ...core.asmr import client
+
+        history = getattr(self.shell, "play_history", None)
+        from .play_history import recorded
+
+        if (history is None or not app_config.audio_restore_queue or not asmr.enabled()
+                or not recorded(asmr.SOURCE)):  # the history is off (or keeps no ASMR.one plays)
+            return
+        token = self.requests
+        try:
+            entries = await history.recent(site=asmr.SOURCE, limit=1)
+        except Exception:
+            return
+        last = entries[0] if entries else None
+        if (last is None or not last.resumable or not last.part_key
+                or time.time() - last.last_played > RESTORE_DAYS * 86400):
+            return
+        work_id, _file = asmr.parse_key(last.key)
+        if not work_id:
+            return
+        try:
+            work, nodes = await asyncio.gather(asyncio.to_thread(client.work, work_id),
+                                               asyncio.to_thread(client.tracks, work_id))
+        except Exception:
+            logger.info("The last audio queue could not be put back", exc_info=True)
+            return
+        if self.requests != token or self.active or getattr(self.shell, "_closed", False):
+            return  # something was played while it loaded
+        if work.adult and getattr(self.shell.state, "rating", "") == "general":
+            return
+        await self.play(work, nodes, None, at=last.part_key, quiet=True)
+
     def rating_changed(self, rating: str) -> None:
         """SFW now: a work that is not all-ages stops (an all-ages one plays on)."""
         if rating == "general" and self._adult and self.active:
@@ -275,6 +330,10 @@ class AudioSession:
         from ..components.player import _keep_volume, _unregister_player, release
 
         self._remember()
+        self._history_meta = None
+        history = getattr(self.shell, "play_history", None)
+        if history is not None and self.state.work_key:
+            history.stopped(self.state.work_key)
         self._session += 1
         for url in self._held:
             release(url)
@@ -374,6 +433,9 @@ class AudioSession:
     def set_loop(self, mode: str) -> None:
         self.state.loop = mode if mode in ("off", "one", "all") else "off"
 
+    def set_panel(self, panel: str) -> None:
+        self.state.panel = panel if panel in ("lyrics", "queue") else ""
+
     def set_expanded(self, expanded: bool) -> None:
         self.state.expanded = bool(expanded) and self.active
 
@@ -447,6 +509,10 @@ class AudioSession:
         from ..components.player import _sleep_at_end
 
         self.shell.progress.remember(self.track.key if self.track else "", 0, 0)
+        history = getattr(self.shell, "play_history", None)
+        state = self.state
+        if history is not None and state.work_key and state.loop == "off" and state.index >= len(state.tracks) - 1:
+            history.finished(state.work_key)
         if _sleep_at_end(self.shell.page):
             await self.pause()
 
@@ -547,6 +613,15 @@ class AudioSession:
                 continue  # across a track change, or the opening track before the start jump
             if playing != state.playing:
                 state.playing = playing
+            history = getattr(self.shell, "play_history", None)
+            if history is not None and state.work_key:
+                if playing and self._history_meta is not None:  # counted once a track really plays
+                    meta, self._history_meta = self._history_meta, None
+                    history.started(state.work_key, **meta)
+                track = self.track
+                if track is not None and duration:
+                    history.progress(state.work_key, position, duration, playing=playing,
+                                     part=(track.key, track.title, state.index, len(state.tracks)))
             if playing and self._to_mark:  # an unmarked work becomes "Listening" once it plays
                 (work_id, epoch), self._to_mark = self._to_mark, None
                 account = getattr(self.shell, "asmr_account", None)

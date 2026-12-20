@@ -70,6 +70,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._suggest_serial = 0
         self._snapshots: dict[str, SearchSnapshot] = {}
         self._drafts: dict[tuple[str, str], ScopeDraft] = {}
+        self._libraries: dict[str, tuple[tuple[str, str], ...]] = {}
         self._fix_sort()
 
     # ── query controls ───────────────────────────────────────────────────────
@@ -157,6 +158,44 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._fix_sort()
         self.auto_search()
 
+    # ── Jellyfin / Emby: which library, which filters ───────────────────────
+
+    def media_libraries(self) -> tuple[tuple[str, str], ...]:
+        """The server's libraries as ``(id, name)``, once read (``load_media_libraries``)."""
+        return self._libraries.get(self.state.source, ())
+
+    async def load_media_libraries(self) -> None:
+        from ...core.mediaserver import browse
+
+        kind = self.state.source
+        session = getattr(self.shell, "media_accounts", {}).get(kind)
+        if session is None or not session.signed_in:
+            return
+        epoch = session.state.epoch
+        try:
+            found = await session.call(browse.libraries, kind)
+        except Exception:
+            return  # the page searches every library without the chips
+        named = tuple((item.id, item.name) for item in found if item.collection_type not in ("playlists", "boxsets"))
+        if epoch != session.state.epoch:
+            return
+        if self._libraries.get(kind) != named:
+            self._libraries[kind] = named
+            if self.state.library and self.state.library not in dict(named):
+                self.state.library = ""  # a library this account no longer sees
+            self.state.revision += 1
+
+    def set_library(self, library: str) -> None:
+        if library == self.state.library:
+            return
+        self.state.library = library
+        self.state.media_filter = None  # genres, tags and years differ from one library to the next
+        self.auto_search()
+
+    def set_media_filter(self, query) -> None:
+        self.state.media_filter = query
+        self.auto_search()
+
     @property
     def auto_enabled(self) -> bool:
         return app_config.search_auto_search_enabled if self._session_auto is None else self._session_auto
@@ -201,6 +240,9 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         if self.state.source == asmr.SOURCE:
             return SearchFilters(keyword=keyword, sort=self.state.sort, rating=api_rating(preferences.current_rating()),
                                  subtitle_only=self.state.subtitle, page_size=24)
+        if self.state.source in providers.MEDIA_SERVERS:
+            return SearchFilters(keyword=keyword, sort=self.state.sort, page_size=48, library=self.state.library,
+                                 media_filter=self.state.media_filter)
         if self.state.source == hanime1.SOURCE:
             return SearchFilters(keyword=keyword, sort=self.state.sort, genre=self.state.genre, hanime=self.state.hanime,
                                  rating=api_rating(providers.BROWSE_SITES[hanime1.SOURCE].fixed_rating))
@@ -316,6 +358,33 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             current, scope, source = self._request
             self._start_request(current, scope, source)
             await self._run_page(0, replace=True)
+
+    def media_account_changed(self, kind: str) -> None:
+        """Signed out of a Jellyfin / Emby server, or into another account: what the last account found
+        (results, saved drafts' results, its libraries) is gone, and a search still running is dropped."""
+        self.invalidate_results(providers.search_provider(kind))
+        self._libraries.pop(kind, None)
+        for saved in self._snapshots.values():  # a library or filters the last account chose
+            if saved.source == kind:
+                saved.library, saved.media_filter = "", None
+        state = self.state
+        if state.source != kind:
+            return
+        self._restart()
+        self._request = None
+        self.results.clear()
+        self.items.clear()
+        self.cards = []
+        self.statuses.clear()
+        self._page_starts = []
+        state.loading = False
+        state.status = ""
+        state.library = ""
+        state.media_filter = None
+        state.selected = frozenset()
+        state.selecting = False
+        state.searched = False
+        state.revision += 1
 
     def _restart(self) -> None:
         self._token.cancel("superseded")
@@ -437,7 +506,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         return self.state.scope == "authors" or bool(self.results.playlists)
 
     def post_filter_applies(self) -> bool:
-        return (self.state.source not in (hanime1.SOURCE, asmr.SOURCE) and self.state.post_filter.is_active()
+        return (self.state.source not in (hanime1.SOURCE, asmr.SOURCE, *providers.MEDIA_SERVERS)
+                and self.state.post_filter.is_active()
                 and not self.grid_only())
 
     def _visible_videos(self) -> list:

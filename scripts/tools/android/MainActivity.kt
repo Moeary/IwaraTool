@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
+import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -14,6 +15,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterFragmentActivity() {
     private val playback = PlaybackBridge(this)
     private var loginChannel: MethodChannel? = null
+    private var windowChannel: MethodChannel? = null
     private var pendingLogin: MethodChannel.Result? = null
     private val signIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val pending = pendingLogin
@@ -48,6 +50,28 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
+        // Privacy mode (Settings → History and privacy): no picture of the app in recent apps.
+        windowChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "io.github.moeary.iwaratool/window").apply {
+            setMethodCallHandler { call, result ->
+                if (call.method != "setPrivate") {
+                    result.notImplemented()
+                } else {
+                    setPrivate(call.arguments as? Boolean ?: false)
+                    result.success(true)
+                }
+            }
+        }
+    }
+
+    private fun setPrivate(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            setRecentsScreenshotEnabled(!on)  // screenshots still work
+        } else if (on) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)  // older: the only way, blocks screenshots too
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     override fun onStart() {
@@ -72,6 +96,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         loginChannel?.setMethodCallHandler(null)
+        windowChannel?.setMethodCallHandler(null)
         pendingLogin?.success("")
         pendingLogin = null
         playback.detach()

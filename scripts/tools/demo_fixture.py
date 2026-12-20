@@ -478,7 +478,51 @@ def install(language: str = "en", theme: str = "light") -> Path:
 
         global ASMR
         ASMR = demo_asmr.install()
+    if os.environ.get("IWARATOOL_DEMO_HISTORY") == "1":
+        seed_history()
     return root
+
+
+def seed_history() -> None:
+    """A few days of local play history: videos part-way and finished, ASMR works some tracks in."""
+    from app.config import app_config
+    from app.core.play_history import PlayHistory
+
+    history = PlayHistory(app_config.history_db_path)
+    now = time.time()
+    hour = 3600
+    plays = [(0, 0.3, 131_000, 248_000), (1, 2, 40_000, 190_000), (2, 5, 175_000, 180_000),
+             (3, 26, 92_000, 300_000), (4, 30, 0, 0), (5, 80, 61_000, 220_000), (6, 24 * 12, 30_000, 120_000)]
+    search = ("search-step?source=iwara&scope=videos&q=dance", "搜索“dance”（Iwara）")
+    trails = [(("/home", "首页"),), (search,), (search, ("/author/kumo_studio", "Kumo Studio")),
+              (("/subscriptions", "订阅"),), (("/home", "首页"),), (("/library", "资料库"),), ()]
+    for index, hours_ago, position, duration in plays:
+        post = video(index)
+        file_id = post["file"]["id"]
+        cover = f"https://i.iwara.tv/image/original/{file_id}/thumbnail-{post['thumbnail']:02d}.jpg"
+        when = now - hours_ago * hour
+        for again in ((0.5,) if index == 0 else ()):  # a video watched twice: two plays on the timeline
+            history.started(post["id"], "iwara", title=post["title"], author=post["user"]["name"], cover=cover,
+                            trail=trails[index], now=when - again * hour)
+            history.progress(post["id"], 60_000, duration, listened_ms=60_000, now=when - again * hour + 90)
+        history.started(post["id"], "iwara", title=post["title"], author=post["user"]["name"], cover=cover,
+                        trail=trails[index], now=when)
+        if duration:
+            history.progress(post["id"], position, duration, listened_ms=position, now=when + position / 1000)
+    if os.environ.get("IWARATOOL_DEMO_ASMR") == "1" or os.environ.get("IWARATOOL_DEMO_DUAL") == "1":
+        import demo_asmr
+
+        for index, hours_ago, track in ((0, 1, 2), (1, 20, 1), (4, 50, 3)):
+            work = demo_asmr._work(index)  # noqa: SLF001
+            key = f"asmr-{work['id']}"
+            when = now - hours_ago * hour
+            history.started(key, "asmr", title=work["title"], author=work["name"],
+                            cover=f"https://api.asmr-200.com/api/cover/{work['id']}.jpg",
+                            trail=(("search-step?source=asmr&scope=videos&q=Healing", "搜索“Healing”（ASMR.one）"),),
+                            now=when)
+            file_id = 1 + (track + 1) * 2  # the MP3 folder's tracks (demo_asmr._tracks)
+            history.progress(key, 8_000, 20_000, listened_ms=1_500_000,
+                             part=(f"asmr-{work['id']}-{file_id}", f"{track + 1:02d} track", track, 4), now=when + 1500)
 
 
 def seed(root: Path, *, refresh: bool = True):
