@@ -1,6 +1,6 @@
 [workspace]
 name = "IwaraTool"
-version = "1.6.0"
+version = "1.6.1"
 description = "Iwara and Hanime1 video player and batch downloader for desktop, Android and Web"
 authors = ["Moeary"]
 channels = ["conda-forge"]

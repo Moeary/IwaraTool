@@ -86,7 +86,7 @@ Then open the app again.
 Reaching Iwara usually needs a proxy. IwaraTool's **login / parsing proxy** and **video download proxy** are both **off by default**; while they are off, requests follow the system proxy or TUN:
 
 - Your proxy client has **System Proxy** or **TUN mode** on: nothing to configure.
-- Neither is on: open Settings → Account and network → Proxy, enable "Login / parsing proxy", enter the client's local HTTP / mixed port and click Apply.
+- Neither is on: open Settings → Network → Proxy, enable "Login / parsing proxy", enter the client's local HTTP / mixed port and click Apply.
 
 | Proxy client | Usual default address |
 | --- | --- |
@@ -98,7 +98,7 @@ The video download proxy only affects the video files themselves (and aria2's `a
 
 ## Basic workflow
 
-1. **Sign in (optional)** from the account entry at the foot of the sidebar (the avatar at the top right on phones) or in Settings → Account and network. Needed for private videos, "My subscriptions" on Home, and importing followed authors.
+1. **Sign in (optional)** from the account entry at the foot of the sidebar (the avatar at the top right on phones) or in Settings → Iwara. Needed for private videos, "My subscriptions" on Home, and importing followed authors.
 2. **Download**: paste an author, playlist, search or video URL on the Downloads page and click Download; the sheet that opens shows what will be queued and with which rule. Unfinished tasks resume the next time you open the app, and finished videos are listed and played in the Library.
 3. **Search**: choose a source and scope on the Search page and enter keywords. Iwara's search API cannot restrict likes, duration and the like up front, so click **Filter** once results are in and set the conditions and a new order in the sheet (see the [Usage Guide](./usage_en.md#filtering-after-a-search)). Click a cover for its details and player; select several results and click "Download N" to download them together.
 4. **Subscribe** to authors or playlists from search results or an author page, then check the Subscriptions page for new works and download only what is new.
