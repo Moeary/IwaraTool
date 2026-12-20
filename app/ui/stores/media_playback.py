@@ -13,12 +13,13 @@ from ...logging_setup import get_logger
 logger = get_logger(__name__)
 
 PROGRESS_SECONDS = 10
+_NOW = object()  # "the account signed in now" (None is a play begun signed out: never reported)
 
 
 class PlaybackReporter:
     """One play of one item: started on the first position, progress every few seconds, stopped once."""
 
-    def __init__(self, shell, item: Item, account=None):
+    def __init__(self, shell, item: Item, account=_NOW):
         """``account``: the one signed in when the play began (default: the one now)."""
         self.shell = shell
         self.item = item
@@ -30,7 +31,7 @@ class PlaybackReporter:
         # The account it plays under: once that changes (signed out, another account, in any window),
         # nothing more is reported, so another account's watched state is never written.
         self.epoch = self.session.state.epoch
-        self.account = account if account is not None else client.account(item.kind)
+        self.account = client.account(item.kind) if account is _NOW else account
 
     @property
     def session(self):
@@ -90,7 +91,8 @@ class MediaReports:
     def __init__(self, shell):
         self.shell = shell
         self._reporters: dict[str, PlaybackReporter] = {}
-        self._loading: set[str] = set()
+        self._loading: dict[str, object] = {}  # key → the account its play began under, while looked up
+        self._lookups: dict[str, int] = {}  # key → the lookup still wanted (a stop drops it)
         self._items: dict[str, tuple[Item, object]] = {}  # key → (item, the account its play began under)
 
     def register(self, item: Item) -> None:
@@ -107,28 +109,36 @@ class MediaReports:
                 return  # paused or played to its end: no new play until it plays again
             known = self._items.get(key)
             if known is None:
-                if key not in self._loading:
-                    self._loading.add(key)
-                    self.shell.page.run_task(self._load, key, client.account(mediaserver.kind_of(key)))
+                if self._lookups.get(key, 0) <= 0:
+                    # The play began now: its account is kept for a retried lookup too, until it stops.
+                    account = self._loading.setdefault(key, client.account(mediaserver.kind_of(key)))
+                    serial = self._lookups[key] = abs(self._lookups.get(key, 0)) + 1
+                    self.shell.page.run_task(self._load, key, account, serial)
                 return
             reporter = self._reporters[key] = PlaybackReporter(self.shell, *known)
         reporter.position(position_ms, playing)
 
-    async def _load(self, key: str, account) -> None:
+    async def _load(self, key: str, account, serial: int) -> None:
         from ...core.mediaserver import browse
 
         kind, ident = mediaserver.parse_key(key)
         try:
-            self._items[key] = (await asyncio.to_thread(browse.item, kind, ident), account)
+            found = await asyncio.to_thread(browse.item, kind, ident)
         except Exception:
+            found = None
             logger.debug("No item to report playback of %s", key, exc_info=True)
-        finally:
-            self._loading.discard(key)
+        if self._lookups.get(key) != serial:
+            return  # the play stopped meanwhile
+        self._lookups[key] = -serial  # done: the next position uses it, or looks it up again
+        if found is not None:
+            self._items[key] = (found, account)
 
     def stop(self, key: str, *, ended: bool = False) -> None:
         reporter = self._reporters.pop(key, None)
-        if reporter is not None:
-            self._items.pop(key, None)  # a later play is registered (or looked up) again, under its account
+        # A later play is registered (or looked up) again, under the account signed in then.
+        self._items.pop(key, None)
+        self._loading.pop(key, None)
+        self._lookups[key] = -abs(self._lookups.get(key, 0)) - 1  # a lookup still running is dropped
         if reporter is not None:
             reporter.stop(ended=ended)
 

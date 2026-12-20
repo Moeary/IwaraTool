@@ -205,6 +205,29 @@ class SharedReportTests(unittest.IsolatedAsyncioTestCase):
         reports.position("emby-7", 0)  # a new play: under the new account
         self.assertEqual(tasks[-1][1][0], playback.report_start)
 
+    async def test_a_lookup_keeps_the_account_the_play_began_under(self):
+        from app.core.mediaserver import models
+        from app.ui.stores import media_playback
+
+        tasks = []
+        shell = SimpleNamespace(page=SimpleNamespace(run_task=lambda fn, *a: tasks.append((fn, a))),
+                                media_homes={}, media_accounts={"emby": SimpleNamespace(state=SimpleNamespace(epoch=0))})
+        reports = media_playback.MediaReports(shell)
+        first = self.signed
+        reports.position("emby-7", 1000)  # a library play: looked up under the account signed in now
+        self.assertIs(tasks[0][1][1], first)
+        self.signed = object()  # another window signs in as someone else before the lookup ends
+        item = models.parse_item("emby", {"Id": "7", "Name": "Clip", "Type": "Video"})
+        with patch("app.core.mediaserver.browse.item", side_effect=RuntimeError):
+            await tasks[0][0](*tasks[0][1])  # it failed
+        reports.position("emby-7", 2000)  # a retry: still under the first account
+        self.assertIs(tasks[1][1][1], first)
+        with patch("app.core.mediaserver.browse.item", return_value=item):
+            await tasks[1][0](*tasks[1][1])
+        reports.position("emby-7", 3000)
+        self.assertEqual(len(tasks), 2)  # bound to the first account, which is no longer in use: nothing sent
+        self.assertIsNone(media_playback.PlaybackReporter(shell, item, None).account)  # begun signed out
+
     async def test_an_unknown_item_is_looked_up_first(self):
         from app.ui.stores import media_playback
 

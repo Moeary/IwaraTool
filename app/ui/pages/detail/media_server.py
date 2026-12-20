@@ -552,13 +552,16 @@ def _play_overlay(shell, width: float, on_play) -> ft.Control:
             content=ft.Icon(AppIcon.PLAY, color=palette.on_cover_scrim, size=Size.ICON_LG * 1.6)))
 
 
-def _actions(shell, item: Item, on_play, on_mark, busy: str, on_download=None) -> ft.Control:
-    """Play (or go on from where the server says), favorite, watched."""
+def _actions(shell, item: Item, on_play, on_mark, busy: str, on_download=None, resume_ms: int | None = None) -> ft.Control:
+    """Play (or go on from where the server says, or ``resume_ms`` once a play here wrote its own), favorite,
+    watched."""
     user = item.user
-    resume = user.position_ticks and not user.played and item.runtime_ticks
-    label = (tr(f"Continue from {_format_duration(user.position_ticks / 10_000_000)}",
-                f"从 {_format_duration(user.position_ticks / 10_000_000)} 继续",
-                f"{_format_duration(user.position_ticks / 10_000_000)} から再生") if resume
+    if resume_ms is None:
+        resume_ms = user.position_ticks // 10_000 if user.position_ticks and not user.played else 0
+    resume = resume_ms and item.runtime_ticks
+    label = (tr(f"Continue from {_format_duration(resume_ms / 1000)}",
+                f"从 {_format_duration(resume_ms / 1000)} 继续",
+                f"{_format_duration(resume_ms / 1000)} から再生") if resume
              else tr("Play", "播放", "再生"))
     favorite = ft.OutlinedButton(
         content=tr("Favorite", "已收藏", "お気に入り") if user.favorite else tr("Add to favorites", "收藏", "お気に入りに追加"),
@@ -690,13 +693,13 @@ def ItemPage(item: Item, autoplay: bool = False):
         await shell.downloads.stage_videos([item.search_video()], rule_id=shell.downloads.page_rule("detail"),
                                            label=item.name)
 
-    shown = item  # the button names where a play would start: after a play here, where that one stopped
+    resume_ms = None  # the Play button names where a play would start: after a play here, where that one stopped
     if synced.current:
         point = shell.progress.get(item.key)
-        shown = changed(item, user=changed(item.user, position_ticks=point.position_ms * 10_000 if point else 0,
-                                           played=item.user.played and point is None))
-    record.append(_actions(shell, shown, play_pressed, lambda what, on: shell.page.run_task(mark, what, on), busy,
-                           (lambda: shell.page.run_task(download)) if shell.caps.downloads and item.playable and item.can_download else None))
+        resume_ms = point.position_ms if point else 0
+    record.append(_actions(shell, item, play_pressed, lambda what, on: shell.page.run_task(mark, what, on), busy,
+                           (lambda: shell.page.run_task(download)) if shell.caps.downloads and item.playable and item.can_download else None,
+                           resume_ms))
     if item.taglines:
         record.append(ft.Text(item.taglines[0], style=text_style(TYPE.body, color=palette.on_surface_variant),
                               italic=True))
