@@ -38,9 +38,10 @@ class LyricsOverlay(private val activity: Activity, private val command: (String
         private const val PLACE = "y"
     }
 
-    private val windows = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private val places = activity.getSharedPreferences("floating_lyrics", Context.MODE_PRIVATE)
-    private val density = activity.resources.displayMetrics.density
+    // Lazy: the activity makes this in its constructor, before it has a context to ask.
+    private val windows by lazy { activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager }
+    private val places by lazy { activity.getSharedPreferences("floating_lyrics", Context.MODE_PRIVATE) }
+    private val density by lazy { activity.resources.displayMetrics.density }
     private var root: LinearLayout? = null
     private lateinit var line: TextView
     private lateinit var following: TextView

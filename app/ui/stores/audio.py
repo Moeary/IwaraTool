@@ -304,12 +304,14 @@ class AudioSession:
         here = self.state.work_key == work.key
         if here and self.ref.current is not None and not self.state.loading:
             if track is not None and track.key == track_key and self._duration_for == self.state.index:
+                self.claim()  # a work still loading to play must not take over
                 await self.seek_to(position_ms)
                 if not self.state.playing:
                     await self.toggle()
                 return
             index = next((i for i, item in enumerate(self.state.tracks) if item.key == track_key), -1)
             if index >= 0:
+                self.claim()
                 await self.jump(index, position_ms)
                 return
         start = None
@@ -620,8 +622,8 @@ class AudioSession:
         pending = self._pending_seek
         if pending is None or pending[0] != self.state.index or self._duration_for != self.state.index:
             return
-        self._pending_seek = None
-        if await self.seek_to(pending[1]):
+        self._pending_seek, moment = None, self._moment
+        if await self.seek_to(pending[1]) and self._moment is moment:  # (not another one asked for meanwhile)
             self._moment = None  # reached: the track's own resume point counts again
 
     async def completed(self) -> None:

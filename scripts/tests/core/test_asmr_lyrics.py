@@ -158,6 +158,33 @@ class AudioSessionTests(unittest.TestCase):
             self.assertEqual([call for call in video.calls if call[0] == "seek"], [("seek", max(1, moment))])
             self.assertIsNone(session._moment)
 
+    def test_a_seek_still_under_way_leaves_the_next_bookmark_alone(self):
+        session, video = self._session()
+
+        async def run():
+            session._duration_for, session._pending_seek = 0, (0, 60_000)
+            reached = asyncio.Event()
+
+            async def seek(_position):
+                await reached.wait()
+
+            video.seek = seek
+            seeking = asyncio.ensure_future(session._apply_pending_seek())
+            await asyncio.sleep(0)
+            asked = session.requests
+            with patch.object(session, "_quiet_others", AsyncMock()):
+                await session.play_from(SimpleNamespace(key="asmr-1", work_id=1), (), "asmr-1-2", 9_000)
+            self.assertEqual(session.requests, asked + 1)  # a work still loading does not take over
+            reached.set()
+            await seeking
+
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+
+        session.state.work_key = "asmr-1"
+        asyncio.run(run())
+        self.assertEqual(session._moment, ("asmr-1-2", 9_000))
+
     def test_a_bookmark_plays_the_very_file_it_marks(self):
         from types import SimpleNamespace
         from unittest.mock import AsyncMock, patch

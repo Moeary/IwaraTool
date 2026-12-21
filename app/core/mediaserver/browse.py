@@ -15,7 +15,7 @@ from typing import Any
 from ...i18n import tr
 from . import EMBY, JELLYFIN, MediaServerError, SignInRequired, TAG, label, parse_key, parse_special
 from . import client
-from .models import (CONTAINER_TYPES, SEARCH_TYPES, VIDEO_TYPES, Item, ItemsPage, parse_item, parse_page)
+from .models import (CONTAINER_TYPES, SEARCH_TYPES, VIDEO_TYPES, Item, ItemsPage, _int, parse_item, parse_page)
 
 PAGE_SIZE = 48
 SHELF_SIZE = 24
@@ -378,7 +378,7 @@ def all_episodes(kind: str, series_id: str, season_id: str = "") -> tuple[Item, 
         found.update(fresh)
         rows = data.get("Items") if isinstance(data, dict) else None
         start += len(rows) if isinstance(rows, list) else 0  # what came: a server may send fewer than asked for
-        total = data.get("TotalRecordCount") if isinstance(data, dict) else 0
+        total = _int(data.get("TotalRecordCount")) if isinstance(data, dict) else 0
         if not fresh or total and start >= total:  # (a server that ignores the paging repeats itself)
             return tuple(entry for entry in found.values() if entry.playable)
 

@@ -103,6 +103,9 @@ class VolumeTests(unittest.TestCase):
         self.player._volume_changed(self.page, 20)
         self.player._keep_volume(self.page)
         self.assertEqual((self.player._start_volume(self.page), self.player._start_volume(other)), (20, 100))
+        self.player._volume_changed(other, 100.0)  # its player's first report: nothing was changed there
+        self.player._keep_volume(other)
+        self.assertEqual(self.config.playback_volume, 20)
 
 
 @unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")

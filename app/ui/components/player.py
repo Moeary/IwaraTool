@@ -142,7 +142,7 @@ _VOLUME: dict[int, dict] = {}  # per page too: what its last player reported (0â
 
 
 def _page_volume(page) -> dict:
-    return _for_page(_VOLUME, page, lambda: {"level": float(app_config.playback_volume)})
+    return _for_page(_VOLUME, page, lambda: {"level": float(app_config.playback_volume), "changed": False})
 
 
 def _start_volume(page) -> float:
@@ -154,14 +154,18 @@ def _volume_changed(page, data) -> None:
         level = float(data)
     except (TypeError, ValueError):
         return
-    _page_volume(page)["level"] = max(0.0, min(100.0, level))
+    volume, level = _page_volume(page), max(0.0, min(100.0, level))
+    if level != volume["level"]:
+        volume.update(level=level, changed=True)
 
 
 def _keep_volume(page) -> None:
-    """A player closed: remember its volume for the next session (not a mute)."""
-    level = _page_volume(page)["level"]
-    if level:
-        app_config.playback_volume = level
+    """A player closed: remember its volume for the next session (not a mute, nor one never changed here:
+    another browser tab may have set the one kept meanwhile)."""
+    volume = _page_volume(page)
+    if volume["level"] and volume["changed"]:
+        app_config.playback_volume = volume["level"]
+        volume["changed"] = False
 
 
 def _for_page(table: dict, page, empty):

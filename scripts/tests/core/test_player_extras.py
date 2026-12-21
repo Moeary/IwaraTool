@@ -120,6 +120,14 @@ class AndroidWiringTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 flet_build.install_android_playback(Path(folder))
 
+    def test_android_helpers_ask_the_activity_for_nothing_while_it_is_constructed(self):
+        """A field reading a system service crashed the app at start: the activity makes these in its constructor."""
+        folder = Path(__file__).resolve().parents[2] / "tools" / "android"
+        for name in ("LyricsOverlay.kt", "PlaybackBridge.kt"):
+            for line in (folder / name).read_text(encoding="utf-8").splitlines():
+                if line.startswith(("    private val ", "    private var ", "    val ", "    var ")) and "activity." in line:
+                    self.assertIn("by lazy", line, name)
+
     def test_the_lyrics_process_gets_a_clear_window_on_macos(self):
         import flet_build
 
