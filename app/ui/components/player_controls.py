@@ -26,6 +26,8 @@ class PlayerVideo(ftv.Video):
     fullscreen_orientation: str = "auto"  # auto (by the video's shape) / landscape / portrait
     media_subtitle: str = ""
     """The line under the title in Android's media controls (the subtitle line spoken, the work)."""
+    floating_lyrics: str = ""
+    """What Android draws over other apps while this plays in the background (``FloatingLyrics.overlay``)."""
     has_previous: Optional[bool] = None
     """Android's media controls offer previous (None: when the playlist has an earlier item)."""
     has_next: Optional[bool] = None
@@ -34,7 +36,8 @@ class PlayerVideo(ftv.Video):
     """The player's volume (0–100) changed: its own button, a gesture or a key (packaged clients only)."""
     on_media_command: Optional[ft.ControlEventHandler["PlayerVideo"]] = None
     """Previous / next from Android's media controls or a headset (``data``: ``previous`` / ``next``).
-    Without a handler the player steps through its playlist itself."""
+    Without a handler the player steps through its playlist itself.  The floating lyrics' own buttons send
+    ``lyrics_lock`` / ``lyrics_off``."""
 
     async def get_tracks(self) -> dict:
         """The file's audio tracks and the one playing (packaged clients; others raise)."""
@@ -47,6 +50,13 @@ class PlayerVideo(ftv.Video):
     async def set_audio_track(self, track_id: str) -> bool:
         """Switch to one of ``get_tracks``' audio tracks (packaged clients; others raise)."""
         return bool(await self._invoke_method("set_audio_track", {"id": str(track_id)}))
+
+    async def floating_lyrics_allowed(self, *, ask: bool = False) -> bool:
+        """Android lets the app draw over others; ``ask`` opens the system's switch when it does not."""
+        return bool(await self._invoke_method("floating_lyrics_allowed", {"ask": ask}))
+
+    async def reset_floating_lyrics(self) -> None:
+        await self._invoke_method("reset_floating_lyrics")
 
     async def enter_picture_in_picture(self) -> bool:
         """Shrink the app to a floating window showing this video; False where unsupported."""

@@ -19,6 +19,7 @@ from ..icons import AppIcon, StateIcon, volume_icon
 from ..platform import privacy
 from ..services.media_urls import browser_src
 from ..stores.app_state import subscribe, use_shell
+from ..stores.floating_lyrics import view_of
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
 from .audio_lyrics import MemoLyricList
@@ -26,7 +27,7 @@ from .cover import Cover
 from .player import SLEEP_END_OF_VIDEO, SLEEP_MINUTES, set_sleep_timer, sleep_choice
 from .player_controls import PlayerVideo
 
-BAR_WIDTH = 560
+BAR_WIDTH = 620
 MARGIN = Space.MD
 BAR_CLEARANCE = 88  # phones: above the bottom navigation bar
 
@@ -67,6 +68,10 @@ def _player(shell) -> ft.Control:
         # Previous / next from the notification, the lock screen or a headset: the queue's own rules.
         if e.data in ("previous", "next"):
             await session.step(-1 if e.data == "previous" else 1)
+        elif e.data == "lyrics_lock":
+            await shell.lyrics.lock()
+        elif e.data == "lyrics_off":
+            await shell.lyrics.turn_off()
 
     track = session.track
     loop = state.loop
@@ -78,6 +83,7 @@ def _player(shell) -> ft.Control:
         playlist=[ftv.VideoMedia(browser_src(page, url)) for url in state.sources],
         title=privacy.media_title((track.title if track else "") or state.work_title or "IwaraTool"),
         media_subtitle=privacy.media_subtitle((_line(shell) if state.lyrics else "") or state.work_title),
+        floating_lyrics=shell.lyrics.overlay(view_of(session)),
         has_previous=bool(state.tracks),  # back restarts the track first, like the bar's button
         has_next=state.index < len(state.tracks) - 1,
         on_media_command=media_command,
@@ -141,6 +147,34 @@ def _volume(shell, slider: float) -> list[ft.Control]:
     ]
 
 
+def _lyrics_menu(shell) -> list[ft.Control]:
+    """The floating lyrics: on or off, and what its own window cannot do while clicks go through it."""
+    lyrics = shell.lyrics
+    if not lyrics.available:
+        return []
+    state = lyrics.state
+    desktop = shell.caps.desktop
+    name = tr("Desktop lyrics", "桌面歌词", "デスクトップ歌詞") if desktop else \
+        tr("Floating lyrics", "悬浮歌词", "フローティング歌詞")
+
+    def item(label: str, run, *, checked=None) -> ft.PopupMenuItem:
+        return ft.PopupMenuItem(content=label, checked=checked, on_click=lambda _e: lyrics.run(run))
+
+    items = [item(name, lyrics.turn_off if state.on else lyrics.turn_on, checked=state.on)]
+    if state.on:
+        items += [
+            item(tr("Lock (clicks go through)", "锁定（鼠标穿透）", "ロック（クリックを通す）") if desktop else
+                 tr("Lock (touches go through)", "锁定（触摸穿透）", "ロック（タッチを通す）"),
+                 lyrics.unlock if state.locked else lyrics.lock, checked=state.locked),
+            item(tr("Larger", "放大", "大きく"), lyrics.larger),
+            item(tr("Smaller", "缩小", "小さく"), lyrics.smaller),
+            item(tr("Change color", "换一种颜色", "色を変える"), lyrics.next_color),
+            item(tr("Reset its place", "重置位置", "位置をリセット"), lyrics.reset_place),
+        ]
+    return [ft.PopupMenuButton(icon=AppIcon.LYRICS, tooltip=name, items=items,
+                               icon_color=palette_for(shell.page).primary if state.on else None)]
+
+
 def _line(shell) -> str:
     state = shell.audio.state
     if 0 <= state.lyric < len(state.lyrics):
@@ -190,7 +224,7 @@ def _bar(shell, width: float) -> ft.Control:
                                 max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                     ]),
                     *_buttons(shell),
-                    *(_volume(shell, 96) if width >= BAR_VOLUME_FROM else []),
+                    *([*_volume(shell, 96), *_lyrics_menu(shell)] if width >= BAR_VOLUME_FROM else []),
                     ft.IconButton(icon=AppIcon.CLOSE, tooltip=tr("Stop playing", "停止播放", "再生を停止"),
                                   on_click=lambda _e: session.stop()),
                 ]),
@@ -361,9 +395,9 @@ def _expanded(shell) -> ft.Control:
     if small:
         cover_size, controls_height = float(THUMBNAIL), controls_height - 32 - Space.SM
     loop_next = {"off": "all", "all": "one", "one": "off"}[state.loop]
-    loop_label = {"off": tr("Repeat: off", "循环：关", "リピート：オフ"),
-                  "all": tr("Repeat: queue", "循环：列表", "リピート：キュー"),
-                  "one": tr("Repeat: this track", "循环：单曲", "リピート：このトラック")}[state.loop]
+    repeat_label = {"off": tr("Repeat: off", "循环：关", "リピート：オフ"),
+                    "all": tr("Repeat: queue", "循环：列表", "リピート：キュー"),
+                    "one": tr("Repeat: this track", "循环：单曲", "リピート：このトラック")}[state.loop]
     header = ft.Row(spacing=Space.XS, height=header_height, controls=[
         ft.IconButton(icon=StateIcon.EXPAND.rest, tooltip=tr("Collapse", "收起", "閉じる"),
                       on_click=lambda _e: session.set_expanded(False)),
@@ -371,8 +405,9 @@ def _expanded(shell) -> ft.Control:
                 overflow=ft.TextOverflow.ELLIPSIS),
         ft.IconButton(icon=AppIcon.OPEN_IN_NEW, tooltip=tr("Work page", "作品页", "作品ページ"),
                       on_click=lambda _e: _open_work(shell)),
-        ft.IconButton(icon=AppIcon.RETRY, tooltip=loop_label, selected=state.loop != "off",
+        ft.IconButton(icon=AppIcon.RETRY, tooltip=repeat_label, selected=state.loop != "off",
                       on_click=lambda _e: session.set_loop(loop_next)),
+        *_lyrics_menu(shell),
         _sleep_menu(shell),
         ft.IconButton(icon=AppIcon.CLOSE if wide else AppIcon.STOP, tooltip=tr("Stop playing", "停止播放", "再生を停止"),
                       on_click=lambda _e: session.stop()),
@@ -418,6 +453,10 @@ def AudioHost():
     session = shell.audio
     state = session.state
     subscribe(state)
+    subscribe(shell.lyrics.state)
+    playing = bool(state.tracks) and not state.loading
+    line = view_of(session)
+    ft.use_effect(lambda: shell.lyrics.sync(playing, line), [playing, line])
     if not state.tracks:
         return ft.Container(visible=False)
     view = shell.state.layout

@@ -43,6 +43,7 @@ from .stores.asmr_home import AsmrHomeStore
 from .stores.asmr_work import AsmrWorks
 from .stores.audio import AudioSession
 from .stores.asmr_account import AsmrSession
+from .stores.floating_lyrics import FloatingLyrics
 from .stores.hanime import HanimeSession
 from .stores.hanime_home import HanimeHomeStore
 from .stores.home import HomeStore
@@ -129,6 +130,7 @@ class Shell(BrowsingActions, WindowActions):
         self.details = DetailStore(self, download_manager)
         self.asmr_works = AsmrWorks(self, download_manager)
         self.audio = AudioSession(self, download_manager)
+        self.lyrics = FloatingLyrics(self)
         self.subscriptions = SubscriptionStore(self, download_manager)
         self.library = LibraryStore(self, downloads_manager)
         self.apply_downloads_routes()
@@ -360,6 +362,7 @@ class Shell(BrowsingActions, WindowActions):
         self.details.close()
         self.asmr_works.close()
         self.audio.close()
+        self.lyrics.close()
         self.repair.close()
         self.notices.close()
         self.tools.close()

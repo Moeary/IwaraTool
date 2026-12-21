@@ -67,7 +67,14 @@ class PlaybackBridge(private val activity: Activity) {
             }
     }
 
+    /** The app is not on the screen (the activity's onStop): the floating lyrics show then. */
     var stopped = false
+        set(value) {
+            field = value
+            showLyrics()
+        }
+    private val overlay = LyricsOverlay(activity) { name -> command(name) }
+    private var lyrics = ""
     private var channel: MethodChannel? = null
     private var receiver: BroadcastReceiver? = null
     private var inPip = false
@@ -112,6 +119,16 @@ class PlaybackBridge(private val activity: Activity) {
                         result.success(null)
                     }
                     "enterPip" -> result.success(enterPip())
+                    "overlayAllowed" -> {
+                        val allowed = overlay.allowed()
+                        if (!allowed && call.arguments == true) overlay.ask()
+                        result.success(allowed)
+                    }
+                    "resetOverlay" -> {
+                        overlay.resetPlace()
+                        showLyrics()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -155,6 +172,7 @@ class PlaybackBridge(private val activity: Activity) {
             resumeOnFocus = false
             PlaybackService.stop(activity)
             releaseFocus()
+            showLyrics()
         }
         channel?.invokeMethod("command", command)
     }
@@ -208,6 +226,7 @@ class PlaybackBridge(private val activity: Activity) {
         noisy = null
         channel?.setMethodCallHandler(null)
         channel = null
+        overlay.hide()
         releaseFocus()
         PlaybackService.release(activity)
     }
@@ -220,6 +239,8 @@ class PlaybackBridge(private val activity: Activity) {
         autoPip = args["autoPip"] == true
         width = (args["width"] as? Number)?.toInt() ?: 0
         height = (args["height"] as? Number)?.toInt() ?: 0
+        lyrics = args["lyrics"] as? String ?: ""
+        showLyrics()
         applyParams()
         if (playing) {
             requestFocus()
@@ -246,6 +267,10 @@ class PlaybackBridge(private val activity: Activity) {
         } else {
             PlaybackService.stop(activity)
         }
+    }
+
+    private fun showLyrics() {
+        if (stopped && active && !inPip && lyrics.isNotEmpty()) overlay.show(lyrics, playing) else overlay.hide()
     }
 
     private fun pipSupported(): Boolean =

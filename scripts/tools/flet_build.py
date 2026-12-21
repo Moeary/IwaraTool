@@ -122,6 +122,11 @@ def wire_player_android(extension: Path) -> None:
         throw Exception("Unknown Video method: $name");""",
          """      case "enter_picture_in_picture":
         return await _android?.enterPictureInPicture() ?? false;
+      case "floating_lyrics_allowed":
+        return await _android?.overlayAllowed(args["ask"] == true) ?? false;
+      case "reset_floating_lyrics":
+        await _android?.resetOverlay();
+        return null;
       default:
         throw Exception("Unknown Video method: $name");"""),
         ("Theme.of(context), _gestures.bind);",
@@ -219,6 +224,22 @@ def wire_android_login(flutter: Path) -> None:
     generated.write_text(content, encoding="utf-8")
 
 
+def clear_macos_lyrics_window(macos: Path) -> None:
+    """The desktop lyrics' process (``lyrics_window.py`` sets the variable) draws on a clear window.
+
+    Flet's own client clears every window; its packaging template leaves Flutter's black behind the page.
+    """
+    window = macos / "Runner" / "MainFlutterWindow.swift"
+    source = window.read_text(encoding="utf-8")
+    if "IWARATOOL_LYRICS_WINDOW" in source:
+        return
+    line = "    let flutterViewController = FlutterViewController()\n"
+    window.write_text(_replace_once(source, line, line + """    if ProcessInfo.processInfo.environment["IWARATOOL_LYRICS_WINDOW"] != nil {
+      flutterViewController.backgroundColor = .clear
+    }
+""", "Flet macOS window"), encoding="utf-8")
+
+
 class IwaraBuild(Command):
     def register_flutter_extensions(self) -> None:
         super().register_flutter_extensions()
@@ -233,6 +254,8 @@ class IwaraBuild(Command):
         if self.package_platform == "Android":
             install_android_playback(self.flutter_dir / "android")
             wire_android_login(self.flutter_dir)
+        elif self.package_platform == "Darwin":  # (here: the template's second pass is over)
+            clear_macos_lyrics_window(self.flutter_dir / "macos")
 
 
 if __name__ == "__main__":

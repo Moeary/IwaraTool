@@ -145,6 +145,11 @@ class Capabilities:
         return self.platform == "android" and self.native
 
     @property
+    def floating_lyrics(self) -> bool:
+        """The line spoken can stay over other apps (a transparent window; an overlay on Android)."""
+        return self.native and self.platform != "ios"
+
+    @property
     def keep_awake(self) -> bool:
         """Downloads stop when the app sleeps, so keep the screen on while they run (8.2)."""
         return self.mobile and self.native

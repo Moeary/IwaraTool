@@ -66,6 +66,7 @@ class PlayerAndroid {
       'playing': player?.state.playing ?? false,
       'title': session?.title ?? '',
       'subtitle': session?.subtitle ?? '',
+      'lyrics': session?.lyrics ?? '',
       'background': session?.background ?? false,
       'autoPip': session?.autoPip ?? false,
       'width': width,
@@ -119,6 +120,10 @@ class PlayerAndroid {
           case 'next':
           case 'previous':
             await session!._step(command);
+            break;
+          case 'lyrics_lock':
+          case 'lyrics_off':
+            session!._tell(command);
             break;
           case 'toggle':
             await player.playOrPause();
@@ -209,6 +214,7 @@ class PlayerSession {
   Control? _control;
   String title = '';
   String subtitle = '';
+  String lyrics = '';
   bool background = false;
   bool autoPip = false;
   bool? _hasPrevious;
@@ -258,18 +264,43 @@ class PlayerSession {
     }
   }
 
+  void _tell(String command) => _control?.triggerEvent('media_command', command);
+
+  /// The "display over other apps" permission; [ask] opens its settings page when it is off.
+  Future<bool> overlayAllowed(bool ask) async =>
+      await PlayerAndroid._channel
+          .invokeMethod<bool>('overlayAllowed', ask) ??
+      false;
+
+  Future<void> resetOverlay() =>
+      PlayerAndroid._channel.invokeMethod('resetOverlay');
+
   /// Takes the switches the Python side sets on the control (``PlayerVideo``).
   void configure(Control control, BuildContext context) {
     this.context = context;
-    _control = control;
+    if (!identical(control, _control)) {
+      _control?.removeListener(_read);
+      _control = control;
+      // Nothing is built while the app is hidden, yet the notification and the
+      // floating lyrics must follow: read the switches when they change.
+      control.addListener(_read);
+    }
+    _read();
+  }
+
+  void _read() {
+    final control = _control;
+    if (control == null) return;
     final title = control.getString('title', '')!;
     final subtitle = control.getString('media_subtitle', '')!;
+    final lyrics = control.getString('floating_lyrics', '')!;
     final background = control.getBool('background_playback', false)!;
     final autoPip = control.getBool('auto_picture_in_picture', false)!;
     final hasPrevious = control.getBool('has_previous');
     final hasNext = control.getBool('has_next');
     if (title == this.title &&
         subtitle == this.subtitle &&
+        lyrics == this.lyrics &&
         background == this.background &&
         autoPip == this.autoPip &&
         hasPrevious == _hasPrevious &&
@@ -278,6 +309,7 @@ class PlayerSession {
     }
     this.title = title;
     this.subtitle = subtitle;
+    this.lyrics = lyrics;
     this.background = background;
     this.autoPip = autoPip;
     _hasPrevious = hasPrevious;
@@ -293,6 +325,7 @@ class PlayerSession {
     }
     _subscriptions.clear();
     context = null;
+    _control?.removeListener(_read);
     _control = null;
     _owner._detach(this);
   }
