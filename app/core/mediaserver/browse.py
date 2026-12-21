@@ -19,6 +19,7 @@ from .models import (CONTAINER_TYPES, SEARCH_TYPES, VIDEO_TYPES, Item, ItemsPage
 
 PAGE_SIZE = 48
 SHELF_SIZE = 24
+EPISODES_PAGE = 200
 # Fields a card needs beyond the defaults (both servers know these names).
 LIST_FIELDS = "PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,DateCreated,Genres,Studios,Tags,ParentId"
 IMAGE_TYPES = "Primary,Backdrop,Thumb"
@@ -359,6 +360,25 @@ def adjacent_episodes(item: Item) -> tuple[Item | None, Item | None]:
         return None, None
     at = ids.index(item.id)
     return (episodes[at - 1] if at > 0 else None), (episodes[at + 1] if at + 1 < len(episodes) else None)
+
+
+def all_episodes(kind: str, series_id: str, season_id: str = "") -> tuple[Item, ...]:
+    """Every episode there is a file for, of a season or the whole series, with its size and download right."""
+    signed = _account(kind)
+    params: dict[str, Any] = {"UserId": signed.user_id, "Fields": "MediaSources,Path,CanDownload,Genres,Tags,Overview",
+                              "EnableImageTypes": IMAGE_TYPES, "ImageTypeLimit": 1, "IsMissing": "false",
+                              "Limit": EPISODES_PAGE}
+    if season_id:
+        params["SeasonId"] = season_id
+    found: dict[str, Item] = {}
+    start = 0
+    while True:
+        page = parse_page(kind, client.get(kind, f"/Shows/{series_id}/Episodes", {**params, "StartIndex": start}), start)
+        fresh = [entry for entry in page.items if entry.playable and entry.id not in found]
+        found.update((entry.id, entry) for entry in fresh)
+        start += EPISODES_PAGE
+        if not fresh or start >= page.total:  # (a server that ignores the paging repeats itself)
+            return tuple(found.values())
 
 
 def special_item(kind: str, what: str, value: str) -> Item:

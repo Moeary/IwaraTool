@@ -612,7 +612,8 @@ def _start_app(address: str, args: list[str]) -> None:
 
 def _after_mount(step: str) -> None:
     """IWARATOOL_DEMO_STEP: something to do once the window is up, before --shot takes it
-    (``libraries``: the Search page's library dialog; ``filters``: its filter form)."""
+    (``libraries``: the Search page's library dialog; ``filters``: its filter form; ``season``: a
+    series' download)."""
     from app.ui.stores import app_state
 
     mounted = app_state.register_shell
@@ -634,6 +635,20 @@ def _after_mount(step: str) -> None:
                 from app.ui.pages.search.controls import _server_filters
 
                 _server_filters(shell)
+            elif step.startswith("season"):  # the first series' download; "season-take" also confirms it
+                from app.core.mediaserver import browse
+                from app.ui.components.season_download import open_season_download
+
+                item = await asyncio.to_thread(browse.item, "jellyfin", _id("series", 0))
+                shell.open(f"/detail/video/{item.key}")
+                await asyncio.sleep(1.5)
+                open_season_download(shell, item)
+                if step == "season-take":
+                    await asyncio.sleep(1.5)
+                    button = shell.page._dialogs.controls[-1].actions[-1]
+                    await button.on_click(None)
+                    await asyncio.sleep(2.0)
+                    shell.open("/downloads")
 
         shell.page.run_task(later)
 

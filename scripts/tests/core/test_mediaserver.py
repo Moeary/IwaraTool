@@ -632,6 +632,23 @@ class SubtitleTests(Configured):
         with self.assertRaises(mediaserver.MediaServerError):
             playback.subtitle_text(models.parse_item("jellyfin", self.SUBBED), "3")  # a picture format
 
+    def test_all_episodes_reads_every_page_and_stops_with_a_server_that_repeats_itself(self):
+        self.sign()
+        rows = [{"Id": f"e{i}", "Name": f"E{i}", "Type": "Episode"} for i in range(5)]
+
+        def answer(_kind, _path, params):
+            start = params["StartIndex"]
+            return {"Items": rows[start:start + 2], "TotalRecordCount": 5}
+
+        with patch.object(browse, "EPISODES_PAGE", 2), patch.object(client, "get", side_effect=answer) as get:
+            self.assertEqual([e.id for e in browse.all_episodes("jellyfin", "sr1", "se1")], ["e0", "e1", "e2", "e3", "e4"])
+        self.assertEqual((get.call_count, get.call_args.args[1], get.call_args.args[2]["SeasonId"]),
+                         (3, "/Shows/sr1/Episodes", "se1"))
+        with patch.object(browse, "EPISODES_PAGE", 2), \
+                patch.object(client, "get", return_value={"Items": rows[:2], "TotalRecordCount": 5}) as get:
+            self.assertEqual(len(browse.all_episodes("jellyfin", "sr1")), 2)
+        self.assertEqual(get.call_count, 2)
+
     def test_adjacent_episodes_cross_seasons(self):
         self.sign()
         episodes = {"Items": [{"Id": f"e{i}", "Name": f"E{i}", "Type": "Episode"} for i in range(1, 4)]}
