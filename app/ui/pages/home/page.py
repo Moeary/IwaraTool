@@ -50,9 +50,8 @@ def show_more(shell, row: RowControls) -> None:
         return
     if getattr(shell.state, "asmr", False):
         params = dict(tab.params)
-        shell.search.browse_asmr(sort=params.get("sort", "create_date"), subtitle=bool(params.get("subtitle")))
-        shell.search.set_options_open(True)
-        shell.open(routes.route(routes.SEARCH))
+        shell.open_search(lambda: shell.search.browse_asmr(
+            sort=params.get("sort", "create_date"), subtitle=bool(params.get("subtitle"))), options_open=True)
         return
     if shell.state.hanime:
         if tab.needs_login:
@@ -61,9 +60,8 @@ def show_more(shell, row: RowControls) -> None:
                 updates.clear()
             shell.open(routes.route(routes.SUBSCRIPTIONS))
         else:
-            shell.search.browse_hanime(keyword=tab.value, genre=dict(tab.params)["genre"], sort=tab.sort)
-            shell.search.set_options_open(True)
-            shell.open(routes.route(routes.SEARCH))
+            shell.open_search(lambda: shell.search.browse_hanime(
+                keyword=tab.value, genre=dict(tab.params)["genre"], sort=tab.sort), options_open=True)
         return
     if not tab.opens_in_search:
         shell.open(routes.route(routes.HOME, row.section.id, tab.id))
@@ -71,8 +69,7 @@ def show_more(shell, row: RowControls) -> None:
     if tab.mode == MODE_AUTHOR:
         shell.open(routes.route(routes.AUTHOR, tab.value))
         return
-    shell.search.apply_history({"source": "iwara", **tab.search_request()})
-    shell.open(routes.route(routes.SEARCH))
+    shell.open_search(lambda: shell.search.apply_history({"source": "iwara", **tab.search_request()}))
 
 
 def _shown(shell, row: RowControls):

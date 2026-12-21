@@ -85,11 +85,13 @@ def Results(on_scroll=None):
         if mediaserver.kind_of(card.cover_key):  # a Jellyfin / Emby item, person or collection: its own page
             shell.open(routes.route(routes.DETAIL, "video", card.cover_key))
         elif card.kind == KIND_AUTHOR and state.source == asmr.SOURCE:
-            store.search_for(asmr.SOURCE, str(getattr(item, "raw", {}).get("keyword") or card.title))
+            shell.open_search(lambda: store.search_for(
+                asmr.SOURCE, str(getattr(item, "raw", {}).get("keyword") or card.title)))
         elif card.kind == KIND_AUTHOR:
             shell.open(routes.route(routes.AUTHOR, getattr(item, "username", "") or card.cover_key))
         elif card.kind == KIND_PLAYLIST:
-            store.search_for(options.SOURCE_IWARA, getattr(item, "source_url", "") or card.cover_key, "playlists")
+            shell.open_search(lambda: store.search_for(
+                options.SOURCE_IWARA, getattr(item, "source_url", "") or card.cover_key, "playlists"))
         elif card.history_id:
             shell.details.remember(item, card.history_id)
             kind = "image" if card.kind == KIND_IMAGE else "video"

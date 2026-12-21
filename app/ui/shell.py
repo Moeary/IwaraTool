@@ -105,6 +105,8 @@ class Shell(BrowsingActions, WindowActions):
         self.images = ImageService(download_manager)
         persistent = self.caps.native and not page.web
         self.search = SearchStore(self, download_manager, provider=selected.provider, persistent=persistent)
+        search_page = self.navigator.destinations[routes.SEARCH]
+        search_page.snapshot_state, search_page.restore_state = self.search.place, self.search.restore_place
         self.likes = CollectionStore(self, download_manager)
         self.hanime_feeds = HanimeFeeds(self, download_manager)
         local_path = app_config.history_db_path if persistent else None
@@ -195,10 +197,11 @@ class Shell(BrowsingActions, WindowActions):
         else:
             self.navigator.switch(target)
 
-    def open(self, path: str) -> None:
+    def open(self, path: str, *, before=None) -> None:
+        """``before``: see ``ShellNavigator.open`` (searches come through ``open_search``)."""
         if not routes.allowed(path, desktop=self.caps.desktop):
             return  # a link to a desktop-only page (repair, tools) on a phone
-        self.navigator.open(path)
+        self.navigator.open(path, before=before)
 
     def back(self) -> bool:
         if self.state.account_open:

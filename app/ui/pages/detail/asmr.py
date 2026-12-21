@@ -42,9 +42,7 @@ COVER_ASPECT = 4 / 3
 
 
 def _find(shell, keyword: str, scope: str = "videos") -> None:
-    shell.search.browse_asmr(keyword=keyword, scope=scope)
-    shell.search.set_options_open(True)
-    shell.open(routes.route(routes.SEARCH))
+    shell.open_search(lambda: shell.search.browse_asmr(keyword=keyword, scope=scope), options_open=True)
 
 
 def _person(shell, kind: str, name: str) -> ft.Control:

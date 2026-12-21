@@ -33,9 +33,9 @@ def note_place(shell, title: str, path: str = "") -> None:
         places.pop(next(iter(places)))
 
 
-def _search_step(shell) -> tuple[str, str] | None:
-    search = getattr(shell, "search", None)
-    state = getattr(search, "state", None)
+def _search_step(shell, place=None) -> tuple[str, str] | None:
+    """``place``: the search of that step (``SearchPlace``); without one, the Search page's own."""
+    state = place if place is not None else getattr(getattr(shell, "search", None), "state", None)
     keyword = str(getattr(state, "keyword", "") or "").strip()
     if not keyword:
         return None
@@ -62,12 +62,12 @@ def _label(shell, path: str) -> str:
     return routes.label(route.destination)
 
 
-def step_for(shell, path: str) -> tuple[str, str] | None:
+def step_for(shell, path: str, place=None) -> tuple[str, str] | None:
     route = routes.parse(path)
     if route.destination in _SKIPPED:
         return None
     if route.destination == routes.SEARCH:
-        return _search_step(shell) or (path, routes.label(routes.SEARCH))
+        return _search_step(shell, place) or (path, routes.label(routes.SEARCH))
     return path, _label(shell, path)
 
 
@@ -87,7 +87,7 @@ def current_trail(shell) -> tuple[tuple[str, str], ...]:
         path = state[0] if isinstance(state, tuple) and state else ""
         if not path or path == here:
             continue
-        step = step_for(shell, path)
+        step = step_for(shell, path, state[1] if len(state) > 1 else None)
         if step is None:
             continue
         if steps and steps[-1][0] == step[0]:
@@ -108,10 +108,8 @@ def open_step(shell, path: str) -> None:
         query = parse_qs(urlsplit(path).query)
         source, scope, keyword = (query.get(name, [""])[0] for name in ("source", "scope", "q"))
         if keyword:
-            try:
-                shell.search.search_for(source, keyword, scope or "videos")
-            except Exception:
-                pass
-        shell.open(routes.route(routes.SEARCH))
+            shell.open_search(lambda: shell.search.search_for(source, keyword, scope or "videos"))
+        else:
+            shell.open(routes.route(routes.SEARCH))
         return
     shell.open(path)

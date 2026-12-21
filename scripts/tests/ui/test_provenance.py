@@ -31,7 +31,7 @@ class ProvenanceTests(unittest.TestCase):
         calls = []
         shell = shell_with([], "/x")
         shell.search.search_for = lambda *args: calls.append(args)
-        shell.open = lambda path: calls.append(path)
+        shell.open_search = lambda run: run() or calls.append("/search")
         provenance.open_step(shell, provenance.SEARCH_STEP + "?source=asmr&scope=videos&q=rain")
         self.assertEqual(calls, [("asmr", "rain", "videos"), "/search"])
 

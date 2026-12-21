@@ -157,11 +157,12 @@ class NavigationController:
 
     # ── moves ────────────────────────────────────────────────────────────────
 
-    def record(self, widget: Page | None = None, *, into: Page | None = None) -> bool:
+    def record(self, widget: Page | None = None, *, into: Page | None = None, state: Any = None) -> bool:
         """Remember where the user is, before they go somewhere else.
 
         The record goes on the stack of ``into``, the page about to be shown
-        (default: the page being left, for a move inside one page).
+        (default: the page being left, for a move inside one page).  ``state``:
+        the page's snapshot when it was taken earlier (before the move changed the page).
         """
 
         if self._quiet:
@@ -170,7 +171,7 @@ class NavigationController:
         if page is None:
             return False
         target = into if into is not None else page
-        entry = NavEntry(page, snapshot_of(page))
+        entry = NavEntry(page, snapshot_of(page) if state is None else state)
         stack = self._stacks.setdefault(target, [])
         if stack and _same_place(stack[-1], entry):
             return False

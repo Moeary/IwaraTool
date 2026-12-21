@@ -226,13 +226,12 @@ class VideoMenu:
                 await watch_later(shell, shell.hanime_account.state.epoch, card.history_id, action.id == va.WATCH_LATER)
         elif action.id == va.AUTHOR_PAGE:
             if hanime1.native_id(card.history_id):
-                shell.search.search_for(hanime1.SOURCE, action.value)
-                shell.open(routes.route(routes.SEARCH))
+                shell.open_search(lambda: shell.search.search_for(hanime1.SOURCE, action.value))
             elif asmr.native_id(card.history_id):
                 from ...core.asmr import search as asmr_search
 
-                shell.search.browse_asmr(keyword=asmr_search.condition("circle", action.value), scope="videos")
-                shell.open(routes.route(routes.SEARCH))
+                shell.open_search(lambda: shell.search.browse_asmr(
+                    keyword=asmr_search.condition("circle", action.value), scope="videos"))
             else:
                 shell.open(routes.route(routes.AUTHOR, action.value))
         elif action.id == va.SELECT and self.on_select is not None:
