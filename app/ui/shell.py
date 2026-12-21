@@ -53,6 +53,7 @@ from .stores.media_server import MediaServerSessions
 from .stores.media_views import MediaViews
 from .stores.library import LibraryStore
 from .stores.play_history import HistoryStore
+from .stores.time_marks import MarkStore
 from .stores.playback_progress import PlaybackProgress
 from .stores.repair import RepairStore
 from .stores.rules import RulesStore
@@ -116,6 +117,7 @@ class Shell(BrowsingActions, WindowActions):
         self.bookmarks = BookmarkStores(self, download_manager, local_path)
         self.progress = PlaybackProgress(persistent=persistent)
         self.play_history = HistoryStore(self, local_path)
+        self.marks = MarkStore(self.play_history.core)
         self.hanime_account = HanimeSession(self)
         self.asmr_account = AsmrSession(self, download_manager)
         self.media_accounts = MediaServerSessions(self)

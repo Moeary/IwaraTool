@@ -208,6 +208,8 @@ class AppIcon:
     NEW = _I.FIBER_NEW_OUTLINED
     # Audio works (ASMR.one)
     SUBTITLES = _I.SUBTITLES_OUTLINED
+    ADD_MARK = _I.BOOKMARK_ADD_OUTLINED
+    MARKS = _I.BOOKMARK_ADDED_OUTLINED  # moments marked in what plays
     LYRICS = _I.LYRICS_OUTLINED  # the floating lyrics
     LOCK = _I.LOCK_OUTLINED
     PALETTE = _I.PALETTE_OUTLINED

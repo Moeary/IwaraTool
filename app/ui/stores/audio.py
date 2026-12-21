@@ -23,6 +23,7 @@ from ...core.asmr.models import Node, Work
 from ...core.asmr.playback import Track, queue, subtitle_lines, subtitle_lines_at
 from ...i18n import tr
 from ...logging_setup import get_logger
+from ..components.ab_loop import ABLoop
 
 logger = get_logger(__name__)
 
@@ -85,9 +86,11 @@ class AudioSession:
         self.state = AudioState()
         self.now = NowPlaying()
         self.ref = PlayerRef()  # the mounted player (the sleep timer pauses it)
+        self.loop = ABLoop(shell.page, self.ref)
         self._held: list[str] = []
         self._lyrics: dict[str, list] = {}
         self._pending_seek: tuple[int, int] | None = None
+        self._moment: tuple[str, int] | None = None  # (track, ms) to start at, over its resume point
         self._duration_for = -1  # the track whose duration the player reported
         self._autoplay = True  # False once something paused the queue before it started
         self._jump_target = -1  # the track the listener jumped to: its change is not the queue moving on
@@ -286,6 +289,18 @@ class AudioSession:
         await self._prepare_track(index)
         self.shell.page.run_task(self._follow, session)
 
+    async def play_from(self, work, nodes, track_key: str, position_ms: int) -> None:
+        """A work from a moment in one of its tracks (a time bookmark)."""
+        track = self.track
+        here = self.state.work_key == work.key
+        if here and track is not None and track.key == track_key and self.ref.current is not None:
+            await self.seek_to(position_ms)
+            if not self.state.playing:
+                await self.toggle()
+            return
+        self._moment = (track_key, position_ms)
+        await self.play(work, nodes, None, at=track_key, offline=here and self._offline)
+
     async def restore(self) -> None:
         """Start-up: the work last left part-way (within ``RESTORE_DAYS``) waits in the bar, paused at
         its track, as Settings → History and privacy allows. Anything played meanwhile wins."""
@@ -337,6 +352,7 @@ class AudioSession:
         from ..components.player import _keep_volume, _unregister_player, release
 
         self._remember()
+        self.loop.clear()
         self._history_meta = None
         history = getattr(self.shell, "play_history", None)
         if history is not None and self.state.work_key:
@@ -439,6 +455,15 @@ class AudioSession:
             return
         self._set_position(target)
 
+    async def add_mark(self) -> None:
+        """Mark this moment; the line spoken names it."""
+        from ..components.time_marks import add_mark
+
+        state, track = self.state, self.track
+        if track is not None:
+            spoken = state.lyrics[state.near].text if 0 <= state.near < len(state.lyrics) else ""
+            await add_mark(self.shell, track.key, state.position, spoken)
+
     # ── volume ───────────────────────────────────────────────────────────────
 
     def set_volume(self, level: float, *, keep: bool = True) -> None:
@@ -498,7 +523,7 @@ class AudioSession:
         self.state.loop = mode if mode in ("off", "one", "all") else "off"
 
     def set_panel(self, panel: str) -> None:
-        self.state.panel = panel if panel in ("lyrics", "queue") else ""
+        self.state.panel = panel if panel in ("lyrics", "queue", "marks") else ""
 
     def set_expanded(self, expanded: bool) -> None:
         self.state.expanded = bool(expanded) and self.active
@@ -586,6 +611,7 @@ class AudioSession:
         state = self.state
         if state.index != index:
             self._duration_for = -1
+        self.loop.clear()
         state.index, state.position, state.duration = index, 0, 0
         state.lyrics, state.lyric, state.near, state.lyrics_state = (), -1, -1, ""
         self._sampled = None
@@ -593,7 +619,10 @@ class AudioSession:
         if track is None:
             return
         self.now.work_key, self.now.track_key = state.work_key, track.key
+        moment, self._moment = self._moment, None
         resume = await self.shell.progress.resume_position(track.key)
+        if moment is not None and moment[0] == track.key:
+            resume = max(moment[1], RESUME_MIN_MS)
         if self.state.index != index or self.track is not track:
             return  # moved on while the resume point was read: that track sets its own
         if resume >= RESUME_MIN_MS and (not track.duration or resume < track.duration * 1000 - 5000):

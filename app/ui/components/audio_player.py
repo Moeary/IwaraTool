@@ -22,10 +22,12 @@ from ..stores.app_state import subscribe, use_shell
 from ..stores.floating_lyrics import view_of
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
+from .ab_loop import loop_label, loop_text
 from .audio_lyrics import MemoLyricList
 from .cover import Cover
 from .player import SLEEP_END_OF_VIDEO, SLEEP_MINUTES, set_sleep_timer, sleep_choice
 from .player_controls import PlayerVideo
+from .time_marks import MarkList, use_marks
 
 BAR_WIDTH = 620
 MARGIN = Space.MD
@@ -144,6 +146,23 @@ def _volume(shell, slider: float) -> list[ft.Control]:
                   tooltip=tr(f"Volume {level:.0f}%", f"音量 {level:.0f}%", f"音量 {level:.0f}%"),
                   on_change=lambda e: session.set_volume(float(e.control.value or 0), keep=False),
                   on_change_end=lambda e: session.set_volume(float(e.control.value or 0))),
+    ]
+
+
+def _moments(shell) -> list[ft.Control]:
+    """Repeat a part (A, B, off) and mark this moment."""
+    session = shell.audio
+    loop = session.loop.state
+    palette = palette_for(shell.page)
+    text = "A-B" if loop.on else "A-" if loop.start >= 0 else "A-B"
+    return [
+        ft.TextButton(content=text, tooltip=loop_label(loop), on_click=lambda _e: shell.page.run_task(session.loop.step),
+                      style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=Space.SM),
+                                           color=palette.primary if loop.start >= 0 else palette.on_surface_variant,
+                                           bgcolor=palette.primary_container if loop.on else None)),
+        ft.IconButton(icon=AppIcon.ADD_MARK, icon_color=palette.on_surface_variant,
+                      tooltip=tr("Bookmark this moment", "在此处加书签", "この場面をブックマーク"),
+                      on_click=lambda _e: shell.page.run_task(session.add_mark)),
     ]
 
 
@@ -298,7 +317,8 @@ def _panel_tabs(shell, chosen: str) -> ft.Control:
         segments=[
             ft.Segment(value="lyrics", icon=ft.Icon(AppIcon.SUBTITLES), label=tr("Subtitles", "字幕", "字幕")),
             ft.Segment(value="queue", icon=ft.Icon(AppIcon.PLAYLIST),
-                       label=tr(f"Queue ({count})", f"播放队列（{count}）", f"再生キュー（{count}）")),
+                       label=tr(f"Queue ({count})", f"队列（{count}）", f"キュー（{count}）")),
+            ft.Segment(value="marks", icon=ft.Icon(AppIcon.MARKS), label=tr("Bookmarks", "书签", "ブックマーク")),
         ],
         on_change=lambda e: session.set_panel((list(e.control.selected or []) or [chosen])[0]),
     )
@@ -311,17 +331,27 @@ def _panel(shell, width: float, height: float, *, large: bool = False) -> ft.Con
     body_height = max(LYRIC_ROW * 3, height - 48 - Space.SM)
     if chosen == "lyrics":
         body: ft.Control = _lyrics(shell, width, body_height, large=large)
+    elif chosen == "marks":
+        track = shell.audio.track
+
+        async def seek(mark) -> None:
+            await shell.audio.seek_to(mark.position_ms)
+
+        body = MarkList((track.key,) if track else (), seek, shell.audio.add_mark, height=body_height)
     else:
         body = ft.Container(height=body_height, content=ft.ListView(spacing=2, controls=_queue_rows(shell)))
     return ft.Column(spacing=Space.SM, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=[tabs, body])
 
 
 @ft.component
-def SeekBar():
+def SeekBar(width: float):
     """The slider follows the track unless it is being dragged."""
     shell = use_shell()
     session = shell.audio
     state = session.state
+    subscribe(session.loop.state)
+    track = session.track
+    marks = use_marks(shell, (track.key,) if track else ())
     dragging, set_dragging = ft.use_state(None)
     duration = max(1, state.duration)
     # A drag belongs to its track: kept within this track's length when the queue moves on.
@@ -340,9 +370,28 @@ def SeekBar():
         if line >= 0:
             middle += "  " + state.lyrics[line].text
     quiet = text_style(TYPE.meta, color=palette.on_surface_variant)
+    loop = session.loop.state
+    if not middle:
+        middle = loop_text(loop)
+    room = width - 2 * SLIDER_INSET
+
+    def at(ms: int) -> float:
+        return SLIDER_INSET + room * min(1.0, max(0.0, ms / duration))
+
+    signs: list[ft.Control] = []  # the repeated part and the marked moments, along the slider
+    if loop.start >= 0 and state.duration:
+        end = loop.end if loop.on else min(duration, loop.start + duration // 100)
+        signs.append(ft.Container(left=at(loop.start), top=31, width=max(3.0, at(end) - at(loop.start)), height=4,
+                                  border_radius=2, bgcolor=palette.warning.fg))
+    if state.duration:
+        signs += [ft.Container(left=at(mark.position_ms) - 3, top=30, width=6, height=6, border_radius=3,
+                               bgcolor=palette.primary) for mark in marks]
     return ft.Column(spacing=0, controls=[
-        ft.Slider(min=0, max=duration, value=value, disabled=not state.duration,
-                  on_change=lambda e: set_dragging(float(e.control.value or 0)), on_change_end=done),
+        ft.Stack(height=48, controls=[
+            ft.Slider(min=0, max=duration, value=value, disabled=not state.duration, left=0, right=0, top=0,
+                      on_change=lambda e: set_dragging(float(e.control.value or 0)), on_change_end=done),
+            *signs,
+        ]),
         ft.Row(spacing=Space.SM, controls=[
             ft.Text(_time(int(value)), style=quiet),
             ft.Text(middle, style=text_style(TYPE.meta, color=palette.primary), expand=True, max_lines=1,
@@ -368,6 +417,7 @@ def _sleep_menu(shell) -> ft.Control:
                               items=items)
 
 
+SLIDER_INSET = 24  # Flutter's slider keeps this much on each side of its line
 PANEL_ROOM = 300  # portrait: the cover shrinks to leave the subtitles this much
 THUMBNAIL = 56
 
@@ -420,9 +470,10 @@ def _expanded(shell) -> ft.Control:
     now = ft.Column(spacing=Space.SM, tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, controls=[
         *([ft.Container(width=column, content=ft.Row(spacing=Space.MD, controls=[
             cover, ft.Container(expand=True, content=title)]))] if small else [cover, title]),
-        ft.Container(width=column, content=SeekBar(key=f"seek:{state.serial}")),
+        ft.Container(width=column, content=SeekBar(column, key=f"seek:{state.serial}")),
         ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=Space.XS, controls=_buttons(shell, large=True)),
-        ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=0, controls=_volume(shell, 200)),
+        ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=0, controls=[
+            *_volume(shell, 200 if column >= 400 else 120), ft.Container(width=Space.SM), *_moments(shell)]),
     ])
     if wide:
         side = max(cover_size, 280) + Space.XL * 2
@@ -454,6 +505,7 @@ def AudioHost():
     state = session.state
     subscribe(state)
     subscribe(shell.lyrics.state)
+    subscribe(session.loop.state)
     playing = bool(state.tracks) and not state.loading
     line = view_of(session)
     ft.use_effect(lambda: shell.lyrics.sync(playing, line), [playing, line])

@@ -81,3 +81,10 @@ async def prompt_text(page: ft.Page, title: str, label: str, *, confirm_label: s
     )
     page.show_dialog(dialog)
     return await answer
+
+
+def component_content(component, *args, **kwargs) -> ft.Control:
+    """A component for a dialog opened from an event, where nothing is being rendered."""
+    from flet.components.component import Renderer
+
+    return Renderer().render(component, *args, **kwargs)

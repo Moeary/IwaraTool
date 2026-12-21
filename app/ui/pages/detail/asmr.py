@@ -25,6 +25,7 @@ from ... import layout, routes
 from ...components import bookmarks
 from ...components.cover import Cover
 from ...components.page_frame import PageFrame
+from ...components.time_marks import MarkList, marks_title, use_marks
 from ...components.video_card import VideoCard, text_height
 from ...components.video_grid import cover_size_for
 from ...icons import AppIcon, StateIcon
@@ -317,6 +318,26 @@ def _tracks(shell, model: WorkModel) -> ft.Control:
     )
 
 
+@ft.component
+def WorkMarks(model: WorkModel):
+    """The moments marked in the work's tracks; one plays the work from there."""
+    shell = use_shell()
+    palette = palette_for(shell.page)
+    state = model.state
+    tracks = tuple((node.key(model.work_id), node.title) for node in model.files() if node.is_audio)
+    keys = tuple(key for key, _title in tracks)
+    marks = use_marks(shell, keys)
+    if not marks or state.work is None:
+        return ft.Container(visible=False)
+
+    async def seek(mark) -> None:
+        await shell.audio.play_from(state.work, state.nodes, mark.key, mark.position_ms)
+
+    return ft.Container(padding=Space.MD, border_radius=Radius.CARD, bgcolor=palette.card, content=ft.Column(
+        spacing=Space.XS, controls=[ft.Text(marks_title(), style=text_style(TYPE.section_title_compact)),
+                                    MarkList(keys, seek, titles=tracks)]))
+
+
 def _similar(shell, model: WorkModel, width: float) -> ft.Control | None:
     cards = model.state.similar
     if not cards:
@@ -385,6 +406,8 @@ def WorkBody(model: WorkModel):
     if tags is not None:
         controls.append(tags)
     controls.append(_tracks(shell, model))
+    if state.nodes:
+        controls.append(WorkMarks(model, key=f"moments:{model.work_id}"))
     similar = _similar(shell, model, width)
     if similar is not None:
         controls += [ft.Divider(), similar]

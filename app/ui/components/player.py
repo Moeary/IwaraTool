@@ -47,11 +47,13 @@ from ...core.mediaserver.segments import skip_label
 from ..platform.capabilities import HOST_BROWSER, current_host
 from ..services.media_urls import browser_src
 from ..services.notify import notice
-from ..stores.app_state import use_shell
+from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
+from .ab_loop import ABLoop, loop_label, loop_text
 from .initial_seek import InitialSeek, milliseconds as _milliseconds
 from .player_controls import PlayerVideo, player_controls
+from .time_marks import add_mark, marks_title, open_marks
 
 logger = get_logger(__name__)
 PLAYBACK_RATES = (0.5, 0.75, 1, 1.25, 1.5, 2)
@@ -322,6 +324,10 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     audio_tracks, set_audio_tracks = ft.use_state(((), ""))  # ((id, label), …), the one playing: packaged clients
     reports = getattr(shell, "media_reports", None) if mediaserver.kind_of(video_id) else None
     pip = shell.caps.picture_in_picture
+    speed = ft.use_ref(1.0)
+    speed.current = rate
+    ab, _ = ft.use_state(lambda: ABLoop(page, player, lambda: speed.current))
+    subscribe(ab.state)
 
     def media_command(e) -> None:
         # Previous / next from the notification, the lock screen or a headset.
@@ -343,6 +349,19 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 await video.seek(max(0, int(position_ms)))
             except Exception:
                 logger.debug("Seeking failed", exc_info=True)
+
+    async def mark_here() -> None:
+        try:
+            position = await ab.position()
+        except Exception:
+            logger.debug("No position to mark", exc_info=True)
+            return
+        await add_mark(shell, video_id, position)
+
+    def show_marks() -> None:
+        if fullscreen:
+            change_fullscreen(False)  # the list would open behind the fullscreen video
+        open_marks(shell, video_id, lambda mark: seek_to(mark.position_ms), mark_here)
 
     def skip(segment) -> None:
         marks.current[1].add(segment)
@@ -495,6 +514,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
 
         def cleanup() -> None:
             alive.current = None
+            ab.clear()
             initial.cancel()
             for url in held.current or []:
                 release(url)
@@ -794,6 +814,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 checked=rate == value, on_click=lambda _e, value=value: set_rate(value),
             ) for value in PLAYBACK_RATES],
             ft.PopupMenuItem(),
+            ft.PopupMenuItem(content=loop_label(ab.state), checked=ab.state.start >= 0,
+                             on_click=lambda _e: page.run_task(ab.step)),
+            ft.PopupMenuItem(content=tr("Bookmark this moment", "在此处加书签", "この場面をブックマーク"),
+                             on_click=lambda _e: page.run_task(mark_here)),
+            ft.PopupMenuItem(content=marks_title() + "…", on_click=lambda _e: show_marks()),
+            ft.PopupMenuItem(),
             ft.PopupMenuItem(content=tr("Loop this video", "单集循环", "この動画をループ"), checked=loop,
                              on_click=lambda _e: set_loop(not loop)),
             ft.PopupMenuItem(content=tr("Fill frame", "填满画面（裁切）", "画面いっぱいに表示（切り抜き）"), checked=crop,
@@ -907,6 +933,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     elif skip_shown is not None and play is not None:
         stack.append(player_extras.skip_button(page, skip_shown, skip,
                                                (lambda: go_next(False)) if next_title and on_next is not None else None))
+    if ab.state.start >= 0 and play is not None:
+        stack.append(ft.Container(
+            left=Space.SM, top=Space.SM, border_radius=Radius.FULL, bgcolor=palette.cover_scrim,
+            padding=ft.Padding.symmetric(horizontal=Space.MD, vertical=Space.XS), tooltip=loop_label(ab.state),
+            on_click=lambda _e: page.run_task(ab.step),
+            content=ft.Text(loop_text(ab.state), style=text_style(TYPE.label, color=palette.on_cover_scrim))))
     if on_close is not None:
         stack.append(ft.Container(
             right=Space.XS, top=Space.XS,
