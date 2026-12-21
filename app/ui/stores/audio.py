@@ -20,6 +20,7 @@ import flet as ft
 
 from ...core.asmr import lyrics as asmr_lyrics
 from ...core.asmr.models import Node, Work
+from ...core.asmr import tree as asmr_tree
 from ...core.asmr.playback import Track, queue, subtitle_lines, subtitle_lines_at
 from ...i18n import tr
 from ...logging_setup import get_logger
@@ -127,9 +128,10 @@ class AudioSession:
         return self.requests
 
     async def play(self, work: Work, nodes: tuple[Node, ...], start: Node | None = None, *,
-                   offline: bool = False, at: str = "", quiet: bool = False) -> None:
+                   offline: bool = False, at: str = "", quiet: bool = False, moment: int | None = None) -> None:
         """``offline``: the downloaded files (the library); a queue streaming the same tracks is rebuilt.
         ``at``: the work's queue, from this track on (continuing where the history says it stopped).
+        ``moment``: start that track there (ms), whatever its resume point.
         ``quiet``: put back at start-up: it waits paused, stops nothing else and reports no failure."""
         from ..components.player import _pause_all, release, resolve_source  # one player module owns streams
 
@@ -150,15 +152,20 @@ class AudioSession:
             if self.ref.current is None:
                 # Not playing yet (being prepared, or the player not mounted): it starts at the newer choice.
                 self._wanted = tracks[index].key
+                self._moment = (self._wanted, moment) if moment is not None else None
+                self._autoplay = self._autoplay or not quiet
+                if moment is not None and index == self.state.index:
+                    self._pending_seek = (index, max(1, moment))  # prepared already, for its resume point
                 if not self.state.loading:
                     self.state.start_index = next((i for i, t in enumerate(self.state.tracks) if t.key == self._wanted),
                                                   self.state.start_index)
                 return
-            await self.jump(index)  # the same queue: move within it
+            await self.jump(index, moment)  # the same queue: move within it
             return
         self.stop()
         self._session += 1
         self._autoplay = not quiet
+        self._moment = (tracks[index].key, moment) if moment is not None else None
         session = self._session
         account = getattr(self.shell, "asmr_account", None)
         self._to_mark = (work.work_id, account.state.epoch) if account is not None and account.signed_in else None
@@ -185,7 +192,7 @@ class AudioSession:
         abandoned = threading.Event()  # the caller was cancelled: the worker releases what it makes
 
         chosen = tracks[index]
-        explicit = start is not None  # a track picked by hand; the work's "Play" starts at the first that works
+        explicit = start is not None or moment is not None  # a track picked by hand; the work's "Play" starts at the first that works
         self._wanted = chosen.key
 
         def offline_source(key: str):
@@ -290,16 +297,33 @@ class AudioSession:
         self.shell.page.run_task(self._follow, session)
 
     async def play_from(self, work, nodes, track_key: str, position_ms: int) -> None:
-        """A work from a moment in one of its tracks (a time bookmark)."""
+        """A work from a moment in one of its tracks (a time bookmark), in the very file marked."""
+        from ...core.asmr import file_key
+
         track = self.track
         here = self.state.work_key == work.key
-        if here and track is not None and track.key == track_key and self.ref.current is not None:
-            await self.seek_to(position_ms)
-            if not self.state.playing:
-                await self.toggle()
-            return
-        self._moment = (track_key, position_ms)
-        await self.play(work, nodes, None, at=track_key, offline=here and self._offline)
+        if here and self.ref.current is not None and not self.state.loading:
+            if track is not None and track.key == track_key and self._duration_for == self.state.index:
+                await self.seek_to(position_ms)
+                if not self.state.playing:
+                    await self.toggle()
+                return
+            index = next((i for i, item in enumerate(self.state.tracks) if item.key == track_key), -1)
+            if index >= 0:
+                await self.jump(index, position_ms)
+                return
+        start = None
+        if all(item.key != track_key for item in queue(work.work_id, nodes)[0]):
+            # Another version of the track than the work's own queue takes: with its folder, as if picked by hand.
+            start = next((node for node in asmr_tree.files(nodes)
+                          if node.is_audio and file_key(work.work_id, node.file_id) == track_key), None)
+            if start is None:
+                from ..services.notify import notice
+
+                notice(self.shell.page, "warning", tr("That track is no longer in the work", "作品里已没有这条音轨",
+                                                      "このトラックは作品にもうありません"))
+                return
+        await self.play(work, nodes, start, at=track_key, offline=here and self._offline, moment=position_ms)
 
     async def restore(self) -> None:
         """Start-up: the work last left part-way (within ``RESTORE_DAYS``) waits in the bar, paused at
@@ -352,6 +376,7 @@ class AudioSession:
         from ..components.player import _keep_volume, _unregister_player, release
 
         self._remember()
+        self._moment = None
         self.loop.clear()
         self._history_meta = None
         history = getattr(self.shell, "play_history", None)
@@ -364,7 +389,7 @@ class AudioSession:
         if self._registered:
             _unregister_player(self.shell.page, self.ref)
             self._registered = False
-        _keep_volume()
+        _keep_volume(self.shell.page)
         self.ref.current = None
         self._pending_seek = None
         self._duration_for = -1
@@ -412,7 +437,8 @@ class AudioSession:
             except Exception:
                 logger.debug("Pausing the queue failed", exc_info=True)
 
-    async def jump(self, index: int) -> None:
+    async def jump(self, index: int, moment: int | None = None) -> None:
+        """Move to a track of the queue; ``moment``: and start it there (ms)."""
         video = self.ref.current
         if video is None or not 0 <= index < len(self.state.tracks):
             return
@@ -420,6 +446,9 @@ class AudioSession:
         self._autoplay = True
         self._jump_target = index if index != self.state.index else -1  # (the same track sends no change)
         track = self.track
+        self._moment = (self.state.tracks[index].key, moment) if moment is not None else None
+        if moment is not None and index == self.state.index:
+            self._pending_seek = (index, max(1, moment))  # its length is not known yet: the seek waits for it
         if index == self.state.index and track and track.subtitle and self.state.lyrics_state == "failed":
             self.state.lyrics_state = ""
             self.shell.page.run_task(self._load_lyrics, index, track)  # the same track again: retry
@@ -442,18 +471,19 @@ class AudioSession:
     async def seek_by(self, offset_ms: int) -> None:
         await self.seek_to(max(0, self.state.position + offset_ms))
 
-    async def seek_to(self, position_ms: int) -> None:
+    async def seek_to(self, position_ms: int) -> bool:
         video = self.ref.current
         if video is None:
-            return
+            return False
         duration = self.state.duration
         target = max(0, min(int(position_ms), duration - 500 if duration else int(position_ms)))
         try:
             await video.seek(target)
         except Exception:
             logger.debug("Seeking failed", exc_info=True)
-            return
+            return False
         self._set_position(target)
+        return True
 
     async def add_mark(self) -> None:
         """Mark this moment; the line spoken names it."""
@@ -472,10 +502,10 @@ class AudioSession:
         from ..components.player import _keep_volume, _volume_changed
 
         self._volume_set = time.monotonic()
-        _volume_changed(level)
+        _volume_changed(self.shell.page, level)
         self._sync_volume()
         if keep:
-            _keep_volume()
+            _keep_volume(self.shell.page)
 
     def toggle_mute(self) -> None:
         if self.state.volume > 0:
@@ -489,14 +519,14 @@ class AudioSession:
         from ..components.player import _volume_changed
 
         if time.monotonic() - self._volume_set > VOLUME_SETTLE:
-            _volume_changed(level)
+            _volume_changed(self.shell.page, level)
             self._sync_volume()
 
     def _sync_volume(self) -> None:
         """A video changed the volume meanwhile: they share it."""
         from ..components.player import _start_volume
 
-        level = round(_start_volume(), 1)
+        level = round(_start_volume(self.shell.page), 1)
         if level != self.state.volume:
             self.state.volume = level
 
@@ -591,7 +621,8 @@ class AudioSession:
         if pending is None or pending[0] != self.state.index or self._duration_for != self.state.index:
             return
         self._pending_seek = None
-        await self.seek_to(pending[1])
+        if await self.seek_to(pending[1]):
+            self._moment = None  # reached: the track's own resume point counts again
 
     async def completed(self) -> None:
         """The last track ended (or one track, at the sleep timer's "end of this track")."""
@@ -619,16 +650,19 @@ class AudioSession:
         if track is None:
             return
         self.now.work_key, self.now.track_key = state.work_key, track.key
-        moment, self._moment = self._moment, None
+        # A moment asked for stays until it is reached: the player reports a queue's first track once more
+        # after its jump, which prepares it again.
+        if self._moment is not None and self._moment[0] != track.key:
+            self._moment = None
         resume = await self.shell.progress.resume_position(track.key)
-        if moment is not None and moment[0] == track.key:
-            resume = max(moment[1], RESUME_MIN_MS)
         if self.state.index != index or self.track is not track:
             return  # moved on while the resume point was read: that track sets its own
-        if resume >= RESUME_MIN_MS and (not track.duration or resume < track.duration * 1000 - 5000):
+        if self._moment is not None:
+            self._pending_seek = (index, max(1, self._moment[1]))  # (1: a track at 0 counts as not begun)
+            await self._apply_pending_seek()
+        elif resume >= RESUME_MIN_MS and (not track.duration or resume < track.duration * 1000 - 5000):
             self._pending_seek = (index, resume)
-            if self.state.index == index:
-                await self._apply_pending_seek()  # the duration may have come while this was read
+            await self._apply_pending_seek()  # the duration may have come while this was read
         else:
             self._pending_seek = None
         if track.subtitle is not None:

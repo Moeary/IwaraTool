@@ -282,6 +282,9 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             notice(self.shell.page, "warning", tr("Choose Iwara in the sidebar first.", "请先在侧栏切换到 Iwara。",
                                                   "先にサイドバーで Iwara を選択してください。"))
             return
+        # Taken before the keyword picks another source: Back returns to the results as they were asked for.
+        shown = self._request
+        before = self.place() if step and shown is not None else None
         target, self._auto_routed = self.keyword_route(state.keyword, state.scope)
         if target:
             state.source = target
@@ -294,10 +297,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             level, message = problem
             notice(self.shell.page, "warning" if level == PROBLEM_WARNING else "error", message)
             return
-        shown = self._request
-        before = self.place() if step and shown is not None and shown[0].keyword != filters.keyword else None
         self._start_request(filters, state.scope, state.source)
-        if before is not None:
+        if before is not None and shown[0].keyword != filters.keyword:
             self.shell.search_step(before)
         generation = self._generation
         if record:

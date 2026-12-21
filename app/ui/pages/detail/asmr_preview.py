@@ -23,6 +23,7 @@ logger = get_logger(__name__)
 IMAGE_LIMIT = 24 * 1024 * 1024
 TEXT_LIMIT = 2 * 1024 * 1024
 SWIPE = 60  # pixels sideways that lead to the next picture
+FLICK = 600  # px a second: a short quick swipe counts too
 TEXT_SHOWN = 200_000  # characters: a longer script is cut (the download has it whole)
 
 
@@ -126,8 +127,9 @@ class PictureViewer:
         self.shown, self.index = shown, index
         self._data: dict[int, bytes] = {}
         self._loading: dict[int, asyncio.Task] = {}
-        self._scale = self._pinch = 1.0
-        self._moved = 0.0
+        self._scale = 1.0
+        self._from = self._moved = 0.0
+        self._pinched = False
         self._keys = None
         self.body, self.dialog, self.height = _dialog(shell.page, shown[index].title)
         self.body.height = self.height
@@ -173,7 +175,7 @@ class PictureViewer:
 
     def show(self, index: int) -> None:
         self.index = index
-        self._scale = self._pinch = 1.0
+        self._scale = 1.0
         self.dialog.title.value = self.shown[index].title
         self.count.value = f"{index + 1} / {len(self.shown)}"
         self.back.visible, self.ahead.visible = index > 0, index < len(self.shown) - 1
@@ -209,7 +211,8 @@ class PictureViewer:
 
     def _draw(self, index: int, data: bytes) -> None:
         self.picture.content = ft.InteractiveViewer(
-            key=f"picture:{index}", min_scale=1, max_scale=6, on_interaction_start=self._touch,
+            key=f"picture:{index}", min_scale=1, max_scale=6, interaction_update_interval=30,
+            on_interaction_start=self._touch, on_transform_changed=self._zoomed,
             on_interaction_update=self._drag, on_interaction_end=self._release,
             content=ft.Container(alignment=ft.Alignment.CENTER, content=ft.Image(
                 src=data, fit=ft.BoxFit.CONTAIN, expand=True, error_content=ft.Text(
@@ -217,14 +220,19 @@ class PictureViewer:
 
     # ── swipes ───────────────────────────────────────────────────────────────
 
-    def _touch(self, _event) -> None:
-        self._moved, self._pinch = 0.0, 1.0
+    def _touch(self, event) -> None:
+        self._from, self._moved, self._pinched = event.global_focal_point.x, 0.0, False
 
     def _drag(self, event) -> None:
-        self._pinch = float(event.scale or 1.0)
-        self._moved += float(event.focal_point_delta.x) if event.focal_point_delta else 0.0
+        # Some updates are left out on the way here: the distance is from where the touch began.
+        self._moved = event.global_focal_point.x - self._from
+        self._pinched = self._pinched or abs(float(event.scale or 1.0) - 1) > 0.01
 
-    def _release(self, _event) -> None:
-        self._scale = min(6.0, max(1.0, self._scale * self._pinch))
-        if self._pinch == 1.0 and self._scale < 1.05 and abs(self._moved) > SWIPE:
-            self.step(-1 if self._moved > 0 else 1)
+    def _zoomed(self, event) -> None:
+        self._scale = float(event.scale or 1.0)
+
+    def _release(self, event) -> None:
+        moved, speed = self._moved, float(event.velocity.x) if event.velocity else 0.0
+        flick = abs(moved) > SWIPE / 4 and abs(speed) > FLICK and (moved > 0) == (speed > 0)
+        if not self._pinched and self._scale < 1.05 and (abs(moved) > SWIPE or flick):
+            self.step(-1 if moved > 0 else 1)

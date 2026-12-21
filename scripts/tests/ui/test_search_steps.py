@@ -120,6 +120,17 @@ class SearchStepTests(SearchDialogCase):
         self.assertEqual(self.shown(), ("rain", ["rain"]))
         self.assertIn(("rain", 0), self.calls)
 
+    async def test_a_step_keeps_the_source_its_keyword_was_sent_to(self):
+        """Back to a Chinese search sent to Oreno3D: the next other keyword still returns to Iwara."""
+        self.store.site_key = self.store.state.source = "iwara"
+        route = lambda text, _scope: ("oreno3d", True) if text == "雨" else ("iwara", False)  # noqa: E731
+        with patch.object(self.store, "keyword_route", side_effect=route), patch("app.ui.services.notify.notice"):
+            await self.type_and_submit("雨")
+            with patch.object(self.shell, "search_step") as step:
+                await self.type_and_submit("rain")
+        place = step.call_args.args[0]
+        self.assertEqual((place.source, place.auto_routed, self.store._auto_routed), ("oreno3d", True, False))
+
     async def test_a_search_left_while_loading_is_run_again(self):
         self.store.set_keyword("rain")
         self.store._start_request(self.store._filters(), "videos", "asmr")

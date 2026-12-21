@@ -75,6 +75,9 @@ class PlaybackBridge(private val activity: Activity) {
         }
     private val overlay = LyricsOverlay(activity) { name -> command(name) }
     private var lyrics = ""
+    /** Stopped from the notification: the player only pauses, so the lyrics stay away until it plays again. */
+    private var ended = false
+    private var pausedSince = false
     private var channel: MethodChannel? = null
     private var receiver: BroadcastReceiver? = null
     private var inPip = false
@@ -168,6 +171,8 @@ class PlaybackBridge(private val activity: Activity) {
     /** A command from a button, the media session or the system, for the current player. */
     private fun command(command: String) {
         if (command == "stop") {
+            ended = true
+            pausedSince = !playing
             active = false
             resumeOnFocus = false
             PlaybackService.stop(activity)
@@ -234,6 +239,8 @@ class PlaybackBridge(private val activity: Activity) {
     private fun update(args: Map<*, *>) {
         active = args["active"] == true
         playing = args["playing"] == true
+        // Updates sent before the pause arrived still say it plays.
+        if (!playing) pausedSince = true else if (pausedSince) ended = false
         title = args["title"] as? String ?: ""
         background = args["background"] == true
         autoPip = args["autoPip"] == true
@@ -270,7 +277,7 @@ class PlaybackBridge(private val activity: Activity) {
     }
 
     private fun showLyrics() {
-        if (stopped && active && !inPip && lyrics.isNotEmpty()) overlay.show(lyrics, playing) else overlay.hide()
+        if (stopped && active && !ended && !inPip && lyrics.isNotEmpty()) overlay.show(lyrics, playing) else overlay.hide()
     }
 
     private fun pipSupported(): Boolean =

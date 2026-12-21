@@ -98,6 +98,7 @@ class Shell(BrowsingActions, WindowActions):
         self.manager = download_manager
         # Settings records a new shortcut: the next key press goes here instead of running an action.
         self.key_capture: Callable[[str, str], None] | None = None
+        self.typing: set[object] = set()  # text fields beside the audio player's keys, while they are edited
         # Where a video was when one player handed it to another (video page ⇄ mini player), in ms.
         self.handoff_positions: dict[str, int] = {}
         # The stream quality the user picked for that video, so the other player keeps it.

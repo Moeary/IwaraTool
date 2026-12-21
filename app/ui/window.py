@@ -270,6 +270,8 @@ class WindowActions:
         if self.key_capture is not None:
             self.key_capture(chord, str(event.key or ""))
             return
+        if self.typing:
+            return  # the keys belong to the text
         if dialog_open(self.page):
             # Escape dismisses the dialog in Flutter. Do not also navigate the page behind it.
             return

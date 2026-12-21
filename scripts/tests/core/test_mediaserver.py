@@ -644,6 +644,8 @@ class SubtitleTests(Configured):
             self.assertEqual([e.id for e in browse.all_episodes("jellyfin", "sr1", "se1")], ["e0", "e1", "e2", "e3", "e4"])
         self.assertEqual((get.call_count, get.call_args.args[1], get.call_args.args[2]["SeasonId"]),
                          (3, "/Shows/sr1/Episodes", "se1"))
+        with patch.object(client, "get", side_effect=answer):  # fewer in a page than asked for
+            self.assertEqual(len(browse.all_episodes("jellyfin", "sr1")), 5)
         with patch.object(browse, "EPISODES_PAGE", 2), \
                 patch.object(client, "get", return_value={"Items": rows[:2], "TotalRecordCount": 5}) as get:
             self.assertEqual(len(browse.all_episodes("jellyfin", "sr1")), 2)

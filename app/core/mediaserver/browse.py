@@ -373,12 +373,14 @@ def all_episodes(kind: str, series_id: str, season_id: str = "") -> tuple[Item, 
     found: dict[str, Item] = {}
     start = 0
     while True:
-        page = parse_page(kind, client.get(kind, f"/Shows/{series_id}/Episodes", {**params, "StartIndex": start}), start)
-        fresh = [entry for entry in page.items if entry.playable and entry.id not in found]
-        found.update((entry.id, entry) for entry in fresh)
-        start += EPISODES_PAGE
-        if not fresh or start >= page.total:  # (a server that ignores the paging repeats itself)
-            return tuple(found.values())
+        data = client.get(kind, f"/Shows/{series_id}/Episodes", {**params, "StartIndex": start})
+        fresh = {entry.id: entry for entry in parse_page(kind, data).items if entry.id not in found}
+        found.update(fresh)
+        rows = data.get("Items") if isinstance(data, dict) else None
+        start += len(rows) if isinstance(rows, list) else 0  # what came: a server may send fewer than asked for
+        total = data.get("TotalRecordCount") if isinstance(data, dict) else 0
+        if not fresh or total and start >= total:  # (a server that ignores the paging repeats itself)
+            return tuple(entry for entry in found.values() if entry.playable)
 
 
 def special_item(kind: str, what: str, value: str) -> Item:

@@ -75,16 +75,16 @@ class FollowerTests(unittest.IsolatedAsyncioTestCase):
 
 class VolumeTests(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.dict(player._VOLUME, {"level": 80.0}))
+        self.enterContext(patch.dict(player._VOLUME, clear=True))
         self.keep = self.enterContext(patch.object(player, "_keep_volume"))
         self.session = AudioSession(SimpleNamespace(page=Mock()), None)
         self.session.set_volume(80)
 
     def test_mute_returns_to_the_volume_before(self):
         self.session.toggle_mute()
-        self.assertEqual((self.session.state.volume, player._start_volume()), (0, 0))
+        self.assertEqual((self.session.state.volume, player._start_volume(self.session.shell.page)), (0, 0))
         self.session.toggle_mute()
-        self.assertEqual((self.session.state.volume, player._start_volume()), (80, 80))
+        self.assertEqual((self.session.state.volume, player._start_volume(self.session.shell.page)), (80, 80))
 
     def test_late_reports_of_a_drag_do_not_move_the_slider_back(self):
         self.session.set_volume(30, keep=False)
@@ -119,12 +119,17 @@ class PictureTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(viewer.back.visible)
             shell.key_capture("Right", "Arrow Right")
             self.assertEqual((viewer.index, viewer.count.value), (1, "2 / 3"))
-            move = lambda dx, scale=1.0: SimpleNamespace(scale=scale, focal_point_delta=SimpleNamespace(x=dx))  # noqa: E731
-            for step, wanted in ((move(-90), 2), (move(-90), 2), (move(90, 2.0), 2), (move(90), 2), (move(0, 0.5), 2), (move(90), 1)):
-                viewer._touch(None)
-                viewer._drag(step)
-                viewer._release(None)
-                self.assertEqual(viewer.index, wanted)
+            at = lambda x, scale=1.0: SimpleNamespace(scale=scale, global_focal_point=SimpleNamespace(x=x))  # noqa: E731
+            zoom = lambda scale: SimpleNamespace(scale=scale)  # noqa: E731
+            # (moved, the gesture's scale, the picture's scale after it, speed) -> the picture shown
+            for moved, pinch, scale, speed, wanted in (
+                    (-90, 1, 1, 0, 2), (-90, 1, 1, 0, 2), (90, 2, 2, 0, 2), (90, 1, 2, 0, 2), (0, 0.5, 1, 0, 2),
+                    (30, 1, 1, 0, 2), (30, 1, 1, -900, 2), (30, 1, 1, 900, 1), (90, 1, 1, 0, 0)):
+                viewer._touch(at(400))
+                viewer._drag(at(400 + moved, pinch))
+                viewer._zoomed(zoom(scale))
+                viewer._release(SimpleNamespace(velocity=SimpleNamespace(x=speed)))
+                self.assertEqual(viewer.index, wanted, (moved, pinch, scale, speed))
             viewer.dialog.on_dismiss(None)
             self.assertIsNone(shell.key_capture)
             await asyncio.sleep(0.01)

@@ -138,25 +138,28 @@ SLEEP_MINUTES = (15, 30, 60)  # few: the menu is also the fullscreen one, and a 
 SLEEP_END_OF_VIDEO = -1
 # One timer per page, not per player: it outlives the video page's player when the mini player takes over.
 _SLEEP: dict[int, dict] = {}
-_VOLUME: dict = {"level": None}  # what the last player reported (0–100); None before any
+_VOLUME: dict[int, dict] = {}  # per page too: what its last player reported (0–100), at first the volume kept
 
 
-def _start_volume() -> float:
-    level = _VOLUME["level"]
-    return float(level if level is not None else app_config.playback_volume)
+def _page_volume(page) -> dict:
+    return _for_page(_VOLUME, page, lambda: {"level": float(app_config.playback_volume)})
 
 
-def _volume_changed(data) -> None:
+def _start_volume(page) -> float:
+    return _page_volume(page)["level"]
+
+
+def _volume_changed(page, data) -> None:
     try:
         level = float(data)
     except (TypeError, ValueError):
         return
-    _VOLUME["level"] = max(0.0, min(100.0, level))
+    _page_volume(page)["level"] = max(0.0, min(100.0, level))
 
 
-def _keep_volume() -> None:
+def _keep_volume(page) -> None:
     """A player closed: remember its volume for the next session (not a mute)."""
-    level = _VOLUME["level"]
+    level = _page_volume(page)["level"]
     if level:
         app_config.playback_volume = level
 
@@ -302,7 +305,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     fullscreen, set_fullscreen = ft.use_state(False)
     background, set_background = ft.use_state(lambda: bool(app_config.playback_background_enabled))
     listen, set_listen = ft.use_state(lambda: bool(app_config.playback_listen_mode))
-    start_volume, _ = ft.use_state(_start_volume)  # later changes stay in the player (see _volume_changed)
+    start_volume, _ = ft.use_state(lambda: _start_volume(page))  # later changes stay in the player (see _volume_changed)
     orientation, set_orientation = ft.use_state(lambda: app_config.playback_fullscreen_orientation)
     _sleep_tick, set_sleep_tick = ft.use_state(0)  # re-render the menu after the timer changes
     player = ft.use_ref(None)
@@ -524,7 +527,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             history = getattr(shell, "play_history", None)
             if history is not None:
                 history.stopped(video_id)
-            _keep_volume()
+            _keep_volume(page)
             own_page = routes.route(routes.DETAIL, "video", video_id)
             rebuilding = shell.state.path == own_page
             if (handoff and playing_now.current and not closing.current and last.current
@@ -904,7 +907,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             playback_rate=rate,
             volume=start_volume,
             subtitle_track=subtitle[1] if subtitle is not None else None,
-            on_volume_change=lambda e: _volume_changed(e.data),
+            on_volume_change=lambda e: _volume_changed(page, e.data),
             playlist_mode=ftv.PlaylistMode.SINGLE if loop and sleep_choice(page) != SLEEP_END_OF_VIDEO else ftv.PlaylistMode.NONE,
             fullscreen=fullscreen,
             pause_upon_entering_background_mode=not (background or listen),  # minimized / tray (desktop), home or lock (Android)

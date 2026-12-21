@@ -130,7 +130,7 @@ def SeasonPicker(item: Item, chosen: dict, on_change):
         return ft.Container(height=120, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
     if not found:
         return ft.Text(tr("No episodes here.", "这里没有剧集。", "エピソードがありません。"), style=text_style(TYPE.body))
-    return ft.Column(tight=True, spacing=Space.XS, scroll=ft.ScrollMode.AUTO, controls=[
+    return ft.Column(tight=True, spacing=Space.XS, controls=[
         ft.Row(spacing=Space.SM, controls=[
             ft.Checkbox(value=season.id in picked, disabled=not season.take, on_change=lambda _e, season=season: choose(
                 picked ^ {season.id}, found)),
@@ -166,7 +166,7 @@ def open_season_download(shell, item: Item) -> None:
     page.show_dialog(ft.AlertDialog(
         title=ft.Text(tr("Download the season", "下载本季", "シーズンをダウンロード") if item.type == "Season" else
                       tr("Download the series", "下载全剧", "シリーズをダウンロード")),
-        content=ft.Container(width=width, content=ft.Column(tight=True, spacing=Space.SM, controls=[
+        content=ft.Container(width=width, content=ft.Column(tight=True, spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=[
             ft.Text(item.name if item.type != "Season" else f"{item.series_name} · {item.name}",
                     style=text_style(TYPE.body), max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
             component_content(SeasonPicker, item, chosen, changed)])),

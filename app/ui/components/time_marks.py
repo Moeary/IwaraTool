@@ -48,6 +48,15 @@ def MarkRow(mark, title: str, on_seek: Callable[[object], Awaitable[None]]):
     editing, set_editing = ft.use_state(False)
     run = shell.page.run_task
 
+    def typing():
+        if not editing:
+            return None
+        owner = object()
+        shell.typing.add(owner)  # Space, M and the arrows are the note's, not the player's
+        return lambda: shell.typing.discard(owner)
+
+    ft.use_effect(typing, [editing])
+
     async def save(e) -> None:
         text = str(e.control.value or "")
         set_editing(False)

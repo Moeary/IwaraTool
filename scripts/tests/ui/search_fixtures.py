@@ -34,6 +34,7 @@ class SearchDialogCase(unittest.IsolatedAsyncioTestCase):
         shell.state = AppState()
         shell.navigator = ShellNavigator(shell._on_navigated)
         shell.key_capture = None
+        shell.typing = set()
         shell.shortcuts = ShortcutMap()
         shell.player_keys = ShortcutMap((SCOPE_PLAYER,))
         shell.audio = SimpleNamespace(key_action=lambda _action: False)
