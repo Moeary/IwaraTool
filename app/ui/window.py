@@ -275,6 +275,8 @@ class WindowActions:
             return
         if self.state.destination == routes.TOOLS and self.tools.handle_key(chord):
             return
+        if self.audio.key_action(self.player_keys.action_for(chord)):
+            return
         action = self.shortcuts.action_for(chord)
         if chord == "Alt+Left":
             action = action or "nav_back"

@@ -233,7 +233,7 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
         elif node.is_audio and state.work is not None:
             click = lambda _e, node=node: shell.page.run_task(audio.play, state.work, state.nodes, node)  # noqa: E731
         elif previewable(node):
-            click = lambda _e, node=node: preview_file(shell, model.work_id, node)  # noqa: E731
+            click = lambda _e, node=node: preview_file(shell, model.work_id, node, state.nodes)  # noqa: E731
         else:
             click = None  # nothing to show here: it opens once downloaded
         out.append(ft.Container(

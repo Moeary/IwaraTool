@@ -29,6 +29,7 @@ logger = get_logger(__name__)
 POLL_SECONDS = 0.5
 SAVE_EVERY = 10  # polls between progress checkpoints
 RESUME_MIN_MS = 5000
+VOLUME_SETTLE = 1.0  # seconds after a change here in which the player still reports the steps before it
 RESTORE_DAYS = 14  # an older queue is not put back at start-up
 
 
@@ -48,7 +49,9 @@ class AudioState:
     position: int = 0  # ms
     duration: int = 0
     lyrics: tuple[asmr_lyrics.Line, ...] = ()
-    lyric: int = -1
+    lyric: int = -1  # the line spoken, -1 between lines
+    near: int = -1  # the last line begun: the subtitle panel stays on it between lines
+    volume: float = 100.0  # 0–100, shared with the video players
     lyrics_state: str = ""  # "" while loading, "none" (no lines in the file) or "failed"
     expanded: bool = False
     start_index: int = 0
@@ -97,6 +100,9 @@ class AudioSession:
         self.requests = 0  # play requests so far (a work card's "Play" checks it is still the latest)
         self._session = 0
         self._registered = False
+        self._sampled: tuple[int, float] | None = None  # (position, when) while playing: the time between polls
+        self._volume_set = float("-inf")
+        self._loud = 0.0  # the volume before a mute
         from ..components.player import on_sleep
 
         on_sleep(shell.page, self.pause)  # the timer also holds a queue that is still being prepared
@@ -165,7 +171,8 @@ class AudioSession:
         state.tracks, state.index, state.start_index = tuple(tracks), index, index
         state.loading, state.error, state.sources = True, "", ()
         state.position = state.duration = 0
-        state.lyrics, state.lyric = (), -1
+        state.lyrics, state.lyric, state.near = (), -1, -1
+        self._sync_volume()
         if not quiet:
             self.shell.stop_mini()
             await _pause_all(self.shell.page)
@@ -351,7 +358,8 @@ class AudioSession:
         state.tracks, state.sources, state.work_key = (), (), ""
         self.now.work_key = self.now.track_key = ""
         state.playing = state.loading = state.expanded = False
-        state.lyrics, state.lyric, state.error = (), -1, ""
+        state.lyrics, state.lyric, state.near, state.error = (), -1, -1, ""
+        self._sampled = None
 
     def _register(self) -> None:
         from ..components.player import _register_player
@@ -370,6 +378,7 @@ class AudioSession:
 
     async def toggle(self) -> None:
         video = self.ref.current
+        self._sampled = None  # the line holds until the next poll says it plays
         if video is not None:
             try:
                 if not self.state.playing:
@@ -429,6 +438,61 @@ class AudioSession:
             logger.debug("Seeking failed", exc_info=True)
             return
         self._set_position(target)
+
+    # ── volume ───────────────────────────────────────────────────────────────
+
+    def set_volume(self, level: float, *, keep: bool = True) -> None:
+        """The queue's volume (0–100); the next video starts at it too.  ``keep``: remember it (not each
+        step of a drag)."""
+        from ..components.player import _keep_volume, _volume_changed
+
+        self._volume_set = time.monotonic()
+        _volume_changed(level)
+        self._sync_volume()
+        if keep:
+            _keep_volume()
+
+    def toggle_mute(self) -> None:
+        if self.state.volume > 0:
+            self._loud = self.state.volume
+            self.set_volume(0)
+        else:
+            self.set_volume(self._loud or 100)
+
+    def volume_reported(self, level) -> None:
+        """The player's own report: right after a change here it still names the steps of the drag."""
+        from ..components.player import _volume_changed
+
+        if time.monotonic() - self._volume_set > VOLUME_SETTLE:
+            _volume_changed(level)
+            self._sync_volume()
+
+    def _sync_volume(self) -> None:
+        """A video changed the volume meanwhile: they share it."""
+        from ..components.player import _start_volume
+
+        level = round(_start_volume(), 1)
+        if level != self.state.volume:
+            self.state.volume = level
+
+    def key_action(self, action: str) -> bool:
+        """A player shortcut while the full view is open."""
+        page = self.shell.page
+        if not self.state.expanded or not self.active:
+            return False
+        if action == "player_play_pause":
+            page.run_task(self.toggle)
+        elif action in ("player_seek_back", "player_seek_forward"):
+            page.run_task(self.seek_by, -5000 if action == "player_seek_back" else 5000)
+        elif action in ("player_volume_up", "player_volume_down"):
+            self.set_volume(min(100, max(0, self.state.volume + (5 if action == "player_volume_up" else -5))))
+        elif action == "player_mute":
+            self.toggle_mute()
+        elif action == "player_exit_fullscreen":
+            self.set_expanded(False)
+        else:
+            return False
+        return True
 
     def set_loop(self, mode: str) -> None:
         self.state.loop = mode if mode in ("off", "one", "all") else "off"
@@ -523,7 +587,8 @@ class AudioSession:
         if state.index != index:
             self._duration_for = -1
         state.index, state.position, state.duration = index, 0, 0
-        state.lyrics, state.lyric, state.lyrics_state = (), -1, ""
+        state.lyrics, state.lyric, state.near, state.lyrics_state = (), -1, -1, ""
+        self._sampled = None
         track = self.track
         if track is None:
             return
@@ -572,7 +637,7 @@ class AudioSession:
         if self.state.index == index and self.track is track:
             self.state.lyrics_state = "" if lines else "none"
             self.state.lyrics = tuple(lines)
-            self.state.lyric = asmr_lyrics.line_at(lines, self.state.position)
+            self._show_line(self.state.position)
 
     def player_error(self, message: str) -> None:
         if message.lower().startswith(("can not open external file", "cannot open external file")):
@@ -585,17 +650,44 @@ class AudioSession:
     def _set_position(self, position: int) -> None:
         state = self.state
         state.position = position = max(0, position)  # media_kit reports a hair below 0 after a seek
-        if state.lyrics:
-            line = asmr_lyrics.line_at(list(state.lyrics), position)
-            if line != state.lyric:
-                state.lyric = line
+        self._sampled = (position, time.monotonic()) if state.playing else None
+        self._show_line(position)
+
+    def _show_line(self, position: int) -> None:
+        state = self.state
+        if not state.lyrics:
+            return
+        line, near = asmr_lyrics.line_at(state.lyrics, position), asmr_lyrics.begun_at(state.lyrics, position)
+        if line != state.lyric:
+            state.lyric = line
+        if near != state.near:
+            state.near = near
+
+    async def _until_poll(self, session: int) -> None:
+        """Sleep to the next poll, changing the line on time when that falls between two polls."""
+        end = time.monotonic() + POLL_SECONDS
+        while (left := end - time.monotonic()) > 0:
+            sampled, lyrics = self._sampled, self.state.lyrics
+            change = -1
+            if sampled is not None and lyrics:
+                position = sampled[0] + int((time.monotonic() - sampled[1]) * 1000)
+                change = asmr_lyrics.next_change(lyrics, position)
+            if change < 0 or (change - position) / 1000 >= left:
+                await asyncio.sleep(left)
+                return
+            await asyncio.sleep((change - position) / 1000)
+            if session != self._session:
+                return
+            if self._sampled is sampled and self.state.lyrics is lyrics and not self._starting:
+                self._show_line(change)
 
     async def _follow(self, session: int) -> None:
         from ..components.initial_seek import milliseconds
 
         polls = 0
         while session == self._session:
-            await asyncio.sleep(POLL_SECONDS)
+            await self._until_poll(session)
+            self._sync_volume()
             video = self.ref.current
             if session != self._session or video is None:
                 continue
@@ -613,6 +705,7 @@ class AudioSession:
                 continue  # across a track change, or the opening track before the start jump
             if playing != state.playing:
                 state.playing = playing
+                self._sampled = None
             history = getattr(self.shell, "play_history", None)
             if history is not None and state.work_key:
                 if playing and self._history_meta is not None:  # counted once a track really plays

@@ -22,6 +22,7 @@ from ..logging_setup import get_logger
 from ..presentation import clipboard_links, preferences
 from ..presentation.downloads.task_statuses import badge_counts
 from ..presentation.media import card_size
+from ..presentation.shortcuts import SCOPE_PLAYER
 from ..presentation.updates import apk_for, release_offer
 from . import layout, routes
 from .browsing import BrowsingActions, startup_site
@@ -91,6 +92,7 @@ class Shell(BrowsingActions, WindowActions):
         self.bridge = EventBridge(self.loop)
         self.events = self.bridge.group()
         self.shortcuts = ShortcutMap()
+        self.player_keys = ShortcutMap((SCOPE_PLAYER,))  # the audio player's full view
         self.manager = download_manager
         # Settings records a new shortcut: the next key press goes here instead of running an action.
         self.key_capture: Callable[[str, str], None] | None = None
@@ -249,6 +251,7 @@ class Shell(BrowsingActions, WindowActions):
         self.events.on("history_changed", self._on_history_changed, coalesce=lambda *_a: "history")
         self.events.on("login_state_changed", self._on_login_changed)
         self.events.on("shortcuts_changed", self.shortcuts.refresh)
+        self.events.on("shortcuts_changed", self.player_keys.refresh)
         self.events.on("release_update_available", self._on_release)
         for name in ("subscription_sources_changed", "subscription_source_added"):
             self.events.on(name, self._reload_subscriptions, coalesce=lambda *_args: "subscriptions")

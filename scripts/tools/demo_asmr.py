@@ -25,7 +25,7 @@ TITLES = (
     "Firefly River Walk", "Moonlight Bakery", "Hot Spring Story", "Bookshop on a Quiet Street",
 )
 HOST = "demo-audio.asmr.one"
-AUDIO_SECONDS = 20
+AUDIO_SECONDS = 180
 
 
 def _id(index: int) -> int:
@@ -83,13 +83,17 @@ def _tracks(work_id: int) -> list:
         folders.append({"type": "folder", "title": fmt.upper(), "children": children})
     folders.append(_file(work_id, "", "Read me.txt", "text", 90, 0, 1200))
     folders.append({"type": "folder", "title": "Images", "children": [
-        _file(work_id, "Images", "Cover.jpg", "image", 91, 0, 240_000)]})
+        _file(work_id, "Images", name, "image", 91 + number, 0, 240_000)
+        for number, name in enumerate(("Cover.jpg", "Scene 1.jpg", "Scene 2.jpg", "Scene 3.jpg"))]})
     return folders
 
 
 def _lyrics(name: str) -> str:
-    lines = [f"[00:0{i * 2}.00]{name} — line {i + 1}" for i in range(5)]
-    return "\n".join(["[ti:Demo]", *lines, "[00:12.00]…", "[00:18.00](demo)"])
+    said = ("Welcome back.", "The rain has not stopped since this morning, so stay a while and listen to it with me.",
+            "这边坐吧，茶刚刚泡好。", "目を閉じて、ゆっくり息を吸って。",
+            "Is it too close? I will move a little further away, and then we can start with the left side.", "……")
+    lines = [f"[{i * 3 // 60:02d}:{i * 3 % 60:02d}.00]{name} {i + 1}: {said[i % len(said)]}" for i in range(58)]
+    return "\n".join(["[ti:Demo]", *lines])
 
 
 def _page(works: list, page: int, size: int) -> dict:

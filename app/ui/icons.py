@@ -85,6 +85,13 @@ class StateIcon:
     STAR = IconPair(_I.STAR_OUTLINE_ROUNDED, _I.STAR_ROUNDED)  # a work's rating on ASMR.one
 
 
+def volume_icon(level: float):
+    """The speaker for a volume of 0–100."""
+    if level <= 0:
+        return _I.VOLUME_OFF_ROUNDED
+    return _I.VOLUME_DOWN_ROUNDED if level < 50 else _I.VOLUME_UP_ROUNDED
+
+
 class AppIcon:
     """Actions and markers, by meaning."""
 
