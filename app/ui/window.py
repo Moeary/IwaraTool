@@ -270,10 +270,14 @@ class WindowActions:
         if self.key_capture is not None:
             self.key_capture(chord, str(event.key or ""))
             return
+        if self.typing:
+            return  # the keys belong to the text
         if dialog_open(self.page):
             # Escape dismisses the dialog in Flutter. Do not also navigate the page behind it.
             return
         if self.state.destination == routes.TOOLS and self.tools.handle_key(chord):
+            return
+        if self.audio.key_action(self.player_keys.action_for(chord)):
             return
         action = self.shortcuts.action_for(chord)
         if chord == "Alt+Left":

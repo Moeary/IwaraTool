@@ -89,7 +89,8 @@ class AndroidWiringTests(unittest.TestCase):
             flet_build.install_android_playback(android)
             flet_build.install_android_playback(android)  # a later build over the same project
             self.assertEqual(sorted(p.name for p in kotlin.iterdir()),
-                             ["HanimeSignInActivity.kt", "MainActivity.kt", "PlaybackBridge.kt", "PlaybackService.kt"])
+                             ["HanimeSignInActivity.kt", "LyricsOverlay.kt", "MainActivity.kt", "PlaybackBridge.kt",
+                              "PlaybackService.kt"])
             for file in kotlin.iterdir():
                 self.assertTrue(file.read_text(encoding="utf-8").startswith("package io.example.app\n"), file.name)
             self.assertEqual(manifest.read_text(encoding="utf-8").count('android:supportsPictureInPicture="true"'), 1)
@@ -119,6 +120,25 @@ class AndroidWiringTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 flet_build.install_android_playback(Path(folder))
 
+    def test_android_helpers_ask_the_activity_for_nothing_while_it_is_constructed(self):
+        """A field reading a system service crashed the app at start: the activity makes these in its constructor."""
+        folder = Path(__file__).resolve().parents[2] / "tools" / "android"
+        for name in ("LyricsOverlay.kt", "PlaybackBridge.kt"):
+            for line in (folder / name).read_text(encoding="utf-8").splitlines():
+                if line.startswith(("    private val ", "    private var ", "    val ", "    var ")) and "activity." in line:
+                    self.assertIn("by lazy", line, name)
+
+    def test_the_lyrics_process_gets_a_clear_window_on_macos(self):
+        import flet_build
+
+        with tempfile.TemporaryDirectory() as folder:
+            window = Path(folder) / "Runner" / "MainFlutterWindow.swift"
+            window.parent.mkdir()
+            window.write_text("    let flutterViewController = FlutterViewController()\n    let windowFrame = self.frame\n")
+            flet_build.clear_macos_lyrics_window(Path(folder))
+            flet_build.clear_macos_lyrics_window(Path(folder))
+            self.assertEqual(window.read_text().count("backgroundColor = .clear"), 1)
+
     def test_the_build_declares_the_playback_service(self):
         import tomllib
 
@@ -126,6 +146,7 @@ class AndroidWiringTests(unittest.TestCase):
 
         android = tomllib.loads(build.PYPROJECT.format(version="1.0"))["tool"]["flet"]["android"]
         self.assertTrue(android["permission"]["android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"])
+        self.assertTrue(android["permission"]["android.permission.SYSTEM_ALERT_WINDOW"])
         self.assertEqual(android["service"][".PlaybackService"]["foregroundServiceType"], "mediaPlayback")
 
 

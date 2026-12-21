@@ -15,10 +15,11 @@ from typing import Any
 from ...i18n import tr
 from . import EMBY, JELLYFIN, MediaServerError, SignInRequired, TAG, label, parse_key, parse_special
 from . import client
-from .models import (CONTAINER_TYPES, SEARCH_TYPES, VIDEO_TYPES, Item, ItemsPage, parse_item, parse_page)
+from .models import (CONTAINER_TYPES, SEARCH_TYPES, VIDEO_TYPES, Item, ItemsPage, _int, parse_item, parse_page)
 
 PAGE_SIZE = 48
 SHELF_SIZE = 24
+EPISODES_PAGE = 200
 # Fields a card needs beyond the defaults (both servers know these names).
 LIST_FIELDS = "PrimaryImageAspectRatio,ChildCount,RecursiveItemCount,DateCreated,Genres,Studios,Tags,ParentId"
 IMAGE_TYPES = "Primary,Backdrop,Thumb"
@@ -359,6 +360,27 @@ def adjacent_episodes(item: Item) -> tuple[Item | None, Item | None]:
         return None, None
     at = ids.index(item.id)
     return (episodes[at - 1] if at > 0 else None), (episodes[at + 1] if at + 1 < len(episodes) else None)
+
+
+def all_episodes(kind: str, series_id: str, season_id: str = "") -> tuple[Item, ...]:
+    """Every episode there is a file for, of a season or the whole series, with its size and download right."""
+    signed = _account(kind)
+    params: dict[str, Any] = {"UserId": signed.user_id, "Fields": "MediaSources,Path,CanDownload,Genres,Tags,Overview",
+                              "EnableImageTypes": IMAGE_TYPES, "ImageTypeLimit": 1, "IsMissing": "false",
+                              "Limit": EPISODES_PAGE}
+    if season_id:
+        params["SeasonId"] = season_id
+    found: dict[str, Item] = {}
+    start = 0
+    while True:
+        data = client.get(kind, f"/Shows/{series_id}/Episodes", {**params, "StartIndex": start})
+        fresh = {entry.id: entry for entry in parse_page(kind, data).items if entry.id not in found}
+        found.update(fresh)
+        rows = data.get("Items") if isinstance(data, dict) else None
+        start += len(rows) if isinstance(rows, list) else 0  # what came: a server may send fewer than asked for
+        total = _int(data.get("TotalRecordCount")) if isinstance(data, dict) else 0
+        if not fresh or total and start >= total:  # (a server that ignores the paging repeats itself)
+            return tuple(entry for entry in found.values() if entry.playable)
 
 
 def special_item(kind: str, what: str, value: str) -> Item:

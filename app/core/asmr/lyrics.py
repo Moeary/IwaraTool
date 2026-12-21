@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import bisect
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 MAX_BYTES = 2 * 1024 * 1024  # a subtitle file larger than this is not one
@@ -146,13 +147,23 @@ def _plausible(text: str) -> int:
     return score
 
 
-def line_at(lines: list[Line], position_ms: int) -> int:
+def line_at(lines: Sequence[Line], position_ms: int) -> int:
     """The index of the line showing at ``position_ms``; -1 before the first or in a cue's gap."""
-    starts = [line.start for line in lines]
-    index = bisect.bisect_right(starts, position_ms) - 1
-    if index < 0:
-        return -1
-    line = lines[index]
-    if line.end and position_ms >= line.end:
+    index = begun_at(lines, position_ms)
+    if index < 0 or lines[index].end and position_ms >= lines[index].end:
         return -1
     return index
+
+
+def begun_at(lines: Sequence[Line], position_ms: int) -> int:
+    """The last line begun by ``position_ms``, still showing or not; -1 before the first."""
+    return bisect.bisect_right(lines, position_ms, key=lambda line: line.start) - 1
+
+
+def next_change(lines: Sequence[Line], position_ms: int) -> int:
+    """When the line showing changes next (one begins, or ends before the next begins); -1 when none does."""
+    index = begun_at(lines, position_ms)
+    found = [lines[index + 1].start] if index + 1 < len(lines) else []
+    if index >= 0 and lines[index].end > position_ms:
+        found.append(lines[index].end)
+    return min(found, default=-1)

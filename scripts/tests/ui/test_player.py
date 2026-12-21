@@ -75,26 +75,37 @@ class VolumeTests(unittest.TestCase):
     def setUp(self):
         from app.ui.components import player
 
-        self.player = player
+        self.player, self.page = player, SimpleNamespace()
         self.config = SimpleNamespace(playback_volume=100)
         self.enterContext(patch.object(player, "app_config", self.config))
-        self.enterContext(patch.dict(player._VOLUME, {"level": None}))
+        self.enterContext(patch.dict(player._VOLUME, clear=True))
 
     def test_the_mini_player_starts_at_the_volume_set_on_the_video_page(self):
         """Turned down to 50% on the page, the corner player came back at 100%."""
-        self.assertEqual(self.player._start_volume(), 100)
-        self.player._volume_changed(50.0)
-        self.player._volume_changed("oops")
-        self.assertEqual(self.player._start_volume(), 50)
-        self.player._keep_volume()  # the page's player closes before the mini player opens
+        self.assertEqual(self.player._start_volume(self.page), 100)
+        self.player._volume_changed(self.page, 50.0)
+        self.player._volume_changed(self.page, "oops")
+        self.assertEqual(self.player._start_volume(self.page), 50)
+        self.player._keep_volume(self.page)  # the page's player closes before the mini player opens
         self.assertEqual(self.config.playback_volume, 50)
 
     def test_a_mute_is_handed_on_but_not_remembered_for_later_sessions(self):
-        self.player._volume_changed(0)
-        self.player._keep_volume()
-        self.assertEqual((self.player._start_volume(), self.config.playback_volume), (0, 100))
-        self.player._volume_changed(250)
-        self.assertEqual(self.player._start_volume(), 100)
+        self.player._volume_changed(self.page, 0)
+        self.player._keep_volume(self.page)
+        self.assertEqual((self.player._start_volume(self.page), self.config.playback_volume), (0, 100))
+        self.player._volume_changed(self.page, 250)
+        self.assertEqual(self.player._start_volume(self.page), 100)
+
+    def test_each_page_has_its_own_volume(self):
+        """In server mode one browser's mute reached every other listener."""
+        other = SimpleNamespace()
+        self.assertEqual(self.player._start_volume(other), 100)
+        self.player._volume_changed(self.page, 20)
+        self.player._keep_volume(self.page)
+        self.assertEqual((self.player._start_volume(self.page), self.player._start_volume(other)), (20, 100))
+        self.player._volume_changed(other, 100.0)  # its player's first report: nothing was changed there
+        self.player._keep_volume(other)
+        self.assertEqual(self.config.playback_volume, 20)
 
 
 @unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")

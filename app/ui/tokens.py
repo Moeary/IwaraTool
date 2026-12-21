@@ -286,3 +286,6 @@ def blend(over: str, under: str) -> str:
         round(int(top[i:i + 2], 16) * alpha + int(base[i:i + 2], 16) * (1 - alpha)) for i in (0, 2, 4)
     )
     return "#" + "".join(f"{value:02X}" for value in channels)
+
+# The floating lyrics lie over any other app, so they follow no theme; each has a dark outline.
+LYRIC_COLORS = ("#FFFFFF", "#7DE3E8", "#FFE082", "#FFABCF", "#A5D6A7")

@@ -121,6 +121,8 @@ extract_packages = ["cloudscraper"]
 "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" = true
 "android.permission.POST_NOTIFICATIONS" = true
 "android.permission.WAKE_LOCK" = true
+# The floating lyrics (scripts/tools/android/LyricsOverlay.kt); off until switched on in the system settings.
+"android.permission.SYSTEM_ALERT_WINDOW" = true
 
 [tool.flet.android.service.".PlaybackService"]
 exported = false

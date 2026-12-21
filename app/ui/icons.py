@@ -85,6 +85,13 @@ class StateIcon:
     STAR = IconPair(_I.STAR_OUTLINE_ROUNDED, _I.STAR_ROUNDED)  # a work's rating on ASMR.one
 
 
+def volume_icon(level: float):
+    """The speaker for a volume of 0–100."""
+    if level <= 0:
+        return _I.VOLUME_OFF_ROUNDED
+    return _I.VOLUME_DOWN_ROUNDED if level < 50 else _I.VOLUME_UP_ROUNDED
+
+
 class AppIcon:
     """Actions and markers, by meaning."""
 
@@ -201,6 +208,11 @@ class AppIcon:
     NEW = _I.FIBER_NEW_OUTLINED
     # Audio works (ASMR.one)
     SUBTITLES = _I.SUBTITLES_OUTLINED
+    ADD_MARK = _I.BOOKMARK_ADD_OUTLINED
+    MARKS = _I.BOOKMARK_ADDED_OUTLINED  # moments marked in what plays
+    LYRICS = _I.LYRICS_OUTLINED  # the floating lyrics
+    LOCK = _I.LOCK_OUTLINED
+    PALETTE = _I.PALETTE_OUTLINED
     AUDIO = _I.HEADPHONES_OUTLINED
     NOW_PLAYING = _I.GRAPHIC_EQ_ROUNDED  # the track that is playing, in a list of tracks
     TEXT = _I.DESCRIPTION_OUTLINED

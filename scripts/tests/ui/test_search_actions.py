@@ -33,6 +33,10 @@ class QuickActionTests(SearchDialogCase):
             await self.shell.on_keyboard(event)
             self.shell.key_capture.assert_called_once_with("Ctrl+Shift+K", "k")
             self.shell.key_capture = None
+            self.shell.typing = {"a note"}  # a bookmark's note being edited
+            await self.shell.on_keyboard(event)
+            self.assertFalse(self.dialogs)
+            self.shell.typing = set()
             self.shell._video_fullscreen = True
             await self.shell.on_keyboard(event)
             self.assertFalse(self.dialogs)

@@ -1,11 +1,14 @@
 """Site changes coordinate search, navigation and the saved Iwara content filter."""
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from ..config import app_config
 from ..core import hanime1, providers
 from ..core.rating import RATING_GENERAL
 from ..presentation import clipboard_links, preferences
 from . import routes
+from .stores.search_context import SearchPlace
 
 
 def startup_site() -> providers.BrowseSite:
@@ -103,6 +106,26 @@ class BrowsingActions:
         self.search.switch_site(target)
         self.state.drawer_open = self.state.account_open = False
 
+    def open_search(self, run: Callable[[], None], *, options_open: bool | None = None) -> None:
+        """Run a search from a link and show it.  What the Search page showed before is part of the step
+        Back returns over: a circle opened from a work leads back to the work, then to the search it came from."""
+        site, before = self.search.site_key, self.search.place()
+        run()
+        if options_open is not None:
+            self.search.set_options_open(options_open)
+        if self.search.site_key != site:
+            self.open(routes.route(routes.SEARCH))  # another site keeps its own Search page
+        elif self.state.path == routes.route(routes.SEARCH) and before.request is None:
+            return  # already here, and nothing was found yet to go back to
+        else:
+            self.open(routes.route(routes.SEARCH), before=before)
+
+    def search_step(self, before: SearchPlace) -> None:
+        """A keyword typed on the Search page replaced the results of another one."""
+        path = routes.route(routes.SEARCH)
+        if self.state.path == path:
+            self.open(path, before=before)
+
     def open_link(self, link: clipboard_links.BrowseLink, *, from_clipboard: bool = False) -> None:
         """A pasted link never enables a site. Recheck availability when the user acts."""
         site = providers.BROWSE_SITES.get(link.site)
@@ -116,14 +139,11 @@ class BrowsingActions:
             return
         if link.filters:
             filters = link.filters
-            self.search.browse_hanime(keyword=filters.keyword, genre=filters.genre, sort=filters.sort,
-                                      filters=filters.hanime)
-            self.search.set_options_open(True)
-            self.open(routes.route(routes.SEARCH))
+            self.open_search(lambda: self.search.browse_hanime(
+                keyword=filters.keyword, genre=filters.genre, sort=filters.sort, filters=filters.hanime),
+                options_open=True)
         elif link.kind == "playlist":
-            self.search.search_for(providers.IWARA, link.url, "playlists")
-            self.search.set_options_open(True)
-            self.open(routes.route(routes.SEARCH))
+            self.open_search(lambda: self.search.search_for(providers.IWARA, link.url, "playlists"), options_open=True)
         elif link.kind == "profile":
             self.open(routes.route(routes.AUTHOR, link.key))
         else:

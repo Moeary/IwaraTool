@@ -1,7 +1,7 @@
 """Per-site query state and navigation between independent result sets."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import flet as ft
 
@@ -71,7 +71,85 @@ class SearchSnapshot:
     media_filter: object = None
 
 
+@dataclass(frozen=True, slots=True)
+class SearchPlace:
+    """The Search page as one step of Back: the query with its results, page and scroll position.
+
+    Two places are the same when they show the same results, whatever copies of them they hold.
+    """
+
+    site_key: str
+    source: str
+    keyword: str
+    scope: str
+    sort: str
+    genre: str  # as ``history_genre`` gives it
+    hanime: Refinements
+    post_filter: PostFilter
+    library: str
+    media_filter: object
+    request: tuple[SearchFilters, str, str] | None
+    scroll_id: int
+    options_open: bool = field(compare=False)
+    pinned: bool = field(compare=False)
+    auto_routed: bool = field(compare=False)
+    results: ResultSet = field(compare=False)
+    starts: list[int] = field(compare=False)
+    pending: bool = field(compare=False)  # its first page was still loading (or had failed)
+    epoch: int = field(compare=False)  # results from before a rating, server or account change are read again
+
+
 class SearchContext:
+    # ── one step of Back ─────────────────────────────────────────────────────
+
+    def place(self) -> SearchPlace:
+        """What the page shows now.  The field names the results: a keyword typed but not searched is left out."""
+        state, results = self.state, self.results
+        request = self._request
+        return SearchPlace(
+            self.site_key, request[2] if request else state.source, request[0].keyword if request else state.keyword,
+            state.scope, state.sort, self.history_genre(), state.hanime, state.post_filter,
+            state.library, state.media_filter, request, self._scroll_id,
+            state.options_open, self._source_pinned, self._auto_routed,
+            replace(results, videos=list(results.videos), authors=list(results.authors),
+                    playlists=list(results.playlists)),
+            list(self._page_starts), state.loading or bool(self.notice_text()), self._epoch(state.source))
+
+    def restore_place(self, place: SearchPlace) -> None:
+        """Back: show that query and its results again, without asking the site when they are still good."""
+        if place.site_key != self.site_key or not self.source_allowed(place.source):
+            return
+        if (place.request is not None and place.request is self._request
+                and (place.pending or place.scroll_id == self._scroll_id)):
+            return  # still on the page, perhaps with more of it loaded meanwhile
+        self._restart()
+        self._suggest_serial += 1
+        state = self.state
+        stale = place.epoch != self._epoch(place.source)
+        state.source, state.scope, state.keyword, state.sort = place.source, place.scope, place.keyword, place.sort
+        state.genre = place.genre if place.source == hanime1.SOURCE else ""
+        state.subtitle = place.source == providers.ASMR and place.genre == SUBTITLED
+        state.hanime, state.post_filter = place.hanime, place.post_filter
+        media = place.source in providers.MEDIA_SERVERS and not stale  # else another account's library
+        state.library, state.media_filter = (place.library, place.media_filter) if media else ("", None)
+        state.options_open = place.options_open
+        self._source_pinned, self._auto_routed = place.pinned, place.auto_routed
+        self._fix_sort()
+        if place.request is not None and (stale or place.pending):
+            self._start_request(self._filters(), state.scope, state.source)
+            self.shell.page.run_task(self._run_again, self._generation)
+            return
+        self._restore_results(place)
+        if self.cards:
+            self.shell.page.run_task(self.refresh_statuses)
+
+    async def _run_again(self, generation: int) -> None:
+        if generation == self._generation:
+            await self._run_page(0, replace=True)
+
+    def _epoch(self, source: str) -> int:
+        return self._epochs.get(providers.search_provider(source), 0)
+
     def hanime_available(self) -> bool:
         return preferences.can_browse_hanime(active=getattr(self.shell.state, "hanime", False))
 
@@ -186,6 +264,7 @@ class SearchContext:
 
     def invalidate_results(self, provider: str) -> None:
         """Discard results for an old rating while preserving each host's draft."""
+        self._epochs[provider] = self._epochs.get(provider, 0) + 1
         for saved in self._snapshots.values():
             if providers.search_provider(saved.source) == provider:
                 saved.request = None
@@ -234,7 +313,7 @@ class SearchContext:
             self.shell.page.run_task(self.refresh_statuses)
         return state.searched
 
-    def _restore_results(self, saved: SearchSnapshot | None) -> None:
+    def _restore_results(self, saved: SearchSnapshot | SearchPlace | None) -> None:
         state = self.state
         self._scroll_id = saved.scroll_id if saved else self._generation
         self._request = saved.request if saved else None

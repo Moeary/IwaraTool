@@ -28,9 +28,15 @@ class Destination:
     def nav_snapshot(self) -> tuple[str, Any]:
         return self.path, self.snapshot_state() if self.snapshot_state else None
 
-    def nav_restore(self, state: tuple[str, Any]) -> None:
-        path, page_state = state
+    def nav_restore(self, state: tuple) -> None:
+        path, page_state, *other = state
         self.path = path
+        self._restore(page_state)
+        if other:  # what the link changed on the destination it opened (``ShellNavigator.open``)
+            target, before = other
+            target._restore(before)
+
+    def _restore(self, page_state: Any) -> None:
         if self.restore_state is not None and page_state is not None:
             self.restore_state(page_state)
 
@@ -113,20 +119,36 @@ class ShellNavigator:
         self.current.path = routes.route(name)
         self._changed()
 
-    def open(self, path: str) -> None:
-        """Follow a link; the place left behind is a step Back returns to."""
+    def open(self, path: str, *, before: Any = None) -> None:
+        """Follow a link; the place left behind is a step Back returns to.
+
+        ``before``: the state of the destination it opens as it was before the link changed it (a new
+        search replaces the Search page's).  Back puts it back, also when only that state changed.
+        """
 
         route = routes.parse(path, fallback=self.current.name)
         if route.destination in (routes.DETAIL, routes.AUTHOR):
             target = self.current  # opens over the destination it came from
         else:
             target = self.destinations[route.destination]
-        if route.path == target.path and target is self.current:
+        if route.path == target.path and target is self.current and before is None:
             return
-        self.history.record(self.current, into=target)
+        self._record(target, before)
         self.current = target
         target.path = route.path
         self._changed()
+
+    def _record(self, target: Destination, before: Any) -> None:
+        if before is None:
+            self.history.record(self.current, into=target)
+        elif target is self.current:
+            self.history.record(self.current, into=target, state=(self.current.path, before))
+        else:
+            top = self.history.entries(target)[-1:]
+            if top and top[0].page is self.current and top[0].state[0] == self.current.path:
+                return  # the same link again: Back undoes both
+            path, own = self.current.nav_snapshot()
+            self.history.record(self.current, into=target, state=(path, own, target, before))
 
     def show(self, path: str) -> None:
         """Change the current destination's sub-route without a Back step (a list beside its detail)."""

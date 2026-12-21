@@ -11,20 +11,25 @@ from __future__ import annotations
 import flet as ft
 import flet_video as ftv
 
+from ...core.asmr.lyrics import begun_at
 from ...i18n import tr
 from ...presentation.formatting import _format_duration
 from .. import layout, routes
-from ..icons import AppIcon, StateIcon
+from ..icons import AppIcon, StateIcon, volume_icon
 from ..platform import privacy
 from ..services.media_urls import browser_src
 from ..stores.app_state import subscribe, use_shell
+from ..stores.floating_lyrics import view_of
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
+from .ab_loop import loop_label, loop_text
+from .audio_lyrics import MemoLyricList
 from .cover import Cover
-from .player import SLEEP_END_OF_VIDEO, SLEEP_MINUTES, _start_volume, _volume_changed, set_sleep_timer, sleep_choice
+from .player import SLEEP_END_OF_VIDEO, SLEEP_MINUTES, set_sleep_timer, sleep_choice
 from .player_controls import PlayerVideo
+from .time_marks import MarkList, use_marks
 
-BAR_WIDTH = 560
+BAR_WIDTH = 620
 MARGIN = Space.MD
 BAR_CLEARANCE = 88  # phones: above the bottom navigation bar
 
@@ -65,6 +70,10 @@ def _player(shell) -> ft.Control:
         # Previous / next from the notification, the lock screen or a headset: the queue's own rules.
         if e.data in ("previous", "next"):
             await session.step(-1 if e.data == "previous" else 1)
+        elif e.data == "lyrics_lock":
+            await shell.lyrics.lock()
+        elif e.data == "lyrics_off":
+            await shell.lyrics.turn_off()
 
     track = session.track
     loop = state.loop
@@ -76,13 +85,14 @@ def _player(shell) -> ft.Control:
         playlist=[ftv.VideoMedia(browser_src(page, url)) for url in state.sources],
         title=privacy.media_title((track.title if track else "") or state.work_title or "IwaraTool"),
         media_subtitle=privacy.media_subtitle((_line(shell) if state.lyrics else "") or state.work_title),
+        floating_lyrics=shell.lyrics.overlay(view_of(session)),
         has_previous=bool(state.tracks),  # back restarts the track first, like the bar's button
         has_next=state.index < len(state.tracks) - 1,
         on_media_command=media_command,
         autoplay=False,
         playlist_mode=mode,
-        volume=_start_volume(),
-        on_volume_change=lambda e: _volume_changed(e.data),
+        volume=state.volume,
+        on_volume_change=lambda e: session.volume_reported(e.data),
         pause_upon_entering_background_mode=False,  # audio works are listened to with the screen off
         background_playback=pip,
         auto_picture_in_picture=False,
@@ -122,6 +132,68 @@ def _buttons(shell, *, large: bool = False) -> list[ft.Control]:
     return [back, previous, play, following, ahead]
 
 
+def _volume(shell, slider: float) -> list[ft.Control]:
+    """Mute and the volume, shared with the video players."""
+    session = shell.audio
+    level = session.state.volume
+    palette = palette_for(shell.page)
+    muted = level <= 0
+    return [
+        ft.IconButton(icon=volume_icon(level), icon_color=palette.on_surface_variant,
+                      tooltip=tr("Unmute", "取消静音", "ミュート解除") if muted else tr("Mute", "静音", "ミュート"),
+                      on_click=lambda _e: session.toggle_mute()),
+        ft.Slider(min=0, max=100, value=level, width=slider, padding=ft.Padding.symmetric(horizontal=Space.SM),
+                  tooltip=tr(f"Volume {level:.0f}%", f"音量 {level:.0f}%", f"音量 {level:.0f}%"),
+                  on_change=lambda e: session.set_volume(float(e.control.value or 0), keep=False),
+                  on_change_end=lambda e: session.set_volume(float(e.control.value or 0))),
+    ]
+
+
+def _moments(shell) -> list[ft.Control]:
+    """Repeat a part (A, B, off) and mark this moment."""
+    session = shell.audio
+    loop = session.loop.state
+    palette = palette_for(shell.page)
+    text = "A-B" if loop.on else "A-" if loop.start >= 0 else "A-B"
+    return [
+        ft.TextButton(content=text, tooltip=loop_label(loop), on_click=lambda _e: shell.page.run_task(session.loop.step),
+                      style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=Space.SM),
+                                           color=palette.primary if loop.start >= 0 else palette.on_surface_variant,
+                                           bgcolor=palette.primary_container if loop.on else None)),
+        ft.IconButton(icon=AppIcon.ADD_MARK, icon_color=palette.on_surface_variant,
+                      tooltip=tr("Bookmark this moment", "在此处加书签", "この場面をブックマーク"),
+                      on_click=lambda _e: shell.page.run_task(session.add_mark)),
+    ]
+
+
+def _lyrics_menu(shell) -> list[ft.Control]:
+    """The floating lyrics: on or off, and what its own window cannot do while clicks go through it."""
+    lyrics = shell.lyrics
+    if not lyrics.available:
+        return []
+    state = lyrics.state
+    desktop = shell.caps.desktop
+    name = tr("Desktop lyrics", "桌面歌词", "デスクトップ歌詞") if desktop else \
+        tr("Floating lyrics", "悬浮歌词", "フローティング歌詞")
+
+    def item(label: str, run, *, checked=None) -> ft.PopupMenuItem:
+        return ft.PopupMenuItem(content=label, checked=checked, on_click=lambda _e: lyrics.run(run))
+
+    items = [item(name, lyrics.turn_off if state.on else lyrics.turn_on, checked=state.on)]
+    if state.on:
+        items += [
+            item(tr("Lock (clicks go through)", "锁定（鼠标穿透）", "ロック（クリックを通す）") if desktop else
+                 tr("Lock (touches go through)", "锁定（触摸穿透）", "ロック（タッチを通す）"),
+                 lyrics.unlock if state.locked else lyrics.lock, checked=state.locked),
+            item(tr("Larger", "放大", "大きく"), lyrics.larger),
+            item(tr("Smaller", "缩小", "小さく"), lyrics.smaller),
+            item(tr("Change color", "换一种颜色", "色を変える"), lyrics.next_color),
+            item(tr("Reset its place", "重置位置", "位置をリセット"), lyrics.reset_place),
+        ]
+    return [ft.PopupMenuButton(icon=AppIcon.LYRICS, tooltip=name, items=items,
+                               icon_color=palette_for(shell.page).primary if state.on else None)]
+
+
 def _line(shell) -> str:
     state = shell.audio.state
     if 0 <= state.lyric < len(state.lyrics):
@@ -135,6 +207,9 @@ def _open_work(shell) -> None:
     if key:
         shell.audio.set_expanded(False)
         shell.open(routes.route(routes.DETAIL, "video", key))
+
+
+BAR_VOLUME_FROM = 520  # a narrower bar leaves the volume to the full view: the title needs the room
 
 
 def _bar(shell, width: float) -> ft.Control:
@@ -168,6 +243,7 @@ def _bar(shell, width: float) -> ft.Control:
                                 max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                     ]),
                     *_buttons(shell),
+                    *([*_volume(shell, 96), *_lyrics_menu(shell)] if width >= BAR_VOLUME_FROM else []),
                     ft.IconButton(icon=AppIcon.CLOSE, tooltip=tr("Stop playing", "停止播放", "再生を停止"),
                                   on_click=lambda _e: session.stop()),
                 ]),
@@ -176,45 +252,27 @@ def _bar(shell, width: float) -> ft.Control:
     )
 
 
-LYRIC_ROW = 34  # one line of the subtitle panel, spacing included
-LYRIC_ROW_LARGE = 40
+LYRIC_ROW = 34  # the least a line of the subtitle panel takes
 
 
-def _lyrics(shell, height: float, *, large: bool = False) -> ft.Control:
-    """The subtitle lines around the one spoken, as many as ``height`` holds, the current one in the middle."""
+def _lyrics(shell, width: float, height: float, *, large: bool = False) -> ft.Control:
+    """The track's subtitles (``audio_lyrics``), or why there are none."""
     state = shell.audio.state
     palette = palette_for(shell.page)
-    lines = state.lyrics
-    if not lines:
-        track = shell.audio.track
-        if state.lyrics_state == "failed":
-            text = tr("Subtitles did not load. Play the track again to retry.", "字幕加载失败，重新播放该音轨可重试。",
-                      "字幕を読み込めませんでした。トラックを再生し直すと再試行します。")
-        elif track and track.subtitle and not state.lyrics_state:
-            text = tr("Loading subtitles…", "正在加载字幕…", "字幕を読み込み中…")
-        else:
-            text = tr("No subtitles for this track", "此音轨没有字幕", "このトラックには字幕がありません")
-        return ft.Container(height=height, alignment=ft.Alignment.CENTER,
-                            content=ft.Text(text, style=text_style(TYPE.meta, color=palette.on_surface_variant)))
-    context = max(2, int(height / (LYRIC_ROW_LARGE if large else LYRIC_ROW) - 1) // 2)
-    current_style, other_style = (TYPE.section_title, TYPE.subtitle) if large else (TYPE.subtitle, TYPE.body)
-    current = state.lyric if state.lyric >= 0 else next(
-        (i for i, line in enumerate(lines) if line.start > state.position), len(lines)) - 1
-    first = max(0, min(current - context, len(lines) - (context * 2 + 1)))
-    shown = []
-    for index in range(first, min(len(lines), first + context * 2 + 1)):
-        line = lines[index]
-        active = index == state.lyric
-        shown.append(ft.Container(
-            border_radius=Radius.CONTROL, padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XXS),
-            on_click=lambda _e, start=line.start: shell.page.run_task(shell.audio.seek_to, start),
-            content=ft.Text(line.text, text_align=ft.TextAlign.CENTER, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
-                            style=text_style(current_style if active else other_style,
-                                             color=palette.primary if active else palette.on_surface_variant)),
-        ))
-    return ft.Container(height=height, clip_behavior=ft.ClipBehavior.HARD_EDGE, content=ft.Column(
-        spacing=Space.XS, horizontal_alignment=ft.CrossAxisAlignment.CENTER, alignment=ft.MainAxisAlignment.CENTER,
-        controls=shown))
+    if state.lyrics:
+        return MemoLyricList(state.lyrics, state.lyric, state.near, state.duration, width, height, large,
+                             (palette.primary, palette.on_surface_variant, shell.state.language),
+                             key=f"lyrics:{state.serial}:{state.index}")
+    track = shell.audio.track
+    if state.lyrics_state == "failed":
+        text = tr("Subtitles did not load. Play the track again to retry.", "字幕加载失败，重新播放该音轨可重试。",
+                  "字幕を読み込めませんでした。トラックを再生し直すと再試行します。")
+    elif track and track.subtitle and not state.lyrics_state:
+        text = tr("Loading subtitles…", "正在加载字幕…", "字幕を読み込み中…")
+    else:
+        text = tr("No subtitles for this track", "此音轨没有字幕", "このトラックには字幕がありません")
+    return ft.Container(height=height, alignment=ft.Alignment.CENTER,
+                        content=ft.Text(text, style=text_style(TYPE.meta, color=palette.on_surface_variant)))
 
 
 def _queue_rows(shell) -> list[ft.Control]:
@@ -259,30 +317,41 @@ def _panel_tabs(shell, chosen: str) -> ft.Control:
         segments=[
             ft.Segment(value="lyrics", icon=ft.Icon(AppIcon.SUBTITLES), label=tr("Subtitles", "字幕", "字幕")),
             ft.Segment(value="queue", icon=ft.Icon(AppIcon.PLAYLIST),
-                       label=tr(f"Queue ({count})", f"播放队列（{count}）", f"再生キュー（{count}）")),
+                       label=tr(f"Queue ({count})", f"队列（{count}）", f"キュー（{count}）")),
+            ft.Segment(value="marks", icon=ft.Icon(AppIcon.MARKS), label=tr("Bookmarks", "书签", "ブックマーク")),
         ],
         on_change=lambda e: session.set_panel((list(e.control.selected or []) or [chosen])[0]),
     )
 
 
-def _panel(shell, height: float, *, large: bool = False) -> ft.Control:
+def _panel(shell, width: float, height: float, *, large: bool = False) -> ft.Control:
     """Subtitles or the queue under their tabs, ``height`` tall (``large``: the side of a wide view)."""
     chosen = _panel_choice(shell)
     tabs = ft.Row(alignment=ft.MainAxisAlignment.CENTER, controls=[_panel_tabs(shell, chosen)])
     body_height = max(LYRIC_ROW * 3, height - 48 - Space.SM)
     if chosen == "lyrics":
-        body: ft.Control = _lyrics(shell, body_height, large=large)
+        body: ft.Control = _lyrics(shell, width, body_height, large=large)
+    elif chosen == "marks":
+        track = shell.audio.track
+
+        async def seek(mark) -> None:
+            await shell.audio.seek_to(mark.position_ms)
+
+        body = MarkList((track.key,) if track else (), seek, shell.audio.add_mark, height=body_height)
     else:
         body = ft.Container(height=body_height, content=ft.ListView(spacing=2, controls=_queue_rows(shell)))
     return ft.Column(spacing=Space.SM, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=[tabs, body])
 
 
 @ft.component
-def SeekBar():
+def SeekBar(width: float):
     """The slider follows the track unless it is being dragged."""
     shell = use_shell()
     session = shell.audio
     state = session.state
+    subscribe(session.loop.state)
+    track = session.track
+    marks = use_marks(shell, (track.key,) if track else ())
     dragging, set_dragging = ft.use_state(None)
     duration = max(1, state.duration)
     # A drag belongs to its track: kept within this track's length when the queue moves on.
@@ -294,12 +363,40 @@ def SeekBar():
         await session.seek_to(target)
 
     palette = palette_for(shell.page)
+    middle = ""
+    if dragging is not None and state.duration:  # where it would go: how far in, and what is said there
+        middle = f"{_time(int(value))} · {round(value * 100 / duration)}%"
+        line = begun_at(state.lyrics, int(value))
+        if line >= 0:
+            middle += "  " + state.lyrics[line].text
+    quiet = text_style(TYPE.meta, color=palette.on_surface_variant)
+    loop = session.loop.state
+    if not middle:
+        middle = loop_text(loop)
+    room = width - 2 * SLIDER_INSET
+
+    def at(ms: int) -> float:
+        return SLIDER_INSET + room * min(1.0, max(0.0, ms / duration))
+
+    signs: list[ft.Control] = []  # the repeated part and the marked moments, along the slider
+    if loop.start >= 0 and state.duration:
+        end = loop.end if loop.on else min(duration, loop.start + duration // 100)
+        signs.append(ft.Container(left=at(loop.start), top=31, width=max(3.0, at(end) - at(loop.start)), height=4,
+                                  border_radius=2, bgcolor=palette.warning.fg))
+    if state.duration:
+        signs += [ft.Container(left=at(mark.position_ms) - 3, top=30, width=6, height=6, border_radius=3,
+                               bgcolor=palette.primary) for mark in marks]
     return ft.Column(spacing=0, controls=[
-        ft.Slider(min=0, max=duration, value=value, disabled=not state.duration,
-                  on_change=lambda e: set_dragging(float(e.control.value or 0)), on_change_end=done),
-        ft.Row(alignment=ft.MainAxisAlignment.SPACE_BETWEEN, controls=[
-            ft.Text(_time(int(value)), style=text_style(TYPE.meta, color=palette.on_surface_variant)),
-            ft.Text(_time(state.duration), style=text_style(TYPE.meta, color=palette.on_surface_variant)),
+        ft.Stack(height=48, controls=[
+            ft.Slider(min=0, max=duration, value=value, disabled=not state.duration, left=0, right=0, top=0,
+                      on_change=lambda e: set_dragging(float(e.control.value or 0)), on_change_end=done),
+            *signs,
+        ]),
+        ft.Row(spacing=Space.SM, controls=[
+            ft.Text(_time(int(value)), style=quiet),
+            ft.Text(middle, style=text_style(TYPE.meta, color=palette.primary), expand=True, max_lines=1,
+                    text_align=ft.TextAlign.CENTER, overflow=ft.TextOverflow.ELLIPSIS),
+            ft.Text(_time(state.duration), style=quiet),
         ]),
     ])
 
@@ -320,6 +417,11 @@ def _sleep_menu(shell) -> ft.Control:
                               items=items)
 
 
+SLIDER_INSET = 24  # Flutter's slider keeps this much on each side of its line
+PANEL_ROOM = 300  # portrait: the cover shrinks to leave the subtitles this much
+THUMBNAIL = 56
+
+
 def _expanded(shell) -> ft.Control:
     """The full view: the track on one side, subtitles or the queue (tabs) on the other.
 
@@ -334,15 +436,18 @@ def _expanded(shell) -> ft.Control:
     padding_v = Space.MD
     header_height = 48
     room = height - header_height - 2 * padding_v - Space.MD  # below the header
-    controls_height = 32 + 56 + 56 + 3 * Space.SM  # title, seek bar, buttons
+    controls_height = 32 + 56 + 56 + 48 + 4 * Space.SM  # title, seek bar, buttons, volume
     if wide:
-        cover_size = max(120.0, min(420.0, room - controls_height, view.width * 0.36))
+        cover_size = min(420.0, room - controls_height, view.width * 0.36)
     else:
-        cover_size = max(120.0, min(340.0, view.width - 2 * Space.LG, height * 0.36))
+        cover_size = min(340.0, view.width - 2 * Space.LG, height * 0.36, room - controls_height - Space.LG - PANEL_ROOM)
+    small = cover_size < 120  # a phone: the cover sits beside the title, the rest goes to the subtitles
+    if small:
+        cover_size, controls_height = float(THUMBNAIL), controls_height - 32 - Space.SM
     loop_next = {"off": "all", "all": "one", "one": "off"}[state.loop]
-    loop_label = {"off": tr("Repeat: off", "循环：关", "リピート：オフ"),
-                  "all": tr("Repeat: queue", "循环：列表", "リピート：キュー"),
-                  "one": tr("Repeat: this track", "循环：单曲", "リピート：このトラック")}[state.loop]
+    repeat_label = {"off": tr("Repeat: off", "循环：关", "リピート：オフ"),
+                    "all": tr("Repeat: queue", "循环：列表", "リピート：キュー"),
+                    "one": tr("Repeat: this track", "循环：单曲", "リピート：このトラック")}[state.loop]
     header = ft.Row(spacing=Space.XS, height=header_height, controls=[
         ft.IconButton(icon=StateIcon.EXPAND.rest, tooltip=tr("Collapse", "收起", "閉じる"),
                       on_click=lambda _e: session.set_expanded(False)),
@@ -350,33 +455,42 @@ def _expanded(shell) -> ft.Control:
                 overflow=ft.TextOverflow.ELLIPSIS),
         ft.IconButton(icon=AppIcon.OPEN_IN_NEW, tooltip=tr("Work page", "作品页", "作品ページ"),
                       on_click=lambda _e: _open_work(shell)),
-        ft.IconButton(icon=AppIcon.RETRY, tooltip=loop_label, selected=state.loop != "off",
+        ft.IconButton(icon=AppIcon.RETRY, tooltip=repeat_label, selected=state.loop != "off",
                       on_click=lambda _e: session.set_loop(loop_next)),
+        *_lyrics_menu(shell),
         _sleep_menu(shell),
         ft.IconButton(icon=AppIcon.CLOSE if wide else AppIcon.STOP, tooltip=tr("Stop playing", "停止播放", "再生を停止"),
                       on_click=lambda _e: session.stop()),
     ])
+    cover = Cover("video", state.work_key, state.cover, cover_size, aspect=1,
+                  radius=Radius.CHIP if small else Radius.CARD, icon=AppIcon.AUDIO)
+    title = ft.Text(track.title if track else "", style=text_style(TYPE.section_title_compact), max_lines=2,
+                    text_align=ft.TextAlign.START if small else ft.TextAlign.CENTER, overflow=ft.TextOverflow.ELLIPSIS)
+    column = max(cover_size, 280) + Space.XL if wide else min(view.width - 2 * Space.LG, 480)
     now = ft.Column(spacing=Space.SM, tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-        Cover("video", state.work_key, state.cover, cover_size, aspect=1, radius=Radius.CARD, icon=AppIcon.AUDIO),
-        ft.Text(track.title if track else "", style=text_style(TYPE.section_title_compact), text_align=ft.TextAlign.CENTER,
-                max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
-        ft.Container(width=max(cover_size, 280) + Space.XL, content=SeekBar(key=f"seek:{state.serial}")),
+        *([ft.Container(width=column, content=ft.Row(spacing=Space.MD, controls=[
+            cover, ft.Container(expand=True, content=title)]))] if small else [cover, title]),
+        ft.Container(width=column, content=SeekBar(column, key=f"seek:{state.serial}")),
         ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=Space.XS, controls=_buttons(shell, large=True)),
+        ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=0, controls=[
+            *_volume(shell, 200 if column >= 400 else 120), ft.Container(width=Space.SM), *_moments(shell)]),
     ])
     if wide:
         side = max(cover_size, 280) + Space.XL * 2
         body: ft.Control = ft.Row(expand=True, spacing=Space.XL, controls=[
             ft.Container(width=side, alignment=ft.Alignment.CENTER, content=now),
             ft.VerticalDivider(width=1),
-            ft.Container(expand=True, alignment=ft.Alignment.TOP_CENTER, content=_panel(shell, room, large=True)),
+            ft.Container(expand=True, alignment=ft.Alignment.TOP_CENTER, content=_panel(
+                shell, view.width - 2 * Space.LG - side - 2 * Space.XL - 1, room, large=True)),
         ])
     else:
         left = room - cover_size - controls_height - Space.LG
         if left >= LYRIC_ROW * 5 + 48:  # tall enough: the panel fills what is left, nothing scrolls
             body = ft.Column(expand=True, spacing=Space.LG, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                             controls=[now, ft.Container(expand=True, content=_panel(shell, left))])
+                             controls=[now, ft.Container(expand=True, content=_panel(shell, view.width - 2 * Space.LG, left))])
         else:
-            body = ft.ListView(expand=True, spacing=Space.LG, controls=[now, _panel(shell, 320)])
+            body = ft.ListView(expand=True, spacing=Space.LG, controls=[
+                now, _panel(shell, view.width - 2 * Space.LG, 320)])
     return ft.Container(
         left=0, right=0, top=0, bottom=0, bgcolor=palette_for(shell.page).surface,
         padding=ft.Padding.symmetric(horizontal=Space.LG, vertical=padding_v),
@@ -390,6 +504,11 @@ def AudioHost():
     session = shell.audio
     state = session.state
     subscribe(state)
+    subscribe(shell.lyrics.state)
+    subscribe(session.loop.state)
+    playing = bool(state.tracks) and not state.loading
+    line = view_of(session)
+    ft.use_effect(lambda: shell.lyrics.sync(playing, line), [playing, line])
     if not state.tracks:
         return ft.Container(visible=False)
     view = shell.state.layout

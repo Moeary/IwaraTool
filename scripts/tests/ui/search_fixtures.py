@@ -12,6 +12,7 @@ from app.config import app_config
 from app.core.search.models import SearchPageResult
 from app.core.search.post_filter import PostFilter
 from app.presentation.search.history_entries import query_entry
+from app.presentation.shortcuts import SCOPE_PLAYER
 from app.ui.components.quick_search import open_quick_search
 from app.ui.navigation import ShellNavigator
 from app.ui.shell import Shell
@@ -33,7 +34,10 @@ class SearchDialogCase(unittest.IsolatedAsyncioTestCase):
         shell.state = AppState()
         shell.navigator = ShellNavigator(shell._on_navigated)
         shell.key_capture = None
+        shell.typing = set()
         shell.shortcuts = ShortcutMap()
+        shell.player_keys = ShortcutMap((SCOPE_PLAYER,))
+        shell.audio = SimpleNamespace(key_action=lambda _action: False)
         shell.loop = asyncio.get_running_loop()
         shell._video_fullscreen = False
         shell._video_fullscreen_ended = -10

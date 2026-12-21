@@ -47,11 +47,13 @@ from ...core.mediaserver.segments import skip_label
 from ..platform.capabilities import HOST_BROWSER, current_host
 from ..services.media_urls import browser_src
 from ..services.notify import notice
-from ..stores.app_state import use_shell
+from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
+from .ab_loop import ABLoop, loop_label, loop_text
 from .initial_seek import InitialSeek, milliseconds as _milliseconds
 from .player_controls import PlayerVideo, player_controls
+from .time_marks import add_mark, marks_title, open_marks
 
 logger = get_logger(__name__)
 PLAYBACK_RATES = (0.5, 0.75, 1, 1.25, 1.5, 2)
@@ -136,27 +138,34 @@ SLEEP_MINUTES = (15, 30, 60)  # few: the menu is also the fullscreen one, and a 
 SLEEP_END_OF_VIDEO = -1
 # One timer per page, not per player: it outlives the video page's player when the mini player takes over.
 _SLEEP: dict[int, dict] = {}
-_VOLUME: dict = {"level": None}  # what the last player reported (0–100); None before any
+_VOLUME: dict[int, dict] = {}  # per page too: what its last player reported (0–100), at first the volume kept
 
 
-def _start_volume() -> float:
-    level = _VOLUME["level"]
-    return float(level if level is not None else app_config.playback_volume)
+def _page_volume(page) -> dict:
+    return _for_page(_VOLUME, page, lambda: {"level": float(app_config.playback_volume), "changed": False})
 
 
-def _volume_changed(data) -> None:
+def _start_volume(page) -> float:
+    return _page_volume(page)["level"]
+
+
+def _volume_changed(page, data) -> None:
     try:
         level = float(data)
     except (TypeError, ValueError):
         return
-    _VOLUME["level"] = max(0.0, min(100.0, level))
+    volume, level = _page_volume(page), max(0.0, min(100.0, level))
+    if level != volume["level"]:
+        volume.update(level=level, changed=True)
 
 
-def _keep_volume() -> None:
-    """A player closed: remember its volume for the next session (not a mute)."""
-    level = _VOLUME["level"]
-    if level:
-        app_config.playback_volume = level
+def _keep_volume(page) -> None:
+    """A player closed: remember its volume for the next session (not a mute, nor one never changed here:
+    another browser tab may have set the one kept meanwhile)."""
+    volume = _page_volume(page)
+    if volume["level"] and volume["changed"]:
+        app_config.playback_volume = volume["level"]
+        volume["changed"] = False
 
 
 def _for_page(table: dict, page, empty):
@@ -300,7 +309,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     fullscreen, set_fullscreen = ft.use_state(False)
     background, set_background = ft.use_state(lambda: bool(app_config.playback_background_enabled))
     listen, set_listen = ft.use_state(lambda: bool(app_config.playback_listen_mode))
-    start_volume, _ = ft.use_state(_start_volume)  # later changes stay in the player (see _volume_changed)
+    start_volume, _ = ft.use_state(lambda: _start_volume(page))  # later changes stay in the player (see _volume_changed)
     orientation, set_orientation = ft.use_state(lambda: app_config.playback_fullscreen_orientation)
     _sleep_tick, set_sleep_tick = ft.use_state(0)  # re-render the menu after the timer changes
     player = ft.use_ref(None)
@@ -322,6 +331,10 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     audio_tracks, set_audio_tracks = ft.use_state(((), ""))  # ((id, label), …), the one playing: packaged clients
     reports = getattr(shell, "media_reports", None) if mediaserver.kind_of(video_id) else None
     pip = shell.caps.picture_in_picture
+    speed = ft.use_ref(1.0)
+    speed.current = rate
+    ab, _ = ft.use_state(lambda: ABLoop(page, player, lambda: speed.current))
+    subscribe(ab.state)
 
     def media_command(e) -> None:
         # Previous / next from the notification, the lock screen or a headset.
@@ -343,6 +356,19 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 await video.seek(max(0, int(position_ms)))
             except Exception:
                 logger.debug("Seeking failed", exc_info=True)
+
+    async def mark_here() -> None:
+        try:
+            position = await ab.position()
+        except Exception:
+            logger.debug("No position to mark", exc_info=True)
+            return
+        await add_mark(shell, video_id, position)
+
+    def show_marks() -> None:
+        if fullscreen:
+            change_fullscreen(False)  # the list would open behind the fullscreen video
+        open_marks(shell, video_id, lambda mark: seek_to(mark.position_ms), mark_here)
 
     def skip(segment) -> None:
         marks.current[1].add(segment)
@@ -495,6 +521,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
 
         def cleanup() -> None:
             alive.current = None
+            ab.clear()
             initial.cancel()
             for url in held.current or []:
                 release(url)
@@ -504,7 +531,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             history = getattr(shell, "play_history", None)
             if history is not None:
                 history.stopped(video_id)
-            _keep_volume()
+            _keep_volume(page)
             own_page = routes.route(routes.DETAIL, "video", video_id)
             rebuilding = shell.state.path == own_page
             if (handoff and playing_now.current and not closing.current and last.current
@@ -794,6 +821,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
                 checked=rate == value, on_click=lambda _e, value=value: set_rate(value),
             ) for value in PLAYBACK_RATES],
             ft.PopupMenuItem(),
+            ft.PopupMenuItem(content=loop_label(ab.state), checked=ab.state.start >= 0,
+                             on_click=lambda _e: page.run_task(ab.step)),
+            ft.PopupMenuItem(content=tr("Bookmark this moment", "在此处加书签", "この場面をブックマーク"),
+                             on_click=lambda _e: page.run_task(mark_here)),
+            ft.PopupMenuItem(content=marks_title() + "…", on_click=lambda _e: show_marks()),
+            ft.PopupMenuItem(),
             ft.PopupMenuItem(content=tr("Loop this video", "单集循环", "この動画をループ"), checked=loop,
                              on_click=lambda _e: set_loop(not loop)),
             ft.PopupMenuItem(content=tr("Fill frame", "填满画面（裁切）", "画面いっぱいに表示（切り抜き）"), checked=crop,
@@ -878,7 +911,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             playback_rate=rate,
             volume=start_volume,
             subtitle_track=subtitle[1] if subtitle is not None else None,
-            on_volume_change=lambda e: _volume_changed(e.data),
+            on_volume_change=lambda e: _volume_changed(page, e.data),
             playlist_mode=ftv.PlaylistMode.SINGLE if loop and sleep_choice(page) != SLEEP_END_OF_VIDEO else ftv.PlaylistMode.NONE,
             fullscreen=fullscreen,
             pause_upon_entering_background_mode=not (background or listen),  # minimized / tray (desktop), home or lock (Android)
@@ -907,6 +940,12 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     elif skip_shown is not None and play is not None:
         stack.append(player_extras.skip_button(page, skip_shown, skip,
                                                (lambda: go_next(False)) if next_title and on_next is not None else None))
+    if ab.state.start >= 0 and play is not None:
+        stack.append(ft.Container(
+            left=Space.SM, top=Space.SM, border_radius=Radius.FULL, bgcolor=palette.cover_scrim,
+            padding=ft.Padding.symmetric(horizontal=Space.MD, vertical=Space.XS), tooltip=loop_label(ab.state),
+            on_click=lambda _e: page.run_task(ab.step),
+            content=ft.Text(loop_text(ab.state), style=text_style(TYPE.label, color=palette.on_cover_scrim))))
     if on_close is not None:
         stack.append(ft.Container(
             right=Space.XS, top=Space.XS,

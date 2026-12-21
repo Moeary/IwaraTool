@@ -19,15 +19,11 @@ from .search_rows import entry_title, search_dialog, search_row
 
 
 def show_results(shell, entry, *, pin_source: bool = True) -> None:
-    from .. import routes
-
     link = search_target(entry.get("keyword", ""), shell.search.site_key, entry["source"], entry.get("scope", "videos"))
     if link:
         shell.open_link(link)
         return
-    shell.search.apply_history(entry, pin_source=pin_source)
-    shell.search.set_options_open(True)
-    shell.open(routes.route(routes.SEARCH))
+    shell.open_search(lambda: shell.search.apply_history(entry, pin_source=pin_source), options_open=True)
 
 
 def open_history(shell, *, term: str = "") -> None:

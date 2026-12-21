@@ -138,6 +138,74 @@ class AudioSessionTests(unittest.TestCase):
         asyncio.run(run())
         self.assertNotIn(("play",), video.calls)
 
+    def test_a_bookmarked_moment_outlives_the_tracks_second_report_and_its_resume_point(self):
+        for moment in (44_000, 2_000, 0):  # (the first seconds count too)
+            session, video = self._session(resume=60_000)
+            session._moment = ("asmr-1-2", moment)
+
+            async def run():
+                session._starting, session.state.start_index = True, 1
+                await session._prepare_track(1)
+                await session.track_changed(1)  # the player's report after its first jump
+                await session.duration_known()
+                await session.track_changed(1)
+
+            async def length():
+                return 100_000
+
+            video.get_duration = length
+            asyncio.run(run())
+            self.assertEqual([call for call in video.calls if call[0] == "seek"], [("seek", max(1, moment))])
+            self.assertIsNone(session._moment)
+
+    def test_a_seek_still_under_way_leaves_the_next_bookmark_alone(self):
+        session, video = self._session()
+
+        async def run():
+            session._duration_for, session._pending_seek = 0, (0, 60_000)
+            reached = asyncio.Event()
+
+            async def seek(_position):
+                await reached.wait()
+
+            video.seek = seek
+            seeking = asyncio.ensure_future(session._apply_pending_seek())
+            await asyncio.sleep(0)
+            asked = session.requests
+            with patch.object(session, "_quiet_others", AsyncMock()):
+                await session.play_from(SimpleNamespace(key="asmr-1", work_id=1), (), "asmr-1-2", 9_000)
+            self.assertEqual(session.requests, asked + 1)  # a work still loading does not take over
+            reached.set()
+            await seeking
+
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+
+        session.state.work_key = "asmr-1"
+        asyncio.run(run())
+        self.assertEqual(session._moment, ("asmr-1-2", 9_000))
+
+    def test_a_bookmark_plays_the_very_file_it_marks(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+
+        from app.core.asmr.models import AUDIO, Node
+        from app.core.asmr.playback import queue
+
+        session, _video = self._session()
+        nodes = tuple(Node(AUDIO, f"01.{ext}", (ext.upper(),), file_id, stream_url=f"https://x/{file_id}")
+                      for file_id, ext in (("1", "mp3"), ("2", "wav")))
+        work = SimpleNamespace(key="asmr-1", work_id=1)
+        (preferred,), _index = queue(1, nodes)
+        other = next(node for node in nodes if not preferred.key.endswith(f"-{node.file_id}"))
+        with patch.object(session, "play", AsyncMock()) as play, patch("app.ui.services.notify.notice") as notice:
+            asyncio.run(session.play_from(work, nodes, preferred.key, 9_000))
+            asyncio.run(session.play_from(work, nodes, f"asmr-1-{other.file_id}", 9_000))
+            self.assertEqual([call.args[2] for call in play.call_args_list], [None, other])
+            self.assertEqual(play.call_args.kwargs["moment"], 9_000)
+            asyncio.run(session.play_from(work, nodes, "asmr-1-9", 9_000))
+        self.assertEqual((play.call_count, notice.call_count), (2, 1))
+
     def test_the_resume_point_applies_when_the_duration_came_first(self):
         session, video = self._session(resume=60_000)
 

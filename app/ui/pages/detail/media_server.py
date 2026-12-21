@@ -27,6 +27,7 @@ from ...components.media_filters import open_media_filters
 from ...components.media_items import ItemGrid, MediaMenu, SignInPrompt, open_card, open_item, play_item
 from ...components import player_extras
 from ...components.page_frame import PageFrame
+from ...components.season_download import open_season_download
 from ...components.video_card import VideoCard, text_height
 from ...components.video_grid import cover_size_for
 from ...icons import AppIcon, StateIcon
@@ -263,7 +264,12 @@ def ContainerPage(item: Item, sort: str = ""):
         ft.Container(expand=True, content=ItemGrid(items, scroll_key=f"{item.kind}:{item.id}:{mode}:{query.sort}",
                                                    empty=_empty_text(query.filtered(listing.query)))),
     ])
-    actions = [CoverSizeSlider(), _web_button(shell, item)]
+    download = ft.IconButton(
+        icon=AppIcon.DOWNLOAD, tooltip=tr("Download the season", "下载本季", "シーズンをダウンロード") if item.type == "Season" else
+        tr("Download the series", "下载全剧", "シリーズをダウンロード"),
+        on_click=lambda _e: open_season_download(shell, item),
+    ) if shell.caps.downloads and (item.type == "Series" or item.type == "Season" and item.series_id) else None
+    actions = [CoverSizeSlider(), download, _web_button(shell, item)]
     return PageFrame(title=_title(item), body=body, actions=[a for a in actions if a is not None])
 
 

@@ -24,9 +24,10 @@ from ...stores.play_history import site_label
 from ...stores.provenance import open_step
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .play_stats import StatsView
 
 PLAYED_PART = "played"  # /library/played
-ITEMS, TIMELINE = "items", "timeline"
+ITEMS, TIMELINE, STATS = "items", "timeline", "stats"
 THUMB_W = 136
 PAGE = 300
 
@@ -189,7 +190,7 @@ def _site_menu(shell, sites: dict[str, int], site: str, on_pick) -> list[ft.Cont
 
 @ft.component
 def PlayedPage(start: str = ""):
-    """``start``: "timeline" opens on the timeline (/library/played/timeline)."""
+    """``start``: "timeline" / "stats" opens on that view (/library/played/timeline)."""
     shell = use_shell()
     store = shell.play_history
     subscribe(store.state)
@@ -200,7 +201,7 @@ def PlayedPage(start: str = ""):
     query, set_query = ft.use_state("")
     limit, set_limit = ft.use_state(PAGE)
     found, set_found = ft.use_state(lambda: {"entries": None, "sites": {}})
-    mode, set_mode = ft.use_state(TIMELINE if start == TIMELINE else ITEMS)  # one row per item, or each play on the timeline
+    mode, set_mode = ft.use_state(start if start in (TIMELINE, STATS) else ITEMS)  # a row per item, each play, or sums
 
     async def load() -> None:
         if mode == TIMELINE:
@@ -227,16 +228,23 @@ def PlayedPage(start: str = ""):
         on_change=lambda e: set_query(e.control.value or ""))
     modes = ft.Row(tight=True, spacing=Space.XS, controls=[
         ft.Chip(label=text, selected=mode == key, show_checkmark=False, on_select=lambda _e, key=key: set_mode(key))
-        for key, text in ((ITEMS, tr("By item", "按内容", "項目ごと")), (TIMELINE, tr("Timeline", "时间线", "タイムライン")))])
+        for key, text in ((ITEMS, tr("By item", "按内容", "項目ごと")), (TIMELINE, tr("Timeline", "时间线", "タイムライン")),
+                          (STATS, tr("Statistics", "统计", "統計")))])
     top: list[ft.Control] = [ft.Row(spacing=Space.SM, wrap=compact, run_spacing=Space.SM, controls=[
-        modes, *_site_menu(shell, found["sites"], site, set_site), field])]
+        modes, *_site_menu(shell, found["sites"], site, set_site), *([field] if mode != STATS else [])])]
     if not app_config.play_history_enabled:
         top.append(ft.Text(tr("Recording is paused in Settings: new plays are not added.",
                               "已在设置中暂停记录：新的播放不会加入历史。",
                               "設定で記録を一時停止中：新しい再生は追加されません。"),
                            style=text_style(TYPE.meta, color=palette.on_surface_variant)))
     body: list[ft.Control] = []
-    if entries is None:
+    if mode == STATS:
+        def show_author(name: str) -> None:
+            set_query(name)
+            set_mode(ITEMS)
+
+        body.append(StatsView(site, shell.state.layout.body_width() - Space.SM, store.state.revision, show_author))
+    elif entries is None:
         body.append(ft.Container(padding=Space.XL, alignment=ft.Alignment.CENTER, content=ft.ProgressRing()))
     elif not entries:
         body.append(ft.Container(padding=Space.XL, alignment=ft.Alignment.CENTER, content=ft.Column(

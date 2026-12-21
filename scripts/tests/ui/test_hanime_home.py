@@ -193,6 +193,7 @@ class HanimeHomeTests(unittest.IsolatedAsyncioTestCase):
 
         updates = Mock(key=(1, "updates", "Studio"))
         self.shell.hanime_feeds = {"updates": updates}
+        self.shell.open_search = lambda run, options_open=None: (run(), self.shell.open("/search"))
         show_more(self.shell, self.private)
         self.shell.open.assert_called_with("/subscriptions")
         updates.clear.assert_called_once()

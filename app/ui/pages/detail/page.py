@@ -193,8 +193,7 @@ def _actions(shell, model: DetailModel, set_playing, download=None, save=None, *
 
 
 def _find(shell, source: str, keyword: str, scope: str = "videos") -> None:
-    shell.search.search_for(source, keyword, scope)
-    shell.open(routes.route(routes.SEARCH))
+    shell.open_search(lambda: shell.search.search_for(source, keyword, scope))
 
 
 def _author(shell, model: DetailModel) -> ft.Control | None:
@@ -240,8 +239,7 @@ def _tags(shell, model: DetailModel) -> ft.Control | None:
         if model.is_hanime:
             from ....core.hanime1.catalog import Refinements
 
-            shell.search.browse_hanime(filters=Refinements(tags=(tag_id,)))
-            shell.open(routes.route(routes.SEARCH))
+            shell.open_search(lambda: shell.search.browse_hanime(filters=Refinements(tags=(tag_id,))))
             return
         request = detail_info.tag_search_request(model.kind, tag_id)
         _find(shell, "iwara", request["keyword"], request["scope"])

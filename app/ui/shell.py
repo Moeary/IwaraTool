@@ -22,6 +22,7 @@ from ..logging_setup import get_logger
 from ..presentation import clipboard_links, preferences
 from ..presentation.downloads.task_statuses import badge_counts
 from ..presentation.media import card_size
+from ..presentation.shortcuts import SCOPE_PLAYER
 from ..presentation.updates import apk_for, release_offer
 from . import layout, routes
 from .browsing import BrowsingActions, startup_site
@@ -42,6 +43,7 @@ from .stores.asmr_home import AsmrHomeStore
 from .stores.asmr_work import AsmrWorks
 from .stores.audio import AudioSession
 from .stores.asmr_account import AsmrSession
+from .stores.floating_lyrics import FloatingLyrics
 from .stores.hanime import HanimeSession
 from .stores.hanime_home import HanimeHomeStore
 from .stores.home import HomeStore
@@ -51,6 +53,7 @@ from .stores.media_server import MediaServerSessions
 from .stores.media_views import MediaViews
 from .stores.library import LibraryStore
 from .stores.play_history import HistoryStore
+from .stores.time_marks import MarkStore
 from .stores.playback_progress import PlaybackProgress
 from .stores.repair import RepairStore
 from .stores.rules import RulesStore
@@ -91,9 +94,11 @@ class Shell(BrowsingActions, WindowActions):
         self.bridge = EventBridge(self.loop)
         self.events = self.bridge.group()
         self.shortcuts = ShortcutMap()
+        self.player_keys = ShortcutMap((SCOPE_PLAYER,))  # the audio player's full view
         self.manager = download_manager
         # Settings records a new shortcut: the next key press goes here instead of running an action.
         self.key_capture: Callable[[str, str], None] | None = None
+        self.typing: set[object] = set()  # text fields beside the audio player's keys, while they are edited
         # Where a video was when one player handed it to another (video page ⇄ mini player), in ms.
         self.handoff_positions: dict[str, int] = {}
         # The stream quality the user picked for that video, so the other player keeps it.
@@ -105,12 +110,15 @@ class Shell(BrowsingActions, WindowActions):
         self.images = ImageService(download_manager)
         persistent = self.caps.native and not page.web
         self.search = SearchStore(self, download_manager, provider=selected.provider, persistent=persistent)
+        search_page = self.navigator.destinations[routes.SEARCH]
+        search_page.snapshot_state, search_page.restore_state = self.search.place, self.search.restore_place
         self.likes = CollectionStore(self, download_manager)
         self.hanime_feeds = HanimeFeeds(self, download_manager)
         local_path = app_config.history_db_path if persistent else None
         self.bookmarks = BookmarkStores(self, download_manager, local_path)
         self.progress = PlaybackProgress(persistent=persistent)
         self.play_history = HistoryStore(self, local_path)
+        self.marks = MarkStore(self.play_history.core)
         self.hanime_account = HanimeSession(self)
         self.asmr_account = AsmrSession(self, download_manager)
         self.media_accounts = MediaServerSessions(self)
@@ -125,6 +133,7 @@ class Shell(BrowsingActions, WindowActions):
         self.details = DetailStore(self, download_manager)
         self.asmr_works = AsmrWorks(self, download_manager)
         self.audio = AudioSession(self, download_manager)
+        self.lyrics = FloatingLyrics(self)
         self.subscriptions = SubscriptionStore(self, download_manager)
         self.library = LibraryStore(self, downloads_manager)
         self.apply_downloads_routes()
@@ -195,10 +204,11 @@ class Shell(BrowsingActions, WindowActions):
         else:
             self.navigator.switch(target)
 
-    def open(self, path: str) -> None:
+    def open(self, path: str, *, before=None) -> None:
+        """``before``: see ``ShellNavigator.open`` (searches come through ``open_search``)."""
         if not routes.allowed(path, desktop=self.caps.desktop):
             return  # a link to a desktop-only page (repair, tools) on a phone
-        self.navigator.open(path)
+        self.navigator.open(path, before=before)
 
     def back(self) -> bool:
         if self.state.account_open:
@@ -246,6 +256,7 @@ class Shell(BrowsingActions, WindowActions):
         self.events.on("history_changed", self._on_history_changed, coalesce=lambda *_a: "history")
         self.events.on("login_state_changed", self._on_login_changed)
         self.events.on("shortcuts_changed", self.shortcuts.refresh)
+        self.events.on("shortcuts_changed", self.player_keys.refresh)
         self.events.on("release_update_available", self._on_release)
         for name in ("subscription_sources_changed", "subscription_source_added"):
             self.events.on(name, self._reload_subscriptions, coalesce=lambda *_args: "subscriptions")
@@ -354,6 +365,7 @@ class Shell(BrowsingActions, WindowActions):
         self.details.close()
         self.asmr_works.close()
         self.audio.close()
+        self.lyrics.close()
         self.repair.close()
         self.notices.close()
         self.tools.close()

@@ -70,6 +70,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._suggest_serial = 0
         self._snapshots: dict[str, SearchSnapshot] = {}
         self._drafts: dict[tuple[str, str], ScopeDraft] = {}
+        self._epochs: dict[str, int] = {}  # provider -> how often its results went out of date
         self._libraries: dict[str, tuple[tuple[str, str], ...]] = {}
         self._fix_sort()
 
@@ -89,7 +90,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         """Only the field's explicit submit can open a link or change sites."""
         link = self.link_target()
         if link is None:
-            await self.search()
+            await self.search(step=True)
             return
         # A detail replaces neither site's last results. The field should match
         # those results again when Back returns from the video.
@@ -249,7 +250,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         rating = api_rating(preferences.current_rating()) if iwara else ""
         return SearchFilters(keyword=keyword, sort=self.state.sort, rating=rating, page_size=page_size(iwara, rating, keyword))
 
-    async def search(self, *, record: bool = True) -> None:
+    async def search(self, *, record: bool = True, step: bool = False) -> None:
+        """``step``: another keyword than the results shown makes them a step Back returns to."""
         from ..services.notify import notice
 
         state = self.state
@@ -280,6 +282,9 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             notice(self.shell.page, "warning", tr("Choose Iwara in the sidebar first.", "请先在侧栏切换到 Iwara。",
                                                   "先にサイドバーで Iwara を選択してください。"))
             return
+        # Taken before the keyword picks another source: Back returns to the results as they were asked for.
+        shown = self._request
+        before = self.place() if step and shown is not None else None
         target, self._auto_routed = self.keyword_route(state.keyword, state.scope)
         if target:
             state.source = target
@@ -293,6 +298,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             notice(self.shell.page, "warning" if level == PROBLEM_WARNING else "error", message)
             return
         self._start_request(filters, state.scope, state.source)
+        if before is not None and shown[0].keyword != filters.keyword:
+            self.shell.search_step(before)
         generation = self._generation
         if record:
             try:
@@ -313,7 +320,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._request = (filters, scope, source)
         self._suggest_serial += 1
         state.suggestions = []
-        self.results.clear()
+        self.results = ResultSet()
         self.items.clear()
         self.cards = []
         self.statuses.clear()

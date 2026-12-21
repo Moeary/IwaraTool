@@ -207,6 +207,7 @@ class DetailStoreTests(unittest.TestCase):
 
     def test_tag_search_opens_results_and_back_returns_to_the_actual_caller(self):
         from app.ui import routes
+        from app.ui.browsing import BrowsingActions
         from app.ui.navigation import ShellNavigator
         from app.ui.pages.detail.page import _find
 
@@ -215,7 +216,11 @@ class DetailStoreTests(unittest.TestCase):
         nav.open("/detail/video/old")
         nav.switch(routes.HOME)
         nav.open("/detail/video/current")
-        owner = SimpleNamespace(search=mock.Mock(), open=nav.open)
+        class Owner(BrowsingActions):
+            search, navigator, open = mock.Mock(), nav, staticmethod(nav.open)
+            state = SimpleNamespace(path="/detail/video/current")
+
+        owner = Owner()
         _find(owner, "iwara", "dance", "tags")
         owner.search.search_for.assert_called_once_with("iwara", "dance", "tags")
         self.assertEqual(nav.path, "/search")
