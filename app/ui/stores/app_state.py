@@ -32,6 +32,7 @@ class AppState:
     provider: str = providers.IWARA
     hanime_name: str = ""
     asmr_name: str = ""  # the signed-in ASMR.one account ("" for the guest)
+    server_names: dict = field(default_factory=dict)  # Jellyfin / Emby kind -> the signed-in account there
     logged_in: bool = False
     iwara_login_epoch: int = 0
     active_downloads: int = 0

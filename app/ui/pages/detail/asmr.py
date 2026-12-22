@@ -23,6 +23,7 @@ from ....presentation.media.cards import CardView
 from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH
 from ... import layout, routes
 from ...components import bookmarks
+from ...components.back_step import use_back_step
 from ...components.cover import Cover
 from ...components.page_frame import PageFrame
 from ...components.time_marks import MarkList, marks_title, use_marks
@@ -369,6 +370,7 @@ def WorkBody(model: WorkModel):
     subscribe(shell.audio.now)
     subscribe(shell.asmr_account.state)  # the marks row comes and goes with the sign-in
     ft.use_effect(lambda: shell.page.run_task(local.prepare), [local])
+    use_back_step(shell, bool(state.choosing), lambda: model.set_choosing(False))
     view = shell.state.layout
     width = view.body_width(CONTENT_MAX_WIDTH)
 

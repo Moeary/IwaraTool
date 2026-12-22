@@ -53,7 +53,7 @@ class HandledTests(unittest.TestCase):
         ids = {a.id for a in catalog.all_actions()}
         self.assertLessEqual(HANDLED, ids)
         self.assertEqual(set(NAVIGATION.values()), set(routes.DESTINATIONS))
-        owner = SimpleNamespace(navigator=Mock(), visible_destinations=lambda: routes.DESTINATIONS)
+        owner = SimpleNamespace(navigator=Mock(), leave_player=Mock(), visible_destinations=lambda: routes.DESTINATIONS)
         for action, destination in NAVIGATION.items():
             self.assertTrue(asyncio.run(shell.Shell.run_action(owner, action)))
             owner.navigator.switch.assert_called_with(destination)

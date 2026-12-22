@@ -14,6 +14,7 @@ from ...services.media_urls import save_to_device
 from ....i18n import tr
 from ....presentation.tools.common import format_bytes
 from ... import layout, routes
+from ...components.back_step import use_back_step
 from ...components.cover import Cover
 from ...components.page_frame import PageFrame
 from ...icons import AppIcon
@@ -124,6 +125,7 @@ def TemporaryPage():
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     ft.use_effect(lambda: shell.page.run_task(store.load), [])
     selecting = bool(state.selected)
+    use_back_step(shell, selecting, store.clear_selection)
     actions: list[ft.Control] = [
         ft.IconButton(icon=AppIcon.REFRESH, tooltip=tr("Reload", "重新读取", "再読み込み"), disabled=state.loading,
                       on_click=lambda _e: shell.page.run_task(store.load)),

@@ -165,6 +165,11 @@ class SiteAccountTests(unittest.TestCase):
         listener = self.shell("asmr", asmr_name="moe")
         self.assertEqual((account_name(listener), account_signed_in(listener)), ("moe", True))
         self.assertFalse(account_signed_in(self.shell("hanime1", asmr_name="moe")))
+        server = self.shell("emby", media_server="emby", server_names={"jellyfin": "me"})
+        self.assertFalse(account_signed_in(server))
+        self.assertNotEqual(account_name(server), "iwara-user")
+        server.state.server_names = {"emby": "moe"}
+        self.assertEqual((account_name(server), account_signed_in(server)), ("moe", True))
 
 
 class SessionTests(unittest.TestCase):

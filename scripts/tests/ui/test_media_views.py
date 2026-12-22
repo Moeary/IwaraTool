@@ -104,6 +104,34 @@ class SearchLibraryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(store._filters().media_filter.favorite)
 
 
+@unittest.skipUnless(HAS_FLET, "Flet required")
+class HomeWaitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_shelves_say_they_load_while_the_libraries_are_read(self):
+        from unittest.mock import AsyncMock, Mock
+
+        from app.core import mediaserver
+        from app.core.mediaserver.models import ItemsPage
+        from app.ui.stores.media_home import MediaHomeStore
+
+        self.enterContext(patch.object(mediaserver, "enabled", return_value=True))
+        seen = []
+
+        async def call(function, *_args):
+            if function is browse.libraries:
+                seen.extend((row.state.loading, bool(row.state.message)) for row in store.rows)
+                return ()
+            return ItemsPage((), 0, 0)
+
+        session = SimpleNamespace(signed_in=True, state=SimpleNamespace(epoch=1), restore=AsyncMock(), call=call)
+        shell = SimpleNamespace(page=Mock(), state=SimpleNamespace(provider="emby"), media_accounts={"emby": session})
+        store = MediaHomeStore(shell, Mock(), "emby")
+        await store.reload_all()
+        self.assertTrue(seen)
+        self.assertEqual(set(seen), {(True, True)})
+        self.assertFalse(any(row.state.loading for row in store.rows))
+        await store.reload_all()  # read a moment ago (and empty): nothing is left waiting
+        self.assertFalse(any(row.state.loading for row in store.rows))
+
 
 @unittest.skipUnless(HAS_FLET, "Flet required")
 class FilterFormTests(unittest.TestCase):

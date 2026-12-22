@@ -152,7 +152,7 @@ def SettingsPage(destination: str, path: str):
         # "Sign in" from anywhere opens the page of the site in use.
         asked = groups.find(groups.site_group(shell.state.provider), desktop=desktop, hanime=hanime)
     # On phones the site selector normally lives a drawer away.
-    actions = [site_button(shell, compact=view.content_width < 400, width=176)] if not view.two_pane else []
+    actions = [site_button(shell, compact=view.content_width < 400, width=176, stay=True)] if not view.two_pane else []
 
     def pick(key: str) -> None:
         set_query("")  # a group picked from the list replaces the search results
@@ -175,7 +175,7 @@ def SettingsPage(destination: str, path: str):
         title = asked.title
         switcher = []
         if view.nav_mode == layout.NAV_BAR and asked.key in {"search", "subscriptions"}:
-            switcher = [site_button(shell, compact=True)]
+            switcher = [site_button(shell, compact=True, stay=True)]
         return PageFrame(title=title, actions=switcher, max_width=layout.MAX_WIDTH_FORM,
                          body=GroupCards(asked.key, view.body_width(layout.MAX_WIDTH_FORM),
                                          key=f"cards:{asked.key}"))

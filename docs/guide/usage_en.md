@@ -10,7 +10,7 @@ On a wide window the sidebar on the left holds the five main pages at the top â€
 
 Tools is a hub: download rules, the Repair Center, the upload compressor and the cover preview are listed on the left and the chosen one is shown on the right. Phones have no Repair or Tools; rules and settings open from the account panel as full-screen pages.
 
-Click the current site at the top of the sidebar. **Site** changes the site and **Content filter** changes the Iwara rating (All, SFW or NSFW). On phones, open the top-left menu. The account panel also offers sign-in, site selection and theme controls.
+Click the current site at the top of the sidebar. In the menu, **Site** lists the sites and **Content filter** the Iwara ratings (All, SFW or NSFW). Choosing a site on a page all sites share, such as Downloads or the Library, opens that site's Home. On phones, open the top-left menu. The account panel also offers sign-in, site selection and theme controls.
 
 ## Guest mode
 

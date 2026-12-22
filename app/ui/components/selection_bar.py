@@ -13,6 +13,7 @@ from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Space
 from . import bookmarks
+from .back_step import use_back_step
 from .download_sheet import open_download_sheet
 
 
@@ -76,6 +77,7 @@ def SelectionBar(store, scope: str, width: float | None = None, *, on_download=N
     subscribe(local.state)
     selected = state.selected
     count = len(selected)
+    use_back_step(shell, bool(count), store.clear_selection)
     if not count:
         return ft.Container(height=0)
     available = width if width is not None else shell.state.layout.body_width()

@@ -15,6 +15,7 @@ from ....i18n import tr
 from ....presentation.history import library as lib
 from ....presentation.history import library_text
 from ... import layout, routes
+from ...components.back_step import use_back_step
 from ...components.page_frame import PageFrame
 from ...components.video_grid import VideoGrid
 from ...icons import AppIcon, StateIcon
@@ -260,6 +261,7 @@ def LibraryOverview():
     compact = view.width_class == layout.WIDTH_COMPACT
     palette = palette_for(shell.page)
     ft.use_effect(store.ensure_loaded, [])
+    use_back_step(shell, bool(state.selected), store.clear_selection)
     find, set_find = ft.use_state("")  # the sheet's tag search
 
     def set_sheet(value: str) -> None:

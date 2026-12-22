@@ -77,6 +77,16 @@ class ShellNavigatorTests(unittest.TestCase):
         self.nav.go_root(routes.HOME)
         self.assertEqual(self.nav.path, "/home")
         self.assertEqual(self.moves[-1], (routes.HOME, "/home"))
+        self.assertFalse(self.nav.can_go_back())  # the video is not a step of the top it was left for
+
+    def test_reselect_keeps_the_steps_that_led_to_the_top(self):
+        self.nav.open("/search")  # a link from Home
+        self.nav.open("/detail/video/a")
+        self.nav.open("/author/x")
+        self.nav.go_root(routes.SEARCH)
+        self.assertEqual(self.nav.path, "/search")
+        self.assertTrue(self.nav.back())
+        self.assertEqual((self.nav.current.name, self.nav.path), (routes.HOME, "/home"))
 
     def test_page_state_travels_with_the_route(self):
         home = self.nav.destinations[routes.HOME]

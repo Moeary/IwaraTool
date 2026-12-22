@@ -162,7 +162,7 @@ def account_avatar(shell, size: float) -> ft.Control:
     from .cover import Cover
 
     state = shell.state
-    if state.hanime or state.asmr:  # each site its own account: never Iwara's avatar here
+    if not on_iwara(shell):  # each site its own account: never Iwara's avatar here
         return ft.Icon(NavIcon.ACCOUNT.pick(bool(site_account_name(shell))), size=Size.ICON_NAV)
     if state.logged_in and not state.profile:
         shell.page.run_task(shell.load_profile)  # no-op once asked; shown when it lands
@@ -173,6 +173,11 @@ def account_avatar(shell, size: float) -> ft.Control:
     return ft.Icon(NavIcon.ACCOUNT.pick(state.logged_in), size=Size.ICON_NAV)
 
 
+def on_iwara(shell) -> bool:
+    state = shell.state
+    return not (state.hanime or state.asmr or getattr(state, "media_server", ""))
+
+
 def site_account_name(shell) -> str:
     """The signed-in name on the site being browsed ("" for a guest); Iwara's lives in the profile."""
     state = shell.state
@@ -180,12 +185,14 @@ def site_account_name(shell) -> str:
         return state.hanime_name
     if state.asmr:
         return state.asmr_name
+    if server := getattr(state, "media_server", ""):
+        return state.server_names.get(server, "")
     return (state.profile.get("name") or tr("Signed in", "已登录", "ログイン済み")) if state.logged_in else ""
 
 
 def account_signed_in(shell) -> bool:
     state = shell.state
-    return bool(site_account_name(shell)) if state.hanime or state.asmr else state.logged_in
+    return state.logged_in if on_iwara(shell) else bool(site_account_name(shell))
 
 
 def account_name(shell) -> str:

@@ -291,6 +291,7 @@ class WindowActions:
         if action in NAVIGATION:
             destination = NAVIGATION[action]
             if destination in self.visible_destinations():
+                self.leave_player()
                 self.navigator.switch(destination)
             return True
         if action == "focus_search":
