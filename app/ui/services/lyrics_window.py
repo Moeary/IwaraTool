@@ -206,7 +206,8 @@ class LyricsWindow:
 
     def _height(self) -> int:
         size = SIZES[self.owner.state.size]
-        return int(TOOLBAR + size * 1.35 * 2 + size * 0.62 * 1.4 + 20)
+        following = size * 0.62 * 1.4 if self.owner.state.following else 0
+        return int(TOOLBAR + size * 1.35 * 2 + following + 20)
 
     @staticmethod
     def _outlined(lines: int) -> tuple[ft.Stack, ft.Text, ft.Text]:
@@ -235,11 +236,11 @@ class LyricsWindow:
             button(AppIcon.CLOSE, tr("Close", "关闭", "閉じる"), owner.turn_off),
         ])
         first, self.edge, self.face = self._outlined(2)
-        second, self.next_edge, self.next_face = self._outlined(1)
+        self.second, self.next_edge, self.next_face = self._outlined(1)
         self.panel = ft.Container(
             expand=True, border_radius=14, padding=ft.Padding.symmetric(horizontal=16, vertical=4), on_hover=self._hover,
             content=ft.Column(spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                              controls=[self.toolbar, first, second]))
+                              controls=[self.toolbar, first, self.second]))
         self.root = ft.WindowDragArea(content=self.panel, maximizable=False, expand=True)
 
     def _hover(self, event) -> None:
@@ -266,6 +267,7 @@ class LyricsWindow:
 
         draw(self.edge, self.face, view.text, fitting(view.text, size), 1.0)
         draw(self.next_edge, self.next_face, view.following, size * 0.62, 0.8)
+        self.second.visible = state.following
         self.play.icon = AppIcon.PAUSE if view.playing else AppIcon.PLAY
         self.play.tooltip = tr("Pause", "暂停", "一時停止") if view.playing else tr("Play", "播放", "再生")
         if state.locked:
