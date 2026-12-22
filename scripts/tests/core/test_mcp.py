@@ -190,11 +190,27 @@ class Downloads:
         self.calls.append(("confirm", batch_id))
         return {"queued": 2, "marked": 0}
 
+    def discard_staged(self, *, batch_id):
+        self.calls.append(("discard", batch_id))
+
+    def _set(self, call, task_id, status):
+        self.calls.append((call, task_id))
+        next(t for t in self.tasks if t.task_id == task_id).status = status
+        return True
+
     def retry_task(self, task_id):
-        self.calls.append(("retry", task_id))
+        self._set("retry", task_id, TaskStatus.QUEUED_META)
 
     def restore_cancelled_task(self, task_id):
         self.calls.append(("restore", task_id))
+        return False  # its last job is still stopping
+
+    def cancel_task(self, task_id):
+        return self._set("cancel", task_id, TaskStatus.CANCELLED)
+
+    def _api_call(self, method, video_id):
+        self.calls.append((method, video_id))
+        return ({"id": video_id, "title": "Real title", "createdAt": "2026-01-01"}, "") if video_id != "gone000000" else (None, "404")
 
 
 class ToolTests(Base):
@@ -232,8 +248,68 @@ class ToolTests(Base):
         answer = self.call("list_downloads", limit=1)
         self.assertEqual((answer["items"][0]["percent"], answer["next_offset"], answer["counts"]["failed"]), (25.0, 1, 1))
         self.assertEqual(self.call("list_downloads", status="failed")["items"][0]["error"], "404")
-        self.assertEqual(self.call("retry_downloads", task_ids=["1", "2", "3"]), {"retried": 2, "not_failed_or_unknown": ["2"]})
+        answer = self.call("retry_downloads", task_ids=["1", "2", "3"])
+        self.assertEqual((answer["retried"], answer["not_retried"]), (1, ["2", "3"]))
         self.assertEqual(self.manager.calls, [("retry", "1"), ("restore", "3")])
+
+    def test_cancelling_leaves_the_waiting_list_alone(self):
+        self.manager.tasks = [DownloadTask(url="", task_id="1", video_id="v1", status=TaskStatus.STAGED),
+                              DownloadTask(url="", task_id="2", video_id="v2", status=TaskStatus.RESOLVING)]
+        self.assertEqual(self.call("cancel_downloads", task_ids=["1"]), {"cancelled": 0})
+        self.assertEqual(self.call("cancel_downloads", all_active=True), {"cancelled": 1})
+        self.assertEqual(self.manager.calls, [("cancel", "2")])
+
+    def test_a_job_stopped_while_a_list_is_read_queues_nothing(self):
+        from app.mcp.tools import downloads
+
+        stops = iter((False, True))
+        self.assertEqual(downloads.queue(self.manager, {"n": 3}, start=True, should_stop=lambda: next(stops))["queued"], 0)
+        self.assertEqual(self.manager.calls, [("discard", "b1")])
+        self.manager.calls.clear()
+        self.assertEqual(downloads.queue(self.manager, {"n": 3}, start=True, should_stop=lambda: True)["queued"], 0)
+        self.assertEqual(self.manager.calls, [])
+
+    def test_the_rules_filters_see_the_real_title(self):
+        from app.mcp.tools import downloads
+
+        rule = {"id": "r", "payload": {"filter_enabled": True}}
+        seen = []
+        self.manager.preview_videos = lambda videos, **_o: seen.extend(dict(v) for v in videos) or {"n": len(videos)}
+        with mock.patch.object(downloads, "pick_rule", lambda _m, _r: rule):
+            answer = self.call("add_downloads", links=["abcdef1234", "gone000000"])["result"]
+        self.assertEqual([(v["id"], v["title"], "_stats_known" in v) for v in seen], [("abcdef1234", "Real title", False)])
+        self.assertEqual(answer["could_not_be_read"], ["gone000000"])
+
+    def test_a_list_goes_to_the_manager_that_checked_it(self):
+        other = Downloads()
+
+        def leave(*_args, **_options):
+            self.manager = other  # the user connects to a NAS meanwhile
+            return {"n": 1}
+
+        first = self.manager
+        first.preview_videos = leave
+        self.call("add_downloads", links=["abcdef1234"])
+        self.assertEqual((first.calls, other.calls), ([("confirm", "b1")], []))
+
+    def test_searches_keep_the_content_rating(self):
+        from app.core import asmr
+        from app.mcp.tools import downloads
+        from app.presentation import preferences
+
+        asked = []
+
+        def run(filters, *_args, **_options):
+            asked.append(filters.rating)
+            return SimpleNamespace(error="", videos=[], total=0, next_page=None)
+
+        for rating, expected in (("general", "general"), ("all", "")):
+            with mock.patch.object(downloads, "run_search", run), mock.patch.object(asmr, "enabled", return_value=True), \
+                    mock.patch.object(preferences, "current_rating", return_value=rating), \
+                    mock.patch.object(downloads, "_states", return_value={}):
+                self.call("search_videos", query="x", site="asmr")
+                self.call("search_videos", query="x")
+            self.assertEqual(asked[-2:], [expected, expected])
 
     def test_sign_in_uses_what_is_saved_and_never_answers_with_it(self):
         from app.core import account
@@ -341,6 +417,18 @@ class IssueTests(Base):
         self.assertTrue(self.report("NFO files left behind by the Repair Center", publish=True, not_a_duplicate=True)["published"])
         self.assertIn("already_reported", self.report("nfo files LEFT behind by the repair center", publish=True))
         self.assertEqual(self.post.call_count, 1)
+
+    def test_turned_off_while_it_waits(self):
+        for name in ("mcp_issue_reports", "mcp_enabled"):
+            app_config.mcp_enabled = app_config.mcp_issue_reports = True
+
+            def look():
+                setattr(app_config, name, False)
+                return []
+
+            self.read.side_effect = look
+            self.assertFalse(self.report(publish=True)["published"])
+        self.post.assert_not_called()
 
     def test_a_few_a_day(self):
         app_config.mcp_issue_reports = True

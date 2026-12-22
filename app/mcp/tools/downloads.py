@@ -1,18 +1,22 @@
 """Finding videos, queueing them and keeping an eye on the queue."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from ...core import asmr, hanime1, mediaserver, site as sites
 from ...core.download.staging import STAGE_READY
 from ...core.download.url_intake import normalized_link
-from ...core.media_sources import source_for_link
+from ...core.download.media import video_metadata
+from ...core.media_sources import source_for, source_for_link
 from ...core.models import DownloadTask, TaskStatus
+from ...core.rating import RATING_ECCHI, api_rating
 from ...core.rules import active_rule_id, normalize_rule_payload, rule_store
 from ...core.search.models import SearchFilters
 from ...core.search.service import run_search
 from ...presentation import preferences
 from ...presentation.downloads.submission import is_mark_only
+from ...presentation.search.request import page_size
 from .. import host, jobs
 from ..registry import LIMIT, OFFSET, WAIT, page, tool
 from ..schema import ToolError, flag, number, text, texts
@@ -20,19 +24,19 @@ from ..schema import ToolError, flag, number, text, texts
 RULE = text("ID of a download rule (list_rules). Left out: the default rule.")
 START = flag("Download at once. false leaves them on the waiting list, to check first.", default=True)
 SEARCH_SITES = ("iwara", hanime1.SOURCE, asmr.SOURCE, *mediaserver.KINDS)
+RUNNING = (TaskStatus.QUEUED_META, TaskStatus.RESOLVING, TaskStatus.QUEUED_DOWNLOAD, TaskStatus.DOWNLOADING)
 STATUSES = tuple(status.value for status in TaskStatus)
 
 
-def rules() -> tuple[list[dict[str, Any]], str]:
-    manager = host.downloads_manager()
-    if host.on_nas():
+def rules(manager: Any) -> tuple[list[dict[str, Any]], str]:
+    if getattr(manager, "remote", False):
         answer = manager.rules()
         return list(answer.get("rules") or []), str(answer.get("active", "") or "")
     return rule_store.list_available(), active_rule_id()
 
 
-def pick_rule(rule_id: str | None) -> dict[str, Any]:
-    known, active = rules()
+def pick_rule(manager: Any, rule_id: str | None) -> dict[str, Any]:
+    known, active = rules(manager)
     wanted = str(rule_id or active)
     found = next((rule for rule in known if str(rule.get("id", "")) == wanted), None)
     if found is None and rule_id:
@@ -40,9 +44,14 @@ def pick_rule(rule_id: str | None) -> dict[str, Any]:
     return found or {"id": active, "payload": None}
 
 
-def queue(preview: dict[str, Any], *, start: bool) -> dict[str, Any]:
-    """Put a checked list on the waiting list, and confirm it when it should start."""
-    manager = host.downloads_manager()
+def queue(manager: Any, preview: dict[str, Any], *, start: bool, should_stop: Callable[[], bool]) -> dict[str, Any]:
+    """Put a checked list on the waiting list, and confirm it when it should start.
+
+    ``manager`` is the one that checked it: the user may connect to a NAS (or leave it) meanwhile.
+    A job stopped while the list was read queues nothing.
+    """
+    if should_stop():
+        return {"queued": 0, "note": "Stopped before anything was queued."}
     reasons: dict[str, int] = {}
     staged = manager.stage_preview(preview)
     if staged.get("error"):
@@ -55,6 +64,9 @@ def queue(preview: dict[str, Any], *, start: bool) -> dict[str, Any]:
         "label": staged.get("label", ""), "ready": staged.get("ready", 0), "already_here_or_filtered": staged.get("skip", 0),
         "unavailable": staged.get("unavailable", 0), "already_in_list": staged.get("in_list", 0),
         "why_not": dict(sorted(reasons.items(), key=lambda pair: -pair[1])[:10])}
+    if should_stop() and batch:
+        manager.discard_staged(batch_id=batch)
+        return {"queued": 0, "note": "Stopped before anything was queued."}
     if not start:
         return {**out, "batch_id": batch, "next": "Waiting. confirm_waiting starts them, discard_waiting drops them."}
     if batch and staged.get("total"):
@@ -78,7 +90,11 @@ def search_videos(query: str, site: str, sort: str, min_likes: int, page_number:
     usable = {"iwara": True, hanime1.SOURCE: preferences.can_browse_hanime(), asmr.SOURCE: asmr.enabled()}
     if not usable[site] if site in usable else not mediaserver.enabled(site):
         raise ToolError(f"{site} is turned off in Settings (or hidden by the content rating).")
-    filters = SearchFilters(keyword=query.strip(), sort=sort, rating=preferences.current_rating() if site == "iwara" else "")
+    # As the search page asks: Hanime1 is 18+ only and the media servers know no rating.
+    rated = preferences.current_rating() if site in ("iwara", asmr.SOURCE) else RATING_ECCHI if site == hanime1.SOURCE else ""
+    rating = api_rating(rated) if rated else ""
+    size = 24 if site == asmr.SOURCE else 48 if site in mediaserver.KINDS else page_size(site == "iwara", rating, query)
+    filters = SearchFilters(keyword=query.strip(), sort=sort, rating=rating, page_size=size)
     found = run_search(filters, "videos", page_number, source=site, client=host.local_manager(), should_stop=lambda: False)
     if found.error:
         raise ToolError(found.error)
@@ -107,7 +123,7 @@ def _states(ids: list[str]) -> dict[str, str]:
 @tool("Download rules", "The rules a download can use: file names, folders, filters. active marks the default one.",
       read_only=True)
 def list_rules() -> list[dict[str, Any]]:
-    known, active = rules()
+    known, active = rules(host.downloads_manager())
     out = []
     for rule in known:
         payload = normalize_rule_payload(rule.get("payload"))
@@ -123,7 +139,9 @@ def list_rules() -> list[dict[str, Any]]:
       rule_id=RULE, start=START, wait_seconds=WAIT)
 def add_downloads(links: list[str], rule_id: str | None, start: bool, wait_seconds: int) -> dict[str, Any]:
     manager = host.downloads_manager()
-    rule = str(pick_rule(rule_id)["id"])
+    picked = pick_rule(manager, rule_id)
+    rule = str(picked["id"])
+    filtered = bool(normalize_rule_payload(picked.get("payload")).get("filter_enabled"))
     try:
         urls = list(dict.fromkeys(normalized_link(link) for link in links if link.strip()))
     except ValueError as exc:
@@ -139,7 +157,7 @@ def add_downloads(links: list[str], rule_id: str | None, start: bool, wait_secon
         parsed = None if source else host.local_manager()._parse_iwara_url(url)
         if source:
             if source.key not in taken:
-                taken[source.key] = not host.on_nas() or manager.client.info().get(source.key) is True
+                taken[source.key] = not getattr(manager, "remote", False) or manager.client.info().get(source.key) is True
             if not taken[source.key]:
                 raise ToolError(f"The NAS cannot take {source.key} downloads: update it, or turn the site on there.")
             key = source.key_from_link(url)
@@ -158,7 +176,8 @@ def add_downloads(links: list[str], rule_id: str | None, start: bool, wait_secon
 
     def work(job: jobs.Job) -> dict[str, Any]:
         batches = []
-        steps = ([None] if videos else []) + listings
+        unread = _add_details(videos, job) if filtered else []
+        steps: list[str | None] = ([None] if videos else []) + listings
         for index, url in enumerate(steps):
             if job.should_stop():
                 break
@@ -166,13 +185,36 @@ def add_downloads(links: list[str], rule_id: str | None, start: bool, wait_secon
             try:
                 preview = (manager.preview_videos(videos, rule_id=rule) if url is None
                            else manager.preview_listing(url, rule_id=rule))
-                batches.append(queue(preview, start=start))
+                batches.append(queue(manager, preview, start=start, should_stop=job.should_stop))
             except ToolError as exc:
                 batches.append({"link": url or "", "error": str(exc)})
         job.progress(len(steps), len(steps))
-        return {"batches": batches, **({"not_understood": refused} if refused else {})}
+        return {"batches": batches, **({"not_understood": refused} if refused else {}),
+                **({"could_not_be_read": unread} if unread else {})}
 
     return jobs.run("add_downloads", work, wait=wait_seconds)
+
+
+def _add_details(videos: list[dict[str, Any]], job: jobs.Job) -> list[str]:
+    """A bare Iwara link has only its ID, but the rule may look at the title or date: read them first.
+
+    Videos that cannot be read leave the list and are returned."""
+    unread: list[str] = []
+    for index, video in enumerate(list(videos)):
+        if job.should_stop():
+            break
+        if source_for(video["id"]) is not None:
+            continue
+        job.progress(index, len(videos), video["id"])
+        with sites.site_scope(sites.site_of_url(video.get("source_url", ""))):
+            found, _error = video_metadata(video["id"], host.local_manager()._api_call)
+        if found:
+            video.pop("_stats_known", None)
+            video.update({**found, "id": video["id"]})
+        else:
+            videos.remove(video)
+            unread.append(video["id"])
+    return unread
 
 
 def task_row(task: DownloadTask) -> dict[str, Any]:
@@ -213,29 +255,29 @@ def retry_downloads(task_ids: list[str] | None) -> dict[str, Any]:
     if task_ids is None:
         retried, present = manager.retry_all_failed()
         return {"retried": retried, "were_already_downloaded": present}
-    known = {task.task_id: task.status for task in manager.get_tasks()}
-    retried, missing = [], []
-    for task_id in task_ids:
-        if known.get(task_id) is TaskStatus.CANCELLED:
+    before = {task.task_id: task.status for task in manager.get_tasks()}
+    for task_id in dict.fromkeys(task_ids):
+        if before.get(task_id) is TaskStatus.CANCELLED:
             manager.restore_cancelled_task(task_id)
-            retried.append(task_id)
-        elif known.get(task_id) in (TaskStatus.FAILED, TaskStatus.SKIPPED):
+        elif before.get(task_id) is TaskStatus.FAILED:
             manager.retry_task(task_id)
-            retried.append(task_id)
-        else:
-            missing.append(task_id)
-    return {"retried": len(retried), "not_failed_or_unknown": missing}
+    after = {task.task_id: task.status for task in manager.get_tasks()}
+    again = (TaskStatus.FAILED, TaskStatus.CANCELLED)
+    refused = [i for i in dict.fromkeys(task_ids) if before.get(i) not in again or after.get(i) in again]
+    return {"retried": len(set(task_ids)) - len(refused), "not_retried": refused,
+            **({"note": "Only failed and cancelled downloads can be retried; one still stopping can be in a moment."}
+               if refused else {})}
 
 
 @tool("Cancel downloads", "Stop downloads. They stay in the list and retry_downloads brings them back.", destructive=True,
       task_ids=texts("Task IDs from list_downloads."), all_active=flag("Stop everything queued or running instead."))
 def cancel_downloads(task_ids: list[str] | None, all_active: bool) -> dict[str, Any]:
     manager = host.downloads_manager()
-    if all_active:
-        return {"cancelled": manager.cancel_all_active()}
-    if not task_ids:
+    if not all_active and not task_ids:
         raise ToolError("Give task_ids, or all_active=true.")
-    return {"cancelled": sum(1 for task_id in task_ids if manager.cancel_task(task_id))}
+    # Waiting videos are left to discard_waiting (an older NAS would queue a cancelled one after a restart).
+    running = [t.task_id for t in manager.get_tasks() if t.status in RUNNING and (all_active or t.task_id in task_ids)]
+    return {"cancelled": sum(1 for task_id in running if manager.cancel_task(task_id))}
 
 
 BATCH = text("One batch only (batch_id). Left out: everything that waits.")
@@ -269,4 +311,4 @@ def clear_finished_downloads() -> dict[str, Any]:
 def explain_not_downloaded(video: str, rule_id: str | None) -> dict[str, Any]:
     if host.on_nas():
         raise ToolError("Downloads are on the NAS: ask the MCP server of the NAS itself.")
-    return host.local_manager().explain_not_downloaded(video, rule_id=str(pick_rule(rule_id)["id"]))
+    return host.local_manager().explain_not_downloaded(video, rule_id=str(pick_rule(host.local_manager(), rule_id)["id"]))

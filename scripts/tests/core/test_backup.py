@@ -43,6 +43,11 @@ def _rows(path):
 
 
 class CredentialHandlingTests(unittest.TestCase):
+    def test_a_backup_does_not_carry_what_agents_may_do(self):
+        text = backup.strip_sensitive("[General]\nmcp_enabled=true\nmcp_issue_reports=true\nmcp_port=9000\n")
+        self.assertNotIn("true", text)
+        self.assertIn("mcp_port=9000", text)
+
     def test_strip_sensitive_removes_only_credentials(self):
         stripped = backup.strip_sensitive(CONFIG)
         for secret in ("alice", "hunter2", "tok123", "secret"):

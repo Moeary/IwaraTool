@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from typing import Any, Callable
 
 from ...config import app_config
 from ...i18n import tr
 from ..api.client import IwaraAPI
+from ..net_policy import RequestCancelled, cancellation_requested
 from ..download.task_metadata import (
     SUBSCRIPTION_UNAVAILABLE_STATE as _SUBSCRIPTION_UNAVAILABLE_STATE,
     _dict_or_empty,
@@ -71,6 +73,8 @@ class SubscriptionRefreshMixin:
         for index, source in enumerate(sources, start=1):
             source_id = int(source["id"])
             source_title = str(source.get("title", "") or source.get("source_key", "") or "")
+            if cancellation_requested():
+                break
             if progress_callback:
                 progress_callback(
                     {
@@ -119,6 +123,8 @@ class SubscriptionRefreshMixin:
         summaries_by_id: dict[int, dict[str, Any]] = {}
 
         def refresh_one(source_id: int) -> dict[str, Any]:
+            if cancellation_requested():
+                raise RequestCancelled("subscription refresh stopped")
             client = self.create_worker_api_client()
             try:
                 return self.refresh_subscription_source(source_id, api_client=client)
@@ -130,13 +136,16 @@ class SubscriptionRefreshMixin:
             thread_name_prefix="subscription-refresh",
         ) as executor:
             futures = {
-                executor.submit(refresh_one, int(source["id"])): int(source["id"])
+                # In a copy of this context: the caller's cancel token reaches every worker.
+                executor.submit(copy_context().run, refresh_one, int(source["id"])): int(source["id"])
                 for source in sources
             }
             for future in as_completed(futures):
                 source_id = futures[future]
                 try:
                     summary = future.result()
+                except RequestCancelled:
+                    continue
                 except Exception as exc:
                     source = source_by_id[source_id]
                     summary = {
@@ -166,7 +175,7 @@ class SubscriptionRefreshMixin:
                         }
                     )
 
-        summaries = [summaries_by_id[int(source["id"])] for source in sources]
+        summaries = [summaries_by_id[int(source["id"])] for source in sources if int(source["id"]) in summaries_by_id]
         return self._subscription_refresh_summary(summaries)
 
     def refresh_subscription_source(
@@ -195,6 +204,11 @@ class SubscriptionRefreshMixin:
         stop_after_video_ids = known_video_ids if incremental else None
         videos, err, title = self._fetch_source_videos(source_id, source, title, api_call, stop_after_video_ids)
 
+        if cancellation_requested():  # what was read may be cut short: keep the source as it is
+            return {
+                "source_id": source_id, "title": title, "new": 0, "total": self.subscriptions.count_items(source_id),
+                "downloaded": 0, "fetched": 0, "error": tr("Stopped", "已停止", "中止しました"),
+            }
         if err:
             self.subscriptions.touch_source_checked(source_id)
             return {

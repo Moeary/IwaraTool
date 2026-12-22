@@ -24,11 +24,12 @@ def _known(source_ids: list[int] | None) -> dict[int, dict[str, Any]]:
     return sources
 
 
-def _queue_videos(ids: list[str], rule_id: str | None, start: bool) -> dict[str, Any]:
+def _queue_videos(ids: list[str], rule_id: str | None, start: bool, job: jobs.Job) -> dict[str, Any]:
     """Subscriptions are kept here; their downloads go to the NAS when connected."""
     videos = host.local_manager().subscription_videos(ids)
-    preview = host.downloads_manager().preview_videos(videos, rule_id=str(pick_rule(rule_id)["id"]), label=LABEL)
-    return queue(preview, start=start)
+    downloads = host.downloads_manager()
+    preview = downloads.preview_videos(videos, rule_id=str(pick_rule(downloads, rule_id)["id"]), label=LABEL)
+    return queue(downloads, preview, start=start, should_stop=job.should_stop)
 
 
 @tool("List subscriptions", "Subscribed authors and playlists with how many videos are known, new and not downloaded.",
@@ -49,7 +50,7 @@ def refresh_subscriptions(source_ids: list[int] | None, download_new: bool, rule
                           wait_seconds: int) -> dict[str, Any]:
     _known(source_ids)
     if download_new:
-        pick_rule(rule_id)
+        pick_rule(host.downloads_manager(), rule_id)
     manager = host.local_manager()
 
     def work(job: jobs.Job) -> dict[str, Any]:
@@ -68,7 +69,7 @@ def refresh_subscriptions(source_ids: list[int] | None, download_new: bool, rule
         out = {"checked": summary["sources"], "new_videos": len(new), "new_video_ids": new[:100],
                "errors": [{"title": e.get("title"), "error": e.get("error")} for e in summary["errors"][:20]]}
         if download_new and new and not job.should_stop():
-            out["downloads"] = _queue_videos(new, rule_id, True)
+            out["downloads"] = _queue_videos(new, rule_id, True, job)
         return out
 
     return jobs.run("refresh_subscriptions", work, wait=wait_seconds, key="subscriptions")
@@ -114,7 +115,7 @@ def download_subscription_videos(source_ids: list[int] | None, video_ids: list[s
         ids = [i for i in ids if i.casefold() in wanted]
     if not ids:
         return {"queued": 0, "note": "Nothing to download: all there, queued or unavailable."}
-    return jobs.run("download_subscriptions", lambda _job: _queue_videos(ids, rule_id, start), wait=wait_seconds,
+    return jobs.run("download_subscriptions", lambda job: _queue_videos(ids, rule_id, start, job), wait=wait_seconds,
                     key="subscription_downloads")
 
 

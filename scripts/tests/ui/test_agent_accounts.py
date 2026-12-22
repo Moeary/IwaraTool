@@ -20,8 +20,10 @@ class Session:
 
     async def sign_in(self, name, password, remember):
         self.thread = threading.current_thread()
-        self.signed_in = password == "right"
-        self.state.error = "" if self.signed_in else "Wrong password"
+        done = password == "right"
+        self.signed_in = self.signed_in or done
+        self.state.error = "" if done else "Wrong password"
+        return done
 
     async def restore(self):
         return None
@@ -49,6 +51,11 @@ class WindowAccountsTests(unittest.TestCase):
         self.assertEqual(self.accounts.sign_in("asmr", "me", "right"), {"site": "asmr", "signed_in": True})
         self.assertIs(self.session.thread, self.thread)
         self.assertEqual(self.accounts.describe(), [{"site": "asmr", "signed_in": True}])
+
+    def test_a_refused_password_is_told_although_the_last_account_stays(self):
+        self.session.signed_in = True
+        with self.assertRaisesRegex(ToolError, "Wrong password"):
+            self.accounts.sign_in("asmr", "other", "wrong")
 
     def test_nothing_saved_and_a_site_that_is_off(self):
         with self.assertRaisesRegex(ToolError, "No sign-in is saved"):

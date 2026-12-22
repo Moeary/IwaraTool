@@ -98,6 +98,9 @@ class DownloadTests(unittest.TestCase):
         preview = mgr.preview_selection([payload, payload], [])
         self.assertEqual(len(preview["items"]), 1)
         self.assertEqual(mgr.stage_preview(preview)["staged"], 1)
+        waiting = next(t for t in mgr.get_tasks() if t.status == TaskStatus.STAGED)
+        self.assertEqual((mgr.cancel_all_active(), mgr.cancel_task(waiting.task_id)), (0, False))
+        self.assertEqual(waiting.status, TaskStatus.STAGED)  # not "stopping" for ever, and queued by a restart
         self.assertEqual(mgr.confirm_staged()["queued"], 1)
         task, = mgr.get_tasks()
         mgr._resolve_task_impl(task.task_id)

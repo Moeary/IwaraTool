@@ -63,6 +63,20 @@ class MatchTests(unittest.TestCase):
             self.assertEqual((found["matched"], found["undecided"]), (0, 1), seconds)
             self.assertEqual({c["video_id"] for c in found["items"][0]["choices"]}, {"aaaaaaaa01", "aaaaaaaa02"})
 
+    def test_a_length_the_search_did_not_give_is_asked_for(self):
+        for details, matched in ((60, 1), (200, 0)):
+            video = _video("aaaaaaaa04", "Very Long Dance Title", details)
+            manager = Manager([video])
+            search = manager._api_call
+
+            def without_length(method, *args, **kwargs):
+                answer = search(method, *args, **kwargs)
+                return ([{**v, "file": {}} for v in answer[0]], *answer[1:]) if method == "search_page" else answer
+
+            manager._api_call = without_length
+            found = self.match(manager, [self.item("Very Long Dance Title.mp4")], 60)
+            self.assertEqual(found["matched"], matched, details)
+
     def test_the_other_site_is_searched_too(self):
         found = self.match(Manager([_video("aaaaaaaa03", "Very Long Dance Title", 60, site="ai")]),
                            [self.item("Very Long Dance Title.mp4")], 60)

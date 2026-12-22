@@ -41,6 +41,26 @@ class RedactTests(unittest.TestCase):
             self.assertNotIn(leaked, out)
         self.assertIn("video.mp4", out)
 
+    def test_the_other_sites_accounts_are_replaced(self):
+        from unittest import mock
+
+        from app.core import diagnostics, mediaserver
+        from app.core.asmr.account import Account as AsmrAccount
+        from app.core.mediaserver import client
+
+        listener = AsmrAccount("asmrtokenvalue", "listener_name", server="")
+        viewer = client.Account("emby", "http://emby.home:8096", "embytokenvalue", "u1", "viewer_name")
+        lines = [str(client.auth_headers(kind, "0123456789abcdef")) for kind in mediaserver.KINDS]
+        lines += ["GET /Videos/1/stream?api_key=0123456789abcdef&x=1", "X-Emby-Token: 0123456789abcdef",
+                  'Authorization: MediaBrowser Client="a", Token="0123456789abcdef"',
+                  "listener_name viewer_name asmrtokenvalue embytokenvalue"]
+        with mock.patch.object(client, "account", lambda kind: viewer if kind == "emby" else None):
+            text = diagnostics.redact("\n".join(lines))
+        for secret in ("0123456789abcdef", "listener_name", "viewer_name", "asmrtokenvalue", "embytokenvalue"):
+            self.assertNotIn(secret, text)
+        self.assertIn("x=1", text)
+        self.assertTrue(listener.active)
+
     def test_signed_in_name_from_settings_is_replaced(self):
         with mock.patch.object(diagnostics, "_known_secrets", return_value=["SecretUser"]):
             self.assertEqual(diagnostics.redact("login SecretUser ok"), "login <redacted> ok")

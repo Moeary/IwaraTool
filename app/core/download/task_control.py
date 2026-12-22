@@ -449,8 +449,8 @@ class TaskControlMixin:
             task = self._tasks.get(task_id)
             if not task:
                 return False
-            if task.status in _TERMINAL_STATUSES:
-                return False
+            if task.status in _TERMINAL_STATUSES or task.status == TaskStatus.STAGED:
+                return False  # one waiting for confirmation has no worker to end it: discard_staged drops it
             task.cancel_requested = True
             task.cancel_origin = _CANCEL_ORIGIN_MANUAL
             task.delete_temp_on_cancel = task.delete_temp_on_cancel or delete_temp
@@ -476,7 +476,7 @@ class TaskControlMixin:
             ids = [
                 tid
                 for tid, task in self._tasks.items()
-                if task.status not in _TERMINAL_STATUSES
+                if task.status not in _TERMINAL_STATUSES and task.status != TaskStatus.STAGED
             ]
         for task_id in ids:
             self.cancel_task(task_id)

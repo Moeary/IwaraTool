@@ -11,9 +11,12 @@ from __future__ import annotations
 import os
 import platform
 import re
+import threading
+import weakref
 import zipfile
 from datetime import datetime
 from typing import Any, Iterable
+from urllib.parse import urlsplit
 
 from ..config import app_config
 from ..logging_setup import LOG_FILE_NAME, log_dir
@@ -28,6 +31,10 @@ _RECORD = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})[,.]\d+\s+(\w+)\s+(
 _SECRETS = (
     (re.compile(r"""(?i)((?:hanime1_session|remember_web_[0-9a-f]+|x-csrf-token|xsrf-token)['"]?\s*[:=]\s*['"]?)[^\s;,'"]+"""),
      r"\1<redacted>"),
+    # Jellyfin / Emby: Token="…" in their Authorization header, X-Emby-Token, and api_key in links
+    (re.compile(r"""(?i)(\bx-(?:emby|mediabrowser)-token['"]?\s*[:=]\s*['"]?)[^\s,;'"]+"""), r"\1<redacted>"),
+    (re.compile(r"""(?i)(\btoken\s*=\s*\\?["'])[^"'\\]+"""), r"\1<redacted>"),
+    (re.compile(r"(?i)(\bapi_?key['\"]?\s*[:=]\s*['\"]?)[^&\s,;'\"]+"), r"\1<redacted>"),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer <redacted>"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "<token>"),
     (re.compile(r"(?i)([?&;\s](?:[\w-]*token|password|passwd|secret|key|hash|auth|signature)=)[^&\s'\"]+"),
@@ -40,12 +47,39 @@ _SECRETS = (
     (re.compile(r"(/media/[fs]/)[^/\s?'\"]+"), r"\1<redacted>"),  # a NAS's signed file and stream links
     (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"), "<email>"),
 )
+_accounts: "weakref.WeakSet[Any]" = weakref.WeakSet()
+_accounts_lock = threading.Lock()
 _THREAD_NUMBER = re.compile(r"^(\w+ \[[^\]]*?)_\d+\]")  # the same pool's threads count as one
 _USER_FOLDER = re.compile(r"(?i)([\\/](?:Users|home)[\\/])[^\\/\s'\"]+")
 
 
+def protect(account: Any) -> None:
+    """Keep a site account's ``name`` and ``token`` out of reports for as long as it exists
+    (windows and browser tabs own the ASMR.one and Hanime1 ones, so nothing else lists them)."""
+    with _accounts_lock:
+        _accounts.add(account)
+
+
+def _site_secrets() -> list[str]:
+    """Names, tokens and private server addresses of the sites besides Iwara."""
+    from . import mediaserver
+    from .mediaserver import client
+
+    found = [account for kind in mediaserver.KINDS if (account := client.account(kind)) is not None]
+    with _accounts_lock:
+        found += list(_accounts)
+    values = [str(getattr(account, key, "") or "") for account in found for key in ("name", "token")]
+    for name in ("jellyfin_server", "emby_server", "asmr_custom_server"):
+        values.append(urlsplit(str(getattr(app_config, name, "") or "")).netloc)
+    return [value.strip() for value in values if len(value.strip()) >= 3]
+
+
 def _known_secrets() -> list[str]:
     values = []
+    try:
+        values += _site_secrets()
+    except Exception:
+        pass
     for name in ("username", "password", "auth_token", "aria2_rpc_token"):
         try:
             value = str(getattr(app_config, name, "") or "").strip()

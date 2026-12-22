@@ -11,6 +11,7 @@ import requests
 
 from ...config import app_config
 from ...i18n import tr
+from .. import diagnostics
 from ..html_dom import _parse_tree
 from ..rating import RATING_GENERAL, UI_RATING_KEY, normalize_rating
 from ..search.personal import CollectionPage
@@ -102,6 +103,7 @@ class Account:
         self.user_id = ""
         self.name = ""
         self._playlists: tuple[tuple[str, str], ...] = ()
+        diagnostics.protect(self)
 
     @property
     def active(self) -> bool:

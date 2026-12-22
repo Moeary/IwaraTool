@@ -55,22 +55,24 @@ class WindowAccounts:
                 raise ToolError("The saved Hanime1 sign-in is used when the window shows that site. Ask the user to switch to it.")
         future = shell.page.run_task(self._sign_in, session, site, username, password)
         try:
-            future.result(WAIT_SECONDS)
+            done = future.result(WAIT_SECONDS)
         except TimeoutError as exc:
             raise ToolError(f"{site} did not answer in time.") from exc
-        if not session.signed_in:
+        if not (done and session.signed_in):  # a refused password leaves the last account signed in
             reason = redact(session.state.error)
             raise ToolError(f"Not signed in to {site}" + (f": {reason}" if reason else
+                            ". Try again in a moment, or check the user name and password." if username else
                             ". No sign-in is saved; ask the user to sign in once in Settings."))
         return {"site": site, "signed_in": True}
 
     @staticmethod
-    async def _sign_in(session, site: str, username: str, password: str) -> None:
+    async def _sign_in(session, site: str, username: str, password: str) -> bool:
         if username:
             # Kept like a sign-in made by hand: only when the last one was.
-            await session.sign_in(username, password, bool(session.state.remembered))
-        elif site == hanime1.SOURCE:
+            return bool(await session.sign_in(username, password, bool(session.state.remembered)))
+        if site == hanime1.SOURCE:
             await session.restore(retry=True)
         else:
             session._tried = False
             await session.restore()
+        return True

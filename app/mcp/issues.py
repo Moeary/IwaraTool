@@ -182,6 +182,8 @@ def submit(found: Draft, *, not_a_duplicate: bool) -> dict[str, Any]:
             if alike:
                 return {"published": False, "similar": alike,
                         "next": "Read these. If yours is another fault, call again with not_a_duplicate=true."}
+        if not (access.enabled() and app_config.mcp_issue_reports):  # turned off while this waited
+            return {"published": False, "link": found.link, "next": "The user has just turned posting off. Give them the link."}
         url = _post(found)
         access.save("reports", [*sent, {"time": int(time.time()), "key": found.key, "url": url}][-KEPT:])
         logger.info("An agent posted a bug report: %s", url)

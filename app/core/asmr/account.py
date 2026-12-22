@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass, replace
 
 from ...i18n import tr
+from .. import diagnostics
 from ..search.personal import CollectionPage
 from . import AsmrError, client, custom_server, is_custom
 from .client import SignInRequired, WorksPage
@@ -65,6 +66,7 @@ class Account:
         # The server that issued the token ("" for ASMR.one): it is never sent anywhere else.
         self.server = custom_server() if server is None else str(server)
         self.active = bool(self.token)
+        diagnostics.protect(self)
 
     @classmethod
     def sign_in(cls, name: str, password: str) -> "Account":

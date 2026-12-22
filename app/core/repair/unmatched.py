@@ -165,6 +165,14 @@ def _match_one(manager: Any, item: dict[str, Any], options: dict[str, Any], api_
     if chosen is not None:
         video_id = _candidate_id(chosen)
         site = str(chosen.get("_site", "") or sites.site_of_item(chosen, default=sites.current_site()))
+        if length and not candidate_length(chosen):  # the search did not give it: ask the video itself
+            with sites.site_scope(site):
+                details, _error = video_metadata(video_id, api_call)
+            known = candidate_length(details or {})
+            if details is None or (known and abs(known - length) > OTHER_LENGTH_SECONDS):
+                chosen["duration"] = known
+                chosen = None
+    if chosen is not None:
         resolved = manager._resolve_repair_one(item, path, video_id, site, options, api_call=api_call)
         if resolved.get("status") == "ready":
             resolved["source"] = f"auto-{how}"
