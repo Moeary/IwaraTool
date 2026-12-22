@@ -64,7 +64,7 @@ def queue(manager: Any, preview: dict[str, Any], *, start: bool, should_stop: Ca
         "label": staged.get("label", ""), "ready": staged.get("ready", 0), "already_here_or_filtered": staged.get("skip", 0),
         "unavailable": staged.get("unavailable", 0), "already_in_list": staged.get("in_list", 0),
         "why_not": dict(sorted(reasons.items(), key=lambda pair: -pair[1])[:10])}
-    if start and should_stop():
+    if start and staged.get("total") and should_stop():
         # Left on the waiting list: some may have waited there before, and nothing of the user's is dropped.
         return {**out, "batch_id": batch, "queued": 0, "next": "Stopped: nothing downloads. The videos wait for confirmation."}
     if not start:
