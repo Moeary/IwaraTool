@@ -53,7 +53,6 @@ def queue(manager: Any, preview: dict[str, Any], *, start: bool, should_stop: Ca
     if should_stop():
         return {"queued": 0, "note": "Stopped before anything was queued."}
     reasons: dict[str, int] = {}
-    waited = {task.task_id for task in manager.get_tasks() if task.status is TaskStatus.STAGED}
     staged = manager.stage_preview(preview)
     if staged.get("error"):
         raise ToolError(str(staged["error"]))
@@ -65,11 +64,9 @@ def queue(manager: Any, preview: dict[str, Any], *, start: bool, should_stop: Ca
         "label": staged.get("label", ""), "ready": staged.get("ready", 0), "already_here_or_filtered": staged.get("skip", 0),
         "unavailable": staged.get("unavailable", 0), "already_in_list": staged.get("in_list", 0),
         "why_not": dict(sorted(reasons.items(), key=lambda pair: -pair[1])[:10])}
-    if should_stop() and batch:
-        # Not those that waited already and joined this batch: the user put them there.
-        manager.discard_staged(task_ids=[t.task_id for t in manager.get_tasks() if t.status is TaskStatus.STAGED
-                                         and t.batch_id == batch and t.task_id not in waited])
-        return {"queued": 0, "note": "Stopped before anything was queued."}
+    if start and should_stop():
+        # Left on the waiting list: some may have waited there before, and nothing of the user's is dropped.
+        return {**out, "batch_id": batch, "queued": 0, "next": "Stopped: nothing downloads. The videos wait for confirmation."}
     if not start:
         return {**out, "batch_id": batch, "next": "Waiting. confirm_waiting starts them, discard_waiting drops them."}
     if batch and staged.get("total"):
@@ -181,12 +178,6 @@ def add_downloads(links: list[str], rule_id: str | None, start: bool, wait_secon
     def work(job: jobs.Job) -> dict[str, Any]:
         batches = []
         unread = _add_details(videos, job) if filtered else []
-        if unread and start:
-            # Unreadable here, perhaps not where it downloads (a NAS has its own account): the queue
-            # reads each video itself, applies the rule then, and shows what is wrong.
-            for video in unread:
-                if not job.should_stop():
-                    manager.add_url(video.get("source_url") or sites.video_url(video["id"]), rule_id=rule)
         steps: list[str | None] = ([None] if videos else []) + listings
         for index, url in enumerate(steps):
             if job.should_stop():
@@ -200,18 +191,18 @@ def add_downloads(links: list[str], rule_id: str | None, start: bool, wait_secon
                 batches.append({"link": url or "", "error": str(exc)})
         job.progress(len(steps), len(steps))
         return {"batches": batches, **({"not_understood": refused} if refused else {}),
-                **({"added_unchecked" if start else "could_not_be_read": [video["id"] for video in unread],
-                    "note": "These could not be read yet." + (" list_downloads shows how they go." if start else "")}
+                **({"could_not_be_read": unread, "note": "The rule filters by title or numbers, and these could not be "
+                    "read from here, so they were not added. Check the link and the sign-in; for a NAS, ask its own MCP server."}
                    if unread else {})}
 
     return jobs.run("add_downloads", work, wait=wait_seconds)
 
 
-def _add_details(videos: list[dict[str, Any]], job: jobs.Job) -> list[dict[str, Any]]:
+def _add_details(videos: list[dict[str, Any]], job: jobs.Job) -> list[str]:
     """A bare link has only its ID, but the rule may look at the title or date: read them first.
 
     Videos that cannot be read leave the list and are returned."""
-    unread: list[dict[str, Any]] = []
+    unread: list[str] = []
     for index, video in enumerate(list(videos)):
         if job.should_stop():
             break
@@ -226,7 +217,7 @@ def _add_details(videos: list[dict[str, Any]], job: jobs.Job) -> list[dict[str, 
             video.update({**found, "id": video["id"]})
         else:
             videos.remove(video)
-            unread.append(video)
+            unread.append(video["id"])
     return unread
 
 

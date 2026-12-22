@@ -190,12 +190,6 @@ class Downloads:
         self.calls.append(("confirm", batch_id))
         return {"queued": 2, "marked": 0}
 
-    def discard_staged(self, *, task_ids):
-        self.calls.append(("discard", task_ids))
-
-    def add_url(self, url, **options):
-        self.calls.append(("add_url", url))
-
     def _set(self, call, task_id, status):
         self.calls.append((call, task_id))
         next(t for t in self.tasks if t.task_id == task_id).status = status
@@ -265,19 +259,9 @@ class ToolTests(Base):
     def test_a_job_stopped_while_a_list_is_read_queues_nothing(self):
         from app.mcp.tools import downloads
 
-        old = DownloadTask(url="", task_id="old", video_id="v1", status=TaskStatus.STAGED)
-        new = DownloadTask(url="", task_id="new", video_id="v2", status=TaskStatus.STAGED, batch_id="b1")
-        self.manager.tasks = [old]
-
-        def stage(_preview):
-            old.batch_id = "b1"  # it waited already and joins the new batch
-            self.manager.tasks.append(new)
-            return {"batch_id": "b1", "total": 2, "ready": 2}
-
-        self.manager.stage_preview = stage
-        stops = iter((False, True))
-        self.assertEqual(downloads.queue(self.manager, {"n": 3}, start=True, should_stop=lambda: next(stops))["queued"], 0)
-        self.assertEqual(self.manager.calls, [("discard", ["new"])])
+        stops = iter((False, True))  # stopped while the list was put on the waiting list
+        answer = downloads.queue(self.manager, {"n": 3}, start=True, should_stop=lambda: next(stops))
+        self.assertEqual((answer["queued"], answer["batch_id"], self.manager.calls), (0, "b1", []))
         self.manager.calls.clear()
         self.assertEqual(downloads.queue(self.manager, {"n": 3}, start=True, should_stop=lambda: True)["queued"], 0)
         self.assertEqual(self.manager.calls, [])
@@ -291,8 +275,7 @@ class ToolTests(Base):
         with mock.patch.object(downloads, "pick_rule", lambda _m, _r: rule):
             answer = self.call("add_downloads", links=["abcdef1234", "gone000000"])["result"]
         self.assertEqual([(v["id"], v["title"], "_stats_known" in v) for v in seen], [("abcdef1234", "Real title", False)])
-        self.assertEqual(answer["added_unchecked"], ["gone000000"])
-        self.assertIn(("add_url", "https://www.iwara.tv/video/gone000000"), self.manager.calls)
+        self.assertEqual(answer["could_not_be_read"], ["gone000000"])
 
     def test_a_list_goes_to_the_manager_that_checked_it(self):
         other = Downloads()
