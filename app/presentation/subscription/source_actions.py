@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...core.site import site_of_url, site_scope
+from ...core.site import is_iwara_url, site_of_url, site_scope
 from .helpers import _detect_source_input
 
 
@@ -13,6 +13,8 @@ def add_source_from_text(manager: Any, text: str) -> int | None:
     A pasted iwara.ai link subscribes on that site.
     """
     text = str(text or "").strip()
+    if "://" in text and not is_iwara_url(text):
+        return None  # another site's link is no author name
     kind, key = _detect_source_input(text) if text else ("", "")
     if not key:
         return None
