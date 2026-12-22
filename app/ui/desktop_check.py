@@ -12,7 +12,8 @@ Runs inside the packaged app, against its temporary smoke-test data folder:
   as it was);
 - a system notification is accepted by the OS command;
 - audio tracks (``IWARATOOL_SMOKE_TRACKS``: a short file with two of them, made by ``build.py``): the
-  patched flet-video lists both, switches to the second and reports it playing.
+  patched flet-video lists both, switches to the second and reports it playing;
+- the audio player's subtitle panel (``lyrics_view.dart``) is in this client and glides to a new line.
 
 Returns a report; ``failures`` lists what did not work.
 """
@@ -156,6 +157,29 @@ async def _audio_tracks(page: ft.Page, report: dict, path: str) -> None:
         page.update()
 
 
+async def _lyrics_view(page: ft.Page, report: dict) -> None:
+    from ..core.asmr.lyrics import Line
+    from .components.lyrics_view import LyricsView, encoded
+
+    lines = tuple(Line(index * 1000, 0, f"line {index}") for index in range(40))
+    view = LyricsView(lines=encoded(lines), near=2, active=2, width=300, height=200)
+    page.overlay.append(view)
+    page.update()
+    try:
+        await asyncio.sleep(0.5)
+        first = await view.get_offset()
+        view.near = view.active = 6
+        view.update()
+        await asyncio.sleep(2)
+        second = await view.get_offset()
+        report["lyrics_view"] = [first, second]
+        if not 0 < first < second:
+            report["failures"].append(f"subtitle panel: went from {first} to {second}")
+    finally:
+        page.overlay.remove(view)
+        page.update()
+
+
 async def run(page: ft.Page) -> dict:
     report: dict = {"failures": []}
     import os
@@ -166,6 +190,10 @@ async def run(page: ft.Page) -> dict:
             await asyncio.wait_for(_audio_tracks(page, report, tracks_file), 2 * STEP)
         except Exception as exc:
             report["failures"].append(f"audio track check: {exc!r}")
+    try:
+        await asyncio.wait_for(_lyrics_view(page, report), STEP)
+    except Exception as exc:
+        report["failures"].append(f"subtitle panel check: {exc!r}")
     if tray.available():
         try:
             await asyncio.wait_for(_window(page, report), 4 * STEP)
