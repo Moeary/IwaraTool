@@ -33,7 +33,7 @@ class Manager(RepairScanningMixin):
             return next((dict(v) for v in self.videos if v["id"] == args[0]), None), ""
         raise AssertionError(method)
 
-    def _resolve_repair_one(self, previous, path, video_id, link_site, options, *, api_call=None):
+    def _resolve_repair_one(self, previous, path, video_id, link_site, options, *, api_call=None, video_info=None):
         return {**previous, "video_id": video_id, "site": link_site, "status": "ready", "choices": []}
 
     def preview_repair_files(self, items, *, options):

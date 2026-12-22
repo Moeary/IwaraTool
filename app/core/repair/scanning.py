@@ -124,10 +124,12 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
 
     def _resolve_repair_one(
         self, previous: dict[str, Any], path: str, video_id: str, link_site: str, options: dict[str, Any],
-        *, api_call: Callable[..., Any] | None = None,
+        *, api_call: Callable[..., Any] | None = None, video_info: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """``previous`` identified as ``video_id`` (its target is not yet checked against the other rows)."""
+        """``previous`` identified as ``video_id`` (its target is not yet checked against the other rows);
+        ``video_info``: its details, when they were read already."""
 
+        error = ""
         current_path = self._repair_current_file(previous, path)
         cached = previous.get("cached_meta") if isinstance(previous.get("cached_meta"), dict) else {}
         # The history row the scan found for this file, kept across repeated
@@ -144,8 +146,9 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
         if move_to_output and not output_root:
             output_root = os.path.dirname(current_path)
         item = self._repair_scan_item(current_path, record, output_root, move_to_output)
-        with sites.site_scope(link_site):
-            video_info, error = video_metadata(video_id, api_call or self._api_call)
+        if video_info is None:
+            with sites.site_scope(link_site):
+                video_info, error = video_metadata(video_id, api_call or self._api_call)
         resolved = self._fill_repair_item(
             item, current_path, video_id, "manual-id", video_info, error, record, None,
             filename_template=str(options.get("filename_template", "") or ""),

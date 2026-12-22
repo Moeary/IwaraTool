@@ -162,6 +162,7 @@ def _match_one(manager: Any, item: dict[str, Any], options: dict[str, Any], api_
     loose = manager._rank_repair_candidates(path, candidates, titles=[*readings, *parts])
     length = length_of(path)
     chosen, how = decide(standard, loose, length)
+    details = None
     if chosen is not None:
         video_id = _candidate_id(chosen)
         site = str(chosen.get("_site", "") or sites.site_of_item(chosen, default=sites.current_site()))
@@ -173,7 +174,7 @@ def _match_one(manager: Any, item: dict[str, Any], options: dict[str, Any], api_
                 chosen["duration"] = known
                 chosen = None
     if chosen is not None:
-        resolved = manager._resolve_repair_one(item, path, video_id, site, options, api_call=api_call)
+        resolved = manager._resolve_repair_one(item, path, video_id, site, options, api_call=api_call, video_info=details)
         if resolved.get("status") == "ready":
             resolved["source"] = f"auto-{how}"
             return resolved

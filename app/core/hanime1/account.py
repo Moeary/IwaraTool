@@ -5,7 +5,7 @@ import json
 import re
 import threading
 from collections.abc import Callable
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import requests
 
@@ -119,6 +119,10 @@ class Account:
                 self._http.close()
             finally:
                 self._lock.release()
+
+    def secret_values(self) -> list[str]:
+        """What a report must never show (``diagnostics.protect``)."""
+        return [value for cookie in dict(self._cookies).values() for value in (cookie, unquote(cookie), quote(cookie, safe=""))]
 
     def for_storage(self) -> str:
         if not self.active:

@@ -54,7 +54,7 @@ _USER_FOLDER = re.compile(r"(?i)([\\/](?:Users|home)[\\/])[^\\/\s'\"]+")
 
 
 def protect(account: Any) -> None:
-    """Keep a site account's ``name`` and ``token`` out of reports for as long as it exists
+    """Keep a site account's ``name``, ``token`` and ``secret_values()`` out of reports for as long as it exists
     (windows and browser tabs own the ASMR.one and Hanime1 ones, so nothing else lists them)."""
     with _accounts_lock:
         _accounts.add(account)
@@ -69,6 +69,9 @@ def _site_secrets() -> list[str]:
     with _accounts_lock:
         found += list(_accounts)
     values = [str(getattr(account, key, "") or "") for account in found for key in ("name", "token")]
+    for account in found:
+        if callable(more := getattr(account, "secret_values", None)):
+            values += more()
     for name in ("jellyfin_server", "emby_server", "asmr_custom_server"):
         values.append(urlsplit(str(getattr(app_config, name, "") or "")).netloc)
     return [value.strip() for value in values if len(value.strip()) >= 3]

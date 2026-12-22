@@ -61,6 +61,14 @@ class RedactTests(unittest.TestCase):
         self.assertIn("x=1", text)
         self.assertTrue(listener.active)
 
+    def test_a_hanime_session_is_replaced_without_its_name(self):
+        from app.core import diagnostics
+        from app.core.hanime1.account import Account
+
+        account = Account("hanime1_session=eyJsession%3Dvalue0123456789")
+        value = account._cookies["hanime1_session"]
+        self.assertNotIn(value, diagnostics.redact(f"kept {value} here"))
+
     def test_signed_in_name_from_settings_is_replaced(self):
         with mock.patch.object(diagnostics, "_known_secrets", return_value=["SecretUser"]):
             self.assertEqual(diagnostics.redact("login SecretUser ok"), "login <redacted> ok")

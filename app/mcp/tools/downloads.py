@@ -53,6 +53,7 @@ def queue(manager: Any, preview: dict[str, Any], *, start: bool, should_stop: Ca
     if should_stop():
         return {"queued": 0, "note": "Stopped before anything was queued."}
     reasons: dict[str, int] = {}
+    waited = {task.task_id for task in manager.get_tasks() if task.status is TaskStatus.STAGED}
     staged = manager.stage_preview(preview)
     if staged.get("error"):
         raise ToolError(str(staged["error"]))
@@ -65,7 +66,9 @@ def queue(manager: Any, preview: dict[str, Any], *, start: bool, should_stop: Ca
         "unavailable": staged.get("unavailable", 0), "already_in_list": staged.get("in_list", 0),
         "why_not": dict(sorted(reasons.items(), key=lambda pair: -pair[1])[:10])}
     if should_stop() and batch:
-        manager.discard_staged(batch_id=batch)
+        # Not those that waited already and joined this batch: the user put them there.
+        manager.discard_staged(task_ids=[t.task_id for t in manager.get_tasks() if t.status is TaskStatus.STAGED
+                                         and t.batch_id == batch and t.task_id not in waited])
         return {"queued": 0, "note": "Stopped before anything was queued."}
     if not start:
         return {**out, "batch_id": batch, "next": "Waiting. confirm_waiting starts them, discard_waiting drops them."}
@@ -141,7 +144,8 @@ def add_downloads(links: list[str], rule_id: str | None, start: bool, wait_secon
     manager = host.downloads_manager()
     picked = pick_rule(manager, rule_id)
     rule = str(picked["id"])
-    filtered = bool(normalize_rule_payload(picked.get("payload")).get("filter_enabled"))
+    payload = normalize_rule_payload(picked.get("payload"))
+    filtered = bool(payload["filter_enabled"] or payload["title_include"] or payload["title_exclude"])
     try:
         urls = list(dict.fromkeys(normalized_link(link) for link in links if link.strip()))
     except ValueError as exc:
@@ -177,6 +181,12 @@ def add_downloads(links: list[str], rule_id: str | None, start: bool, wait_secon
     def work(job: jobs.Job) -> dict[str, Any]:
         batches = []
         unread = _add_details(videos, job) if filtered else []
+        if unread and start:
+            # Unreadable here, perhaps not where it downloads (a NAS has its own account): the queue
+            # reads each video itself, applies the rule then, and shows what is wrong.
+            for video in unread:
+                if not job.should_stop():
+                    manager.add_url(video.get("source_url") or sites.video_url(video["id"]), rule_id=rule)
         steps: list[str | None] = ([None] if videos else []) + listings
         for index, url in enumerate(steps):
             if job.should_stop():
@@ -190,20 +200,23 @@ def add_downloads(links: list[str], rule_id: str | None, start: bool, wait_secon
                 batches.append({"link": url or "", "error": str(exc)})
         job.progress(len(steps), len(steps))
         return {"batches": batches, **({"not_understood": refused} if refused else {}),
-                **({"could_not_be_read": unread} if unread else {})}
+                **({"added_unchecked" if start else "could_not_be_read": [video["id"] for video in unread],
+                    "note": "These could not be read yet." + (" list_downloads shows how they go." if start else "")}
+                   if unread else {})}
 
     return jobs.run("add_downloads", work, wait=wait_seconds)
 
 
-def _add_details(videos: list[dict[str, Any]], job: jobs.Job) -> list[str]:
-    """A bare Iwara link has only its ID, but the rule may look at the title or date: read them first.
+def _add_details(videos: list[dict[str, Any]], job: jobs.Job) -> list[dict[str, Any]]:
+    """A bare link has only its ID, but the rule may look at the title or date: read them first.
 
     Videos that cannot be read leave the list and are returned."""
-    unread: list[str] = []
+    unread: list[dict[str, Any]] = []
     for index, video in enumerate(list(videos)):
         if job.should_stop():
             break
-        if source_for(video["id"]) is not None:
+        source = source_for(video["id"])
+        if source is not None and not source.rule_filters:
             continue
         job.progress(index, len(videos), video["id"])
         with sites.site_scope(sites.site_of_url(video.get("source_url", ""))):
@@ -213,7 +226,7 @@ def _add_details(videos: list[dict[str, Any]], job: jobs.Job) -> list[str]:
             video.update({**found, "id": video["id"]})
         else:
             videos.remove(video)
-            unread.append(video["id"])
+            unread.append(video)
     return unread
 
 
@@ -255,16 +268,12 @@ def retry_downloads(task_ids: list[str] | None) -> dict[str, Any]:
     if task_ids is None:
         retried, present = manager.retry_all_failed()
         return {"retried": retried, "were_already_downloaded": present}
-    before = {task.task_id: task.status for task in manager.get_tasks()}
-    for task_id in dict.fromkeys(task_ids):
-        if before.get(task_id) is TaskStatus.CANCELLED:
-            manager.restore_cancelled_task(task_id)
-        elif before.get(task_id) is TaskStatus.FAILED:
-            manager.retry_task(task_id)
-    after = {task.task_id: task.status for task in manager.get_tasks()}
-    again = (TaskStatus.FAILED, TaskStatus.CANCELLED)
-    refused = [i for i in dict.fromkeys(task_ids) if before.get(i) not in again or after.get(i) in again]
-    return {"retried": len(set(task_ids)) - len(refused), "not_retried": refused,
+    known = {task.task_id: task.status for task in manager.get_tasks()}
+    again = {TaskStatus.CANCELLED: manager.restore_cancelled_task, TaskStatus.FAILED: manager.retry_task}
+    wanted = list(dict.fromkeys(task_ids))
+    # An older NAS answers nothing for a retry: only a plain no is one.
+    refused = [i for i in wanted if known.get(i) not in again or again[known[i]](i) is False]
+    return {"retried": len(wanted) - len(refused), "not_retried": refused,
             **({"note": "Only failed and cancelled downloads can be retried; one still stopping can be in a moment."}
                if refused else {})}
 
