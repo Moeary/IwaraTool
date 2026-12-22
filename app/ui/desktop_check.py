@@ -14,6 +14,8 @@ Runs inside the packaged app, against its temporary smoke-test data folder:
 - audio tracks (``IWARATOOL_SMOKE_TRACKS``: a short file with two of them, made by ``build.py``): the
   patched flet-video lists both, switches to the second and reports it playing;
 - the audio player's subtitle panel (``lyrics_view.dart``) is in this client and glides to a new line.
+  A window that draws nothing (GitHub's macOS machines) cannot show it: one of Flet's own controls,
+  put next to it, tells that apart from a panel that does not work.
 
 Returns a report; ``failures`` lists what did not work.
 """
@@ -163,9 +165,18 @@ async def _lyrics_view(page: ft.Page, report: dict) -> None:
 
     lines = tuple(Line(index * 1000, 0, f"line {index}") for index in range(40))
     view = LyricsView(lines=encoded(lines), near=2, active=2, width=300, height=200)
-    page.overlay.append(view)
+    drawn = asyncio.Event()
+    probe = ft.Container(width=20, height=20, on_size_change=lambda _e: drawn.set())
+    page.overlay.extend((probe, view))
     page.update()
     try:
+        try:
+            await asyncio.wait_for(drawn.wait(), WAIT)
+        except TimeoutError:
+            if sys.platform != "darwin":
+                raise
+            report["lyrics_check"] = "inconclusive: this window draws no frames"
+            return
         await asyncio.sleep(0.5)
         first = await view.get_offset()
         view.near = view.active = 6
@@ -177,6 +188,7 @@ async def _lyrics_view(page: ft.Page, report: dict) -> None:
             report["failures"].append(f"subtitle panel: went from {first} to {second}")
     finally:
         page.overlay.remove(view)
+        page.overlay.remove(probe)
         page.update()
 
 

@@ -377,6 +377,8 @@ def smoke(executable: Path, out: Path) -> None:
     desktop = report.get("desktop")
     if desktop is not None and str(desktop.get("window_check", "")).startswith("inconclusive"):
         print(f"WARNING: close-to-tray / Dock not verified on this machine ({desktop['window_check']})")
+    if desktop is not None and str(desktop.get("lyrics_check", "")).startswith("inconclusive"):
+        print(f"WARNING: the subtitle panel was not verified on this machine ({desktop['lyrics_check']})")
     if desktop is not None and desktop.get("failures"):
         raise SystemExit(f"smoke test: desktop check failed: {desktop['failures']}")
     if not report.get("packaged"):
