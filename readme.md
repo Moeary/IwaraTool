@@ -28,7 +28,7 @@
 
 IwaraTool is a video player and batch downloader for **Iwara** and **Hanime1** (optional, 18+), plays and downloads **ASMR.one** audio works (optional), and plays your own **Jellyfin** or **Emby** server (optional). Watch public videos without signing in, save a search, or send downloads to a NAS. It runs on Windows, macOS, Linux and Android, with a Docker server for browser access.
 
-**[New in v1.6.2](./docs/releases/v1.6.2.md)** · [Jellyfin and Emby](./docs/guide/usage_en.md#jellyfin-and-emby-optional) · [Play history](./docs/guide/usage_en.md#play-history) · [ASMR.one](./docs/guide/usage_en.md#asmrone-audio-works-optional) · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
+**[New in v1.6.3](./docs/releases/v1.6.3.md)** · [AI agents](./docs/guide/mcp_en.md) · [Jellyfin and Emby](./docs/guide/usage_en.md#jellyfin-and-emby-optional) · [Play history](./docs/guide/usage_en.md#play-history) · [ASMR.one](./docs/guide/usage_en.md#asmrone-audio-works-optional) · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
 
 ## Preview
 

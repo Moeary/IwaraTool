@@ -28,7 +28,7 @@
 
 IwaraTool は **Iwara** と **Hanime1**（任意で有効化、18+）に対応する動画プレイヤー兼一括ダウンローダーです。**ASMR.one** の音声作品（任意で有効化）の再生とダウンロード、自分の **Jellyfin** や **Emby** サーバー（任意）の再生にも対応しています。ログインせずに公開動画を再生したり、検索条件を保存したり、ダウンロードを NAS に任せたりできます。Windows、macOS、Linux、Android のほか、Docker でサーバーに設置してブラウザーからも使えます。
 
-**[v1.6.2 の更新内容](../releases/v1.6.2.md)** · [Jellyfin と Emby](../guide/usage_ja.md#jellyfin-と-emby任意) · [再生履歴](../guide/usage_ja.md#再生履歴) · [ASMR.one](../guide/usage_ja.md#asmrone-音声作品任意) · [ゲストモード](../guide/usage_ja.md#ゲストモード) · [クイック検索](../guide/usage_ja.md#クイック検索) · [NAS の接続](../guide/web_ja.md)
+**[v1.6.3 の更新内容](../releases/v1.6.3.md)** · [AI エージェント](../guide/mcp_ja.md) · [Jellyfin と Emby](../guide/usage_ja.md#jellyfin-と-emby任意) · [再生履歴](../guide/usage_ja.md#再生履歴) · [ASMR.one](../guide/usage_ja.md#asmrone-音声作品任意) · [ゲストモード](../guide/usage_ja.md#ゲストモード) · [クイック検索](../guide/usage_ja.md#クイック検索) · [NAS の接続](../guide/web_ja.md)
 
 ## プレビュー
 

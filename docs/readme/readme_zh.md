@@ -28,7 +28,7 @@
 
 IwaraTool 是一款支持 **Iwara** 和 **Hanime1**（可选，18+）的视频播放器与批量下载器，也能播放和下载 **ASMR.one** 的音声作品（可选），还能播放自己的 **Jellyfin** 或 **Emby** 媒体服务器（可选）。无需登录即可观看公开作品、保存常用搜索，也可以把下载交给 NAS。支持 Windows、macOS、Linux 和 Android，还能用 Docker 部署到服务器，在浏览器里使用。
 
-**[v1.6.2 更新说明](../releases/v1.6.2.md)** · [Jellyfin 与 Emby](../guide/usage.md#jellyfin-与-emby可选) · [播放历史](../guide/usage.md#播放历史) · [ASMR.one 音声](../guide/usage.md#asmrone-音声可选) · [游客模式](../guide/usage.md#游客模式) · [快捷搜索](../guide/usage.md#快捷搜索) · [连接 NAS](../guide/web.md)
+**[v1.6.3 更新说明](../releases/v1.6.3.md)** · [AI 助手](../guide/mcp.md) · [Jellyfin 与 Emby](../guide/usage.md#jellyfin-与-emby可选) · [播放历史](../guide/usage.md#播放历史) · [ASMR.one 音声](../guide/usage.md#asmrone-音声可选) · [游客模式](../guide/usage.md#游客模式) · [快捷搜索](../guide/usage.md#快捷搜索) · [连接 NAS](../guide/web.md)
 
 ## 软件预览
 
