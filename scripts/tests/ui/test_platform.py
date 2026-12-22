@@ -154,7 +154,8 @@ class ShellBackTests(unittest.TestCase):
         navigator = SimpleNamespace(back=lambda: False, switch=switched.append)
         state = SimpleNamespace(account_open=False, drawer_open=False, destination=destination)
         shell = SimpleNamespace(state=state, navigator=navigator, caps=capabilities(SimpleNamespace(platform=platform)),
-                                secondary_page=lambda: False)
+                                secondary_page=lambda: False, back_steps=[],
+                                audio=SimpleNamespace(state=SimpleNamespace(expanded=False)))
         return shell, switched
 
     def test_phones_go_home_before_leaving(self):

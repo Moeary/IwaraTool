@@ -69,6 +69,7 @@ pixi run demo         # 离线演示：虚构数据，不碰真实数据
 pixi run demo-guest   # 双站游客演示，试用本机收藏与关注
 pixi run demo-dual    # 双站演示，使用模拟账号和临时资料库
 pixi run test         # 运行测试
+pixi run test-dart    # 运行打包时加入的 Dart 控件的测试（需要本机有 Flutter）
 pixi run build        # 打包当前系统的桌面版到 dist/（macOS 加 --install 装成测试版）
 pixi run apk          # 打包 Android APK（需要 Android SDK）
 pixi run screenshots  # 用演示数据按各种窗口尺寸截图

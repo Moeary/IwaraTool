@@ -8,10 +8,12 @@ the current ``CancelToken`` (or QThread interruption) unless given;
 """
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
 
+from ...i18n import tr
 from ..net_policy import cancellation_requested
 
 BATCH_INTERVAL = 0.2
@@ -58,6 +60,13 @@ class _Batcher:
             self.on_batch(batch)
 
 
+class RepairBusy(RuntimeError):
+    """A repair is already moving files."""
+
+
+_repairing = threading.Lock()
+
+
 def _noop(*_args) -> None:
     return None
 
@@ -102,12 +111,29 @@ def repair(
     should_stop: Callable[[], bool] = cancellation_requested,
     interval: float = BATCH_INTERVAL,
 ) -> dict[str, Any]:
-    """Rename / move, fetch covers and NFO, record history; the summary with the final items."""
-    batcher = _Batcher(on_batch, on_progress, _noop, should_stop, interval)
+    """Rename / move, fetch covers and NFO, record history; the summary with the final items.
+
+    One at a time: a browser tab and an agent (``app/mcp``) could otherwise move the same files.
+    """
+    if not _repairing.acquire(blocking=False):
+        raise RepairBusy(tr("Another repair is running. Wait for it to finish.", "已有修复正在进行，请等它完成。",
+                            "別の修復が実行中です。完了するまでお待ちください。"))
     try:
-        return manager.repair_folder_files(list(items), options=dict(options or {}), progress_callback=batcher.item)
+        batcher = _Batcher(on_batch, on_progress, _noop, should_stop, interval)
+        try:
+            return manager.repair_folder_files(list(items), options=dict(options or {}), progress_callback=batcher.item)
+        finally:
+            batcher.flush()
     finally:
-        batcher.flush()
+        _repairing.release()
+
+
+def match_unmatched(manager: Any, items: list[dict[str, Any]], *, options: dict[str, Any], on_progress: Progress = _noop,
+                    should_stop: Callable[[], bool] = cancellation_requested) -> dict[str, Any]:
+    """Search again, harder, for the files a scan left without a video (``unmatched``); nothing on disk changes."""
+    from .unmatched import match_unmatched as run
+
+    return run(manager, items, options=options, on_progress=on_progress, should_stop=should_stop)
 
 
 def resolve(manager: Any, items: list[dict[str, Any]], path: str, video_id_text: str, *,

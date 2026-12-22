@@ -1,5 +1,8 @@
 """The audio player's subtitle panel: every line of the track in one list that follows it and can be browsed.
 
+Packaged apps draw it with their own control (``lyrics_view``).  What follows is for the clients without
+it, a source run and the server's web page.
+
 While the track plays the line spoken glides to the middle.  Scrolling or dragging (finger, mouse,
 wheel, scrollbar) stops that and shows a guide across the middle: when the line under it is spoken,
 how far into the track that is, and a button that plays from there.  A few seconds after the last
@@ -83,6 +86,7 @@ class Follower:
         self._gliding_until = 0.0
         self._touched = 0  # counts the listener's moves: the last one starts the wait
         self._held = False  # a mouse button is down on the list
+        self._scrolling = False  # a finger moves the list, rests on it or let it run on
         self._grip = 0.0  # where the mouse was last
         self._pending = 0.0  # mouse movement not sent yet
         self._sending = False
@@ -110,9 +114,15 @@ class Follower:
         kind = event.event_type
         if kind == ft.ScrollType.USER:
             if event.direction not in (None, ft.ScrollDirection.IDLE):
+                self._scrolling = True
                 self._moved()
             return
         self.pixels = float(event.pixels or 0.0)
+        if kind == ft.ScrollType.END and self._scrolling:
+            # Only now has the finger left (one resting on the list reports nothing): the wait starts here.
+            self._scrolling = False
+            self._moved()
+            return
         if self.browse.line < 0 and (self._now() < self._gliding_until or kind != ft.ScrollType.UPDATE):
             return  # the list's own glide
         self._moved()
@@ -129,7 +139,7 @@ class Follower:
 
     async def _resume_later(self, touched: int) -> None:
         await asyncio.sleep(RESUME_AFTER)
-        if touched == self._touched and not self._held:
+        if touched == self._touched and not self._held and not self._scrolling:
             await self.resume()
 
     async def resume(self) -> None:

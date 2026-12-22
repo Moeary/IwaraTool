@@ -98,6 +98,7 @@ class Shell(BrowsingActions, WindowActions):
         self.manager = download_manager
         # Settings records a new shortcut: the next key press goes here instead of running an action.
         self.key_capture: Callable[[str, str], None] | None = None
+        self.back_steps: list[Callable[[], None]] = []  # what Back closes on the page first (components/back_step.py)
         self.typing: set[object] = set()  # text fields beside the audio player's keys, while they are edited
         # Where a video was when one player handed it to another (video page ⇄ mini player), in ms.
         self.handoff_positions: dict[str, int] = {}
@@ -166,11 +167,19 @@ class Shell(BrowsingActions, WindowActions):
         self.state.can_back = self.navigator.can_go_back()
         self.state.account_open = False
         self.state.drawer_open = False
+        self.leave_player()
+
+    def leave_player(self) -> None:
+        """The audio player's full view covers the page: shrink it to its bar to show where this led."""
+        audio = getattr(self, "audio", None)
+        if audio is not None and audio.state.expanded:
+            audio.set_expanded(False)
 
     def select(self, destination: str) -> None:
         """A navigation item was clicked: switch, or return to the top when already there."""
         if not routes.allowed(destination, desktop=self.caps.desktop):
             return
+        self.leave_player()
         if destination == self.state.destination:
             self.navigator.go_root(destination)
         else:
@@ -208,14 +217,25 @@ class Shell(BrowsingActions, WindowActions):
         """``before``: see ``ShellNavigator.open`` (searches come through ``open_search``)."""
         if not routes.allowed(path, desktop=self.caps.desktop):
             return  # a link to a desktop-only page (repair, tools) on a phone
+        self.leave_player()
         self.navigator.open(path, before=before)
 
     def back(self) -> bool:
+        """One step back; False when there is none left (the phone then leaves the app).
+
+        What lies over the page goes first, from the top: the account panel, the drawer, the audio
+        player's full view; then, on a phone, a selection on the page."""
         if self.state.account_open:
             self.state.account_open = False
             return True
         if self.state.drawer_open:
             self.state.drawer_open = False
+            return True
+        if self.audio.state.expanded:
+            self.audio.set_expanded(False)
+            return True
+        if self.caps.mobile and self.back_steps:
+            self.back_steps[-1]()
             return True
         if self.navigator.back():
             return True

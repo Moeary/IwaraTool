@@ -119,7 +119,17 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
         )
         if index is None:
             return result
-        previous = result[index]
+        result[index] = self._resolve_repair_one(result[index], path, video_id, link_site, options)
+        return self.preview_repair_files(result, options=options)
+
+    def _resolve_repair_one(
+        self, previous: dict[str, Any], path: str, video_id: str, link_site: str, options: dict[str, Any],
+        *, api_call: Callable[..., Any] | None = None, video_info: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """``previous`` identified as ``video_id`` (its target is not yet checked against the other rows);
+        ``video_info``: its details, when they were read already."""
+
+        error = ""
         current_path = self._repair_current_file(previous, path)
         cached = previous.get("cached_meta") if isinstance(previous.get("cached_meta"), dict) else {}
         # The history row the scan found for this file, kept across repeated
@@ -136,7 +146,9 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
         if move_to_output and not output_root:
             output_root = os.path.dirname(current_path)
         item = self._repair_scan_item(current_path, record, output_root, move_to_output)
-        video_info, error = video_metadata(video_id, self._api_call)
+        if video_info is None:
+            with sites.site_scope(link_site):
+                video_info, error = video_metadata(video_id, api_call or self._api_call)
         resolved = self._fill_repair_item(
             item, current_path, video_id, "manual-id", video_info, error, record, None,
             filename_template=str(options.get("filename_template", "") or ""),
@@ -160,8 +172,7 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
                 # A candidate that could not be fetched leaves the others to try.
                 resolved["status"] = "ambiguous"
                 resolved["choices"] = previous["choices"]
-        result[index] = resolved
-        return self.preview_repair_files(result, options=options)
+        return resolved
 
     @staticmethod
     def _repair_current_file(item: dict[str, Any], fallback: str) -> str:

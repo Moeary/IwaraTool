@@ -69,6 +69,7 @@ pixi run demo         # オフラインデモ：架空のデータで、実デ�
 pixi run demo-guest   # ゲストで端末の保存とフォローを試す
 pixi run demo-dual    # 2 サイトの模擬アカウントと一時ライブラリ
 pixi run test         # テストを実行
+pixi run test-dart    # ビルド時に加える Dart コントロールのテスト（Flutter が必要）
 pixi run build        # このシステムのデスクトップ版を dist/ にパッケージ（macOS は --install でテスト版をインストール）
 pixi run apk          # Android APK をビルド（Android SDK が必要）
 pixi run screenshots  # デモデータで各ウィンドウサイズのスクリーンショット

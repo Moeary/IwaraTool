@@ -28,7 +28,7 @@
 
 IwaraTool is a video player and batch downloader for **Iwara** and **Hanime1** (optional, 18+), plays and downloads **ASMR.one** audio works (optional), and plays your own **Jellyfin** or **Emby** server (optional). Watch public videos without signing in, save a search, or send downloads to a NAS. It runs on Windows, macOS, Linux and Android, with a Docker server for browser access.
 
-**[New in v1.6.2](./docs/releases/v1.6.2.md)** · [Jellyfin and Emby](./docs/guide/usage_en.md#jellyfin-and-emby-optional) · [Play history](./docs/guide/usage_en.md#play-history) · [ASMR.one](./docs/guide/usage_en.md#asmrone-audio-works-optional) · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
+**[New in v1.6.3](./docs/releases/v1.6.3.md)** · [AI agents](./docs/guide/mcp_en.md) · [Jellyfin and Emby](./docs/guide/usage_en.md#jellyfin-and-emby-optional) · [Play history](./docs/guide/usage_en.md#play-history) · [ASMR.one](./docs/guide/usage_en.md#asmrone-audio-works-optional) · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
 
 ## Preview
 
@@ -56,6 +56,7 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 - **Fits every window**: a sidebar on wide windows, a navigation drawer and bottom bar on narrow ones and phones; Chinese / English / Japanese, light and dark themes, system notifications, a tray icon (Windows) or Dock (macOS), launch at login and backups.
 - **Android**: browse, search, subscribe, download and play on your phone or tablet, with picture-in-picture and optional background playback controlled from the notification; new APKs install over the old one as an update.
 - **On a NAS**: run it on a NAS or server with Docker and use it from any browser behind a password, or connect the desktop and Android apps to it so the NAS does the downloading and the library plays from it. A WebAssembly demo page can connect to your NAS too, given an HTTPS domain. See [NAS and Web](./docs/guide/web_en.md).
+- **AI agents**: turn on the built-in MCP server (off by default, desktop and NAS) and let Claude Code and others refresh subscriptions, download, follow progress and repair files. See [AI agents](./docs/guide/mcp_en.md).
 
 ## Quick Start
 
@@ -64,7 +65,7 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 3. Open a cover to play a video. Use the bookmark to save it for later or choose **Download** for an offline copy.
 4. For a batch, select multiple videos or paste links into **Downloads**. Review the queue and download rules, then find completed videos in **Library**.
 
-More: [Installation](./docs/guide/install_en.md) · [Usage Guide](./docs/guide/usage_en.md) · [Reference (supported links, naming placeholders, build from source)](./docs/guide/reference_en.md) · [Local Data and Caches](./docs/guide/data_en.md) · [NAS and Web: Docker server, connecting apps, WebAssembly demo](./docs/guide/web_en.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
+More: [Installation](./docs/guide/install_en.md) · [Usage Guide](./docs/guide/usage_en.md) · [Reference (supported links, naming placeholders, build from source)](./docs/guide/reference_en.md) · [Local Data and Caches](./docs/guide/data_en.md) · [NAS and Web: Docker server, connecting apps, WebAssembly demo](./docs/guide/web_en.md) · [AI agents (MCP)](./docs/guide/mcp_en.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
 
 ## Feedback
 

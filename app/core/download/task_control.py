@@ -56,8 +56,8 @@ class TaskControlMixin:
         if app_config.aria2_rpc_enabled:
             self._apply_aria2_global_speed_limit()
 
-    def retry_task(self, task_id: str):
-        """Re-queue a failed task."""
+    def retry_task(self, task_id: str) -> bool:
+        """Re-queue a failed task; whether it was."""
         temp_file_path = ""
         temp_title = ""
         with self._lock:
@@ -69,17 +69,17 @@ class TaskControlMixin:
                 temp_file_path = task.file_path
                 temp_title = task.title or task.video_id or task_id
         if not temp_title:
-            return
+            return False
         try:
-            self._retry_claimed_task(task_id, temp_title, temp_file_path)
+            return self._retry_claimed_task(task_id, temp_title, temp_file_path)
         finally:
             with self._lock:
                 self._manual_retry_claims.discard(task_id)
 
-    def _retry_claimed_task(self, task_id: str, temp_title: str, temp_file_path: str):
+    def _retry_claimed_task(self, task_id: str, temp_title: str, temp_file_path: str) -> bool:
         if not self._retarget_upgrade(task_id):
             self._refuse_upgrade_retry(task_id)
-            return
+            return False
         task = self._tasks.get(task_id)
         if task is not None and task.replace_path:
             temp_file_path = task.file_path  # the file's current place, not the stale one
@@ -93,7 +93,7 @@ class TaskControlMixin:
                     "一時キャッシュ削除に失敗したため再試行しません",
                 ),
             )
-            return
+            return False
 
         requeued = False
         with self._lock:
@@ -115,10 +115,11 @@ class TaskControlMixin:
                 self._queued_meta_ids.append(task_id)
                 requeued = True
         if not requeued:
-            return
+            return False
         signal_bus.task_status_changed.emit(task_id, TaskStatus.QUEUED_META.value)
         self._schedule_task_persist()
         self._try_activate()
+        return True
 
     def _retarget_upgrade(self, task_id: str) -> bool:
         """An upgrade retried after its file moved upgrades the file where the library keeps it now.
@@ -449,8 +450,8 @@ class TaskControlMixin:
             task = self._tasks.get(task_id)
             if not task:
                 return False
-            if task.status in _TERMINAL_STATUSES:
-                return False
+            if task.status in _TERMINAL_STATUSES or task.status == TaskStatus.STAGED:
+                return False  # one waiting for confirmation has no worker to end it: discard_staged drops it
             task.cancel_requested = True
             task.cancel_origin = _CANCEL_ORIGIN_MANUAL
             task.delete_temp_on_cancel = task.delete_temp_on_cancel or delete_temp
@@ -476,7 +477,7 @@ class TaskControlMixin:
             ids = [
                 tid
                 for tid, task in self._tasks.items()
-                if task.status not in _TERMINAL_STATUSES
+                if task.status not in _TERMINAL_STATUSES and task.status != TaskStatus.STAGED
             ]
         for task_id in ids:
             self.cancel_task(task_id)

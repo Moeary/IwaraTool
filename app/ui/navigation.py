@@ -110,13 +110,24 @@ class ShellNavigator:
         self._changed()
 
     def go_root(self, name: str) -> None:
-        """Re-selecting the current destination returns it to its top (not a step)."""
+        """Re-selecting the current destination returns it to its top (not a step).
+
+        The steps taken since it was there go too: Back from the top does not lead into them again."""
 
         target = self.destinations.get(name)
         if target is None:
             return
         self.current = target
-        self.current.path = routes.route(name)
+        root = routes.route(name)
+        if target.path != root:
+            stacks = self.history.stacks()
+            steps = stacks.get(target, [])
+            top = next((i for i in range(len(steps) - 1, -1, -1)
+                        if steps[i].page is target and steps[i].state and steps[i].state[0] == root), None)
+            if top is not None:
+                del steps[top:]
+                self.history.replace(stacks)
+        target.path = root
         self._changed()
 
     def open(self, path: str, *, before: Any = None) -> None:

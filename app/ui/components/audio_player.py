@@ -23,6 +23,7 @@ from ..stores.floating_lyrics import view_of
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
 from .ab_loop import loop_label, loop_text
+from . import lyrics_view
 from .audio_lyrics import MemoLyricList
 from .cover import Cover
 from .player import SLEEP_END_OF_VIDEO, SLEEP_MINUTES, set_sleep_timer, sleep_choice
@@ -185,6 +186,7 @@ def _lyrics_menu(shell) -> list[ft.Control]:
             item(tr("Lock (clicks go through)", "锁定（鼠标穿透）", "ロック（クリックを通す）") if desktop else
                  tr("Lock (touches go through)", "锁定（触摸穿透）", "ロック（タッチを通す）"),
                  lyrics.unlock if state.locked else lyrics.lock, checked=state.locked),
+            item(tr("Show the next line", "显示下一句", "次の行も表示"), lyrics.toggle_next, checked=state.following),
             item(tr("Larger", "放大", "大きく"), lyrics.larger),
             item(tr("Smaller", "缩小", "小さく"), lyrics.smaller),
             item(tr("Change color", "换一种颜色", "色を変える"), lyrics.next_color),
@@ -259,6 +261,21 @@ def _lyrics(shell, width: float, height: float, *, large: bool = False) -> ft.Co
     """The track's subtitles (``audio_lyrics``), or why there are none."""
     state = shell.audio.state
     palette = palette_for(shell.page)
+    if state.lyrics and lyrics_view.available(shell.caps):
+        style = TYPE.section_title_compact if large else TYPE.subtitle
+
+        async def play_from(event) -> None:
+            line = int(event.data)
+            if 0 <= line < len(state.lyrics):
+                await shell.audio.seek_to(state.lyrics[line].start)
+
+        return lyrics_view.LyricsView(
+            key=f"lyrics:{state.serial}:{state.index}", height=height, lines=lyrics_view.encoded(state.lyrics),
+            active=state.lyric, near=state.near, duration=state.duration, text_size=style.size + 2,
+            blur=shell.caps.desktop, accent=palette.primary, color=palette.on_surface_variant,
+            chip_color=palette.primary_container, on_chip_color=palette.on_primary_container,
+            play_label=tr("Play from this line", "从这一句播放", "この行から再生"),
+            back_label=tr("Back to now", "回到当前", "再生位置へ"), on_play_from=play_from)
     if state.lyrics:
         return MemoLyricList(state.lyrics, state.lyric, state.near, state.duration, width, height, large,
                              (palette.primary, palette.on_surface_variant, shell.state.language),

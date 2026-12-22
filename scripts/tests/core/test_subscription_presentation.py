@@ -44,6 +44,17 @@ class SubscriptionTextTests(unittest.TestCase):
 
 
 class SourceActionTests(unittest.TestCase):
+    def test_another_sites_link_is_no_author(self):
+        from app.presentation.subscription.source_actions import add_source_from_text
+
+        class Manager:
+            def add_author_subscription(self, key):
+                return 5
+
+        self.assertIsNone(add_source_from_text(Manager(), "https://example.com/bob"))
+        self.assertEqual(add_source_from_text(Manager(), "https://www.iwara.tv/profile/bob"), 5)
+        self.assertEqual(add_source_from_text(Manager(), "bob"), 5)
+
     def manager(self):
         calls = []
         return calls, SimpleNamespace(

@@ -16,6 +16,7 @@ from app.ui.services import lyrics_window
 from app.ui.stores import floating_lyrics
 from app.ui.stores.floating_lyrics import FloatingLyrics, LyricView, view_of
 
+_LyricsWindow = lyrics_window.LyricsWindow  # the tests put a fake in its place
 LINES = (Line(1000, 2000, "one"), Line(3000, 0, "two"))
 
 
@@ -86,12 +87,13 @@ class FloatingTests(unittest.IsolatedAsyncioTestCase):
         await lyrics.larger()
         await lyrics.next_color()
         await lyrics.lock()
+        await lyrics.toggle_next()
         lyrics.window_moved(10, 20)
         await asyncio.sleep(0)
         lyrics.close()
         again = FloatingLyrics(self.shell).state
-        self.assertEqual((again.size, again.color, again.locked, again.place),
-                         (floating_lyrics.DEFAULT_SIZE + 1, 1, True, (10.0, 20.0)))
+        self.assertEqual((again.size, again.color, again.locked, again.following, again.place),
+                         (floating_lyrics.DEFAULT_SIZE + 1, 1, True, True, (10.0, 20.0)))
         self.saved[floating_lyrics.SAVED] = "[1"
         self.assertEqual(FloatingLyrics(self.shell).state.size, floating_lyrics.DEFAULT_SIZE)
 
@@ -107,7 +109,23 @@ class FloatingTests(unittest.IsolatedAsyncioTestCase):
         video.floating_lyrics_allowed.return_value = True
         await lyrics.turn_on()
         drawn = json.loads(lyrics.overlay(LyricView("一", "two")))
-        self.assertEqual((drawn["text"], drawn["next"], drawn["locked"]), ("一", "two", False))
+        self.assertEqual((drawn["text"], drawn["next"], drawn["locked"]), ("一", "", False))
+        await lyrics.toggle_next()
+        self.assertEqual(json.loads(lyrics.overlay(LyricView("一", "two")))["next"], "two")
+
+    def test_the_window_has_room_for_the_next_line_only_when_it_shows(self):
+        lyrics = FloatingLyrics(self.shell)
+        window = _LyricsWindow(lyrics)
+        window._make_controls()
+        window.page = SimpleNamespace(window=SimpleNamespace(), update=lambda: None)
+        lyrics.view = LyricView("one", "two")
+        window.show()
+        alone = window.page.window.height
+        self.assertFalse(window.second.visible)
+        lyrics.state.following = True
+        window.show()
+        self.assertTrue(window.second.visible)
+        self.assertGreater(window.page.window.height, alone)
 
     def test_a_long_line_shrinks_to_two_rows(self):
         self.assertEqual(lyrics_window.fitting("short", 46), 46)

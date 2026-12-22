@@ -6,6 +6,7 @@ import importlib.util
 import unittest
 import unittest.mock
 from types import SimpleNamespace
+from unittest.mock import PropertyMock, patch
 
 HAS_FLET = importlib.util.find_spec("flet") is not None
 
@@ -82,7 +83,8 @@ class SecondaryPageTests(unittest.TestCase):
         shell = SimpleNamespace(
             state=SimpleNamespace(destination=routes.SEARCH, path="/search", can_back=False, account_open=False,
                                   layout=SimpleNamespace(nav_mode=layout.NAV_BAR)),
-            _return_to=routes.HOME, caps=SimpleNamespace(mobile=True),
+            _return_to=routes.HOME, caps=SimpleNamespace(mobile=True), back_steps=[], leave_player=lambda: None,
+            audio=SimpleNamespace(state=SimpleNamespace(expanded=False)),
             navigator=SimpleNamespace(back=lambda: False, can_go_back=lambda: False, switch=lambda d: moves.append(d)),
         )
         shell.secondary_page = lambda: Shell.secondary_page(shell)
@@ -93,6 +95,97 @@ class SecondaryPageTests(unittest.TestCase):
         self.assertEqual(moves, [routes.SEARCH])
         shell.state.layout.nav_mode = layout.NAV_RAIL  # wide windows keep settings in the rail
         self.assertFalse(shell.secondary_page())
+
+
+@unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
+class BackOrderTests(unittest.TestCase):
+    """What the system Back closes before it leaves a page, and what a move or a site choice shows."""
+
+    def setUp(self):
+        from app.ui import routes
+        from app.ui.navigation import ShellNavigator
+        from app.ui.shell import Shell
+        from app.ui.stores.app_state import AppState
+
+        self.routes = routes
+        self.shell = shell = Shell.__new__(Shell)
+        shell.state = AppState()
+        shell._return_to = routes.HOME
+        shell.back_steps = []
+        shell.navigator = ShellNavigator(shell._on_navigated)
+        shell.audio = SimpleNamespace(state=SimpleNamespace(expanded=False))
+        shell.audio.set_expanded = lambda on: setattr(shell.audio.state, "expanded", on)
+        caps = patch.object(Shell, "caps", new_callable=PropertyMock, return_value=SimpleNamespace(mobile=True, desktop=False))
+        self.caps = caps.start()
+        self.addCleanup(caps.stop)
+
+    def test_the_full_audio_player_closes_before_the_page_or_the_app(self):
+        shell = self.shell
+        shell.open("/detail/video/asmr-RJ1")
+        shell.audio.state.expanded = True
+        self.assertTrue(shell.back())
+        self.assertEqual((shell.audio.state.expanded, shell.state.path), (False, "/detail/video/asmr-RJ1"))
+        self.assertTrue(shell.back())
+        self.assertEqual(shell.state.path, "/home")
+        shell.audio.state.expanded = True  # opened from the bar on Home
+        self.assertTrue(shell.back())
+        self.assertFalse(shell.back())
+
+    def test_going_anywhere_uncovers_the_page(self):
+        shell = self.shell
+        for go in (lambda: shell.open("/settings/about"), lambda: shell.open("/settings/about"),
+                   lambda: shell.select(self.routes.SEARCH), lambda: shell.select(self.routes.SEARCH)):
+            shell.audio.state.expanded = True
+            go()
+            self.assertFalse(shell.audio.state.expanded)
+
+    def test_a_selection_closes_first_on_a_phone_only(self):
+        shell, closed = self.shell, []
+
+        def close():
+            closed.append(True)
+            shell.back_steps.remove(close)
+
+        shell.open("/detail/video/a")
+        shell.back_steps.append(close)
+        self.assertTrue(shell.back())
+        self.assertEqual((closed, shell.state.path), ([True], "/detail/video/a"))
+        shell.back_steps.append(close)
+        self.caps.return_value = SimpleNamespace(mobile=False, desktop=True)
+        self.assertTrue(shell.back())
+        self.assertEqual((closed, shell.state.path), ([True], "/home"))
+
+    def test_a_site_picked_on_a_shared_page_shows_its_home(self):
+        shell = self.shell
+        shell.set_site = lambda key: setattr(shell.state, "site", key)
+        shell.navigator.switch(self.routes.LIBRARY)
+        shell.pick_site("ai")
+        self.assertEqual((shell.state.browse_site.key, shell.state.destination), ("ai", self.routes.HOME))
+        shell.navigator.switch(self.routes.SEARCH)
+        shell.pick_site("tv")
+        self.assertEqual(shell.state.destination, self.routes.SEARCH)  # Search follows the site itself
+        shell.set_site = lambda key: None  # refused
+        shell.navigator.switch(self.routes.DOWNLOADS)
+        shell.pick_site("ai")
+        self.assertEqual(shell.state.destination, self.routes.DOWNLOADS)
+
+
+@unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
+class SiteMenuTests(unittest.TestCase):
+    def test_every_site_is_in_the_menu_itself(self):
+        import flet as ft
+
+        from app.core import providers
+        from app.ui.components.site_switcher import _menu
+        from app.ui.stores.app_state import AppState
+
+        picked = []
+        menu = _menu(SimpleNamespace(state=AppState()), picked.append)
+        self.assertFalse([item for item in menu if isinstance(item, ft.SubmenuButton)])
+        sites = [item for item in menu if str(item.key or "").startswith("site-")]
+        self.assertEqual([item.key for item in sites], [f"site-{site.key}" for site in providers.choices()])
+        sites[-1].on_click(None)
+        self.assertEqual(picked, [providers.choices()[-1].key])
 
 
 @unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")

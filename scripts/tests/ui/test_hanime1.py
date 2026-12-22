@@ -156,7 +156,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         shell.navigator.open("/library/entry")
         shell.navigator.switch(routes.HOME)
         shell.navigator.open("/detail/video/42")
-        from app.ui.components.site_switcher import _menus
+        from app.ui.components.site_switcher import _ratings, _sites
 
         shell.details = Mock()
         shell.hanime_home = Mock()
@@ -166,16 +166,16 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
                 patch("app.presentation.preferences.set_site"), \
                 patch("app.presentation.preferences.current_site", return_value="tv"), \
                 patch.object(app_config, "set_ui_value") as save:
-            sites, ratings = _menus(shell)
+            sites, ratings = _sites(shell, shell.pick_site), _ratings(shell)
             self.assertFalse(h.enabled())
-            self.assertEqual([item.key for item in ratings.controls], ["rating-all", "rating-general", "rating-ecchi"])
-            switch = next(item for item in sites.controls if item.key == "site-hanime1")
+            self.assertEqual([item.key for item in ratings], ["rating-all", "rating-general", "rating-ecchi"])
+            switch = next(item for item in sites if item.key == "site-hanime1")
             self.assertFalse(switch.disabled)
             switch.on_click(None)
             self.assertTrue(shell.state.hanime and h.enabled())
             self.assertEqual((shell.state.rating, shell.search._filters().rating), ("ecchi", "ecchi"))
             self.assertTrue(shell.search.hanime_available())
-            self.assertEqual([item.key for item in _menus(shell)[1].controls], ["rating-ecchi"])
+            self.assertEqual([item.key for item in _ratings(shell)], ["rating-ecchi"])
             shell.hanime_account.restore.assert_called_once()
             self.assertEqual((shell.state.site, shell.state.path, shell.state.can_back), ("tv", "/home", False))
             save.assert_called_once_with("browse_source", h.SOURCE)
@@ -183,7 +183,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(shell.visible_destinations()[:5], routes.PRIMARY)
             shell.navigator.switch(routes.SUBSCRIPTIONS)
             shell.navigator.open("/subscriptions/saves")
-            shell.set_site("tv")
+            shell.pick_site("tv")
             self.assertFalse(shell.state.hanime)
             self.assertEqual(shell.state.path, "/subscriptions")
             self.assertFalse(shell.state.can_back)

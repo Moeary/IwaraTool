@@ -488,6 +488,35 @@ class MiddlewareTests(unittest.TestCase):
         self.assertEqual(answer.headers["access-control-allow-origin"], "https://demo.example")
 
 
+@unittest.skipUnless(HAS_WEB, "the server's packages are not installed")
+class McpEndpointTests(unittest.TestCase):
+    """/mcp has a token of its own; everything else keeps asking for the password."""
+
+    def test_the_agents_token_and_nothing_else(self):
+        from starlette.applications import Starlette
+        from starlette.testclient import TestClient
+
+        from app.config import app_config
+        from app.mcp import access
+        from app.server import auth, mcp
+
+        app = auth.AuthMiddleware(Starlette(routes=mcp.routes()), auth.Authenticator("pw", b"s" * 32),
+                                  own_paths=(access.ENDPOINT,))
+        client = TestClient(app, follow_redirects=False)
+        self.addCleanup(setattr, app_config, "mcp_enabled", app_config.mcp_enabled)
+        ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+        headers = {"authorization": f"Bearer {access.token()}"}
+        app_config.mcp_enabled = False
+        self.assertEqual(client.post("/mcp", json=ping, headers=headers).status_code, 404)
+        app_config.mcp_enabled = True
+        self.assertEqual(client.post("/mcp", json=ping, headers=headers).json()["result"], {})
+        self.assertEqual(client.post("/mcp", json=ping).status_code, 401)
+        self.assertEqual(client.post("/mcp", json=ping, headers={**headers, "origin": "https://evil.example"}).status_code, 403)
+        self.assertEqual(client.get("/mcp", headers=headers).status_code, 405)
+        self.assertEqual(client.post("/mcp", content=b"x" * (1024 * 1024 + 1), headers=headers).status_code, 413)
+        self.assertNotEqual(client.post("/mcp/x", json=ping, headers=headers).status_code, 200)
+
+
 class ServerFilesTests(unittest.TestCase):
     def test_listing_filters_and_sorts(self):
         from app.presentation import server_files

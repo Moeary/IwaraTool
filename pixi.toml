@@ -1,6 +1,6 @@
 [workspace]
 name = "IwaraTool"
-version = "1.6.2"
+version = "1.6.3"
 description = "Iwara and Hanime1 video player and batch downloader for desktop, Android and Web"
 authors = ["Moeary"]
 channels = ["conda-forge"]
@@ -26,6 +26,7 @@ demo-asmr = { cmd = "python main.py --demo", env = { IWARATOOL_DEMO_ASMR = "1", 
 web = { cmd = "python main.py --web", description = "Web 服务器模式：浏览器打开 http://127.0.0.1:8550（对外监听需 IWARATOOL_WEB_PASSWORD）" }
 web-demo = { cmd = "python main.py --web --demo", description = "Web 服务器模式 + 离线演示数据" }
 test = { cmd = "python -X faulthandler -m unittest discover -s scripts/tests -t scripts/tests -p \"test_*.py\"", description = "运行全部测试" }
+test-dart = { cmd = "python scripts/tools/dart_test.py", description = "打包时加入的 Dart 控件的测试（需要本机有 Flutter）" }
 build = { cmd = "python scripts/tools/build.py", description = "打包当前系统的桌面版到 dist/" }
 apk = { cmd = "python scripts/tools/build.py --platform apk", description = "打包 Android APK（需要 Android SDK，平时由 CI 构建）" }
 screenshots = { cmd = "python scripts/tools/viewports.py --demo --out tmp/viewports", description = "用演示数据按各种窗口尺寸截图到 tmp/viewports" }

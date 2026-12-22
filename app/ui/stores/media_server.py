@@ -91,6 +91,13 @@ class MediaServerSession:
             self._vault = _storage()
         return self._vault
 
+    def _name(self, account: Account | None) -> None:
+        self.state.name = account.name if account else ""
+        self.state.server_name = account.server_name if account else ""
+        window = getattr(self.shell, "state", None)
+        if window is not None:  # the navigation shows the account of the site in use
+            window.server_names = {**window.server_names, self.kind: self.state.name}
+
     def sync(self) -> bool:
         """Take up an account another window (or a restore) set; True when this window's changed."""
         found = client.account(self.kind)
@@ -98,8 +105,7 @@ class MediaServerSession:
             return False
         self._account = found
         self.state.epoch += 1
-        self.state.name = found.name if found else ""
-        self.state.server_name = found.server_name if found else ""
+        self._name(found)
         return True
 
     def _start(self, instance: Account, *, remember: bool) -> None:
@@ -107,8 +113,7 @@ class MediaServerSession:
         self._account = instance
         self.state.epoch += 1
         self.state.error = ""
-        self.state.name = instance.name
-        self.state.server_name = instance.server_name
+        self._name(instance)
         self.state.remembered = remember and self.can_remember
         self._changed()
 
@@ -131,6 +136,7 @@ class MediaServerSession:
         if not self.can_remember or not _remembered(self.kind):
             return
         epoch, server = self.state.epoch, mediaserver.server(self.kind)
+        self.state.error = ""
         self.state.busy = True
         try:
             async with self._vault_lock:
@@ -152,9 +158,10 @@ class MediaServerSession:
                 await self._forget()
             return
         except Exception:
-            # Offline, or the vault is locked: kept for the next start.
+            # Offline, or the vault is locked: kept, and tried again when the site shows next.
             logger.debug("Restoring the %s sign-in failed", self.kind, exc_info=True)
             if epoch == self.state.epoch:
+                self._tried = False
                 self.state.error = tr(f"Could not reach {self.label}.", f"无法连接 {self.label}。",
                                       f"{self.label} に接続できません。")
             return
@@ -206,7 +213,7 @@ class MediaServerSession:
         client.set_account(self.kind, None)
         self._account = None
         self.state.epoch += 1
-        self.state.name = self.state.server_name = ""
+        self._name(None)
         self.state.error = ""
         self.state.remembered = False
         self._tried = True
@@ -230,7 +237,7 @@ class MediaServerSession:
         self._tried = False
         self.state.epoch += 1
         self.state.busy = False  # a sign-in or restore still running belongs to the last address
-        self.state.name = self.state.server_name = ""
+        self._name(None)
         self.state.error = ""
         self.state.remembered = False
         self._changed()

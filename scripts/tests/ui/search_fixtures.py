@@ -37,7 +37,8 @@ class SearchDialogCase(unittest.IsolatedAsyncioTestCase):
         shell.typing = set()
         shell.shortcuts = ShortcutMap()
         shell.player_keys = ShortcutMap((SCOPE_PLAYER,))
-        shell.audio = SimpleNamespace(key_action=lambda _action: False)
+        shell.audio = SimpleNamespace(key_action=lambda _action: False, state=SimpleNamespace(expanded=False))
+        shell.back_steps = []
         shell.loop = asyncio.get_running_loop()
         shell._video_fullscreen = False
         shell._video_fullscreen_ended = -10

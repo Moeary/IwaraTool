@@ -57,6 +57,19 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         verify.assert_called_once()
         self.assertTrue(self.session.signed_in)
 
+    async def test_an_unreachable_server_is_tried_again_when_the_site_shows_next(self):
+        app_config.jellyfin_remembered = True
+        self.vault.get.return_value = self.account.for_storage()
+        with patch.object(client, "verify", side_effect=mediaserver.MediaServerError("offline")):
+            await self.session.restore()
+        self.assertTrue(self.session.state.error)
+        self.assertTrue(app_config.jellyfin_remembered)
+        self.shell.state = SimpleNamespace(server_names={})
+        with patch.object(client, "verify", side_effect=lambda account: account):
+            await self.session.restore()
+        self.assertTrue(self.session.signed_in)
+        self.assertEqual((self.session.state.error, self.shell.state.server_names), ("", {"jellyfin": "me"}))
+
     async def test_a_revoked_token_is_forgotten(self):
         app_config.jellyfin_remembered = True
         self.vault.get.return_value = self.account.for_storage()

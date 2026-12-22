@@ -3,6 +3,7 @@
 * the mobile gesture callbacks (``player_gestures.dart``);
 * Android picture-in-picture, background playback and portrait fullscreen
   (``player_android.dart`` and the Kotlin files in ``android/``);
+* the audio player's subtitle panel, a control of our own (``lyrics_view.dart``);
 * the file's audio tracks: list them and switch (``get_tracks`` / ``set_audio_track``; flet-video
   does not offer them, media_kit does — plan.md has the upstream proposal).
 """
@@ -19,6 +20,7 @@ from flet_cli.commands.build import Command
 _DART = Path(__file__).with_name("player_gestures.dart")
 _ANDROID_DART = Path(__file__).with_name("player_android.dart")
 _LOGIN_DART = Path(__file__).with_name("hanime_login.dart")
+_LYRICS_DART = Path(__file__).with_name("lyrics_view.dart")
 _KOTLIN = Path(__file__).with_name("android")
 _FLET_ACTIVITY = "class MainActivity : FlutterFragmentActivity()"
 _PIP_ATTRIBUTE = 'android:supportsPictureInPicture="true"'
@@ -210,18 +212,28 @@ def install_android_playback(android: Path) -> None:
     manifest_path.write_text(manifest, encoding="utf-8")
 
 
-def wire_android_login(flutter: Path) -> None:
-    """Register the app's private login service after Flet generates the APK's extension list."""
+def _register(flutter: Path, dart: Path, extension: str) -> None:
+    """Add an extension of our own after Flet generated the app's list of them."""
     generated = flutter / "lib/flet_generated.dart"
-    shutil.copyfile(_LOGIN_DART, generated.with_name(_LOGIN_DART.name))
+    shutil.copyfile(dart, generated.with_name(dart.name))
     content = generated.read_text(encoding="utf-8")
-    if "HanimeLoginExtension()," in content:
+    if f"{extension}()," in content:
         return
     anchor = "import 'package:flet/flet.dart';"
-    content = _replace_once(content, anchor, anchor + "\nimport 'hanime_login.dart';", "Flet extension imports")
+    content = _replace_once(content, anchor, f"{anchor}\nimport '{dart.name}';", "Flet extension imports")
     extensions = "List<FletExtension> extensions = ["
-    content = _replace_once(content, extensions, extensions + "\n  HanimeLoginExtension(),", "Flet extension list")
+    content = _replace_once(content, extensions, f"{extensions}\n  {extension}(),", "Flet extension list")
     generated.write_text(content, encoding="utf-8")
+
+
+def wire_android_login(flutter: Path) -> None:
+    """The app's private login service (APK only)."""
+    _register(flutter, _LOGIN_DART, "HanimeLoginExtension")
+
+
+def wire_lyrics_view(flutter: Path) -> None:
+    """The subtitle panel (every client; ``app/ui/components/lyrics_view.py``)."""
+    _register(flutter, _LYRICS_DART, "LyricsExtension")
 
 
 def clear_macos_lyrics_window(macos: Path) -> None:
@@ -251,6 +263,7 @@ class IwaraBuild(Command):
 
     def copy_android_resources(self) -> None:
         super().copy_android_resources()
+        wire_lyrics_view(self.flutter_dir)
         if self.package_platform == "Android":
             install_android_playback(self.flutter_dir / "android")
             wire_android_login(self.flutter_dir)

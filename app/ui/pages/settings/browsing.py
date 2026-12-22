@@ -34,7 +34,7 @@ def ContentSourceCard():
     """Which site every list shows (its rating sits beside it in the same card)."""
     shell = use_shell()
     page = shell.page
-    return card(page, "", [row(page, stext("site"), site_button(shell, width=200), compact=is_compact(shell),
+    return card(page, "", [row(page, stext("site"), site_button(shell, width=200, stay=True), compact=is_compact(shell),
                                help=tr("Each site's account, quality and download folder are on its own page under "
                                        "Sites. Appearance, proxies, the download folder and the NAS are shared.",
                                        "各站点的账号、画质和下载文件夹在下方“站点”中各自的页面里设置；外观、代理、下载目录和 NAS 为通用设置。",
@@ -46,7 +46,7 @@ def SiteCard():
     shell = use_shell()
     page = shell.page
     return card(page, stext("site"), [
-        row(page, stext("site"), site_button(shell, width=200), compact=is_compact(shell)),
+        row(page, stext("site"), site_button(shell, width=200, stay=True), compact=is_compact(shell)),
     ])
 
 

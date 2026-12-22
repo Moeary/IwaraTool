@@ -14,7 +14,7 @@ HIDDEN_DESTINATIONS = ("rules", "repair", "tools")
 NAS_DESTINATIONS = ("downloads", "library")  # the NAS's, when one is connected
 # Settings cards about this device's downloads, the proxy, ffmpeg, the window or background work.
 HIDDEN_CARDS = ("quality", "behavior", "concurrency", "download_policy", "aria2", "download_dir", "maintenance",
-                "proxy", "ffmpeg", "window", "cover_performance", "subscription_automation")
+                "proxy", "ffmpeg", "window", "cover_performance", "subscription_automation", "mcp")
 EXTRA_PACKAGES = ["sqlite3", "ssl"]  # Pyodide ships them separately from the standard library
 
 

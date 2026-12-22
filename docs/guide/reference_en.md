@@ -69,6 +69,7 @@ pixi run demo         # Offline demo: made-up data, your real data untouched
 pixi run demo-guest   # Browse as a guest and try local saves and follows
 pixi run demo-dual    # Two simulated accounts and a temporary library
 pixi run test         # Run the test suite
+pixi run test-dart    # Test the Dart control added by the build (needs Flutter)
 pixi run build        # Package this system's desktop app into dist/ (macOS: --install adds the test copy)
 pixi run apk          # Build the Android APK (needs the Android SDK)
 pixi run screenshots  # Screenshot every window size with demo data

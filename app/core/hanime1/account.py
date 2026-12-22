@@ -5,12 +5,13 @@ import json
 import re
 import threading
 from collections.abc import Callable
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import requests
 
 from ...config import app_config
 from ...i18n import tr
+from .. import diagnostics
 from ..html_dom import _parse_tree
 from ..rating import RATING_GENERAL, UI_RATING_KEY, normalize_rating
 from ..search.personal import CollectionPage
@@ -102,6 +103,7 @@ class Account:
         self.user_id = ""
         self.name = ""
         self._playlists: tuple[tuple[str, str], ...] = ()
+        diagnostics.protect(self)
 
     @property
     def active(self) -> bool:
@@ -117,6 +119,10 @@ class Account:
                 self._http.close()
             finally:
                 self._lock.release()
+
+    def secret_values(self) -> list[str]:
+        """What a report must never show (``diagnostics.protect``)."""
+        return [value for cookie in dict(self._cookies).values() for value in (cookie, unquote(cookie), quote(cookie, safe=""))]
 
     def for_storage(self) -> str:
         if not self.active:

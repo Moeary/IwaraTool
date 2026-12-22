@@ -39,6 +39,7 @@ class FloatingState:
     locked: bool = False  # clicks go through to what is behind it
     size: int = DEFAULT_SIZE  # an index of ``lyrics_window.SIZES``
     color: int = 0  # an index of ``lyrics_window.COLORS``
+    following: bool = False  # the next line under the one spoken
     place: tuple[float, float] | None = None  # the desktop window's left / top; None: bottom middle
 
 
@@ -72,7 +73,7 @@ class FloatingLyrics:
             place = data.get("place")
             return {"on": bool(data.get("on")), "locked": bool(data.get("locked")),
                     "size": min(len(SIZES) - 1, max(0, int(data.get("size", DEFAULT_SIZE)))),
-                    "color": int(data.get("color", 0)) % len(COLORS),
+                    "color": int(data.get("color", 0)) % len(COLORS), "following": bool(data.get("following")),
                     "place": (float(place[0]), float(place[1])) if place else None}
         except (ValueError, TypeError, AttributeError, IndexError):
             return {}
@@ -80,7 +81,8 @@ class FloatingLyrics:
     def _save(self) -> None:
         state = self.state
         app_config.set_ui_value(SAVED, json.dumps({
-            "on": state.on, "locked": state.locked, "size": state.size, "color": state.color, "place": state.place}))
+            "on": state.on, "locked": state.locked, "size": state.size, "color": state.color, "following": state.following,
+            "place": state.place}))
 
     def _changed(self) -> None:
         self._save()
@@ -93,7 +95,8 @@ class FloatingLyrics:
             return ""
         from ..services.lyrics_window import COLORS, SIZES
 
-        return json.dumps({"text": view.text, "next": view.following, "locked": self.state.locked,
+        following = view.following if self.state.following else ""
+        return json.dumps({"text": view.text, "next": following, "locked": self.state.locked,
                            "size": round(SIZES[self.state.size] * PHONE_SIZE, 1), "color": COLORS[self.state.color]},
                           ensure_ascii=False)
 
@@ -139,6 +142,10 @@ class FloatingLyrics:
         from ..services.lyrics_window import COLORS
 
         self.state.color = (self.state.color + 1) % len(COLORS)
+        self._changed()
+
+    async def toggle_next(self) -> None:
+        self.state.following = not self.state.following
         self._changed()
 
     async def reset_place(self) -> None:

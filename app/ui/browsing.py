@@ -106,6 +106,14 @@ class BrowsingActions:
         self.search.switch_site(target)
         self.state.drawer_open = self.state.account_open = False
 
+    def pick_site(self, key: str) -> None:
+        """A site chosen to browse it: from a page every site shares (Downloads, the library, Settings…)
+        that is its Home, or nothing on screen would answer the choice."""
+        self.set_site(key)
+        if self.state.browse_site.key == key and self.state.destination not in routes.BROWSING:
+            self.navigator.switch(routes.HOME)
+        self.leave_player()
+
     def open_search(self, run: Callable[[], None], *, options_open: bool | None = None) -> None:
         """Run a search from a link and show it.  What the Search page showed before is part of the step
         Back returns over: a circle opened from a work leads back to the work, then to the search it came from."""
@@ -154,4 +162,4 @@ class BrowsingActions:
         keys = [choice.key for choice in providers.choices(enabled_only=True)]
         current = self.state.browse_site.key
         if keys:
-            self.set_site(keys[(keys.index(current) + 1) % len(keys)] if current in keys else keys[0])
+            self.pick_site(keys[(keys.index(current) + 1) % len(keys)] if current in keys else keys[0])

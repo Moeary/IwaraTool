@@ -28,7 +28,7 @@
 
 IwaraTool は **Iwara** と **Hanime1**（任意で有効化、18+）に対応する動画プレイヤー兼一括ダウンローダーです。**ASMR.one** の音声作品（任意で有効化）の再生とダウンロード、自分の **Jellyfin** や **Emby** サーバー（任意）の再生にも対応しています。ログインせずに公開動画を再生したり、検索条件を保存したり、ダウンロードを NAS に任せたりできます。Windows、macOS、Linux、Android のほか、Docker でサーバーに設置してブラウザーからも使えます。
 
-**[v1.6.2 の更新内容](../releases/v1.6.2.md)** · [Jellyfin と Emby](../guide/usage_ja.md#jellyfin-と-emby任意) · [再生履歴](../guide/usage_ja.md#再生履歴) · [ASMR.one](../guide/usage_ja.md#asmrone-音声作品任意) · [ゲストモード](../guide/usage_ja.md#ゲストモード) · [クイック検索](../guide/usage_ja.md#クイック検索) · [NAS の接続](../guide/web_ja.md)
+**[v1.6.3 の更新内容](../releases/v1.6.3.md)** · [AI エージェント](../guide/mcp_ja.md) · [Jellyfin と Emby](../guide/usage_ja.md#jellyfin-と-emby任意) · [再生履歴](../guide/usage_ja.md#再生履歴) · [ASMR.one](../guide/usage_ja.md#asmrone-音声作品任意) · [ゲストモード](../guide/usage_ja.md#ゲストモード) · [クイック検索](../guide/usage_ja.md#クイック検索) · [NAS の接続](../guide/web_ja.md)
 
 ## プレビュー
 
@@ -56,6 +56,7 @@ IwaraTool は **Iwara** と **Hanime1**（任意で有効化、18+）に対応�
 - **どんなウィンドウにも**：広い画面はサイドバー、狭い画面とスマートフォンはドロワーと下部バー。中／英／日の言語、ライト／ダークテーマ、システム通知、Windows のトレイ / macOS の Dock への常駐、ログイン時の自動起動、バックアップ。
 - **Android**：スマートフォンやタブレットで閲覧・検索・購読・ダウンロード・再生。ピクチャーインピクチャーと、通知から操作できるバックグラウンド再生に対応。新しい APK はそのまま上書きインストールで更新できます。
 - **NAS 版**：Docker で NAS やサーバーに置き、パスワード付きで任意のブラウザーから利用できます。デスクトップ版・Android 版から接続すればダウンロードを NAS に任せ、ライブラリは NAS のファイルを再生します。NAS に HTTPS ドメインがあれば WebAssembly デモページからも接続できます。[NAS と Web 版](../guide/web_ja.md) を参照。
+- **AI エージェント**：内蔵の MCP サーバー（初期設定はオフ、デスクトップ版と NAS 版）を有効にすると、Claude Code などから購読の更新、一括ダウンロード、進行確認、ファイルの修復ができます。[AI エージェント](../guide/mcp_ja.md) を参照。
 
 ## クイックスタート
 
@@ -64,7 +65,7 @@ IwaraTool は **Iwara** と **Hanime1**（任意で有効化、18+）に対応�
 3. カバーを押すと再生できます。後で見たいときはブックマークを、オフラインで見たいときは「ダウンロード」を押します。
 4. 一括保存するには動画を複数選択するか、「ダウンロード」にリンクを貼り付けます。タスクとルールを確認して開始し、完了後は「ライブラリ」から開きます。
 
-詳細：[インストール](../guide/install_ja.md) · [使用ガイド](../guide/usage_ja.md) · [リファレンス（対応 URL、命名プレースホルダー、ソースからのビルド）](../guide/reference_ja.md) · [ローカルデータとキャッシュ](../guide/data_ja.md) · [NAS と Web 版：Docker サーバー・アプリの接続・WebAssembly デモ](../guide/web_ja.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
+詳細：[インストール](../guide/install_ja.md) · [使用ガイド](../guide/usage_ja.md) · [リファレンス（対応 URL、命名プレースホルダー、ソースからのビルド）](../guide/reference_ja.md) · [ローカルデータとキャッシュ](../guide/data_ja.md) · [NAS と Web 版：Docker サーバー・アプリの接続・WebAssembly デモ](../guide/web_ja.md) · [AI エージェント（MCP）](../guide/mcp_ja.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
 
 ## フィードバック
 

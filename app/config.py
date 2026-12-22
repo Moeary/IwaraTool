@@ -203,6 +203,9 @@ class AppConfig:
         "playback_volume": 100,  # the built-in player's volume (desktop), kept for the next video
         "playback_fullscreen_orientation": "auto",  # phones: auto (by the video's shape) / landscape / portrait
         "iwara_site": "tv",  # tv / ai: the site browsing follows, see core/site
+        "mcp_enabled": False,  # AI agents may manage the app (app/mcp)
+        "mcp_port": 8571,  # where the desktop app listens (127.0.0.1 only); a server answers on its own port
+        "mcp_issue_reports": False,  # … and post bug reports to GitHub by themselves
         "ffmpeg_path": "",  # empty: find ffmpeg on PATH / usual install folders, see core/tools/ffmpeg
     }
 
@@ -741,6 +744,18 @@ class AppConfig:
     @update_last_prompted_version.setter
     def update_last_prompted_version(self, v: str):
         self._set("update_last_prompted_version", str(v or ""))
+
+    mcp_enabled = _Setting()
+
+    @property
+    def mcp_port(self) -> int:
+        return max(1024, min(65535, int(self._get("mcp_port"))))
+
+    @mcp_port.setter
+    def mcp_port(self, v: int):
+        self._set("mcp_port", max(1024, min(65535, int(v))))
+
+    mcp_issue_reports = _Setting()
 
     request_min_interval_ms = _Setting()
     request_max_retries = _Setting()

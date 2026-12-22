@@ -42,6 +42,8 @@ SENSITIVE_KEYS = (
     "emby_remembered",
     "mediaserver_device_id",  # nor make two installations one device on the server
     "aria2_rpc_token",
+    "mcp_enabled",  # what this device lets agents do is decided on this device
+    "mcp_issue_reports",
 )
 _SENSITIVE_LINE = re.compile(
     r"^(?:%s)\s*=" % "|".join(re.escape(key) for key in SENSITIVE_KEYS)

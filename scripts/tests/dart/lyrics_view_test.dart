@@ -1,0 +1,212 @@
+// The subtitle panel under real gestures. Run with: pixi run test-dart (needs Flutter).
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iwaratool_dart_tests/lyrics_view.dart';
+
+final texts = [for (var i = 0; i < 60; i++) i == 30 ? 'a longer line ' * 8 : 'line $i'];
+final starts = [for (var i = 0; i < 60; i++) i * 2000];
+
+void main() {
+  final asked = <int>[];
+  final panel = GlobalKey<LyricsViewState>();
+  LyricsViewState view() => panel.currentState!;
+
+  Future<void> show(WidgetTester tester, int near,
+      {double width = 420, List<String>? lines}) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Center(
+        child: SizedBox(
+          width: width,
+          height: 400,
+          child: Material(
+            child: LyricsView(
+              key: panel,
+              texts: lines ?? texts,
+              starts: starts,
+              active: near,
+              near: near,
+              duration: 120000,
+              size: 16,
+              accent: Colors.pink,
+              color: Colors.black,
+              chip: Colors.white,
+              onChip: Colors.black,
+              blur: true,
+              playLabel: 'play',
+              backLabel: 'back',
+              onPlayFrom: asked.add,
+            ),
+          ),
+        ),
+      ),
+    ));
+  }
+
+  setUp(asked.clear);
+
+  /// How far the middle of a line is from the middle of the panel.
+  double off(WidgetTester tester, int line) =>
+      tester.getCenter(find.text(texts[line])).dy -
+      tester.getCenter(find.byType(LyricsView)).dy;
+
+  testWidgets('starts on the line spoken and springs to the next, later lines later', (tester) async {
+    await show(tester, 10);
+    expect(off(tester, 10), closeTo(0, 1));
+    await show(tester, 11);
+    await tester.pump(const Duration(milliseconds: 16));
+    var most = 0.0;
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      // Lines above go with the list; each one further down is at least as far behind.
+      expect(view().lag(9), 0);
+      expect(view().lag(14), greaterThanOrEqualTo(view().lag(12)));
+      if (view().lag(14) > most) most = view().lag(14);
+    }
+    expect(most, greaterThan(4));
+    await tester.pumpAndSettle();
+    expect(off(tester, 11), closeTo(0, 1));
+    expect(view().lag(14), 0);
+  });
+
+  testWidgets('lines that change faster than the spring settles still end in the middle', (tester) async {
+    await show(tester, 5);
+    for (var near = 6; near < 14; near++) {
+      await show(tester, near);
+      await tester.pump(const Duration(milliseconds: 90));
+      for (var i = near; i < near + 4; i++) {
+        expect(view().lag(i).abs(), lessThan(200));
+      }
+    }
+    await tester.pumpAndSettle();
+    expect(off(tester, 13), closeTo(0, 1));
+  });
+
+  testWidgets('a far jump and another width land on the line', (tester) async {
+    await show(tester, 2);
+    await show(tester, 50);
+    await tester.pumpAndSettle();
+    expect(off(tester, 50), closeTo(0, 1));
+    await show(tester, 50, width: 240);
+    await tester.pumpAndSettle();
+    expect(off(tester, 50), closeTo(0, 1));
+    await show(tester, 59);
+    await tester.pumpAndSettle();
+    expect(off(tester, 59), closeTo(0, 1));
+  });
+
+  for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+    testWidgets('a ${kind.name} drags the list with it, flicks run on, and it returns', (tester) async {
+      await show(tester, 20);
+      final before = view().offset;
+      final hand = await tester.startGesture(tester.getCenter(find.byType(LyricsView)), kind: kind);
+      await hand.moveBy(const Offset(0, -30));
+      await tester.pump();
+      final from = view().offset;
+      await hand.moveBy(const Offset(0, -50));
+      await tester.pump();
+      expect(view().offset - from, closeTo(50, 0.1)); // exactly with the hand, in the same frame
+      expect(view().browsing, true);
+      await show(tester, 21); // the track goes on: the list stays in the hand
+      await tester.pump(const Duration(seconds: 6)); // resting is not letting go
+      expect(view().browsing, true);
+      expect(view().offset - from, closeTo(50, 0.1));
+      await hand.up();
+      await tester.pump(const Duration(seconds: 3));
+      expect(view().browsing, true);
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+      expect(view().browsing, false);
+      expect(off(tester, 21), closeTo(0, 1));
+      expect(before, isNot(view().offset));
+
+      await tester.fling(find.byType(LyricsView), const Offset(0, -80), 1500, deviceKind: kind);
+      final released = view().offset;
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(view().offset - released, greaterThan(60));
+      await tester.pump(const Duration(seconds: 8));
+      await tester.pumpAndSettle();
+      expect(view().browsing, false);
+    });
+  }
+
+  testWidgets('taking hold in the middle of a glide does not jump', (tester) async {
+    await show(tester, 20);
+    await show(tester, 21);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 100));
+    final offset = view().offset, lag = view().lag(24);
+    final hand = await tester.startGesture(tester.getCenter(find.byType(LyricsView)));
+    expect(view().lag(24), closeTo(lag, 0.01));
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(view().offset, closeTo(offset, 0.01));
+    expect(view().lag(24), closeTo(0, 0.5));
+    await hand.up(); // only a touch
+    await tester.pump(const Duration(milliseconds: 500));
+    asked.clear();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(off(tester, 21), closeTo(0, 1));
+  });
+
+  testWidgets('the wheel browses too', (tester) async {
+    await show(tester, 20);
+    final from = view().offset;
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    mouse.hover(tester.getCenter(find.byType(LyricsView)));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
+    await tester.pump();
+    expect(view().offset - from, closeTo(120, 0.1));
+    expect(view().browsing, true);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(view().browsing, false);
+  });
+
+  testWidgets('a tap plays from its line and an old report does not pull it back', (tester) async {
+    await show(tester, 20);
+    await tester.tap(find.text(texts[23]));
+    await tester.pump();
+    expect(asked, [23]);
+    await show(tester, 21); // the track went on before the seek was there
+    await tester.pumpAndSettle();
+    expect(off(tester, 23), closeTo(0, 1));
+    await show(tester, 23);
+    await show(tester, 24);
+    await tester.pumpAndSettle();
+    expect(off(tester, 24), closeTo(0, 1));
+
+    await tester.tap(find.text(texts[22])); // a seek that never happens: back to the track
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(off(tester, 24), closeTo(0, 1));
+  });
+
+  testWidgets('the guide names the line in the middle and plays from it', (tester) async {
+    await show(tester, 20);
+    await tester.drag(find.byType(LyricsView), const Offset(0, -160));
+    await tester.pump(const Duration(milliseconds: 200));
+    final line = asked.length;
+    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+    await tester.pump();
+    expect(asked.length, line + 1);
+    expect(off(tester, asked.last).abs(), lessThan(30));
+    expect(find.textContaining('${LyricsViewState.clock(asked.last * 2000)} / 2:00'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('another track starts on its own line', (tester) async {
+    await show(tester, 40);
+    await tester.drag(find.byType(LyricsView), const Offset(0, 100));
+    await show(tester, 0, lines: [for (var i = 0; i < 60; i++) 'other $i']);
+    await tester.pumpAndSettle();
+    expect(view().browsing, false);
+    expect(
+        tester.getCenter(find.text('other 0')).dy - tester.getCenter(find.byType(LyricsView)).dy,
+        closeTo(0, 1));
+  });
+}

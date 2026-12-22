@@ -44,6 +44,8 @@ def refresh_sources(
     summaries: list[dict[str, Any]] = []
     total = len(source_ids)
     for index, source_id in enumerate(source_ids, start=1):
+        if cancellation_requested():
+            break
         source = manager.subscriptions.get_source(source_id) or {}
         title = str(source.get("title", "") or source.get("source_key", "") or "")
         on_progress({"stage": "started", "index": index, "total": total, "source_id": source_id, "title": title})

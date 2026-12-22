@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -10,9 +11,10 @@ import flet as ft
 
 from app.core.asmr.lyrics import Line, begun_at, line_at, next_change
 from app.core.asmr.models import IMAGE
-from app.ui.components import audio_lyrics, player
+from app.ui.components import audio_lyrics, audio_player, lyrics_view, player
 from app.ui.components.audio_lyrics import Follower, line_center, line_under, row_layout
 from app.ui.pages.detail import asmr_preview
+from app.ui.platform.capabilities import Capabilities
 from app.ui.stores.audio import AudioSession
 
 LINES = (Line(1000, 2000, "one"), Line(3000, 0, "two"), Line(5000, 0, "三" * 60))
@@ -59,6 +61,16 @@ class FollowerTests(unittest.IsolatedAsyncioTestCase):
         await self.follower.follow(0)  # the track goes on: the list stays where the listener is
         self.scroll.assert_not_called()
 
+    async def test_a_finger_resting_on_the_list_keeps_it(self):
+        await self.follower.follow(0)
+        self.follower.on_scroll(self.event(ft.ScrollType.USER, direction=ft.ScrollDirection.REVERSE))
+        self.follower.on_scroll(self.event(ft.ScrollType.UPDATE, 90))
+        await asyncio.sleep(0.1)
+        self.assertEqual(self.follower.browse.line, 2)
+        self.follower.on_scroll(self.event(ft.ScrollType.END, 90))
+        await asyncio.sleep(0.1)
+        self.assertEqual(self.follower.browse.line, -1)
+
     async def test_it_follows_again_after_a_pause_but_not_while_the_mouse_holds_it(self):
         at = lambda y: SimpleNamespace(global_position=SimpleNamespace(y=y))  # noqa: E731
         await self.follower.follow(0)
@@ -71,6 +83,35 @@ class FollowerTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.1)
         self.assertEqual(self.follower.browse.line, -1)
         self.assertEqual(self.scroll.call_args.kwargs["offset"], 20)
+
+
+class OwnPanelTests(unittest.IsolatedAsyncioTestCase):
+    """Clients built with ``lyrics_view.dart`` draw the panel themselves; Flet's stock ones cannot."""
+
+    def shell(self, host="native"):
+        state = SimpleNamespace(lyrics=LINES, lyric=0, near=0, duration=9000, serial=1, index=0)
+        page = SimpleNamespace(theme_mode=ft.ThemeMode.LIGHT, platform_brightness=ft.Brightness.LIGHT)
+        return SimpleNamespace(page=page, caps=Capabilities("macos", host), state=SimpleNamespace(language="en"),
+                               audio=SimpleNamespace(state=state, seek_to=AsyncMock()))
+
+    def test_which_clients_have_it(self):
+        with patch.object(lyrics_view, "is_packaged", return_value=True):
+            self.assertTrue(lyrics_view.available(Capabilities("android")))
+            self.assertFalse(lyrics_view.available(Capabilities("android", "server")))
+        with patch.object(lyrics_view, "is_packaged", return_value=False):
+            self.assertFalse(lyrics_view.available(Capabilities("macos")))
+            self.assertTrue(lyrics_view.available(Capabilities("macos", "browser")))
+
+    async def test_it_gets_the_lines_and_plays_from_the_one_picked(self):
+        shell = self.shell()
+        with patch.object(lyrics_view, "is_packaged", return_value=True):
+            view = audio_player._lyrics(shell, 400, 300)
+        self.assertEqual(json.loads(view.lines)[:2], [[1000, "one"], [3000, "two"]])
+        self.assertEqual((view.active, view.near, view.duration, view.blur), (0, 0, 9000, True))
+        await view.on_play_from(SimpleNamespace(data=1))
+        shell.audio.seek_to.assert_awaited_once_with(3000)
+        await view.on_play_from(SimpleNamespace(data=99))
+        shell.audio.seek_to.assert_awaited_once()
 
 
 class VolumeTests(unittest.TestCase):

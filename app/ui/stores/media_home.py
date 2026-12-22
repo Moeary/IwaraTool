@@ -136,6 +136,14 @@ class MediaRow(RowControls):
         state.pending = state.retry = state.login_required = False
         state.message = state.age = state.age_tooltip = ""
 
+    def wait(self) -> None:
+        """Its turn comes once the libraries are known: say so rather than show an empty shelf."""
+        state = self.state
+        if state.cards or self._saved_at or state.collapsed or not self.shell.media_accounts[self.kind].signed_in:
+            return
+        state.login_required = state.retry = False
+        state.loading, state.message = True, rules.loading_text()
+
     def select_tab(self, tab_id: str) -> None:
         if tab_id != self.feed.tab_id:
             self.reset()
@@ -277,6 +285,8 @@ class MediaHomeStore(HomeRows):
             await session.restore()  # (an account set by another window is taken up at once)
             if session.signed_in:
                 return  # taking it up reloads the rows
+        for row in self.visible_rows():
+            row.wait()
         await self._load_libraries()
         await asyncio.gather(*(row.reload(force) for row in self.visible_rows()), return_exceptions=True)
 

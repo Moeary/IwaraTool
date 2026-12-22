@@ -64,7 +64,7 @@ OUTPUT = ROOT / "build" / "flet-out"
 DIST = ROOT / "dist"
 ICON = ROOT / "app" / "icon.png"  # 1024 px; flet build derives every platform's icon from it
 
-APP_PACKAGES = ("core", "presentation", "ui", "data")
+APP_PACKAGES = ("core", "presentation", "mcp", "ui", "data")
 WEB_PACKAGES = ("browser",)  # only the WebAssembly page needs them
 FORBIDDEN = re.compile(r"(^|[/\\])(PySide6|shiboken6|qfluentwidgets|qframelesswindow)([/\\.]|$)")
 # SHA-256 of the certificate every release APK is signed with (keytool -list -v,
@@ -377,6 +377,8 @@ def smoke(executable: Path, out: Path) -> None:
     desktop = report.get("desktop")
     if desktop is not None and str(desktop.get("window_check", "")).startswith("inconclusive"):
         print(f"WARNING: close-to-tray / Dock not verified on this machine ({desktop['window_check']})")
+    if desktop is not None and str(desktop.get("lyrics_check", "")).startswith("inconclusive"):
+        print(f"WARNING: the subtitle panel was not verified on this machine ({desktop['lyrics_check']})")
     if desktop is not None and desktop.get("failures"):
         raise SystemExit(f"smoke test: desktop check failed: {desktop['failures']}")
     if not report.get("packaged"):
