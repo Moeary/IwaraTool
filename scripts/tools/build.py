@@ -64,7 +64,7 @@ OUTPUT = ROOT / "build" / "flet-out"
 DIST = ROOT / "dist"
 ICON = ROOT / "app" / "icon.png"  # 1024 px; flet build derives every platform's icon from it
 
-APP_PACKAGES = ("core", "presentation", "ui", "data")
+APP_PACKAGES = ("core", "presentation", "mcp", "ui", "data")
 WEB_PACKAGES = ("browser",)  # only the WebAssembly page needs them
 FORBIDDEN = re.compile(r"(^|[/\\])(PySide6|shiboken6|qfluentwidgets|qframelesswindow)([/\\.]|$)")
 # SHA-256 of the certificate every release APK is signed with (keytool -list -v,

@@ -56,6 +56,7 @@ IwaraTool 是一款支持 **Iwara** 和 **Hanime1**（可选，18+）的视频�
 - **适配各种窗口**：宽窗口为侧栏，窄窗口与手机为抽屉和底栏；中 / 英 / 日界面，深浅色主题，系统通知，Windows 托盘 / macOS 程序坞常驻，开机自启与备份。
 - **Android**：在手机和平板上浏览、搜索、订阅、下载与播放，支持画中画和可在通知栏控制的后台播放；新版 APK 可直接覆盖安装升级。
 - **NAS 版**：用 Docker 部署到 NAS 或服务器，凭密码在任何浏览器中使用；桌面版与安卓版也可以连接它，把下载交给 NAS，资料库直接播放 NAS 上的文件。WebAssembly 演示页在 NAS 有 HTTPS 域名时同样可以连接。见 [NAS 与网页版](../guide/web.md)。
+- **AI 助手**：启用内置的 MCP 服务器（默认关闭，桌面版与 NAS 版可用）后，可让 Claude Code 等助手刷新订阅、批量下载、查看进度和修复文件。见 [AI 助手](../guide/mcp.md)。
 
 ## 快速开始
 
@@ -64,7 +65,7 @@ IwaraTool 是一款支持 **Iwara** 和 **Hanime1**（可选，18+）的视频�
 3. 点封面播放。想以后再看就点书签，想离线观看就点「下载」。
 4. 批量下载时，勾选多部作品或在「下载」页粘贴链接。核对任务和规则后开始下载，完成后在「资料库」查看。
 
-更多：[安装与上手](../guide/install.md) · [使用指南](../guide/usage.md) · [参考文档（支持的链接、命名占位符、从源码构建）](../guide/reference.md) · [本地数据与缓存](../guide/data.md) · [NAS 与网页版：Docker 服务器、客户端连接、WebAssembly 演示](../guide/web.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
+更多：[安装与上手](../guide/install.md) · [使用指南](../guide/usage.md) · [参考文档（支持的链接、命名占位符、从源码构建）](../guide/reference.md) · [本地数据与缓存](../guide/data.md) · [NAS 与网页版：Docker 服务器、客户端连接、WebAssembly 演示](../guide/web.md) · [AI 助手（MCP）](../guide/mcp.md) · [Wiki](https://github.com/Moeary/IwaraTool/wiki)
 
 ## 问题反馈
 

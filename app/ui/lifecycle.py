@@ -16,6 +16,7 @@ from ..core import login_items
 from ..i18n import tr
 from ..logging_setup import get_logger
 from ..config import app_config
+from ..presentation.settings import groups
 from .platform import tray
 from .platform.storage import prepare_phone_storage
 from .theme import DESKTOP_PLATFORMS
@@ -48,6 +49,17 @@ async def start_app(page: ft.Page, *, services: bool = True) -> None:
                 await asyncio.to_thread(login_items.follow_program)
             except OSError:
                 logger.warning("Could not update the launch-at-login entry", exc_info=True)
+    if native_phone(page):
+        groups.hide_cards(("mcp",))  # no agents run on a phone
+    elif services:
+        try:
+            from ..mcp import desktop, host
+            from .services.agent_accounts import WindowAccounts
+
+            host.set_accounts(WindowAccounts())
+            await asyncio.to_thread(desktop.sync)
+        except Exception:
+            logger.exception("Starting the MCP server failed")
     install_close_handler(page)
     if desktop_window(page):
         tray.sync(page)
@@ -111,6 +123,12 @@ async def shutdown(page: ft.Page) -> None:
         logger.warning("Ignored a request to shut down from a browser session")
         return
     tray.service(page).stop()
+    try:
+        from ..mcp import desktop
+
+        await asyncio.to_thread(desktop.stop)  # agents' jobs first: they use what stops below
+    except Exception:
+        logger.exception("Stopping the MCP server failed")
     from .stores.app_state import mounted_shell
 
     shell = mounted_shell()

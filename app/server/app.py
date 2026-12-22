@@ -6,6 +6,7 @@ Layout of the app ``build`` returns::
       FastAPI (Flet's lifespan)    starts / stops the app's services once
         /api/v1/…                  server.api: paired apps (downloads and the library on this server)
         /media/…, /relay/…         server.media
+        /mcp                       server.mcp: AI agents, by a token of their own (off by default)
         /                          Flet: the web client, /ws, uploads
 
 The services (download queue, background refreshes, the cached sign-in) start
@@ -24,7 +25,7 @@ from starlette.routing import Route
 from .. import bootstrap
 from ..logging_setup import get_logger
 from . import api as api_routes
-from . import auth, devices, media
+from . import auth, devices, mcp, media
 from .settings import ServerSettings
 
 logger = get_logger(__name__)
@@ -55,6 +56,9 @@ async def _start_services() -> None:
 async def _stop_services() -> None:
     if devices.current() is not None:
         devices.current().flush()  # when each device was last seen
+    from ..mcp import jobs
+
+    await asyncio.to_thread(jobs.stop_all)
     try:
         await asyncio.to_thread(bootstrap.stop, wait=True)
     except Exception:
@@ -82,7 +86,7 @@ def build(main: Callable[[Any], Any], settings: ServerSettings) -> Any:
         authenticator.devices = devices.Devices(app_data_dir() / devices.FILE_NAME, authenticator.devices_key())
         devices.use(authenticator.devices)
     throttle = auth.Throttle()
-    for route in [*api_routes.routes(authenticator, throttle), *media.routes(web_media.prefix())]:
+    for route in [*api_routes.routes(authenticator, throttle), *media.routes(web_media.prefix()), *mcp.routes()]:
         api.router.routes.append(route)
     api.mount("/", flet_fastapi.app(
         main,
@@ -90,11 +94,12 @@ def build(main: Callable[[Any], Any], settings: ServerSettings) -> Any:
         session_timeout_seconds=int(os.environ.get("FLET_SESSION_TIMEOUT", "") or SESSION_TIMEOUT),
     ))
     from ..core.remote.protocol import API_PREFIX
+    from ..mcp.access import ENDPOINT
 
     return auth.AuthMiddleware(
         api, authenticator, open_prefixes=("/favicon.png", HEALTH_PATH), open_paths=(f"{API_PREFIX}/pair",),
         token_prefixes=(API_PREFIX + "/", web_media.prefix() + "/", media.RELAY_PREFIX + "/"),
-        allowed_origins=settings.allowed_origins, throttle=throttle)
+        allowed_origins=settings.allowed_origins, throttle=throttle, own_paths=(ENDPOINT,))
 
 
 def serve(main: Callable[[Any], Any], settings: ServerSettings) -> None:

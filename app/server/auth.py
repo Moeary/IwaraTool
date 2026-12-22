@@ -246,11 +246,13 @@ class AuthMiddleware:
 
     ``open_prefixes`` / ``open_paths`` pass without either (icons, the health check, pairing).
     ``token_prefixes`` also accept the token and answer ``allowed_origins`` across origins.
+    ``own_paths`` (exact, HTTP only) check a token of their own (``mcp.py``).
     """
 
     def __init__(self, app, authenticator: Authenticator | None, *, open_prefixes: tuple[str, ...] = (),
                  open_paths: tuple[str, ...] = (), token_prefixes: tuple[str, ...] = (),
-                 allowed_origins: tuple[str, ...] = (), throttle: Throttle | None = None):
+                 allowed_origins: tuple[str, ...] = (), throttle: Throttle | None = None,
+                 own_paths: tuple[str, ...] = ()):
         self.app = app
         self.auth = authenticator
         self.open_prefixes = open_prefixes
@@ -258,6 +260,7 @@ class AuthMiddleware:
         self.token_prefixes = token_prefixes
         self.allowed_origins = tuple(o.rstrip("/") for o in allowed_origins)
         self.throttle = throttle or Throttle()
+        self.own_paths = own_paths
 
     def _cors(self, headers: dict[str, str]) -> list[tuple[bytes, bytes]]:
         origin = headers.get("origin", "").rstrip("/")
@@ -282,6 +285,8 @@ class AuthMiddleware:
             return await self.app(scope, receive, send)
         path = scope.get("path", "")
         if path.startswith(self.open_prefixes) and self.open_prefixes:
+            return await self.app(scope, receive, send)
+        if kind == "http" and path in self.own_paths:
             return await self.app(scope, receive, send)
         headers = _headers(scope)
         if kind == "http" and self.token_prefixes and path.startswith(self.token_prefixes):

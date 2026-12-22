@@ -1,4 +1,5 @@
 """Settings card registry. Group order and site visibility live in presentation.settings.groups."""
+from .agents import AgentsCard
 from .asmr import AsmrCard
 from .media_servers import MediaServersCard
 from .accounts import (AccountCard, AsmrAccountCard, HanimeAccountCard, IwaraAccountCard, ProxyCard,
@@ -63,6 +64,7 @@ CARDS = {
     "cover_performance": CoverPerformanceCard,
     "ffmpeg": FfmpegCard,
     "window": WindowCard,
+    "mcp": AgentsCard,
     "card_clicks": CardClicksCard,
     "playback": PlaybackCard,
     "play_history": PlayHistoryCard,

@@ -11,10 +11,10 @@ HAS_FLET = importlib.util.find_spec("flet") is not None
 
 _PROBE = r"""
 import importlib, pkgutil
-import app.core, app.presentation, app.ui
+import app.core, app.mcp, app.presentation, app.ui
 failed = []
 names = ["app.bootstrap"]
-for package in (app.core, app.presentation, app.ui):
+for package in (app.core, app.mcp, app.presentation, app.ui):
     names += [info.name for info in pkgutil.walk_packages(package.__path__, package.__name__ + ".")]
 for name in names:
     try:

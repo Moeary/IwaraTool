@@ -36,6 +36,7 @@ _SECRETS = (
     (re.compile(r"(?i)((?:access_token|refresh_token|auth_token|password|rpc_token)\s*[:=]\s*)['\"]?[^\s,'\"&]+"),
      r"\1<redacted>"),
     (re.compile(r"(?i)(x-iwaratool-token['\"]?\s*[:=]\s*['\"]?)[^\s,'\"]+"), r"\1<redacted>"),
+    (re.compile(r"\b(?:iwt_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{16,}"), "<token>"),
     (re.compile(r"(/media/[fs]/)[^/\s?'\"]+"), r"\1<redacted>"),  # a NAS's signed file and stream links
     (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"), "<email>"),
 )
@@ -58,6 +59,12 @@ def _known_secrets() -> list[str]:
         paired = connection.backend()
         if paired is not None and len(paired.token) >= 3 and paired.token != "open":  # "open": no password, no secret
             values.append(paired.token)  # the NAS pairing token, in any form a log line carries it
+    except Exception:
+        pass
+    try:
+        from ..mcp import access
+
+        values += access.secrets_in_use()
     except Exception:
         pass
     return sorted(set(values), key=len, reverse=True)
