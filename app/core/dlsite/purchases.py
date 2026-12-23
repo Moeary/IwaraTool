@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ...i18n import current_language, tr
 from ...logging_setup import get_logger
-from . import DlsiteError, SignInRequired, disabled_message, enabled, product_code
-from .client import account, on_change, request, unexpected
+from . import DlsiteError, SignInRequired, product_code
+from .client import Account, account, on_change, owner, request, unexpected
 from .models import AUDIO_TYPES, PlayWork, genre_ids, parse_work
 
 logger = get_logger(__name__)
@@ -28,6 +28,7 @@ _genres: dict[int, Any] = {}  # public names, the same for every account
 
 @dataclass(frozen=True)
 class _Purchases:
+    buyer: Account = field(repr=False)
     rows: tuple[dict, ...]  # the audio works
     dates: dict[str, str]
     total: int  # every purchase the site lists, audio or not
@@ -52,7 +53,7 @@ def clear() -> None:
 on_change(clear)
 
 
-def _load() -> _Purchases:
+def _load(buyer: Account) -> _Purchases:
     count = request("GET", "/api/v4/content/count", params={"last": 0})
     if not isinstance(count, dict):
         raise unexpected()
@@ -78,7 +79,7 @@ def _load() -> _Purchases:
         rows += [row for row in found if row.get("work_type") in AUDIO_TYPES]
     rows.sort(key=lambda row: dates[product_code(row["workno"])], reverse=True)
     _load_genres(sorted({number for row in rows for number in genre_ids(row)}))
-    return _Purchases(tuple(rows), dates, listed, time.monotonic())
+    return _Purchases(buyer, tuple(rows), dates, listed, time.monotonic())
 
 
 def _hidden() -> set[str]:
@@ -112,17 +113,14 @@ def _load_genres(numbers: list[int]) -> None:
 def library(*, refresh: bool = False, max_age: float = LIBRARY_SECONDS) -> Library:
     """The account's audio works (blocking; asked for once an hour, or when ``refresh``)."""
     global _purchases, _parsed
-    if not enabled():
-        raise DlsiteError(disabled_message())
-    owner, asked = account(), time.monotonic()
-    if owner is None:
-        raise SignInRequired()
+    buyer, asked = owner(), time.monotonic()
     with _loading:
         found = _purchases
-        if found is None or asked - found.read > max_age or refresh and found.read < asked:
-            found = _load()
+        if (found is None or found.buyer != buyer or asked - found.read > max_age
+                or refresh and found.read < asked):
+            found = _load(buyer)
             with _lock:
-                if account() != owner:
+                if account() != buyer:
                     raise SignInRequired()
                 _purchases, _parsed = found, None
         language = current_language()

@@ -233,6 +233,37 @@ class FileTests(Signed):
             media.read(url, 100)
         self.assertTrue(made_up.secret_free(str(caught.exception)))
 
+    def test_what_one_account_was_handed_never_reaches_the_next(self):
+        """The account changes while a signature, a file list or the purchases are still being read for the last one."""
+        other = client.Account("b" * 26)
+
+        def swapped(method, answered):
+            """``method`` of the site: the other account takes over before the answer to ``answered`` arrives."""
+            answer = getattr(self.site, method)
+
+            def ask(*args, **kwargs):
+                response = answer(*args, **kwargs)
+                if args[-1].partition("?")[0].endswith(answered):
+                    client.set_account(other)
+                return response
+
+            return patch.object(self.site, method, ask, create=True)
+
+        for method, answered, read in (("request", "/sign/url", lambda: media.tracks(VOICE)),
+                                       ("get", "/ziptree.json", lambda: media.tracks(VOICE)),
+                                       ("request", "/content/works", purchases.library)):
+            client.set_account(client.Account(SID))
+            with self.subTest(answered), swapped(method, answered), self.assertRaises(dlsite.SignInRequired):
+                read()
+            self.assertFalse(media._signatures or media._files or purchases.loaded())
+        with patch.object(client, "_account", client.Account(SID)):
+            media.tracks(VOICE), purchases.library()
+        client._account = other  # taken over, and what the last one read is not cleared yet
+        for read in (lambda: media.tracks(VOICE), lambda: media.signed(f"{made_up.BASE}{VOICE}/a.mp3"), purchases.library):
+            client._account = other
+            with self.assertRaises(dlsite.SignInRequired):
+                read()
+
     def test_a_file_larger_than_the_limit_is_not_read(self):
         url = files(media.tracks(VOICE))[0].stream_url
         self.assertEqual(media.read(url, 2), b"")

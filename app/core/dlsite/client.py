@@ -201,10 +201,15 @@ def _send(method: str, path: str, *, sid: str, params: dict | None = None, body:
         raise unexpected() from None
 
 
-def request(method: str, path: str, *, params: dict | None = None, body: Any = None) -> Any:
+def owner() -> Account:
+    """The account a read is for. What it is handed is kept and given out while it is still the one in use."""
     if not enabled():
         raise DlsiteError(disabled_message())
     current = _account
     if current is None:
         raise SignInRequired()
-    return _send(method, path, sid=current.sid, params=params, body=body)
+    return current
+
+
+def request(method: str, path: str, *, params: dict | None = None, body: Any = None) -> Any:
+    return _send(method, path, sid=owner().sid, params=params, body=body)

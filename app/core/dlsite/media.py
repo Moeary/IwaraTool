@@ -17,16 +17,17 @@ from urllib.parse import urlencode, urlsplit
 
 from ..asmr.lyrics import Line, decode, parse_any
 from ..hanime1.network import file_proxies, page_proxies
-from . import (MEDIA, DlsiteError, SignInRequired, cover_url, disabled_message, enabled, media_url, product_code)
-from .client import check, failure, on_change, request, session, signed_in, unexpected
+from . import MEDIA, DlsiteError, SignInRequired, cover_url, media_url, product_code
+from .client import Account, account, check, failure, on_change, owner, request, session, unexpected
 from .models import PlayNode, localized, parse_manifest
 
 FILES_SECONDS = 1800
 KEPT = 32
 
 _lock = threading.Lock()
-_signatures: "OrderedDict[str, _Signature]" = OrderedDict()
-_files: "OrderedDict[str, tuple[float, tuple[PlayNode, ...]]]" = OrderedDict()
+# Both by the account they were read for and the work.
+_signatures: "OrderedDict[tuple[Account, str], _Signature]" = OrderedDict()
+_files: "OrderedDict[tuple[Account, str], tuple[float, tuple[PlayNode, ...]]]" = OrderedDict()
 
 
 @dataclass(frozen=True)
@@ -45,9 +46,20 @@ def clear() -> None:
 on_change(clear)
 
 
-def _signature(code: str) -> _Signature:
+def _keep(kept: OrderedDict, reader: Account, code: str, value) -> None:
+    """Keep what ``reader`` was handed, unless another account (or none) took over while it was read."""
     with _lock:
-        found = _signatures.get(code)
+        if account() != reader:
+            raise SignInRequired()
+        kept[reader, code] = value
+        while len(kept) > KEPT:
+            kept.popitem(last=False)
+
+
+def _signature(code: str) -> _Signature:
+    reader = owner()
+    with _lock:
+        found = _signatures.get((reader, code))
     if found is not None and found.expires - time.time() > 120:
         return found
     data = request("GET", "/api/v4/download/sign/url", params={"workno": code})
@@ -60,10 +72,7 @@ def _signature(code: str) -> _Signature:
     except ValueError:
         expires = time.time() + 600
     found = _Signature(base, {str(name): str(value) for name, value in params.items()}, expires)
-    with _lock:
-        _signatures[code] = found
-        while len(_signatures) > KEPT:
-            _signatures.popitem(last=False)
+    _keep(_signatures, reader, code, found)
     return found
 
 
@@ -84,10 +93,7 @@ def signed(url: str) -> str:
 def open_media(url: str, *, headers: dict | None = None, proxies=None, timeout=30, **_kwargs):
     """A streaming response for a signed address; the account's cookie is not sent. A signature the site no
     longer takes is dropped, so the next one asked for is new."""
-    if not enabled():
-        raise DlsiteError(disabled_message())
-    if not signed_in():
-        raise SignInRequired()
+    reader = owner()
     if not media_url(url):
         raise unexpected()
     try:
@@ -97,7 +103,7 @@ def open_media(url: str, *, headers: dict | None = None, proxies=None, timeout=3
         raise failure(exc) from None
     if response.status_code in (401, 403):
         with _lock:
-            _signatures.pop(_code_of(url), None)
+            _signatures.pop((reader, _code_of(url)), None)
     return response
 
 
@@ -126,9 +132,9 @@ def read(url: str, limit: int) -> bytes:
 
 def tracks(code: str) -> tuple[PlayNode, ...]:
     """A work's folders and files."""
-    code = product_code(code)
+    code, reader = product_code(code), owner()
     with _lock:
-        kept = _files.get(code)
+        kept = _files.get((reader, code))
     if kept is not None and kept[0] > time.monotonic():
         return kept[1]
     base = _signature(code).base
@@ -137,10 +143,7 @@ def tracks(code: str) -> tuple[PlayNode, ...]:
     except ValueError:
         raise unexpected() from None
     nodes = parse_manifest(data, code, base)
-    with _lock:
-        _files[code] = (time.monotonic() + FILES_SECONDS, nodes)
-        while len(_files) > KEPT:
-            _files.popitem(last=False)
+    _keep(_files, reader, code, (time.monotonic() + FILES_SECONDS, nodes))
     return nodes
 
 
