@@ -222,9 +222,7 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
         arch = platform.machine().lower()
         command.extend(("--arch", arch))  # select the Python wheels Flet packages
         env = dict(os.environ, FLUTTER_XCODE_ARCHS=arch)  # compile the runner and Dart AOT for the same CPU
-    command += extra
-    if verbose:
-        command.append("-v")
+    command += (*extra, *(("-v",) if verbose else ()))
     print("Running:", " ".join(command[2:]))
     for attempt in range(1, BUILD_ATTEMPTS + 1):
         try:
@@ -238,7 +236,6 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
             time.sleep(BUILD_RETRY_WAIT)
             if target == "linux" and not verbose:
                 command.append("-vv")  # of a failed link Flutter shows clang's last line only, not what was missing
-    return out
 
 
 def build_number(version: str) -> int:

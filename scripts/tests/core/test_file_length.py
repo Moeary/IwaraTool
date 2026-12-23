@@ -19,7 +19,7 @@ LONGER = {
     "scripts/tests/core/test_auto_retry.py": 647,
     "app/core/repair/matching.py": 606,
     "app/core/history.py": 603,
-    "scripts/tools/build.py": 572,
+    "scripts/tools/build.py": 571,
     "app/ui/shell.py": 525,
     "scripts/tests/ui/test_web_server.py": 541,
     "scripts/tools/demo_fixture.py": 539,
