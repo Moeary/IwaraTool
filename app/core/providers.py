@@ -4,12 +4,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from . import asmr, hanime1, mediaserver, site
+from . import asmr, dlsite, hanime1, mediaserver, site
 from .rating import RATING_ALL, RATING_ECCHI
 
 IWARA = "iwara"
 ORENO3D = "oreno3d"  # auxiliary search engine for the Iwara provider
 ASMR = asmr.SOURCE
+DLSITE = dlsite.SOURCE
+AUDIO_WORKS = (ASMR, DLSITE)  # sites of works made of many tracks: they play in the audio player
 JELLYFIN = mediaserver.JELLYFIN
 EMBY = mediaserver.EMBY
 MEDIA_SERVERS = mediaserver.KINDS
@@ -90,6 +92,12 @@ BROWSE_SITES = {
         available=lambda: asmr.available(), active=lambda: asmr.enabled(),
         media_keys=MediaKeys(asmr.PREFIX, asmr.native_key, asmr.key_from_url, asmr.is_site_url, asmr.watch_url,
                              asmr.cover_url, parent=asmr.work_of),
+    ),
+    DLSITE: BrowseSite(
+        DLSITE, dlsite.LABEL, "DL", DLSITE, opt_in="dlsite_enabled",
+        available=lambda: dlsite.available(), active=lambda: dlsite.enabled(),
+        media_keys=MediaKeys(dlsite.PREFIX, dlsite.native_key, dlsite.key_from_url, dlsite.is_site_url,
+                             dlsite.watch_url, dlsite.cover_url, parent=dlsite.work_of),
     ),
     JELLYFIN: _media_server(JELLYFIN, "JF"),
     EMBY: _media_server(EMBY, "EMBY"),

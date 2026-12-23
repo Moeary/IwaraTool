@@ -13,9 +13,8 @@ LIMIT = 500
 LONGER = {
     "app/ui/components/player.py": 962,
     "scripts/tests/core/test_mediaserver.py": 823,
-    "app/config.py": 819,
+    "app/config.py": 662,
     "app/ui/pages/detail/media_server.py": 736,
-    "app/core/media_sources.py": 706,
     "scripts/tools/demo_media_server.py": 665,
     "scripts/tests/core/test_auto_retry.py": 647,
     "app/core/repair/matching.py": 606,

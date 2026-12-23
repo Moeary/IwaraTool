@@ -22,8 +22,8 @@ def normalized_link(raw: str) -> str:
         key = source.key_from_link(url) or url
         if not source.owns(key):
             raise ValueError(source.invalid_link())
-        if not source.enabled():
-            raise ValueError(source.disabled_message())
+        if refusal := source.refusal():
+            raise ValueError(refusal)
         return source.canonical_url(key)
     if ("://" in url or url.startswith("//")) and not sites.is_iwara_url(url):
         raise ValueError(tr("Unsupported video link.", "暂不支持此视频链接。", "未対応の動画リンクです。"))
