@@ -292,6 +292,27 @@ class PlayingTests(PlayCase):
         self.assertEqual(self.released.call_count, 2)
         self.assertIsNone(self.shell.works.model(WORK).state.work)
 
+    async def test_signing_out_stops_a_queue_still_being_prepared(self):
+        asked, answer = threading.Event(), threading.Event()
+
+        def slow(_manager, key, _site="", quality=None):
+            asked.set()
+            answer.wait(3)
+            return SimpleNamespace(url=f"http://127.0.0.1/{key}", proxied=True, local=False)
+
+        await self.sign_in()
+        model = self.shell.works.model(WORK)
+        await model.start()
+        with patch("app.ui.components.player.resolve_source", side_effect=slow):
+            playing = asyncio.create_task(self.shell.audio.play(model.state.work, model.state.nodes))
+            self.assertTrue(await asyncio.to_thread(asked.wait, 2))
+            await self.session.sign_out()
+            stopped = not self.shell.audio.active
+            answer.set()
+            await playing
+        self.assertTrue(stopped and not self.shell.audio.active)
+        self.assertEqual(self.released.call_count, 2)  # what was made for it meanwhile
+
     async def test_the_last_queue_waits_for_the_kept_sign_in_at_start_up(self):
         history = self.shell.play_history.core
         history.started(WORK, "dlsite", title="x")

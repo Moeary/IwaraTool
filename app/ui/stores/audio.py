@@ -209,7 +209,10 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
     def stop_online(self, site: str) -> None:
         """A site was turned off or signed out of: a queue streaming from it stops (downloaded files play on)."""
         owner = works.site_of(self.state.work_key)
-        if self._held and owner is not None and owner.key == site:
+        if owner is None or owner.key != site:
+            return
+        # One still being prepared may turn out to be downloaded (``play`` looks again), but not where nothing can be.
+        if self._held or self.state.loading and not owner.downloads:
             self.stop()
 
     def stop(self) -> None:

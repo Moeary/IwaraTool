@@ -117,8 +117,7 @@ class DlsiteSession:
         """Home, open works, the queue, search and followed circles belong to the account now in use."""
         shell = self.shell
         shell.works.clear(dlsite.SOURCE, keep_play=self.signed_in)
-        if not self.signed_in:
-            shell.audio.stop_online(dlsite.SOURCE)
+        shell.audio.stop_online(dlsite.SOURCE)
         shell.dlsite_home.account_changed()
         shell.search.account_changed(dlsite.SOURCE)
         shell.bookmarks.account_changed(dlsite.SOURCE)
