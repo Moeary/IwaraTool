@@ -231,13 +231,14 @@ class AccountTests(ServerCase):
     def test_each_server_keeps_its_own_sign_in(self):
         from app.ui.stores import asmr_account
 
-        custom = asmr_account._storage_key()
-        with patch.object(type(app_config), "asmr_api_base", ""):
-            self.assertNotEqual(asmr_account._storage_key(), custom)
-            with patch.object(type(app_config), "asmr_remembered", True):
-                self.assertTrue(asmr_account._remembered())
-        with patch.object(type(app_config), "asmr_server_remembered", "https://other.example"):
-            self.assertFalse(asmr_account._remembered())
+        custom = asmr.custom_server()
+        self.assertNotEqual(asmr_account._storage_key(""), asmr_account._storage_key(custom))
+        with patch.object(type(app_config), "asmr_remembered", True):
+            self.assertEqual((asmr_account._remembered(""), asmr_account._remembered(custom)), (True, False))
+        with patch.object(type(app_config), "asmr_server_remembered", f"https://other.example\n{custom}"):
+            self.assertTrue(asmr_account._remembered(custom))
+            asmr_account._set_remembered(False, custom)
+            self.assertEqual(app_config.asmr_server_remembered, "https://other.example")
 
     def test_a_kept_sign_in_is_checked_the_kikoeru_way(self):
         from app.core.asmr import account

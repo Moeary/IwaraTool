@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ...core import hanime1
+from ...core import dlsite, hanime1
 from ...core.search.models import IWARA_IMAGE_SOURCE_KIND, SearchAuthor, SearchPlaylist, SearchVideo
 from ...core.search.normalize import small_cover_url
 from ...i18n import tr
@@ -18,6 +18,7 @@ from ..search.download_status import iwara_history_id
 from ..search.queueing import is_queueable
 
 _MEDIA_SERVERS = ("jellyfin", "emby")
+_NAMED = (hanime1.SOURCE, "asmr", dlsite.SOURCE, *_MEDIA_SERVERS)  # sites without Iwara's @user names
 KIND_VIDEO = "video"
 KIND_IMAGE = "image"
 KIND_AUTHOR = "author"
@@ -59,6 +60,30 @@ def author_line(username: str, name: str = "") -> str:
     if username:
         return f"@{username}"
     return name or tr("Unknown author", "未知作者", "作者不明")
+
+
+def _purchase(video: SearchVideo) -> dict:
+    info = video.raw.get("dlsite") if isinstance(video.raw, dict) else None
+    return info if isinstance(info, dict) else {}
+
+
+def not_played_online(video: SearchVideo) -> bool:
+    """DLsite says that this work cannot be listened to on DLsite Play."""
+    return _purchase(video).get("playable") is False
+
+
+def _purchase_stats(video: SearchVideo) -> str:
+    """DLsite Play: music or not, when it was bought (a saved card: released) and the product code."""
+    info = _purchase(video)
+    bought = str(info.get("bought") or "")[:10]
+    parts = []
+    if info.get("kind") == "MUS":
+        parts.append(tr("Music", "音乐", "音楽"))
+    if not_played_online(video):
+        parts.append(tr("Not playable online", "不支持在线收听", "オンライン再生不可"))
+    parts.append(tr(f"Bought {bought}", f"{bought} 购入", f"{bought} 購入") if bought else video.published_at[:10])
+    parts.append(video.slug or dlsite.parse_key(video.video_id)[0])
+    return " · ".join(part for part in parts if part)
 
 
 def _work_stats(video: SearchVideo) -> str:
@@ -105,6 +130,8 @@ def _media_server_stats(video: SearchVideo) -> str:
 def _video_stats(video: SearchVideo) -> str:
     if video.source_kind == "asmr":
         return _work_stats(video)
+    if video.source_kind == dlsite.SOURCE:
+        return _purchase_stats(video)
     if video.source_kind in _MEDIA_SERVERS:
         return _media_server_stats(video)
     if video.source_kind != hanime1.SOURCE:
@@ -131,8 +158,7 @@ def video_card(video: SearchVideo) -> CardView:
         key=f"video:{video.video_id}",
         kind=KIND_IMAGE if image else KIND_VIDEO,
         title=video.title or video.video_id,
-        subtitle=((video.author_name or video.author_username) if video.source_kind in (hanime1.SOURCE, "asmr",
-                                                                                         *_MEDIA_SERVERS)
+        subtitle=((video.author_name or video.author_username) if video.source_kind in _NAMED
                   else author_line(video.author_username, video.author_name)),
         meta=_video_stats(video),
         duration=_format_duration(video.duration) if video.duration else "",

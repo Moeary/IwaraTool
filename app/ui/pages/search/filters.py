@@ -9,6 +9,7 @@ from ....i18n import tr
 from ....presentation.search.hanime import genre_label
 from ... import layout
 from ...components.cover_size import PerRowMenu
+from ...components.site_switcher import site_chip
 from ...icons import AppIcon
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
@@ -18,6 +19,15 @@ from .categories import CategoryDialog, category_title, genre_chips, picker, sel
 
 def compact_filters(view) -> bool:
     return view.width_class == layout.WIDTH_COMPACT or view.height_class == layout.HEIGHT_COMPACT
+
+
+def option_line(shell, controls: list[ft.Control]) -> ft.Control:
+    """The options in one scrolling line where room is short; on a phone after the site they belong to, which
+    nothing else on the Search page names."""
+    line = ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=controls)
+    if shell.state.layout.nav_mode != layout.NAV_BAR:
+        return line
+    return ft.Row(spacing=Space.SM, controls=[site_chip(shell), ft.Container(expand=True, content=line)])
 
 
 def size_in_options(view) -> bool:
@@ -78,7 +88,7 @@ def HanimeOptions():
     conditions = selected_filters(state.hanime, lambda f: apply_hanime(shell, filters=f))
     rows = []
     if compact:
-        rows.append(ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS, controls=[button, *orders]))
+        rows.append(option_line(shell, [button, *orders]))
         if state.genre:
             conditions.insert(0, ft.Chip(label=genre_label(state.genre), on_delete=lambda _e: apply_hanime(shell, genre="")))
     else:

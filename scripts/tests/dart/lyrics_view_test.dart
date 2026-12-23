@@ -26,15 +26,13 @@ void main() {
               starts: starts,
               active: near,
               near: near,
-              duration: 120000,
               size: 16,
               accent: Colors.pink,
               color: Colors.black,
               chip: Colors.white,
               onChip: Colors.black,
               blur: true,
-              playLabel: 'play',
-              backLabel: 'back',
+              backLabel: 'back to {}',
               onPlayFrom: asked.add,
             ),
           ),
@@ -96,38 +94,50 @@ void main() {
   });
 
   for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
-    testWidgets('a ${kind.name} drags the list with it, flicks run on, and it returns', (tester) async {
+    testWidgets('a ${kind.name} drags the list with it and plays from the line it is left on', (tester) async {
       await show(tester, 20);
       final before = view().offset;
       final hand = await tester.startGesture(tester.getCenter(find.byType(LyricsView)), kind: kind);
       await hand.moveBy(const Offset(0, -30));
       await tester.pump();
       final from = view().offset;
-      await hand.moveBy(const Offset(0, -50));
+      await hand.moveBy(const Offset(0, -130));
       await tester.pump();
-      expect(view().offset - from, closeTo(50, 0.1)); // exactly with the hand, in the same frame
+      expect(view().offset - from, closeTo(130, 0.1)); // exactly with the hand, in the same frame
       expect(view().browsing, true);
       await show(tester, 21); // the track goes on: the list stays in the hand
       await tester.pump(const Duration(seconds: 6)); // resting is not letting go
       expect(view().browsing, true);
-      expect(view().offset - from, closeTo(50, 0.1));
+      expect(view().offset - from, closeTo(130, 0.1));
+      expect(asked, isEmpty);
       await hand.up();
-      await tester.pump(const Duration(seconds: 3));
-      expect(view().browsing, true);
-      await tester.pump(const Duration(milliseconds: 1500));
       await tester.pumpAndSettle();
+      await tester.pump(restAfterHand);
       expect(view().browsing, false);
-      expect(off(tester, 21), closeTo(0, 1));
+      final line = asked.single;
+      expect(line, greaterThan(21));
       expect(before, isNot(view().offset));
+      await show(tester, line);
+      await tester.pumpAndSettle();
+      expect(off(tester, line), closeTo(0, 1));
 
+      asked.clear();
       await tester.fling(find.byType(LyricsView), const Offset(0, -80), 1500, deviceKind: kind);
       final released = view().offset;
       await tester.pump(const Duration(milliseconds: 16));
       await tester.pump(const Duration(milliseconds: 300));
       expect(view().offset - released, greaterThan(60));
-      await tester.pump(const Duration(seconds: 8));
-      await tester.pumpAndSettle();
+      expect(asked, isEmpty); // not while it runs on
+      for (var i = 0; i < 400 && view().browsing; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (asked.isEmpty) continue;
+        expect(off(tester, asked.single), closeTo(0, 1)); // it came to rest on the line itself
+      }
+      expect(asked, hasLength(1));
       expect(view().browsing, false);
+      await show(tester, asked.single);
+      await tester.pump(undoFor);
+      await tester.pumpAndSettle();
     });
   }
 
@@ -161,9 +171,17 @@ void main() {
     await tester.pump();
     expect(view().offset - from, closeTo(120, 0.1));
     expect(view().browsing, true);
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
+    await tester.pump(restAfterHand);
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120))); // the next notch in time
+    await tester.pump(restAfterHand);
+    expect(asked, isEmpty);
+    await tester.pump(restAfterWheel);
+    expect(asked, hasLength(1));
     expect(view().browsing, false);
+    await show(tester, asked.single);
+    await tester.pump(undoFor);
+    await tester.pumpAndSettle();
+    expect(off(tester, asked.single), closeTo(0, 1));
   });
 
   testWidgets('a tap plays from its line and an old report does not pull it back', (tester) async {
@@ -185,16 +203,60 @@ void main() {
     expect(off(tester, 24), closeTo(0, 1));
   });
 
-  testWidgets('the guide names the line in the middle and plays from it', (tester) async {
+  testWidgets('a move that stays on the line changes nothing', (tester) async {
+    await show(tester, 30); // several rows tall
+    await tester.drag(find.byType(LyricsView), const Offset(0, -25));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pumpAndSettle();
+    await tester.pump(restAfterHand);
+    await tester.pumpAndSettle();
+    expect(asked, isEmpty);
+    expect(view().browsing, false);
+    expect(off(tester, 30), closeTo(0, 1));
+  });
+
+  testWidgets('taking hold again before it rests waits for the end', (tester) async {
     await show(tester, 20);
-    await tester.drag(find.byType(LyricsView), const Offset(0, -160));
-    await tester.pump(const Duration(milliseconds: 200));
-    final line = asked.length;
-    await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+    for (var i = 0; i < 3; i++) {
+      await tester.drag(find.byType(LyricsView), const Offset(0, -120));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(asked, isEmpty);
+    }
+    await tester.pumpAndSettle();
+    await tester.pump(restAfterHand);
+    expect(asked, hasLength(1));
+    await tester.pump(undoFor);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('the line in the middle names its time, and a jump can be taken back', (tester) async {
+    await show(tester, 20);
+    final hand = await tester.startGesture(tester.getCenter(find.byType(LyricsView)));
+    await hand.moveBy(const Offset(0, -30));
+    await hand.moveBy(const Offset(0, -200));
     await tester.pump();
-    expect(asked.length, line + 1);
-    expect(off(tester, asked.last).abs(), lessThan(30));
-    expect(find.textContaining('${LyricsViewState.clock(asked.last * 2000)} / 2:00'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.textContaining('back to'), findsNothing);
+    await hand.up();
+    await tester.pumpAndSettle();
+    final middle = [for (var i = 15; i < 35; i++) i].firstWhere((i) =>
+        find.text(texts[i]).evaluate().isNotEmpty && off(tester, i).abs() < 1);
+    expect(find.text(LyricsViewState.clock(starts[middle])), findsOneWidget);
+    await tester.pump(restAfterHand);
+    final line = asked.single;
+    await show(tester, line);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.text('back to 0:40'));
+    await tester.pump();
+    expect(asked, [line, 20]);
+    expect(find.textContaining('back to'), findsNothing);
+    await show(tester, 20);
+    await tester.pumpAndSettle();
+    expect(off(tester, 20), closeTo(0, 1));
+
+    await tester.tap(find.text(texts[21])); // the next line: nothing to take back
+    await tester.pump();
+    expect(find.textContaining('back to'), findsNothing);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
   });

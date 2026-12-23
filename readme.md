@@ -26,9 +26,9 @@
 
 [简体中文](./docs/readme/readme_zh.md) | [日本語](./docs/readme/readme_ja.md)
 
-IwaraTool is a video player and batch downloader for **Iwara** and **Hanime1** (optional, 18+), plays and downloads **ASMR.one** audio works (optional), and plays your own **Jellyfin** or **Emby** server (optional). Watch public videos without signing in, save a search, or send downloads to a NAS. It runs on Windows, macOS, Linux and Android, with a Docker server for browser access.
+IwaraTool is a video player and batch downloader for **Iwara** and **Hanime1** (optional, 18+), plays and downloads **ASMR.one** audio works, streams the audio works you bought on **DLsite**, and plays your own **Jellyfin** or **Emby** server (all optional). Watch public videos without signing in, save a search, or send downloads to a NAS. It runs on Windows, macOS, Linux and Android, with a Docker server for browser access.
 
-**[New in v1.6.3](./docs/releases/v1.6.3.md)** · [AI agents](./docs/guide/mcp_en.md) · [Jellyfin and Emby](./docs/guide/usage_en.md#jellyfin-and-emby-optional) · [Play history](./docs/guide/usage_en.md#play-history) · [ASMR.one](./docs/guide/usage_en.md#asmrone-audio-works-optional) · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
+**[New in v1.6.4](./docs/releases/v1.6.4.md)** · [DLsite Play](./docs/guide/usage_en.md#audio-works-bought-on-dlsite-play-optional) · [Several sites](./docs/guide/usage_en.md#several-sites) · [AI agents](./docs/guide/mcp_en.md) · [Jellyfin and Emby](./docs/guide/usage_en.md#jellyfin-and-emby-optional) · [Play history](./docs/guide/usage_en.md#play-history) · [ASMR.one](./docs/guide/usage_en.md#asmrone-audio-works-optional) · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
 
 ## Preview
 
@@ -38,9 +38,9 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 
 ## What you can do
 
-- **Switch sites** from the sidebar or phone menu. The app starts on iwara.tv. It shares one account across iwara.tv and iwara.ai. Choose **Site → Hanime1 · 18+** to enable the experimental site. Switching back restores your Iwara content filter.
-- **Listen to audio works** on ASMR.one once you enable it under **Site → ASMR.one**. Browse works, circles, voice actors and tags; play a work with an audio bar that follows you across pages, lyrics from its subtitles that can float over other windows, A-B loop, time bookmarks, repeat and a sleep timer; download the chosen files into one folder per work. The library shows each work as one row that plays offline.
-- **Play your Jellyfin or Emby server**: sign in under **Settings → Jellyfin** or **Emby** to browse its libraries with filters, search one library, and play with resume synced to the server, subtitles, audio tracks, intro and credits skipping and the next episode after a countdown. A customizable Home can put the library you use most first, and items, or a whole season at once, download into a folder of their own.
+- **Switch sites** from the sidebar, or from the site's name at the top of a phone's pages. The app starts on iwara.tv, which shares its account with iwara.ai. Turn on Hanime1 (18+, experimental), ASMR.one, DLsite Play, Jellyfin or Emby under **Settings → Manage sites**. The site menu lists only the sites you use, in your order, and you can take a search along to the next one.
+- **Listen to audio works** on ASMR.one. Browse works, circles, voice actors and tags; play a work with an audio bar that follows you across pages, lyrics from its subtitles that can float over other windows, A-B loop, time bookmarks, repeat and a sleep timer; download the chosen files into one folder per work. The library shows each work as one row that plays offline. Audio works you bought on DLsite play the same way after you sign in, online only.
+- **Play your Jellyfin or Emby server**: enter its address under **Settings → Manage sites** and sign in to browse its libraries with filters, search one library, and play with resume synced to the server, subtitles, audio tracks, intro and credits skipping and the next episode after a countdown. A customizable Home can put the library you use most first, and items, or a whole season at once, download into a folder of their own.
 - **Find what you watched**: one play history on this device covers every site, by item or as a timeline of each day with the time spent on each site, and statistics of what you play most. Each entry keeps the pages that led to it, so one click goes back to the search or series where you found it. A Continue row on Home picks up where you stopped, and privacy mode keeps titles off the system's media controls.
 - **Browse as a guest** and bookmark videos on your device. Find them in **Subscriptions → Local saves**. On Hanime1 you can also follow creators locally. On Iwara, sign in to see **Subscriptions → Liked videos**.
 - **Customize Home** with subscriptions and popular videos. Add tags or keywords on Iwara, or choose new uploads, releases and rankings on Hanime1. Search Iwara or Oreno3D with multilingual tag suggestions, or combine categories and tags on Hanime1.
@@ -61,7 +61,7 @@ Every page, the dark theme and the phone layout as still screenshots: **[Screens
 ## Quick Start
 
 1. Download the latest version from [Releases](https://github.com/Moeary/IwaraTool/releases) and run it. (Which file to pick, the macOS first-launch prompt and proxy setup: see [Installation and First Steps](./docs/guide/install_en.md).)
-2. Start on Iwara or choose **Site → Hanime1 · 18+** or **Site → ASMR.one**. On a phone, open the menu at the top left. Sign in only when you need account features.
+2. Start on Iwara, or turn on other sites under **Settings → Manage sites** and choose one in the site menu. Sign in only when you need account features.
 3. Open a cover to play a video. Use the bookmark to save it for later or choose **Download** for an offline copy.
 4. For a batch, select multiple videos or paste links into **Downloads**. Review the queue and download rules, then find completed videos in **Library**.
 

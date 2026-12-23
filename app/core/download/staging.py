@@ -30,24 +30,33 @@ STAGE_SKIP = "skip"
 STAGE_UNAVAILABLE = "unavailable"
 
 
-def stage_verdict(item: dict[str, Any]) -> tuple[str, str]:
-    """``(STAGE_*, reason)`` for one pre-checked video."""
+def _here_already(item: dict[str, Any]) -> str:
+    """Where a pre-checked video already is, '' when it is nowhere."""
 
-    if item.get("unavailable"):
-        return STAGE_UNAVAILABLE, str(item["unavailable"])
     have, detail = str(item.get("have", "") or ""), str(item.get("have_detail", "") or "")
     if have == HAVE_FILE:
-        return STAGE_SKIP, tr(f"Already downloaded: {detail}", f"已有文件：{detail}", f"保存済み: {detail}")
+        return tr(f"Already downloaded: {detail}", f"已有文件：{detail}", f"保存済み: {detail}")
     if have == HAVE_REMOTE:
-        return STAGE_SKIP, tr(f"Already on the NAS: {detail}", f"已下载到远端：{detail}", f"リモートに保存済み: {detail}")
+        return tr(f"Already on the NAS: {detail}", f"已下载到远端：{detail}", f"リモートに保存済み: {detail}")
     if have == HAVE_QUEUED:
-        return STAGE_SKIP, tr("Already in the task list", "已在任务列表中", "タスク一覧にあります")
+        return tr("Already in the task list", "已在任务列表中", "タスク一覧にあります")
     if have == HAVE_HISTORY:
-        return STAGE_SKIP, tr(
+        return tr(
             f"Downloaded before ({detail}); the file has moved",
             f"之前下载过（{detail}），文件已移走",
             f"以前に保存（{detail}）。ファイルは移動済み",
         )
+    return ""
+
+
+def stage_verdict(item: dict[str, Any]) -> tuple[str, str]:
+    """``(STAGE_*, reason)`` for one pre-checked video."""
+
+    here = _here_already(item)
+    if item.get("unavailable"):  # and downloaded before that, maybe: the reason says both (#56)
+        return STAGE_UNAVAILABLE, " · ".join(filter(None, (str(item["unavailable"]), here)))
+    if here:
+        return STAGE_SKIP, here
     reason = str(item.get("match_reason", "") or "")
     if item.get("matches") is False:
         return STAGE_SKIP, tr(f"Stopped by the rule: {reason}", f"被规则拦住：{reason}", f"ルールで除外: {reason}")

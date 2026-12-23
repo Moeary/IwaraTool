@@ -1,9 +1,10 @@
-"""An ASMR.one work: ``/detail/video/asmr-<id>``.
+"""An audio work: ``/detail/video/asmr-<id>`` on ASMR.one, ``/detail/video/dlsite-<code>`` on DLsite Play.
 
-The cover and the record (circle, voice actors, tags open searches; with an ASMR.one
-account signed in, its mark, stars and playlists for the work), then the
+The cover and the record (circle, voice actors, tags open searches on the work's own site; with an
+ASMR.one account signed in, its mark, stars and playlists for the work), then the
 work's folders and files (a click plays a track or previews a picture or a script;
 "Download" shows a check box on each to pick what it takes), then similar works.
+DLsite Play is for listening online: no downloads, and other bought works close to this one.
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import functools
 
 import flet as ft
 
-from ....core import asmr
+from ....core import asmr, dlsite, works
 from ....core.asmr import search as asmr_search
 from ....core.asmr.models import IMAGE, TEXT, Node, files
 from ....core.play_history import Entry
@@ -33,9 +34,9 @@ from ...icons import AppIcon, StateIcon
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...stores.provenance import note_place
-from ...stores.asmr_work import WorkModel, folder_path
+from ...stores.works import WorkModel, folder_path
 from .asmr_marks import AccountMarks
-from .asmr_preview import preview_file, previewable
+from .asmr_preview import look_at
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 
@@ -43,16 +44,16 @@ INDENT = 20
 COVER_ASPECT = 4 / 3
 
 
-def _find(shell, keyword: str, scope: str = "videos") -> None:
-    shell.open_search(lambda: shell.search.browse_asmr(keyword=keyword, scope=scope), options_open=True)
+def _find(shell, site: str, keyword: str, scope: str = "videos") -> None:
+    shell.open_search(lambda: shell.search.browse_works(site, keyword=keyword, scope=scope), options_open=True)
 
 
-def _person(shell, kind: str, name: str) -> ft.Control:
+def _person(shell, site: str, kind: str, name: str) -> ft.Control:
     """A circle or voice actor: a tap lists their works, the trailing icon follows them on this device."""
     local = shell.bookmarks.current
-    # Follows belong to ASMR.one's own list: a work opened while browsing another site (from the
+    # Follows belong to the site's own list: a work opened while browsing another site (from the
     # library or the audio bar) offers no bell, rather than writing into that site's list.
-    index = local.state.index if local.active and local.records.site.key == asmr.SOURCE else None
+    index = local.state.index if local.active and local.records.site.key == site else None
     value = asmr_search.follow_name(kind, name)
     following = index is not None and value in index.creators
     follow = {}
@@ -65,7 +66,7 @@ def _person(shell, kind: str, name: str) -> ft.Control:
         )
     return ft.Chip(label=name, leading=ft.Icon(AppIcon.AUTHORS if kind == "circle" else AppIcon.AUTHOR, size=Size.ICON_SM),
                    tooltip=text.circle_tooltip() if kind == "circle" else text.va_tooltip(),
-                   on_click=lambda _e: _find(shell, asmr_search.condition(kind, name)), **follow)
+                   on_click=lambda _e: _find(shell, site, asmr_search.condition(kind, name)), **follow)
 
 
 def _people(shell, model: WorkModel) -> list[ft.Control]:
@@ -73,9 +74,14 @@ def _people(shell, model: WorkModel) -> list[ft.Control]:
     if work is None:
         return []
     chips: list[ft.Control] = []
+    site = model.site.key
     if work.circle:
-        chips.append(_person(shell, "circle", work.circle.name))
-    chips += [_person(shell, "va", va.name) for va in work.vas]
+        chips.append(_person(shell, site, "circle", work.circle.name))
+    chips += [_person(shell, site, "va", va.name) for va in work.vas]
+    if series := getattr(work, "series", ""):
+        chips.append(ft.Chip(label=series, leading=ft.Icon(AppIcon.PLAYLIST, size=Size.ICON_SM),
+                             tooltip=text.series_tooltip(),
+                             on_click=lambda _e: _find(shell, site, asmr_search.condition("series", series))))
     return chips
 
 
@@ -84,9 +90,18 @@ def _tags(shell, model: WorkModel) -> ft.Control | None:
     if work is None or not work.tags:
         return None
     return ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=[
-        ft.Chip(label=tag.name, on_click=lambda _e, name=tag.name: _find(shell, name, "tags"))
+        ft.Chip(label=tag.name, on_click=lambda _e, name=tag.name: _find(shell, model.site.key, name, "tags"))
         for tag in work.tags
     ])
+
+
+def bought_on_play(shell, work):
+    """The same product among the DLsite Play purchases already read (nothing is asked for here)."""
+    from ....core.dlsite import purchases
+
+    found = purchases.loaded() if dlsite.enabled() and shell.dlsite_account.signed_in else None
+    code = work.code or asmr.rj_code(work.work_id)
+    return next((item for item in found.works if item.code == code), None) if found is not None else None
 
 
 def _actions(shell, model: WorkModel, last: Entry | None = None) -> ft.Control:
@@ -122,6 +137,13 @@ def _actions(shell, model: WorkModel, last: Entry | None = None) -> ft.Control:
         save, _ = bookmarks.detail_buttons(shell, work.search_video(), "", icon_only=False)
         if save is not None:
             controls.append(save)
+    bought = bought_on_play(shell, work) if work is not None and model.site.key == asmr.SOURCE else None
+    if bought is not None:
+        controls.append(ft.OutlinedButton(
+            key="bought", content=tr("Bought: DLsite Play", "已购：DLsite Play", "購入済み：DLsite Play"), icon=AppIcon.AUDIO,
+            tooltip=tr("You bought this work. Listen to it on DLsite Play.", "你买过这部作品，可以在 DLsite Play 中收听。",
+                       "購入済みの作品です。DLsite Play で聴けます。"),
+            on_click=lambda _e: shell.open(routes.route(routes.DETAIL, "video", bought.key))))
     controls += [
         ft.OutlinedButton(content=tr("Open in browser", "在浏览器中打开", "ブラウザーで開く"), icon=AppIcon.BROWSER,
                           on_click=lambda _e: shell.page.run_task(ft.UrlLauncher().launch_url, model.page_url)),
@@ -129,7 +151,7 @@ def _actions(shell, model: WorkModel, last: Entry | None = None) -> ft.Control:
                       on_click=lambda _e: shell.page.run_task(copy_link)),
     ]
     if work is not None:
-        url = asmr.dlsite_url(work.work_id)
+        url = model.site.store_url(work)
         controls.append(ft.IconButton(icon=AppIcon.OPEN_IN_NEW, tooltip=tr("Open on DLsite", "在 DLsite 打开",
                                                                            "DLsite で開く"),
                                       on_click=lambda _e: shell.page.run_task(ft.UrlLauncher().launch_url, url)))
@@ -150,8 +172,8 @@ def _header(shell, model: WorkModel, width: float, last: Entry | None = None) ->
     if work is not None:
         info += [
             ft.Text(work.title, style=text_style(TYPE.section_title), selectable=True),
-            ft.Text(text.meta_text(work), style=text_style(TYPE.meta, color=palette.on_surface_variant),
-                    selectable=True),
+            *[ft.Text(line, style=text_style(TYPE.meta, color=palette.on_surface_variant), selectable=True)
+              for line in (text.meta_text(work), text.credits_text(work)) if line],
         ]
         badges = [text.age_label(work.age)]
         if work.has_subtitle:
@@ -171,7 +193,7 @@ def _header(shell, model: WorkModel, width: float, last: Entry | None = None) ->
         info.append(ft.Text(detail_info.load_failed_text(state.error), style=text_style(TYPE.body, color=palette.danger.fg),
                             max_lines=4, overflow=ft.TextOverflow.ELLIPSIS, selectable=True))
     info.append(_actions(shell, model, last))
-    if work is not None and shell.asmr_account.signed_in:
+    if work is not None and model.site.key == asmr.SOURCE and shell.asmr_account.signed_in:
         info.append(AccountMarks(model.work_id, work.code or asmr.rj_code(work.work_id), key=f"marks:{model.work_id}"))
     column = ft.Column(spacing=Space.SM, expand=side, controls=info)
     if side:
@@ -234,10 +256,8 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
             click = lambda _e, file_id=node.file_id: model.toggle_file(file_id)  # noqa: E731
         elif node.is_audio and state.work is not None:
             click = lambda _e, node=node: shell.page.run_task(audio.play, state.work, state.nodes, node)  # noqa: E731
-        elif previewable(node):
-            click = lambda _e, node=node: preview_file(shell, model.work_id, node, state.nodes)  # noqa: E731
         else:
-            click = None  # nothing to show here: it opens once downloaded
+            click = lambda _e, node=node: look_at(shell, state.work, model.work_id, node, state.nodes)  # noqa: E731
         out.append(ft.Container(
             border_radius=Radius.CONTROL, on_click=click,
             padding=ft.Padding.only(right=Space.SM),
@@ -267,8 +287,12 @@ def _tracks(shell, model: WorkModel) -> ft.Control:
         if (result or {}).get("staged"):
             model.set_choosing(False)  # done picking; a refused or failed download keeps the choice
 
-    if not shell.caps.downloads:
-        tools: list[ft.Control] = []
+    if not model.site.downloads:
+        tools: list[ft.Control] = [ft.Text(
+            tr("Online only", "仅在线收听", "オンライン再生のみ"), tooltip=dlsite.online_only(),
+            style=text_style(TYPE.meta, color=palette.on_surface_variant))]
+    elif not shell.caps.downloads:
+        tools = []
     elif not state.choosing:
         tools = [ft.FilledTonalButton(
             key="choose", content=tr("Download…", "下载…", "ダウンロード…"), icon=AppIcon.DOWNLOAD,
@@ -357,7 +381,8 @@ def _similar(shell, model: WorkModel, width: float) -> ft.Control | None:
         for start in range(0, len(cards), metrics.columns)
     ]
     return ft.Column(spacing=metrics.gap, controls=[
-        ft.Text(text.similar_title(), style=text_style(TYPE.section_title_compact)), *rows])
+        ft.Text(text.similar_title() if model.site.downloads else text.related_title(),
+                style=text_style(TYPE.section_title_compact)), *rows])
 
 
 @ft.component
@@ -423,13 +448,19 @@ def WorkBody(model: WorkModel):
 @ft.component
 def WorkPage(key_text: str):
     shell = use_shell()
-    work_id, _file = asmr.parse_key(key_text)
-    if not asmr.enabled() or not work_id:
-        message = asmr.disabled_message() if not asmr.enabled() else asmr.invalid_link()
-        return PageFrame(title="ASMR.one", body=ft.Container(
-            expand=True, alignment=ft.Alignment.CENTER, content=ft.Text(message, text_align=ft.TextAlign.CENTER)))
-    subscribe(shell.asmr_account.state)  # a server sign-in coming or going drops the loaded works
-    model = shell.asmr_works.model(work_id)
+    site = works.site_of(key_text)
+    # A sign-in coming or going drops the loaded works (a self-hosted server's, DLsite Play's).
+    subscribe(shell.asmr_account.state)
+    subscribe(shell.dlsite_account.state)
+    if not site.enabled():
+        return PageFrame(title=site.label, body=ft.Container(
+            expand=True, alignment=ft.Alignment.CENTER,
+            content=ft.Text(site.disabled_message(), text_align=ft.TextAlign.CENTER)))
+    if site.key == dlsite.SOURCE and not shell.dlsite_account.signed_in:
+        from ...components.dlsite_account import SignInPrompt
+
+        return PageFrame(title=site.label, body=SignInPrompt())
+    model = shell.works.model(key_text)
     return PageFrame(title=tr("Work", "作品", "作品"),
-                     body=WorkBody(model, key=f"work:{work_id}:{shell.asmr_works.generation}"),
+                     body=WorkBody(model, key=f"work:{model.key}:{shell.works.generation}"),
                      max_width=CONTENT_MAX_WIDTH, compact_header=shell.state.layout.is_mobile)

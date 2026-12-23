@@ -89,7 +89,7 @@ class SearchLibraryTests(unittest.IsolatedAsyncioTestCase):
                        collection_type="movies")
         session = SimpleNamespace(signed_in=True, state=SimpleNamespace(epoch=1),
                                   call=AsyncMock(return_value=(library,)))
-        shell = SimpleNamespace(page=Mock(), state=SimpleNamespace(hanime=False),
+        shell = SimpleNamespace(page=Mock(), state=SimpleNamespace(hanime=False, server_names={"jellyfin": "me"}),
                                 media_accounts={"jellyfin": session})
         store = SearchStore(shell, Mock(), provider="jellyfin", persistent=False)
         self.assertEqual(store.state.source, "jellyfin")

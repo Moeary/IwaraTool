@@ -1,23 +1,23 @@
 // Only the APK registers these services. No session data in control properties.
-// HanimeLogin: the isolated sign-in window. AppWindow: privacy mode (no preview in recent apps).
+// SiteLogin: the isolated sign-in window. AppWindow: privacy mode (no preview in recent apps).
 import 'package:flet/flet.dart';
 import 'package:flutter/services.dart';
 
-class HanimeLoginExtension extends FletExtension {
+class SiteLoginExtension extends FletExtension {
   @override
   FletService? createService(Control control) =>
-      control.type == 'HanimeLogin'
-          ? _HanimeLogin(control: control)
+      control.type == 'SiteLogin'
+          ? _SiteLogin(control: control)
           : control.type == 'AppWindow'
               ? _AppWindow(control: control)
               : null;
 }
 
-class _HanimeLogin extends FletService {
-  _HanimeLogin({required super.control});
+class _SiteLogin extends FletService {
+  _SiteLogin({required super.control});
 
   static const _channel = MethodChannel(
-    'io.github.moeary.iwaratool/hanime_sign_in',
+    'io.github.moeary.iwaratool/site_sign_in',
   );
 
   @override
@@ -34,7 +34,11 @@ class _HanimeLogin extends FletService {
 
   Future<dynamic> _invoke(String name, dynamic args) async {
     if (name != 'open') throw ArgumentError('Unknown sign-in action');
-    return await _channel.invokeMethod<String>('open', args['lang']) ?? '';
+    return await _channel.invokeMethod<String>('open', {
+          'lang': args['lang'],
+          'site': args['site'],
+        }) ??
+        '';
   }
 }
 

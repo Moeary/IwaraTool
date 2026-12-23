@@ -6,7 +6,7 @@ import asyncio
 import flet as ft
 
 from ....config import app_config
-from ....core import login_items, providers
+from ....core import login_items
 from ....i18n import tr
 from ....presentation import preferences
 from ....presentation.fonts import build_font_stack, current_platform
@@ -16,7 +16,7 @@ from ...platform import tray
 from ...services.notify import notice
 from ...stores.app_state import use_shell
 from ...tokens import Space
-from .common import is_compact, shared_title
+from .common import is_compact
 from .rows import card, dropdown, hint, row, switch_row, text_field, use_refresh
 
 
@@ -80,7 +80,7 @@ def LookCard():
         sv.set_font_family(value)
         refresh()
 
-    return card(page, shared_title(stext("appearance")) if providers.multiple_providers() else "", [
+    return card(page, "", [
         row(page, stext("theme"), dropdown(shell.state.theme_mode, themes, shell.set_theme_mode, width=200),
             help=stext("light_and_dark_modes_share_one"), compact=compact),
         ft.Divider(height=1),

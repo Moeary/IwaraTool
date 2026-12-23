@@ -1,4 +1,4 @@
-"""Native first-party Hanime1 login. A cancelled dialog returns no session."""
+"""The app's own window for a site's sign-in page (Hanime1, DLsite). A cancelled one returns no session."""
 from __future__ import annotations
 
 import asyncio
@@ -12,7 +12,7 @@ import tempfile
 from ...i18n import current_language
 from ..runner import is_packaged
 
-_HELPER = "HanimeSignIn"
+_HELPER = "SiteSignIn"
 
 
 def supported(shell) -> bool:
@@ -53,14 +53,15 @@ def _helper() -> Path:
     return target
 
 
-async def open_window() -> str:
+async def open_window(site: str) -> str:
+    """The site's session cookies as ``name=value; …`` (``site``: "hanime1" or "dlsite")."""
     if os.environ.get("FLET_PLATFORM", "").lower() == "android":
-        from .android_login import HanimeLogin
+        from .android_login import SiteLogin
 
-        return await HanimeLogin().open()
+        return await SiteLogin().open(site)
     executable = await asyncio.to_thread(_helper)
     process = await asyncio.create_subprocess_exec(
-        str(executable), current_language(), stdin=subprocess.DEVNULL,
+        str(executable), current_language(), site, stdin=subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         value, _ = await process.communicate()

@@ -89,12 +89,12 @@ class AndroidWiringTests(unittest.TestCase):
             flet_build.install_android_playback(android)
             flet_build.install_android_playback(android)  # a later build over the same project
             self.assertEqual(sorted(p.name for p in kotlin.iterdir()),
-                             ["HanimeSignInActivity.kt", "LyricsOverlay.kt", "MainActivity.kt", "PlaybackBridge.kt",
-                              "PlaybackService.kt"])
+                             ["LyricsOverlay.kt", "MainActivity.kt", "PlaybackBridge.kt", "PlaybackService.kt",
+                              "SiteSignInActivity.kt"])
             for file in kotlin.iterdir():
                 self.assertTrue(file.read_text(encoding="utf-8").startswith("package io.example.app\n"), file.name)
             self.assertEqual(manifest.read_text(encoding="utf-8").count('android:supportsPictureInPicture="true"'), 1)
-            self.assertEqual(manifest.read_text(encoding="utf-8").count('android:process=":hanime_login"'), 1)
+            self.assertEqual(manifest.read_text(encoding="utf-8").count('android:process=":site_login"'), 1)
             self.assertIn('android:exported="false"', manifest.read_text(encoding="utf-8"))
 
     def test_native_sign_in_is_registered_once_in_apk(self):
@@ -107,12 +107,12 @@ class AndroidWiringTests(unittest.TestCase):
             dart.write_text("import 'package:flet/flet.dart';\nList<FletExtension> extensions = [\n];\n")
             flet_build.wire_android_login(root)
             flet_build.wire_android_login(root)
-            self.assertTrue((dart.parent / "hanime_login.dart").is_file())
-            self.assertEqual(dart.read_text().count("HanimeLoginExtension(),"), 1)
+            self.assertTrue((dart.parent / "site_login.dart").is_file())
+            self.assertEqual(dart.read_text().count("SiteLoginExtension(),"), 1)
             flet_build.wire_lyrics_view(root)  # beside it, in every client
             flet_build.wire_lyrics_view(root)
             self.assertTrue((dart.parent / "lyrics_view.dart").is_file())
-            for extension in ("HanimeLoginExtension(),", "LyricsExtension(),", "import 'lyrics_view.dart';"):
+            for extension in ("SiteLoginExtension(),", "LyricsExtension(),", "import 'lyrics_view.dart';"):
                 self.assertEqual(dart.read_text().count(extension), 1)
 
     def test_an_unknown_activity_stops_the_build(self):

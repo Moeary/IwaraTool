@@ -41,6 +41,7 @@ SENSITIVE_KEYS = (
     "jellyfin_remembered",  # a restored backup must not turn auto sign-in on
     "emby_remembered",
     "mediaserver_device_id",  # nor make two installations one device on the server
+    "dlsite_remembered",
     "aria2_rpc_token",
     "mcp_enabled",  # what this device lets agents do is decided on this device
     "mcp_issue_reports",

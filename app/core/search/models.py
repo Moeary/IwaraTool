@@ -67,11 +67,12 @@ class SearchFilters:
     date_from: date | None = None
     date_to: date | None = None
     page_size: int = 32
-    genre: str = ""  # Hanime1 category, independent of the Iwara tag dictionary
+    genre: str = ""  # Hanime1 category (independent of the Iwara tag dictionary), or DLsite Play's kind of work
     hanime: Refinements = field(default_factory=Refinements)
     subtitle_only: bool = False  # ASMR.one: works with subtitles only
     library: str = ""  # Jellyfin / Emby: search one library (its id), "" = every library
     media_filter: object = None  # Jellyfin / Emby: a ``mediaserver.browse.Query`` whose filters apply
+    seed: int = 0  # DLsite Play's random order: one for each search, the same on all of its pages
 
 
 @dataclass(slots=True)

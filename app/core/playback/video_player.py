@@ -176,7 +176,7 @@ def open_local_video(
                 )
             (launcher or _spawn)(command)
             return True, ""
-        _open_with_system(path)
+        open_with_system(path)
         return True, ""
     except Exception as exc:
         logger.warning("Could not open %s", path, exc_info=True)
@@ -192,7 +192,7 @@ def _spawn(command: list[str]) -> None:
     subprocess.Popen(command, **kwargs)
 
 
-def _open_with_system(path: str) -> None:
+def open_with_system(path: str) -> None:
     if os.name == "nt":
         os.startfile(path)  # noqa: S606 - user-initiated, local file
     elif sys.platform == "darwin":

@@ -142,10 +142,10 @@ def _window() -> int:
         print("--window needs macOS.")
         return 2
     from app.core.hanime1.account import credentials
-    from app.ui.platform.hanime_login import open_window
+    from app.ui.platform.site_login import open_window
 
     print("Sign in in the window that opens, then choose Done.", flush=True)
-    value = asyncio.run(open_window())
+    value = asyncio.run(open_window("hanime1"))
     if not value:
         print("The window returned nothing (cancelled).")
         return 1

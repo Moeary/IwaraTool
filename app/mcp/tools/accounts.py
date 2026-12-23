@@ -9,7 +9,7 @@ from .. import host
 from ..registry import tool
 from ..schema import ToolError, text
 
-SITES = ("iwara", "hanime1", "asmr", "jellyfin", "emby")
+SITES = ("iwara", "hanime1", "asmr", "dlsite", "jellyfin", "emby")
 
 
 @tool("Sign in", """Sign in to a site. Leave username and password out to use what the app has saved: that is the

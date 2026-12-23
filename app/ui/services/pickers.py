@@ -52,6 +52,37 @@ async def pick_file(title: str, extensions: list[str] | None = None, initial: st
     return str(files[0].path or "") if files else ""
 
 
+async def pick_file_data(title: str, extensions: list[str], limit: int, *, mobile: bool,
+                         page: ft.Page | None = None) -> tuple[str, bytes] | None:
+    """A small file of the device the viewer holds (a browser's too, in server mode): its name and contents,
+    None when cancelled; ``ValueError`` over ``limit`` bytes."""
+    page = _page(page)
+    local = not getattr(page, "web", False) and not mobile
+    # Phones know no type for .lrc and would grey those files out: any file can be picked there.
+    kind = ft.FilePickerFileType.ANY if mobile else ft.FilePickerFileType.CUSTOM
+    files = await ft.FilePicker().pick_files(dialog_title=title, file_type=kind, with_data=not local,
+                                             allowed_extensions=None if mobile else extensions)
+    if not files:
+        return None
+    file = files[0]
+    too_large = ValueError(tr("The file is too large.", "文件太大。", "ファイルが大きすぎます。"))
+    if file.size and file.size > limit:
+        raise too_large
+    data = file.bytes
+    if data is None:
+        if not file.path or getattr(page, "web", False):
+            raise ValueError(tr("The file could not be read.", "无法读取该文件。", "ファイルを読み取れませんでした。"))
+        data = await asyncio.to_thread(_read, file.path, limit + 1)
+    if len(data) > limit:
+        raise too_large
+    return file.name, data
+
+
+def _read(path: str, limit: int) -> bytes:
+    with open(path, "rb") as handle:
+        return handle.read(limit)
+
+
 async def pick_save_path(title: str, file_name: str, initial_directory: str = "",
                          extensions: list[str] | None = None, *, page: ft.Page | None = None) -> str:
     """Where to write a new file, '' when cancelled."""

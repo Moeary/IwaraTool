@@ -1,6 +1,6 @@
 """Home's "Continue" row: what was left part-way on this site, from the local play history.
 
-Iwara, Hanime1 and ASMR.one only (a Jellyfin or Emby server has its own "Continue watching").
+Iwara, Hanime1, ASMR.one and DLsite Play only (a Jellyfin or Emby server has its own "Continue watching").
 Hidden under the SFW rating (the history keeps no rating), when Settings turns it off, and when
 nothing is part-way. A card opens the item's page: a video continues from its resume point, a
 work offers "Continue" at the track it stopped.
@@ -27,7 +27,7 @@ CARD_COMPACT = 156
 
 
 def _title(provider: str) -> str:
-    if provider == providers.ASMR:
+    if provider in providers.AUDIO_WORKS:
         return tr("Continue listening", "继续收听", "続きを聴く")
     return tr("Continue watching", "继续观看", "続きを見る")
 

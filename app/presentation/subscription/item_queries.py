@@ -21,15 +21,25 @@ def is_feed_source(source: dict[str, Any]) -> bool:
     return str(source.get("source_type", "") or "") == "feed"
 
 
-def item_state(item: dict[str, Any]) -> str:
-    """One word for what the user cares about: unavailable/downloaded/moved/queued/new/''."""
+def item_unavailable(item: dict[str, Any]) -> bool:
+    """The site does not give this video (private, another site's embed), whether it was downloaded before or not."""
 
-    if str(item.get("download_state", "") or ""):
-        return "unavailable"
+    return bool(str(item.get("download_state", "") or ""))
+
+
+def item_state(item: dict[str, Any]) -> str:
+    """One word for what the user cares about: downloaded/remote/moved, else unavailable/queued/new/''.
+
+    A video downloaded before its author made it private stays "downloaded" (#56);
+    ``item_unavailable`` tells the rest.
+    """
+
     if item.get("downloaded"):
         if item.get("download_remote"):
             return "remote"  # on the aria2 host: downloaded, but not on this machine
         return "downloaded" if item.get("download_file_exists") else "moved"
+    if item_unavailable(item):
+        return "unavailable"
     if item.get("queued"):
         return "queued"
     if int(item.get("is_new", 0) or 0):
@@ -64,7 +74,9 @@ def filter_items(items: list[dict[str, Any]], mode: str, query: str = "") -> lis
         result = [i for i in result if item_state(i) in {"", "new"}]
     elif mode == "downloaded":
         result = [i for i in result if item_state(i) in {"downloaded", "remote"}]
-    elif mode in {"new", "moved", "queued", "unavailable"}:
+    elif mode == "unavailable":
+        result = [i for i in result if item_unavailable(i)]  # with the downloaded ones: their card shows both
+    elif mode in {"new", "moved", "queued"}:
         result = [i for i in result if item_state(i) == mode]
     return result
 
@@ -88,7 +100,7 @@ def downloadable_ids(items: list[dict[str, Any]], *, only_new: bool = False) -> 
     ids: list[str] = []
     for item in items:
         state = item_state(item)
-        if state in {"downloaded", "queued", "unavailable"}:
+        if state in {"downloaded", "queued"} or item_unavailable(item):
             continue
         if only_new and state != "new":
             continue

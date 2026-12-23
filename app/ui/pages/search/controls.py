@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import flet as ft
 
-from ....core import asmr, hanime1, providers
+from ....core import asmr, dlsite, hanime1, providers
 from ....i18n import tr
 from ....presentation.search import options
 from ....presentation.search import post_filter_text
@@ -17,9 +17,10 @@ from ...icons import AppIcon, StateIcon
 from ...services.dialogs import prompt_text
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
-from ...theme import palette_for, text_style
+from ...theme import filled_icon_style, palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
-from .filters import HanimeOptions, compact_filters, size_in_options, sort_controls
+from .elsewhere import offer
+from .filters import HanimeOptions, compact_filters, option_line, size_in_options, sort_controls
 
 # ── query bar ────────────────────────────────────────────────────────────────
 #
@@ -49,7 +50,9 @@ def _source_menu(shell) -> ft.Control:
             content=ft.Row(
                 tight=True,
                 spacing=Space.XS,
-                controls=[ft.Text(options.source_label(state.source, short=True), style=text_style(TYPE.label)),
+                controls=[ft.Text(tr("Site search", "站内", "サイト内") if state.source == options.SOURCE_IWARA
+                                  and shell.state.layout.nav_mode == layout.NAV_BAR  # the site's name is beside it
+                                  else options.source_label(state.source, short=True), style=text_style(TYPE.label)),
                           ft.Icon(StateIcon.EXPAND.rest, size=Size.ICON)],
             ),
         ),
@@ -146,7 +149,7 @@ def QueryBar():
         hint = {"authors": tr("Person's name…", "人物名称…", "人物の名前…"),
                 "playlists": tr("Series, album or folder name…", "剧集、专辑或文件夹名…", "シリーズ・アルバム・フォルダー名…")}.get(
             state.scope, tr("Title…", "标题…", "タイトル…"))
-    elif state.source == asmr.SOURCE:
+    elif state.source in providers.AUDIO_WORKS:
         hint = {"authors": tr("Circle or voice actor…", "社团或声优名…", "サークル・声優名…"),
                 "tags": options.keyword_placeholder("tags")}.get(
             state.scope, tr("Title, RJ code or link…", "标题、RJ 号或链接…", "タイトル、RJ 番号、リンク…"))
@@ -187,10 +190,9 @@ def QueryBar():
         search_button = (ft.FilledButton(content=tr("Search", "搜索", "検索"), icon=AppIcon.SEARCH, on_click=submit,
                                          disabled=state.loading) if wide else
                          ft.FilledIconButton(icon=AppIcon.SEARCH, tooltip=tr("Search", "搜索", "検索"), on_click=submit,
-                                             disabled=state.loading))
+                                             style=filled_icon_style(shell.page), disabled=state.loading))
         controls = [
-            *([_source_menu(shell)] if state.source not in (hanime1.SOURCE, asmr.SOURCE, *providers.MEDIA_SERVERS)
-              and _source_in_header(view) else []),
+            *([_source_menu(shell)] if state.source not in options.OWN_SEARCH and _source_in_header(view) else []),
             field,
             search_button,
             quick_search_button(shell),
@@ -211,7 +213,8 @@ def Suggestions():
     if shell.state.layout.width_class == layout.WIDTH_COMPACT and (link := store.link_target()):
         return ft.Row(controls=[_open_link_button(shell, link)])
     if not state.suggestions:
-        return ft.Container(height=0)
+        chip = offer(shell)
+        return ft.Row(controls=[chip]) if chip is not None else ft.Container(height=0)
     return ft.Row(
         scroll=ft.ScrollMode.AUTO,
         spacing=Space.SM,
@@ -223,16 +226,25 @@ def Suggestions():
     )
 
 
-def _asmr_options(shell) -> ft.Control:
-    """ASMR.one: scope, sort and "subtitles only" (the content filter comes from the site menu)."""
+def _works_options(shell) -> ft.Control:
+    """ASMR.one and DLsite Play: scope, sort, and "subtitles only" or the kind of work (the content filter
+    comes from the site menu)."""
     store = shell.search
     state = store.state
     chips: list[ft.Control] = [
         ft.Chip(label=label, selected=state.scope == key, show_checkmark=False,
                 on_select=lambda _e, key=key: store.set_scope(key))
-        for label, key in options.scope_items(asmr.SOURCE)
+        for label, key in options.scope_items(state.source)
     ]
-    if state.scope != "authors" and not asmr.is_custom():  # a Kikoeru server knows no subtitle filter
+    if state.source == dlsite.SOURCE and state.scope != "authors":
+        from ....core.dlsite import purchases
+
+        bought = purchases.loaded()
+        kinds = sorted({work.kind for work in bought.works}, reverse=True) if bought else []
+        chips += [ft.Chip(label=options.kind_label(kind), selected=state.genre == kind, show_checkmark=False,
+                          on_select=lambda _e, kind=kind: store.set_genre("" if state.genre == kind else kind))
+                  for kind in kinds if len(kinds) > 1 or state.genre == kind]
+    if state.source == asmr.SOURCE and state.scope != "authors" and not asmr.is_custom():  # (Kikoeru has no such filter)
         chips.append(ft.Chip(
             label=tr("Subtitles only", "仅有字幕", "字幕ありのみ"), selected=state.subtitle,
             leading=ft.Icon(AppIcon.SUBTITLES, size=Size.ICON_SM), show_checkmark=False,
@@ -240,7 +252,7 @@ def _asmr_options(shell) -> ft.Control:
         ))
     orders = sort_controls(shell, store.sort_choices(), state.sort, store.set_sort) if state.scope != "authors" else []
     if compact_filters(shell.state.layout):
-        return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=[*chips, *orders])
+        return option_line(shell, [*chips, *orders])
     return ft.Column(spacing=Space.XS, controls=[
         ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS, controls=chips),
         *([ft.Row(spacing=Space.XS, wrap=True, run_spacing=Space.XS, controls=orders)] if orders else []),
@@ -302,7 +314,7 @@ def _server_options(shell) -> ft.Control:
                                  on_click=lambda _e: store.set_media_filter(None)))
     orders = sort_controls(shell, store.sort_choices(), state.sort, store.set_sort) if not people else []
     if condensed:
-        return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=[*places, *chips, *orders, *tools])
+        return option_line(shell, [*places, *chips, *orders, *tools])
     rows: list[ft.Control] = [ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS,
                                      vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                      controls=[*places, *chips, *tools])]
@@ -322,8 +334,8 @@ def OptionsRow():
                   [state.source, shell.media_accounts[state.source].state.epoch if media else 0])
     if state.source == hanime1.SOURCE:
         return HanimeOptions()
-    if state.source == asmr.SOURCE:
-        return _asmr_options(shell)
+    if state.source in providers.AUDIO_WORKS:
+        return _works_options(shell)
     if media:
         return _server_options(shell)
     supported = options.supported_scopes(state.source)
@@ -356,7 +368,7 @@ def OptionsRow():
         )
     )
     if condensed:
-        return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=chips)
+        return option_line(shell, chips)
     return ft.Column(spacing=Space.XS, controls=[
         ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS, controls=chips),
         ft.Row(spacing=Space.XS, wrap=True, run_spacing=Space.XS, controls=orders),

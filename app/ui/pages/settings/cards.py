@@ -1,18 +1,16 @@
 """Settings card registry. Group order and site visibility live in presentation.settings.groups."""
 from .agents import AgentsCard
 from .asmr import AsmrCard
-from .media_servers import MediaServersCard
-from .accounts import (AccountCard, AsmrAccountCard, HanimeAccountCard, IwaraAccountCard, ProxyCard,
+from .dlsite import DlsiteAccountCard, DlsiteCard
+from .accounts import (AsmrAccountCard, HanimeAccountCard, IwaraAccountCard, IwaraApiCard, ProxyCard,
                        RequestPolicyCard)
 from .appearance import AppearanceCard, CoverPerformanceCard, FontCard, LanguageCard, LookCard, WindowCard
 from .browsing import (
     CardClicksCard,
-    ContentSourceCard,
     HomeCacheCard,
     HomeLayoutCard,
     PlaybackCard,
     RatingCard,
-    SiteCard,
 )
 from .discovery import (
     SearchBridgeCard,
@@ -22,11 +20,12 @@ from .discovery import (
     SubscriptionAutomationCard,
     SubscriptionPromptCard,
 )
-from .downloads import Aria2Card, BehaviorCard, ConcurrencyCard, DownloadDirCard, DownloadPolicyCard, QualityCard
+from .downloads import Aria2Card, BehaviorCard, ConcurrencyCard, DownloadDirCard, DownloadPolicyCard
 from .nas import NasCard, PairedDevicesCard
 from .support import AboutCard, DataPathsCard, FeedbackCard, MaintenanceCard, UpdatesCard
-from .sites import (EmbyCard, EmbyDownloadsCard, HanimeMediaCard, HanimeSiteCard, IwaraMediaCard, JellyfinCard,
-                    JellyfinDownloadsCard)
+from .site_list import SitesCard
+from .sites import (EmbyCard, EmbyDownloadsCard, HanimeHomeCard, HanimeMediaCard, HanimeSiteCard, IwaraMediaCard,
+                    JellyfinCard, JellyfinDownloadsCard)
 from .history import PlayHistoryCard, PrivacyCard
 from .media_playback import MediaPlaybackCard
 from .tools import FfmpegCard, ShortcutsCard
@@ -39,18 +38,14 @@ CARDS = {
     "data_paths": DataPathsCard,
     "home_layout": HomeLayoutCard,
     "home_cache": HomeCacheCard,
-    "site": SiteCard,
-    "account": AccountCard,
     "rating": RatingCard,
     "look": LookCard,
-    "source": ContentSourceCard,
     "about": AboutCard,
     "feedback": FeedbackCard,
     "proxy": ProxyCard,
     "download_dir": DownloadDirCard,
     "nas": NasCard,
     "paired_devices": PairedDevicesCard,
-    "quality": QualityCard,
     "behavior": BehaviorCard,
     "concurrency": ConcurrencyCard,
     "download_policy": DownloadPolicyCard,
@@ -74,14 +69,18 @@ CARDS = {
     "maintenance": MaintenanceCard,
     "shortcuts": ShortcutsCard,
     "asmr": AsmrCard,
-    "media_servers": MediaServersCard,
+    "sites": SitesCard,
     # A site's own page
     "iwara_account": IwaraAccountCard,
     "iwara_media": IwaraMediaCard,
+    "iwara_api": IwaraApiCard,
     "hanime_site": HanimeSiteCard,
     "hanime_account": HanimeAccountCard,
     "hanime_media": HanimeMediaCard,
+    "hanime_home": HanimeHomeCard,
     "asmr_account": AsmrAccountCard,
+    "dlsite": DlsiteCard,
+    "dlsite_account": DlsiteAccountCard,
     "jellyfin": JellyfinCard,
     "jellyfin_downloads": JellyfinDownloadsCard,
     "emby": EmbyCard,

@@ -263,6 +263,11 @@ class MediaHomeStore(HomeRows):
     def logged_in(self) -> bool:
         return True  # signed out, each row says so itself
 
+    async def read_libraries(self) -> None:
+        """For the row editor, which opens from Settings whichever site is on screen."""
+        await self.shell.media_accounts[self.kind].restore()
+        await self._load_libraries()
+
     async def _load_libraries(self) -> None:
         session = self.shell.media_accounts[self.kind]
         if not session.signed_in:
@@ -272,7 +277,7 @@ class MediaHomeStore(HomeRows):
         except Exception:
             return  # the libraries row shows the failure itself
         named = tuple((item.id, item.name) for item in found if item.collection_type not in ("playlists", "boxsets"))
-        if named != self.libraries and self.shell.state.provider == self.kind:
+        if named != self.libraries:
             self.libraries = named
             self.library_types = {item.id: item.collection_type for item in found}
             self.rebuild()  # (each row's saved tab, a library's included, is chosen again)

@@ -18,6 +18,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(request_problem("authors", "iwara", "")[0], PROBLEM_ERROR)
         self.assertIsNone(request_problem("videos", "iwara", ""))
         self.assertIsNone(request_problem("tags", "iwara", "a"))
+        self.assertIsNone(request_problem("authors", "dlsite", ""))  # the purchases list whole
 
     def test_page_size(self):
         self.assertEqual(page_size(True, "general", "kw"), 100)

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 
-from ...core import hanime1, providers, site as sites
+from ...core import dlsite, hanime1, providers, site as sites
+from ...core.dlsite.models import AUDIO_TYPES
 from ...core.hanime1.catalog import Refinements
 from ...core.search.post_filter import PostFilter
 from ..clipboard_links import browse_link
@@ -16,6 +17,13 @@ DEFAULT_SEARCH_HISTORY_LIMIT = 20
 
 MAX_SEARCH_HISTORY_LIMIT = 100
 SUBTITLED = "subtitle"  # ASMR.one passes "subtitles only" where Hanime1 passes its genre
+_GENRES = {hanime1.SOURCE: frozenset(hanime1.GENRES), dlsite.SOURCE: frozenset(AUDIO_TYPES)}
+
+
+def genre_of(source: str, value: object) -> str:
+    """A category the source has: Hanime1's genres, DLsite Play's kinds of audio work; ``""`` for any other."""
+    text = value if isinstance(value, str) else ""
+    return text if text in _GENRES.get(source, ()) else ""
 
 
 def normalize_entry(value: object) -> dict[str, str] | None:
@@ -38,9 +46,9 @@ def normalize_entry(value: object) -> dict[str, str] | None:
             entry["keyword"], entry["site"] = link.url, link.site
     if entry["source"] == hanime1.SOURCE:
         entry["scope"] = "videos"
-        if isinstance(value.get("genre"), str) and value["genre"] in hanime1.GENRES:
-            entry["genre"] = value["genre"]
         entry.update(Refinements.from_history(value).history())
+    if genre := genre_of(entry["source"], value.get("genre")):
+        entry["genre"] = genre
     if entry["source"] == providers.ASMR and str(value.get("subtitle", "")) == "1":
         entry["subtitle"] = "1"
     if entry["scope"] not in {"videos", "images", "authors", "tags", "playlists"}:
@@ -143,10 +151,12 @@ def query_entry(site: str, keyword: str, source: str, scope: str, sort: str, gen
     entry = {"keyword": keyword.strip(), "source": source, "scope": scope, "sort": sort}
     if source == providers.IWARA:
         entry["site"] = site
+    if genre_of(source, genre):
+        entry["genre"] = genre
     if source == hanime1.SOURCE:
         entry.update(hanime.history())
-        if genre:
-            entry["genre"] = genre
+    elif source == dlsite.SOURCE:
+        pass  # no filters beyond the kind of work
     elif source == providers.ASMR:
         if genre == SUBTITLED:
             entry["subtitle"] = "1"
@@ -199,7 +209,7 @@ def search_history_label(entry: dict[str, str]) -> str:
     scopes = dict((key, label) for label, key in scope_items(source_key))
     scope = scopes.get(entry.get("scope", "videos"), entry.get("scope", "videos"))
     source = (source_label(source_key, short=True)
-              if source_key in ("iwara", "oreno3d", hanime1.SOURCE, providers.ASMR) else source_key)
+              if source_key in providers.SEARCH_SOURCES else source_key)
     if source_key == hanime1.SOURCE:
         from .hanime import date_label, duration_label, genre_label
 
@@ -220,6 +230,10 @@ def search_history_label(entry: dict[str, str]) -> str:
         from ...i18n import tr
 
         local = tr("Subtitles", "有字幕", "字幕あり")
+    elif source_key == dlsite.SOURCE and entry.get("genre"):
+        from .options import kind_label
+
+        local = kind_label(entry["genre"])
     return " · ".join(part for part in (keyword, scope, sort, local, source) if part)
 
 

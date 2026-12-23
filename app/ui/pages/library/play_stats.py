@@ -6,6 +6,7 @@ import datetime as dt
 
 import flet as ft
 
+from ....core import providers
 from ....core.play_stats import Ranked, Stats, grouped, stats
 from ....i18n import tr
 from ....presentation import play_history as words
@@ -99,7 +100,7 @@ def _ranking(shell, title: str, rows: tuple[Ranked, ...], width: float, on_open,
                 ft.Text(str(number), width=22, text_align=ft.TextAlign.RIGHT,
                         style=text_style(TYPE.label, color=palette.on_surface_variant)),
                 *([Cover("video", row.key, row.cover, 44, aspect=1, radius=Radius.CHIP,
-                         icon=AppIcon.AUDIO if row.site == "asmr" else AppIcon.VIDEO)]
+                         icon=AppIcon.AUDIO if row.site in providers.AUDIO_WORKS else AppIcon.VIDEO)]
                   if covers else []),
                 ft.Column(expand=True, spacing=2, controls=[
                     ft.Row(spacing=Space.SM, controls=[

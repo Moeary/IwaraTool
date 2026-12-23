@@ -17,7 +17,7 @@ from ...services.notify import notice
 from ...stores.app_state import use_shell
 from ...theme import text_style
 from ...tokens import TYPE, Size, Space
-from .common import emit_setting, hanime_quality, is_compact, iwara_title, open_folder
+from .common import emit_setting, is_compact, open_folder
 from .rows import buttons, card, dropdown, hint, number_field, row, switch_row, text_field, use_refresh
 
 
@@ -80,20 +80,6 @@ def DownloadDirCard():
                            "「サイト」の各ページで変更可）に入り、ファイル名テンプレートはその中で使われます。ASMR.one・Jellyfin・"
                            "Emby は常に専用フォルダーです。ダウンロード済みのファイルは移動せず、引き続き認識されます。")),
     ], description=stext("video_files_are_saved_here_and"))
-
-
-@ft.component
-def QualityCard():
-    shell = use_shell()
-    page = shell.page
-    _tick, refresh = use_refresh()
-    if shell.state.hanime:
-        choice = hanime_quality(shell, streaming=False, refresh=refresh)
-    else:
-        choice = row(page, iwara_title(stext("preferred_quality")),
-                     dropdown(app_config.preferred_quality, sv.quality_choices(), lambda v: (sv.set_quality(v), refresh()), width=200),
-                     help=stext("if_preferred_quality_is_unavailable_fallback"), compact=is_compact(shell))
-    return card(page, stext("preferred_quality"), [choice])
 
 
 @ft.component

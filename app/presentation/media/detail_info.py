@@ -90,6 +90,11 @@ def load_failed_text(error: str) -> str:
     return tr(f"Could not load this post: {error}", f"无法加载该作品：{error}", f"読み込めませんでした: {error}")
 
 
+def only_local_text() -> str:
+    return tr("Downloaded: your saved copy still plays.", "已下载：仍可播放保存过的文件。",
+              "ダウンロード済み：保存したファイルは引き続き再生できます。")
+
+
 def embedded_text() -> str:
     return tr("Embedded from another site — open it in the browser.", "该视频为外站嵌入，请在浏览器中打开。", "外部サイトの埋め込み動画です。ブラウザーで開いてください。")
 

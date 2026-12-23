@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...core.subscription.batch import refresh_sources
-from ...presentation.subscription.item_queries import downloadable_ids, item_state
+from ...presentation.subscription.item_queries import downloadable_ids, item_state, item_unavailable
 from ...presentation.subscription.source_actions import add_source_from_text, remove_sources
 from ...signal_bus import signal_bus
 from .. import host, jobs
@@ -80,17 +80,19 @@ def refresh_subscriptions(source_ids: list[int] | None, download_new: bool, rule
       limit=LIMIT, offset=OFFSET)
 def list_subscription_videos(source_ids: list[int] | None, state: str, limit: int, offset: int) -> dict[str, Any]:
     items = _items(source_ids)
-    wanted = {"new": {"new"}, "not_downloaded": {"new", "", "moved"}, "downloaded": {"downloaded", "remote", "moved"},
-              "unavailable": {"unavailable"}}.get(state)
+    wanted = {"new": {"new"}, "not_downloaded": {"new", "", "moved"},
+              "downloaded": {"downloaded", "remote", "moved"}}.get(state)
     rows, seen = [], set()
     for item in sorted(items, key=lambda i: str(i.get("published_at", "") or ""), reverse=True):
-        found = item_state(item)
+        found, unavailable = item_state(item), item_unavailable(item)
         if item["video_id"] in seen or (wanted is not None and found not in wanted):
             continue
+        if state == "unavailable" and not unavailable or state == "not_downloaded" and unavailable:
+            continue  # what cannot be had is not "missing"; a copy from before can be there ("state")
         seen.add(item["video_id"])
         rows.append({"id": item["video_id"], "source_id": item.get("source_id"), "title": item.get("title"),
                      "author": item.get("author"), "published": str(item.get("published_at", "") or "")[:10],
-                     "state": found or "not_downloaded",
+                     "state": found or "not_downloaded", **({"unavailable": True} if unavailable else {}),
                      **({"reason": item["download_reason"]} if item.get("download_reason") else {})})
     return page(rows, limit, offset)
 

@@ -10,7 +10,7 @@ import asyncio
 
 import flet as ft
 
-from ....core import asmr, hanime1, mediaserver
+from ....core import hanime1, mediaserver, works
 from ....core.playback import video_player
 from ....core.search.models import SearchVideo
 from ....i18n import tr
@@ -93,6 +93,12 @@ def _stage(shell, model: DetailModel, width: float, playing: bool, set_playing) 
         on_click=(lambda _e: shell.page.run_task(_play, shell, model, set_playing)) if model.can_play else None,
         content=ft.Stack(expand=True, controls=overlays),
     )
+
+
+def _only_local(state) -> bool:
+    """The site does not give the video (any more), but its downloaded copy is here."""
+    given = state.loading or (state.video is not None and state.video.downloadable)
+    return bool(state.local) and (bool(state.error) or not given)
 
 
 async def _play(shell, model: DetailModel, set_playing) -> None:
@@ -338,6 +344,8 @@ def DetailBody(model: DetailModel):
                             overflow=ft.TextOverflow.ELLIPSIS))
     if model.embedded():
         main.append(ft.Text(detail_info.embedded_text(), style=text_style(TYPE.body, color=palette.warning.fg)))
+    if _only_local(state):
+        main.append(ft.Text(detail_info.only_local_text(), style=text_style(TYPE.body, color=palette.success.fg)))
     save = None
     if (model.kind == "video" and state.video and not model.is_hanime and not shell.state.hanime
             and model.site == shell.state.site):
@@ -373,10 +381,10 @@ def DetailPage(destination: str, path: str):
         extra = route.parts[2] if len(route.parts) > 2 else ""
         sort = extra[5:] if extra.startswith("sort-") else ""
         return MediaPage(item_id, play=extra == "play", sort=sort, key=f"media:{item_id}:{sort}")
-    if asmr.native_id(item_id):
+    if works.site_of(item_id) is not None:
         from .asmr import WorkPage
 
-        return WorkPage(item_id, key=f"asmr:{asmr.work_of(item_id)}")
+        return WorkPage(item_id, key=f"work:{works.work_of(item_id)}")
     if hanime1.native_id(item_id) and not shell.search.hanime_available():
         message = tr("Hanime1 is unavailable in SFW mode.", "SFW 分级下不可浏览 Hanime1。",
                      "SFW では Hanime1 を閲覧できません。") if shell.state.rating == "general" else hanime1.disabled_message()

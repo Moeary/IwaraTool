@@ -12,16 +12,17 @@ from typing import Any
 
 import flet as ft
 
-from ...core import asmr, hanime1, site as sites
+from ...core import hanime1, site as sites, works
 from ...core.download.history_actions import remote_unreachable_message
 from ...core.download.locations import FileLocation
+from ...core.media_sources import disabled_reason
 from ...core.playback import video_player
 from ...core.search.models import SearchVideo
 from ...core.download.quality_upgrade import BEST_QUALITY, quality_rank
 from ...i18n import tr
 from ...presentation.media import detail_info
 from ...presentation.media import video_actions as va
-from ...presentation.media.cards import KIND_IMAGE, CardView
+from ...presentation.media.cards import KIND_IMAGE, CardView, not_played_online
 from .. import routes
 from ..icons import AppIcon, StateIcon
 from ..services.notify import notice
@@ -119,16 +120,19 @@ class VideoMenu:
                     "Save to Watch later", "收藏到稍后观看", "後で見るに保存")
                 save_action = va.VideoAction(va.REMOVE_LATER if remove else va.WATCH_LATER, label,
                                              va.GROUP_DOWNLOAD, str(session.state.epoch))
-        download = self.download and self.shell.caps.downloads and card.selectable and not image and online
+        work_site = works.site_of(history_id)
+        download = (self.download and self.shell.caps.downloads and card.selectable and not image and online
+                    and not disabled_reason((history_id,)))  # DLsite Play only plays online
         label = (await asyncio.to_thread(self.shell.downloads.page_action, self.scope))[0] if download else ""
         actions = va.video_actions(
             location,
             url=url,
             detail=bool(history_id) and online,
-            can_stream=bool(history_id) and not image and video.downloadable and online,
+            can_stream=bool(history_id) and not image and online and (
+                video.downloadable or work_site is not None and not not_played_online(video)),
             download=download, download_text=label,
-            # An ASMR.one card's author is its circle: the entry lists the circle's works.
-            author=(video.author_name if asmr.native_id(history_id) else video.author_username) if online else "",
+            # An audio work's author is its circle: the entry lists the circle's works.
+            author=(video.author_name if work_site else video.author_username) if online else "",
             select=touch and self.on_select is not None and card.selectable,
             open_folder=self.shell.caps.open_downloads,
             external_default=self._external_default(location),
@@ -194,9 +198,8 @@ class VideoMenu:
             return
         if action.id in (va.DETAIL, va.PLAY, va.PLAY_BUILTIN):
             shell.details.remember(video, card.history_id)
-            work_id, _file = asmr.parse_key(card.history_id) if asmr.native_id(card.history_id) else (0, 0)
-            if action.id in (va.PLAY, va.PLAY_BUILTIN) and work_id:
-                shell.asmr_works.model(work_id).request_play()  # a work plays in the audio player
+            if action.id in (va.PLAY, va.PLAY_BUILTIN) and works.site_of(card.history_id):
+                shell.works.model(card.history_id).request_play()  # a work plays in the audio player
             elif action.id in (va.PLAY, va.PLAY_BUILTIN):
                 shell.details.model(kind, card.history_id).state.playing = True
             shell.open(routes.route(routes.DETAIL, kind, card.history_id))
@@ -227,11 +230,11 @@ class VideoMenu:
         elif action.id == va.AUTHOR_PAGE:
             if hanime1.native_id(card.history_id):
                 shell.open_search(lambda: shell.search.search_for(hanime1.SOURCE, action.value))
-            elif asmr.native_id(card.history_id):
+            elif site := works.site_of(card.history_id):
                 from ...core.asmr import search as asmr_search
 
-                shell.open_search(lambda: shell.search.browse_asmr(
-                    keyword=asmr_search.condition("circle", action.value), scope="videos"))
+                shell.open_search(lambda: shell.search.browse_works(
+                    site.key, keyword=asmr_search.condition("circle", action.value)))
             else:
                 shell.open(routes.route(routes.AUTHOR, action.value))
         elif action.id == va.SELECT and self.on_select is not None:

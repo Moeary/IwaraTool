@@ -12,9 +12,16 @@ from .stores.search_context import SearchPlace
 
 
 def startup_site() -> providers.BrowseSite:
+    """The site browsed last if it is still in the menu, else the first one there (its Iwara host is then the
+    one in use, as if it had been picked)."""
     source = str(app_config.get_ui_value("browse_source", app_config.search_default_source))
     saved = providers.for_provider(source, preferences.current_site())
-    return saved if saved.enabled() else providers.for_provider(providers.IWARA, preferences.current_site())
+    if saved.listed():
+        return saved
+    first = providers.first(preferences.current_site())
+    if first.provider == providers.IWARA:
+        preferences.set_site(first.key)
+    return first
 
 
 class BrowsingActions:
@@ -37,7 +44,8 @@ class BrowsingActions:
         self.page.run_task(self.search.rerun)
         self.home.set_rating(rating)
         self.asmr_home.set_rating(rating)
-        self.asmr_works.set_rating(rating)
+        self.dlsite_home.set_rating(rating)
+        self.works.set_rating(rating)
         self.audio.rating_changed(rating)
 
     def _sync_iwara_site(self) -> None:
@@ -61,24 +69,14 @@ class BrowsingActions:
         """Search, history, creator links and the site picker share a browsing context."""
         if self.state.provider == provider:
             return
-        if self.state.hanime:
-            self.hanime_home.pause()
-        if self.state.asmr:
-            self.asmr_home.pause()
-        if self.state.media_server:
-            self.media_homes[self.state.media_server].pause()
+        self.pause_site()
         self.state.provider = provider
         self.state.rating = self.state.browse_site.fixed_rating or preferences.current_rating()
         app_config.set_ui_value("browse_source", provider)
         if self._return_to in routes.BROWSING:
             self._return_to = routes.HOME
         self.navigator.reset_browsing()
-        if self.state.hanime:
-            self.page.run_task(self.hanime_account.restore)
-        elif self.state.asmr:
-            self.page.run_task(self.asmr_account.restore)
-        elif self.state.media_server:
-            self.page.run_task(self.media_accounts[self.state.media_server].restore)
+        self.restore_site()
         if not self.state.hanime and self.state.rating == RATING_GENERAL:
             self._hide_hanime()
 
@@ -92,14 +90,12 @@ class BrowsingActions:
         self.search.disable_hanime()
         self.hanime_home.close()
         self.hanime_account.close()
-        app_config.set_ui_value("browse_source", providers.IWARA)
 
     def set_site(self, key: str) -> None:
-        """Only a direct site choice can enable a provider. A pasted URL never can."""
+        """Browse a site that is on. Turning one on is done in Settings only (``services/site_switches.py``)."""
         target = providers.BROWSE_SITES.get(key)
-        if not target or not target.supported():
+        if not target or not target.enabled():
             return
-        target.activate()
         if target.provider == providers.IWARA:
             preferences.set_site(key)
             self._sync_iwara_site()
@@ -127,6 +123,12 @@ class BrowsingActions:
             return  # already here, and nothing was found yet to go back to
         else:
             self.open(routes.route(routes.SEARCH), before=before)
+
+    def search_on(self, key: str, words: str) -> None:
+        """Look for the words on another site: they found nothing on this one."""
+        self.set_site(key)
+        if self.state.browse_site.key == key:
+            self.open_search(lambda: self.search.search_words(words))
 
     def search_step(self, before: SearchPlace) -> None:
         """A keyword typed on the Search page replaced the results of another one."""
@@ -158,8 +160,8 @@ class BrowsingActions:
             self.open(routes.route(routes.DETAIL, link.kind, link.key))
 
     def toggle_site(self) -> None:
-        # The shortcut cycles only through sites already enabled by the user.
-        keys = [choice.key for choice in providers.choices(enabled_only=True)]
+        """The shortcut goes round the site menu."""
         current = self.state.browse_site.key
-        if keys:
+        keys = [choice.key for choice in providers.listed(current)]
+        if len(keys) > 1:
             self.pick_site(keys[(keys.index(current) + 1) % len(keys)] if current in keys else keys[0])

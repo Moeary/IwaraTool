@@ -1,6 +1,6 @@
 """The packaged clients' subtitle panel: ``scripts/tools/lyrics_view.dart``, a control of our own.
 
-Dragging, flicks, the glide from line to line and the browsing guide all happen on the client.  A
+Dragging, flicks, the glide from line to line and picking the line to play from happen on the client.  A
 source run and the server's web page use Flet's stock client, which does not know the control: they
 keep the list in ``audio_lyrics``.  Once Flet offers what that list lacks (drag devices and scroll
 physics, flet-dev/flet#7245) the two can be compared again.
@@ -34,7 +34,6 @@ class LyricsView(ft.LayoutControl):
     """The line spoken (−1 between lines)."""
     near: int = -1
     """The last line begun, which the panel stays on."""
-    duration: int = 0
     text_size: float = 16
     blur: bool = False
     """Blur the lines away from the one spoken a little (costly on phones)."""
@@ -42,8 +41,8 @@ class LyricsView(ft.LayoutControl):
     color: Optional[ft.ColorValue] = None
     chip_color: Optional[ft.ColorValue] = None
     on_chip_color: Optional[ft.ColorValue] = None
-    play_label: str = ""
     back_label: str = ""
+    """Takes a jump back; "{}" is the time gone back to."""
     on_play_from: Optional[ft.ControlEventHandler["LyricsView"]] = None
     """Play from a line (``data``: its index)."""
 

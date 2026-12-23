@@ -47,11 +47,7 @@ _BADGES = {
 
 
 def item_badges(model: SourceItems) -> dict[str, tuple[BadgeKind, str | None]]:
-    badges = {key: _BADGES[state] for key, state in model.states.items() if state in _BADGES}
-    for key, state in model.states.items():
-        if state == "unavailable":
-            badges[key] = (BadgeKind.FAILED, sub_text.choice_label(sub_text.state_filter_choices(), "unavailable"))
-    return badges
+    return {key: _BADGES[state] for key, state in model.states.items() if state in _BADGES}
 
 
 def open_post(shell, card: CardView, videos: dict) -> None:
@@ -296,6 +292,7 @@ def SourcePane(source_id: int, width: float | None = None, show_title: bool = Tr
             selected=state.selected,
             selecting=bool(state.selected),
             badges=item_badges(model),
+            unavailable=model.unavailable,
             on_open=lambda c: open_post(shell, c, model.videos),
             on_toggle=model.toggle,
             menu=VideoMenu(shell, scope=SCOPE, item_for=lambda c: model.videos.get(c.key), on_select=model.toggle),
@@ -477,14 +474,14 @@ def SubscriptionsPage(destination: str, path: str):
         from .media import MediaLists
 
         return MediaLists(route.parts[0] if route.parts else "", key=f"media:{shell.state.media_server}")
-    if getattr(shell.state, "asmr", False):
+    if getattr(shell.state, "works", ""):
         from ...stores.asmr_account import TABS
         from .local import LocalLists
 
         session = shell.asmr_account
         subscribe(session.state)
         tab = route.parts[0] if route.parts else bookmarks.SAVED
-        if tab in TABS and session.signed_in:
+        if shell.state.asmr and tab in TABS and session.signed_in:
             from .asmr import AsmrAccountLists
 
             return AsmrAccountLists(tab, session.state.epoch, key=f"asmr:{session.state.epoch}:{tab}")

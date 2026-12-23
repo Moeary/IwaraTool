@@ -19,7 +19,7 @@ from flet_cli.commands.build import Command
 
 _DART = Path(__file__).with_name("player_gestures.dart")
 _ANDROID_DART = Path(__file__).with_name("player_android.dart")
-_LOGIN_DART = Path(__file__).with_name("hanime_login.dart")
+_LOGIN_DART = Path(__file__).with_name("site_login.dart")
 _LYRICS_DART = Path(__file__).with_name("lyrics_view.dart")
 _KOTLIN = Path(__file__).with_name("android")
 _FLET_ACTIVITY = "class MainActivity : FlutterFragmentActivity()"
@@ -200,10 +200,10 @@ def install_android_playback(android: Path) -> None:
     if _PIP_ATTRIBUTE not in manifest:
         manifest = _replace_once(manifest, 'android:name=".MainActivity"',
                                  f'android:name=".MainActivity"\n            {_PIP_ATTRIBUTE}', "Flet Android manifest")
-    if 'android:name=".HanimeSignInActivity"' not in manifest:
+    if 'android:name=".SiteSignInActivity"' not in manifest:
         manifest = _replace_once(manifest, "</application>", """<activity
-            android:name=".HanimeSignInActivity"
-            android:process=":hanime_login"
+            android:name=".SiteSignInActivity"
+            android:process=":site_login"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:theme="@android:style/Theme.Material.NoActionBar"
@@ -228,7 +228,7 @@ def _register(flutter: Path, dart: Path, extension: str) -> None:
 
 def wire_android_login(flutter: Path) -> None:
     """The app's private login service (APK only)."""
-    _register(flutter, _LOGIN_DART, "HanimeLoginExtension")
+    _register(flutter, _LOGIN_DART, "SiteLoginExtension")
 
 
 def wire_lyrics_view(flutter: Path) -> None:

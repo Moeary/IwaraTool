@@ -222,9 +222,7 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
         arch = platform.machine().lower()
         command.extend(("--arch", arch))  # select the Python wheels Flet packages
         env = dict(os.environ, FLUTTER_XCODE_ARCHS=arch)  # compile the runner and Dart AOT for the same CPU
-    command += extra
-    if verbose:
-        command.append("-v")
+    command += (*extra, *(("-v",) if verbose else ()))
     print("Running:", " ".join(command[2:]))
     for attempt in range(1, BUILD_ATTEMPTS + 1):
         try:
@@ -236,7 +234,8 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
             # Gradle and pip fetch from servers that drop or rate-limit CI runners now and then.
             print(f"flet build failed (attempt {attempt}); retrying in {BUILD_RETRY_WAIT} s")
             time.sleep(BUILD_RETRY_WAIT)
-    return out
+            if target == "linux" and not verbose:
+                command.append("-vv")  # of a failed link Flutter shows clang's last line only, not what was missing
 
 
 def build_number(version: str) -> int:
@@ -269,9 +268,9 @@ def find_executable(target: str, out: Path) -> Path:
 def add_macos_login(out: Path) -> None:
     """Put WebKit login inside the app so users do not need a Swift toolchain."""
     bundle = find_executable("macos", out).parents[2]
-    helper = bundle / "Contents/Helpers/HanimeSignIn"
+    helper = bundle / "Contents/Helpers/SiteSignIn"
     helper.parent.mkdir(exist_ok=True)
-    source = ROOT / "scripts/tools/macos/HanimeSignIn.swift"
+    source = ROOT / "scripts/tools/macos/SiteSignIn.swift"
     subprocess.run(["xcrun", "swiftc", "-O", str(source), "-o", str(helper)], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", str(helper)], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements,flags",

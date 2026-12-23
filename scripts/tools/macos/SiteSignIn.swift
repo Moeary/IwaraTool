@@ -1,5 +1,6 @@
 // A single, ephemeral first-party sign-in. No access to Safari or other browser profiles.
 // Only the button below can hand this window's named session back to its parent app.
+// Arguments: the interface language, then the site ("hanime1" or "dlsite").
 import AppKit
 import WebKit
 
@@ -12,8 +13,31 @@ func text(_ en: String, _ zh: String, _ ja: String) -> String {
     }
 }
 
+/// Which pages the window may show, and which cookies it hands back once the site let the user in.
+struct Site {
+    let login: URL
+    let hosts: Set<String>  // the main page never leaves them
+    let domains: Set<String>  // whose cookies are looked at
+    let keeps: (String) -> Bool  // by name; any other cookie stays in the window
+    let signedIn: (URL) -> Bool  // the page the site shows after a sign-in
+}
+
+let sites = [
+    // The session cookie lasts about two hours. Also return Laravel's long-lived
+    // remember_web_* cookie when the site issues one. Never any other cookie.
+    "hanime1": Site(login: URL(string: "https://hanime1.me/login")!, hosts: ["hanime1.me"],
+                    domains: ["hanime1.me", ".hanime1.me"],
+                    keeps: { $0 == "hanime1_session" || $0.hasPrefix("remember_web_") },
+                    signedIn: { $0.path != "/login" }),
+    // DLsite Play's own way in: DLsite's sign-in page, then back to Play. One cookie of dlsite.com holds it.
+    "dlsite": Site(login: URL(string: "https://play.dlsite.com/login/")!,
+                   hosts: ["play.dlsite.com", "www.dlsite.com", "login.dlsite.com"],
+                   domains: ["dlsite.com", ".dlsite.com"], keeps: { $0 == "__DLsite_SID" },
+                   signedIn: { $0.host == "play.dlsite.com" && !$0.path.hasPrefix("/login") })
+]
+
 final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindowDelegate {
-    private let website = URL(string: "https://hanime1.me/login")!
+    private let site: Site
     private var window: NSWindow!
     private var web: WKWebView!
     private var hint: NSTextField!
@@ -22,6 +46,8 @@ final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         text("Sign in on the site, then press Done.", "请在原站完成登录和验证，再点「完成登录」。",
              "サイトでログインと認証を済ませ、完了を押してください。")
     }
+
+    init(_ site: Site) { self.site = site }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
@@ -39,7 +65,7 @@ final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
         NSApp.mainMenu = menu
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 720),
                           styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-        window.title = "IwaraTool  ·  https://hanime1.me"
+        window.title = "IwaraTool  ·  https://\(site.login.host!)"
         window.delegate = self
         window.minSize = NSSize(width: 480, height: 430)
         let config = WKWebViewConfiguration()
@@ -79,25 +105,26 @@ final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
 
     @objc func load() {
         hint.stringValue = instructions
-        web.load(URLRequest(url: website))
+        web.load(URLRequest(url: site.login))
     }
     @objc func closeWindow() { window.close() }
     func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
 
     private func trusted(_ url: URL?) -> Bool {
-        guard let url = url else { return false }
-        return url.scheme == "https" && url.host == website.host && (url.port ?? 443) == 443
+        guard let url = url, let host = url.host else { return false }
+        return url.scheme == "https" && site.hosts.contains(host) && (url.port ?? 443) == 443
     }
 
     func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         // Verification widgets can use subframes. Never replace the sign-in page with another site.
         if action.targetFrame?.isMainFrame != false, let url = action.request.url,
-           (trusted(url) && url.path == "/auth/google") || url.host == "accounts.google.com" {
+           (trusted(url) && url.path == "/auth/google") || url.scheme == "https" && !trusted(url) {
+            // Google refuses embedded windows; other services' pages do not belong in this one either.
             hint.stringValue = text(
-                "For Google, sign in using your browser and choose Import session in the app.",
-                "此窗口请用邮箱和密码。使用 Google 时，请在浏览器登录后回应用选「导入会话」。",
-                "ここではメールアドレスとパスワードを使用してください。Google の場合はブラウザーでログインし、アプリで「セッション取り込み」を選んでください。")
+                "Use your e-mail and password here. For Google and other services, sign in using your browser and choose Import session in the app.",
+                "此窗口请用邮箱和密码。使用 Google 等第三方账号时，请在浏览器登录后回应用选「导入会话」。",
+                "ここではメールアドレスとパスワードを使用してください。Google などの場合はブラウザーでログインし、アプリで「セッション取り込み」を選んでください。")
             decisionHandler(.cancel)
             return
         }
@@ -113,18 +140,15 @@ final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
     }
 
     @objc func finish() {
-        guard trusted(web.url), web.url?.path != website.path, !web.isLoading else {
+        guard let page = web.url, trusted(page), site.signedIn(page), !web.isLoading else {
             hint.stringValue = text("Finish signing in first.", "请先完成原站登录。", "先にログインしてください。")
             return
         }
         done.isEnabled = false
         web.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
             guard let self = self else { return }
-            // The session cookie lasts about two hours. Also return Laravel's long-lived
-            // remember_web_* cookie when the site issues one. Never any other cookie.
             let login = cookies.filter {
-                ($0.name == "hanime1_session" || $0.name.hasPrefix("remember_web_"))
-                    && ["hanime1.me", ".hanime1.me"].contains($0.domain) && $0.path == "/" && !$0.value.isEmpty
+                self.site.keeps($0.name) && self.site.domains.contains($0.domain) && $0.path == "/" && !$0.value.isEmpty
             }
             guard !login.isEmpty else {
                 self.hint.stringValue = text("No session found.", "未找到登录会话，请重试。", "ログイン情報が見つかりません。")
@@ -138,9 +162,10 @@ final class SignIn: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWin
     }
 }
 
-guard isatty(STDOUT_FILENO) == 0, CommandLine.arguments.count == 2 else { exit(2) }
+guard isatty(STDOUT_FILENO) == 0, CommandLine.arguments.count == 3,
+      let site = sites[CommandLine.arguments[2]] else { exit(2) }
 let app = NSApplication.shared
-let delegate = SignIn()
+let delegate = SignIn(site)
 app.setActivationPolicy(.accessory)
 app.delegate = delegate
 app.run()

@@ -66,8 +66,8 @@ class LinksAndHistory(unittest.TestCase):
             self.assertEqual(providers.for_provider("iwara", "tv").key, "tv")
 
     def test_settings_and_history_search(self):
-        group = groups.find("browsing")
-        self.assertEqual(groups.search("Hanime1", [(group, "source")]), [(group, "source")])
+        group = groups.find("sites")
+        self.assertEqual(groups.search("Hanime1", [(group, "sites")]), [(group, "sites")])
         entry = {"keyword": "Sample", "source": h.SOURCE, "scope": "videos", "sort": "weekly", "genre": "MMD"}
         other = dict(entry, genre="3DCG")
         history = history_entries._upsert_search_history([entry, other], entry)
@@ -156,26 +156,35 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         shell.navigator.open("/library/entry")
         shell.navigator.switch(routes.HOME)
         shell.navigator.open("/detail/video/42")
+        from app.core import providers
         from app.ui.components.site_switcher import _ratings, _sites
+        from app.ui.services.site_switches import turn
 
         shell.details = Mock()
         shell.hanime_home = Mock()
+        shell.home = Mock()
+        shell.homes = {"iwara": shell.home, h.SOURCE: shell.hanime_home}
+        shell.asmr_account = shell.dlsite_account = Mock()
+        shell.media_accounts = {}
         shell.state.rating = self.rating.return_value = "general"
         # The class-level setting is a plain attribute in this test, never persisted.
         with patch.dict(app_config.__dict__), patch.object(type(app_config), "hanime1_enabled", False), \
                 patch("app.presentation.preferences.set_site"), \
                 patch("app.presentation.preferences.current_site", return_value="tv"), \
                 patch.object(app_config, "set_ui_value") as save:
+            self.assertEqual([item.key for item in _sites(shell, shell.pick_site)], ["site-tv", "site-ai"])
+            shell.pick_site(h.SOURCE)
+            self.assertFalse(shell.state.hanime or h.enabled())  # only Settings turns a site on
+            await turn(shell, providers.BROWSE_SITES[h.SOURCE], True)
+            self.assertTrue(h.enabled() and not shell.state.hanime)
             sites, ratings = _sites(shell, shell.pick_site), _ratings(shell)
-            self.assertFalse(h.enabled())
             self.assertEqual([item.key for item in ratings], ["rating-all", "rating-general", "rating-ecchi"])
-            switch = next(item for item in sites if item.key == "site-hanime1")
-            self.assertFalse(switch.disabled)
-            switch.on_click(None)
-            self.assertTrue(shell.state.hanime and h.enabled())
+            shell.hanime_account.restore.reset_mock()
+            next(item for item in sites if item.key == "site-hanime1").on_click(None)
+            self.assertTrue(shell.state.hanime)
             self.assertEqual((shell.state.rating, shell.search._filters().rating), ("ecchi", "ecchi"))
             self.assertTrue(shell.search.hanime_available())
-            self.assertEqual([item.key for item in _ratings(shell)], ["rating-ecchi"])
+            self.assertEqual(_ratings(shell), [])  # always 18+: there is nothing to choose
             shell.hanime_account.restore.assert_called_once()
             self.assertEqual((shell.state.site, shell.state.path, shell.state.can_back), ("tv", "/home", False))
             save.assert_called_once_with("browse_source", h.SOURCE)

@@ -199,7 +199,8 @@ def build_theme(
         ),
         text_button_theme=ft.TextButtonTheme(style=button_style),
         icon_button_theme=ft.IconButtonTheme(
-            style=ft.ButtonStyle(shape=button_shape, icon_size=Size.ICON, icon_color=p.on_surface_variant)
+            style=ft.ButtonStyle(shape=button_shape, icon_size=Size.ICON, icon_color={
+                ft.ControlState.DISABLED: p.disabled, ft.ControlState.DEFAULT: p.on_surface_variant})
         ),
         floating_action_button_theme=ft.FloatingActionButtonTheme(
             bgcolor=p.primary,
@@ -382,6 +383,12 @@ def palette_for(page: ft.Page) -> Palette:
     """Token palette for colors Material has no role for (status badges, cover overlays)."""
 
     return tk.palette(resolve_mode(page))
+
+
+def filled_icon_style(page: ft.Page) -> ft.ButtonStyle:
+    """For a ``FilledIconButton``: the theme's icon color is for icons on the page, not on the primary color."""
+    p = palette_for(page)
+    return ft.ButtonStyle(icon_color={ft.ControlState.DISABLED: p.disabled, ft.ControlState.DEFAULT: p.on_primary})
 
 
 def apply_theme(page: ft.Page, *, theme_mode: str = "auto", language: str = "zh", user_font: str = "") -> None:

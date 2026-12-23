@@ -8,18 +8,18 @@ import flet as ft
 from ....config import app_config
 from ....core import mediaserver
 from ....i18n import tr
+from ....presentation.home.layout import customize_title
+from ... import routes
 from ...components import media_server_account
 from ...icons import AppIcon
+from ...services import site_switches
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import text_style
-from ...tokens import TYPE, Space
-from .common import is_compact
-from .rows import buttons, card, hint, row, switch_row, text_field, use_refresh
-
-
-def title() -> str:
-    return tr("Media servers", "媒体服务器", "メディアサーバー")
+from ...tokens import TYPE
+from .common import is_compact, use_kept_sign_in
+from .rows import buttons, card, hint, row, text_field, use_refresh
+from .sites import site_switch
 
 
 @ft.component
@@ -28,25 +28,11 @@ def MediaServerCard(kind: str):
     page = shell.page
     session = shell.media_accounts[kind]
     subscribe(session.state)
+    use_kept_sign_in(shell, session)
     tick, refresh = use_refresh()
     busy, set_busy = ft.use_state(False)
     compact = is_compact(shell)
     name = mediaserver.label(kind)
-
-    def leave_site() -> None:
-        if shell.state.provider == kind:
-            from ....core import providers
-            from ....presentation import preferences
-
-            shell.set_site(providers.for_provider(providers.IWARA, preferences.current_site()).key)
-
-    def enable(value: bool) -> None:
-        setattr(app_config, f"{kind}_enabled", bool(value))
-        if not value:
-            leave_site()
-        refresh()
-        if value:
-            page.run_task(session.restore)
 
     def set_server(text: str) -> None:
         address = mediaserver.server_address(text)
@@ -56,15 +42,9 @@ def MediaServerCard(kind: str):
                       "http://ホスト:ポート または https://ホスト の形で入力してください。"))
             refresh()
             return
-        if address == mediaserver.server(kind):
-            return
-        setattr(app_config, f"{kind}_server", address)
-        if not address:
-            leave_site()
-        session.server_changed()
-        refresh()
-        if address and mediaserver.enabled(kind):
-            page.run_task(session.restore)
+        if address != mediaserver.server(kind):
+            site_switches.set_server(shell, kind, address)
+            refresh()
 
     async def test_server() -> None:
         from ....core.mediaserver import client
@@ -96,12 +76,11 @@ def MediaServerCard(kind: str):
                     "即在浏览器中打开其网页端的地址；粘贴它任一页面的链接也可以。",
                     "Web クライアントを開くアドレスです。どのページのリンクでも構いません。"),
             compact=compact),
-        switch_row(page, tr(f"Browse {name} in this app", f"在本应用中浏览 {name}", f"このアプリで {name} を閲覧"),
-                   enabled, enable, disabled=not address,
-                   help=tr("Adds it to the site menu: its libraries, folders, series and search. Choosing it there "
-                           "also turns this on.",
-                           "加入站点菜单：浏览其媒体库、文件夹、剧集并搜索。在站点菜单中选择它也会打开此项。",
-                           "サイトメニューに追加します（ライブラリ・フォルダー・シリーズ・検索）。メニューで選んでも有効になります。")),
+        site_switch(shell, kind, tr(f"Enable {name}", f"启用 {name}", f"{name} を有効にする"), disabled=not address,
+                    help=tr("Adds it to the site menu: its libraries, folders, series and search. On by itself once an "
+                            "address is entered.",
+                            "加入站点菜单：浏览其媒体库、文件夹、剧集并搜索。首次填写地址后会自动启用。",
+                            "サイトメニューに追加します（ライブラリ・フォルダー・シリーズ・検索）。アドレスを入力すると自動で有効になります。")),
     ]
     if address:
         rows.append(buttons(ft.OutlinedButton(content=tr("Test the server", "测试连接", "接続をテスト"),
@@ -115,7 +94,9 @@ def MediaServerCard(kind: str):
                 ft.Text(who, style=text_style(TYPE.body), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
                 hint(page, tr("Stays signed in on this device", "已在此设备保持登录", "この端末でログインを保持")
                      if state.remembered else tr("This session only", "仅本次登录", "今回のみログイン")),
-                buttons(ft.TextButton(content=tr("Sign out", "退出登录", "ログアウト"), icon=AppIcon.LOGOUT,
+                buttons(ft.OutlinedButton(content=customize_title(), icon=AppIcon.TUNE,
+                                          on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "rows", kind))),
+                        ft.TextButton(content=tr("Sign out", "退出登录", "ログアウト"), icon=AppIcon.LOGOUT,
                                       on_click=lambda _e: page.run_task(media_server_account.sign_out, shell, kind))),
             ]
         elif state.busy:
@@ -129,8 +110,3 @@ def MediaServerCard(kind: str):
                                         on_click=lambda _e: media_server_account.open_login(shell, kind))),
             ]
     return card(page, name, rows)
-
-
-@ft.component
-def MediaServersCard():
-    return ft.Column(spacing=Space.LG, controls=[MediaServerCard(kind, key=kind) for kind in mediaserver.KINDS])

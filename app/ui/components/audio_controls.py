@@ -1,0 +1,232 @@
+"""The audio player's buttons, menus and seek bar, used by the bar and the full view."""
+from __future__ import annotations
+
+import flet as ft
+
+from ...core.asmr.lyrics import begun_at
+from ...i18n import tr
+from ...presentation.formatting import _format_duration
+from .. import routes
+from ..icons import AppIcon, volume_icon
+from ..stores.app_state import subscribe, use_shell
+from ..theme import palette_for, text_style
+from ..tokens import TYPE, Space
+from .ab_loop import loop_label, loop_text
+from .player import SLEEP_END_OF_VIDEO, SLEEP_MINUTES, set_sleep_timer, sleep_choice
+from .time_marks import use_marks
+
+
+def clock(ms: int) -> str:
+    return _format_duration(max(0, ms) / 1000)
+
+
+def spoken_line(shell) -> str:
+    state = shell.audio.state
+    if 0 <= state.lyric < len(state.lyrics):
+        return state.lyrics[state.lyric].text
+    track = shell.audio.track
+    return track.title if track else ""
+
+
+def open_work(shell) -> None:
+    key = shell.audio.state.work_key
+    if key:
+        shell.audio.set_expanded(False)
+        shell.open(routes.route(routes.DETAIL, "video", key))
+
+
+def transport_buttons(shell, *, large: bool = False) -> list[ft.Control]:
+    session = shell.audio
+    state = session.state
+    page = shell.page
+    palette = palette_for(page)
+    round_play = {"icon_size": 32, "width": 56, "height": 56, "margin": ft.Margin.symmetric(horizontal=Space.SM),
+                  "style": ft.ButtonStyle(shape=ft.CircleBorder(), bgcolor=palette.primary,
+                                          icon_color=palette.on_primary)} if large else {}
+    play = ft.IconButton(
+        icon=AppIcon.PAUSE if state.playing else AppIcon.PLAY, **round_play,
+        tooltip=tr("Pause", "暂停", "一時停止") if state.playing else tr("Play", "播放", "再生"),
+        disabled=state.loading, on_click=lambda _e: page.run_task(session.toggle))
+    previous = ft.IconButton(icon=AppIcon.SKIP_PREVIOUS, tooltip=tr("Previous", "上一首", "前のトラック"),
+                             disabled=state.loading, on_click=lambda _e: page.run_task(session.step, -1))
+    following = ft.IconButton(icon=AppIcon.SKIP_NEXT, tooltip=tr("Next", "下一首", "次のトラック"),
+                              disabled=state.loading or state.index >= len(state.tracks) - 1,
+                              on_click=lambda _e: page.run_task(session.step, 1))
+    if not large:
+        return [previous, play, following]
+    back = ft.IconButton(icon=AppIcon.REPLAY_TEN, tooltip=tr("Back 10 seconds", "后退 10 秒", "10 秒戻る"),
+                         on_click=lambda _e: page.run_task(session.seek_by, -10_000))
+    ahead = ft.IconButton(icon=AppIcon.FORWARD_TEN, tooltip=tr("Forward 10 seconds", "前进 10 秒", "10 秒進む"),
+                          on_click=lambda _e: page.run_task(session.seek_by, 10_000))
+    return [back, previous, play, following, ahead]
+
+
+def volume_controls(shell, slider: float) -> list[ft.Control]:
+    """Mute and the volume, shared with the video players."""
+    session = shell.audio
+    level = session.state.volume
+    palette = palette_for(shell.page)
+    muted = level <= 0
+    return [
+        ft.IconButton(icon=volume_icon(level), icon_color=palette.on_surface_variant,
+                      tooltip=tr("Unmute", "取消静音", "ミュート解除") if muted else tr("Mute", "静音", "ミュート"),
+                      on_click=lambda _e: session.toggle_mute()),
+        ft.Slider(min=0, max=100, value=level, width=slider, padding=ft.Padding.symmetric(horizontal=Space.SM),
+                  tooltip=tr(f"Volume {level:.0f}%", f"音量 {level:.0f}%", f"音量 {level:.0f}%"),
+                  on_change=lambda e: session.set_volume(float(e.control.value or 0), keep=False),
+                  on_change_end=lambda e: session.set_volume(float(e.control.value or 0))),
+    ]
+
+
+def moment_buttons(shell) -> list[ft.Control]:
+    """Repeat a part (A, B, off) and mark this moment."""
+    session = shell.audio
+    loop = session.loop.state
+    palette = palette_for(shell.page)
+    text = "A-B" if loop.on else "A-" if loop.start >= 0 else "A-B"
+    return [
+        ft.TextButton(content=text, tooltip=loop_label(loop), on_click=lambda _e: shell.page.run_task(session.loop.step),
+                      style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=Space.SM),
+                                           color=palette.primary if loop.start >= 0 else palette.on_surface_variant,
+                                           bgcolor=palette.primary_container if loop.on else None)),
+        ft.IconButton(icon=AppIcon.ADD_MARK, icon_color=palette.on_surface_variant,
+                      tooltip=tr("Bookmark this moment", "在此处加书签", "この場面をブックマーク"),
+                      on_click=lambda _e: shell.page.run_task(session.add_mark)),
+    ]
+
+
+def floating_name(shell) -> str:
+    return tr("Desktop lyrics", "桌面歌词", "デスクトップ歌詞") if shell.caps.desktop else \
+        tr("Floating lyrics", "悬浮歌词", "フローティング歌詞")
+
+
+def floating_options(shell) -> list[tuple[str, object, bool | None]]:
+    """What the floating lyrics' own window cannot do while clicks go through it: label, action, on or off."""
+    lyrics = shell.lyrics
+    state = lyrics.state
+    return [
+        (tr("Lock (clicks go through)", "锁定（鼠标穿透）", "ロック（クリックを通す）") if shell.caps.desktop else
+         tr("Lock (touches go through)", "锁定（触摸穿透）", "ロック（タッチを通す）"),
+         lyrics.unlock if state.locked else lyrics.lock, state.locked),
+        (tr("Show the next line", "显示下一句", "次の行も表示"), lyrics.toggle_next, state.following),
+        (tr("Larger", "放大", "大きく"), lyrics.larger, None),
+        (tr("Smaller", "缩小", "小さく"), lyrics.smaller, None),
+        (tr("Change color", "换一种颜色", "色を変える"), lyrics.next_color, None),
+        (tr("Reset its place", "重置位置", "位置をリセット"), lyrics.reset_place, None),
+    ]
+
+
+def floating_menu(shell) -> list[ft.Control]:
+    """The floating lyrics: on or off, and their options."""
+    lyrics = shell.lyrics
+    if not lyrics.available:
+        return []
+    state = lyrics.state
+    name = floating_name(shell)
+
+    def item(label: str, run, checked=None) -> ft.PopupMenuItem:
+        return ft.PopupMenuItem(content=label, checked=checked, on_click=lambda _e: lyrics.run(run))
+
+    items = [item(name, lyrics.turn_off if state.on else lyrics.turn_on, state.on)]
+    if state.on:
+        items += [item(*option) for option in floating_options(shell)]
+    return [ft.PopupMenuButton(icon=AppIcon.LYRICS, tooltip=name, items=items,
+                               icon_color=palette_for(shell.page).primary if state.on else None)]
+
+
+def sleep_choices() -> list[tuple[int, str]]:
+    return [*((minutes, tr(f"{minutes} min", f"{minutes} 分钟", f"{minutes} 分")) for minutes in SLEEP_MINUTES),
+            (SLEEP_END_OF_VIDEO, tr("End of this track", "播完本曲", "このトラックの終わり"))]
+
+
+def choose_sleep(shell, minutes: int) -> None:
+    """Start this timer; the one running again turns it off."""
+    set_sleep_timer(shell.page, 0 if minutes == sleep_choice(shell.page) else minutes)
+    shell.audio.state.revision += 1  # the checks
+
+
+def sleep_name() -> str:
+    return tr("Sleep timer", "定时停止", "スリープタイマー")
+
+
+def sleep_menu(shell) -> ft.Control:
+    chosen = sleep_choice(shell.page)
+    return ft.PopupMenuButton(
+        icon=AppIcon.SLEEP_TIMER, tooltip=sleep_name(), icon_color=palette_for(shell.page).primary if chosen else None,
+        items=[ft.PopupMenuItem(content=label, checked=chosen == minutes,
+                                on_click=lambda _e, minutes=minutes: choose_sleep(shell, minutes))
+               for minutes, label in sleep_choices()])
+
+
+def repeat_button(shell) -> ft.Control:
+    session = shell.audio
+    loop = session.state.loop
+    label = {"off": tr("Repeat: off", "循环：关", "リピート：オフ"),
+             "all": tr("Repeat: queue", "循环：列表", "リピート：キュー"),
+             "one": tr("Repeat: this track", "循环：单曲", "リピート：このトラック")}[loop]
+    palette = palette_for(shell.page)
+    return ft.IconButton(icon=AppIcon.REPEAT_ONE if loop == "one" else AppIcon.REPEAT, tooltip=label,
+                         icon_color=palette.on_surface_variant if loop == "off" else palette.primary,
+                         on_click=lambda _e: session.set_loop({"off": "all", "all": "one", "one": "off"}[loop]))
+
+
+SLIDER_INSET = 24  # Flutter's slider keeps this much on each side of its line
+
+
+@ft.component
+def SeekBar(width: float):
+    """The slider follows the track unless it is being dragged."""
+    shell = use_shell()
+    session = shell.audio
+    state = session.state
+    subscribe(session.loop.state)
+    track = session.track
+    marks = use_marks(shell, (track.key,) if track else ())
+    dragging, set_dragging = ft.use_state(None)
+    duration = max(1, state.duration)
+    # A drag belongs to its track: kept within this track's length when the queue moves on.
+    value = max(0, min(dragging if dragging is not None else state.position, duration))
+
+    async def done(e) -> None:
+        target = int(float(e.control.value or 0))
+        set_dragging(None)
+        await session.seek_to(target)
+
+    palette = palette_for(shell.page)
+    middle = ""
+    if dragging is not None and state.duration:  # where it would go: how far in, and what is said there
+        middle = f"{clock(int(value))} · {round(value * 100 / duration)}%"
+        line = begun_at(state.lyrics, int(value))
+        if line >= 0:
+            middle += "  " + state.lyrics[line].text
+    quiet = text_style(TYPE.meta, color=palette.on_surface_variant)
+    loop = session.loop.state
+    if not middle:
+        middle = loop_text(loop)
+    room = width - 2 * SLIDER_INSET
+
+    def at(ms: int) -> float:
+        return SLIDER_INSET + room * min(1.0, max(0.0, ms / duration))
+
+    signs: list[ft.Control] = []  # the repeated part and the marked moments, along the slider
+    if loop.start >= 0 and state.duration:
+        end = loop.end if loop.on else min(duration, loop.start + duration // 100)
+        signs.append(ft.Container(left=at(loop.start), top=31, width=max(3.0, at(end) - at(loop.start)), height=4,
+                                  border_radius=2, bgcolor=palette.warning.fg))
+    if state.duration:
+        signs += [ft.Container(left=at(mark.position_ms) - 3, top=30, width=6, height=6, border_radius=3,
+                               bgcolor=palette.primary) for mark in marks]
+    return ft.Column(spacing=0, controls=[
+        ft.Stack(height=48, controls=[
+            ft.Slider(min=0, max=duration, value=value, disabled=not state.duration, left=0, right=0, top=0,
+                      inactive_color=ft.Colors.with_opacity(0.2, palette.on_surface),
+                      on_change=lambda e: set_dragging(float(e.control.value or 0)), on_change_end=done),
+            *signs,
+        ]),
+        ft.Row(spacing=Space.SM, controls=[
+            ft.Text(clock(int(value)), style=quiet),
+            ft.Text(middle, style=text_style(TYPE.meta, color=palette.primary), expand=True, max_lines=1,
+                    text_align=ft.TextAlign.CENTER, overflow=ft.TextOverflow.ELLIPSIS),
+            ft.Text(clock(state.duration), style=quiet),
+        ]),
+    ])

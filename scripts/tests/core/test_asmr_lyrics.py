@@ -58,7 +58,7 @@ class WorkModelTests(unittest.TestCase):
         from unittest.mock import patch
 
         from app.core.asmr import client, models
-        from app.ui.stores.asmr_work import AsmrWorks
+        from app.ui.stores.works import Works
 
         fixtures = Path(__file__).with_name("asmr_fixtures")
         work = models.parse_work(json.loads((fixtures / "work.json").read_text(encoding="utf-8")))
@@ -70,8 +70,8 @@ class WorkModelTests(unittest.TestCase):
             return work
 
         async def run():
-            store = AsmrWorks(SimpleNamespace(downloads=None), None)
-            model = store.model(work.work_id)
+            store = Works(SimpleNamespace(downloads=None), None)
+            model = store.model(work.key)
             first = asyncio.ensure_future(model.start())
             await asyncio.sleep(0.05)
             first.cancel()  # the page remounted: Flet cancels the effect that started loading

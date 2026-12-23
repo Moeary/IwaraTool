@@ -1,4 +1,4 @@
-"""Customize Home on a Jellyfin / Emby server (``/settings/home/rows`` while one is browsed).
+"""Customize Home on a Jellyfin / Emby server (``/settings/rows/jellyfin``, ``/settings/rows/emby``).
 
 The built-in rows can be hidden and moved; a library row (one library's items, newest, random…)
 can be added for any library, so a favorite library can sit on top; and the libraries themselves
@@ -23,6 +23,7 @@ from ...services.dialogs import confirm
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .common import rows_title
 from .rows import dropdown, hint
 
 
@@ -39,8 +40,9 @@ def MediaHomeRowsPage(kind: str):
     palette = palette_for(page)
     texts = rows_rules.list_texts()
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
-    store = shell.media_homes[kind]
+    store, session = shell.media_homes[kind], shell.media_accounts[kind]
     subscribe(store.view)
+    subscribe(session.state)
     draft, set_draft = ft.use_state(lambda: hl.load(kind))
     dirty = draft.to_json() != hl.load(kind).to_json()
     libraries = store.libraries
@@ -48,7 +50,7 @@ def MediaHomeRowsPage(kind: str):
 
     def load_libraries() -> None:
         if not store.libraries:
-            store.run(store._load_libraries)
+            store.run(store.read_libraries)
 
     ft.use_effect(load_libraries, [])
 
@@ -157,15 +159,18 @@ def MediaHomeRowsPage(kind: str):
     ]
     if ordered:
         controls += [library_view(n, ident, name) for n, (ident, name) in enumerate(ordered)]
-    else:
+    elif session.signed_in or session.state.busy:
         controls.append(hint(page, tr("Reading the libraries…", "正在读取媒体库…", "ライブラリを読み込み中…")))
+    else:
+        controls.append(hint(page, session.state.error or tr(
+            f"Sign in to {mediaserver.label(kind)} to arrange its libraries.",
+            f"登录 {mediaserver.label(kind)} 后才能排列媒体库。",
+            f"ライブラリを並べるには {mediaserver.label(kind)} へのログインが必要です。")))
     controls += [
         ft.Row(controls=[ft.TextButton(content=texts["reset"], on_click=lambda _e: page.run_task(reset))]),
         ft.Container(height=Size.TOUCH_TARGET),
     ]
-    title = rows_rules.customize_title()
-    if not compact:
-        title = f"{mediaserver.label(kind)} · {title}"
+    title = rows_title(shell, mediaserver.label(kind))
     if compact:
         actions = [ft.IconButton(icon=AppIcon.SAVE, tooltip=texts["save"], disabled=not dirty, on_click=save)]
     else:

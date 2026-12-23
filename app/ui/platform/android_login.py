@@ -1,14 +1,14 @@
-"""The Android build registers these services in scripts/tools/flet_build.py (hanime_login.dart)."""
+"""The Android build registers these services in scripts/tools/flet_build.py (site_login.dart)."""
 from flet.controls.base_control import control
 from flet.controls.services.service import Service
 
 from ...i18n import current_language
 
 
-@control("HanimeLogin")
-class HanimeLogin(Service):
-    async def open(self) -> str:
-        return await self._invoke_method("open", {"lang": current_language()}, timeout=900) or ""
+@control("SiteLogin")
+class SiteLogin(Service):
+    async def open(self, site: str) -> str:
+        return await self._invoke_method("open", {"lang": current_language(), "site": site}, timeout=900) or ""
 
 
 @control("AppWindow")

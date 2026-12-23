@@ -6,7 +6,7 @@ cancels one, the subscription, library and author routes get seeded records,
 the repair route gets a folder of badly named files (``IWARATOOL_DEMO_STEP``:
 ``options`` / ``preview`` scans / ``done`` also repairs), the tools route loads
 ``IWARATOOL_DEMO_VIDEO`` (``IWARATOOL_DEMO_TOOL=covers`` for the cover preview,
-``IWARATOOL_DEMO_STEP=run`` compresses it); the library route takes ``IWARATOOL_DEMO_STEP=viewer|tags|filters|play|choose``; an ASMR.one work with ``IWARATOOL_DEMO_PLAY=1`` takes ``choose|preview|link|download|expanded``; ``IWARATOOL_DEMO_LOGIN=1`` shows a signed-in account.  Nothing here is imported outside demo runs.
+``IWARATOOL_DEMO_STEP=run`` compresses it); the library route takes ``IWARATOOL_DEMO_STEP=viewer|tags|filters|play|choose``; an ASMR.one work with ``IWARATOOL_DEMO_PLAY=1`` takes ``choose|preview|link|download|expanded`` (the full player: ``IWARATOOL_DEMO_PANEL=cover|lyrics|queue|marks|more|subtitles``); ``IWARATOOL_DEMO_LOGIN=1`` shows a signed-in account.  Nothing here is imported outside demo runs.
 """
 from __future__ import annotations
 
@@ -44,23 +44,26 @@ async def play(shell, route: str) -> None:
         work_id = int(asmr.native_id(parsed.parts[1]) or 0)
         if work_id:
             # ASMR.one: play the work's queue (IWARATOOL_DEMO_STEP=expanded opens the full view).
-            model = shell.asmr_works.model(work_id)
+            model = shell.works.model(parsed.parts[1])
             for _ in range(300):
                 if model.state.work is not None and model.state.nodes:
                     break
                 await asyncio.sleep(0.1)
             else:
                 return
-            if os.environ.get("IWARATOOL_DEMO_STEP") in ("choose", "preview"):
+            if os.environ.get("IWARATOOL_DEMO_STEP") in ("choose", "preview", "preview-lyrics", "preview-picture"):
                 # Picking files to download, or a look at the work's read-me.
                 if os.environ["IWARATOOL_DEMO_STEP"] == "choose":
                     model.set_choosing(True)
                 else:
-                    from app.core.asmr.models import files
-                    from app.ui.pages.detail.asmr_preview import preview_file, previewable
+                    from app.core.asmr.models import IMAGE, files
+                    from app.ui.pages.detail.asmr_preview import look_at
 
-                    node = next(node for node in files(model.state.nodes) if previewable(node) and not node.is_subtitle)
-                    preview_file(shell, work_id, node)
+                    kind = os.environ["IWARATOOL_DEMO_STEP"].partition("-")[2]
+                    node = next(node for node in files(model.state.nodes) if (
+                        node.is_subtitle if kind == "lyrics" else node.kind == IMAGE if kind == "picture"
+                        else node.ext == "txt"))
+                    look_at(shell, model.state.work, work_id, node, model.state.nodes)
                 return
             if os.environ.get("IWARATOOL_DEMO_STEP") == "link":
                 # A pasted work link: its recommended files wait on the list, then download.
@@ -94,6 +97,16 @@ async def play(shell, route: str) -> None:
             if os.environ.get("IWARATOOL_DEMO_STEP") == "expanded":
                 await asyncio.sleep(1.5)
                 shell.audio.set_expanded(True)
+                panel = os.environ.get("IWARATOOL_DEMO_PANEL", "")
+                shell.audio.set_panel(panel)
+                if panel == "more":
+                    from app.ui.components.audio_more import open_more
+
+                    open_more(shell)
+                elif panel == "subtitles":
+                    from app.ui.components.audio_subtitle_sheet import open_subtitles
+
+                    open_subtitles(shell)
             return
     if destination == routes.DETAIL and os.environ.get("IWARATOOL_DEMO_PLAY"):
         from app.core.playback import video_player

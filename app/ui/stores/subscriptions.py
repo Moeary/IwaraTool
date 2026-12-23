@@ -27,6 +27,7 @@ from ...presentation.subscription.item_queries import (
     filter_items,
     is_feed_source,
     item_state,
+    item_unavailable,
     item_to_video,
     sort_items,
 )
@@ -84,6 +85,7 @@ class SourceItems:
         self.cards: list[CardView] = []
         self.videos: dict[str, SearchVideo] = {}
         self.states: dict[str, str] = {}  # card key -> item_state
+        self.unavailable: frozenset[str] = frozenset()  # cards of videos the site does not give (any more)
 
     @property
     def items(self) -> dict[str, SearchVideo]:
@@ -109,7 +111,7 @@ class SourceItems:
         self.visible = sort_items(filter_items(self._records, state.mode, state.query), state.sort)
         source = self.source
         author = sub_text.source_title(source) if sub_text.source_is_author(source) else ""
-        cards, videos, states = [], {}, {}
+        cards, videos, states, unavailable = [], {}, {}, set()
         for item in self.visible:
             video = item_to_video(item, author_name=author)
             card = subscription_card(video)
@@ -117,8 +119,10 @@ class SourceItems:
                 continue
             videos[card.key] = video
             states[card.key] = item_state(item)
+            if item_unavailable(item):
+                unavailable.add(card.key)
             cards.append(card)
-        self.cards, self.videos, self.states = cards, videos, states
+        self.cards, self.videos, self.states, self.unavailable = cards, videos, states, frozenset(unavailable)
         state.selected = frozenset(key for key in state.selected if key in videos)
         state.revision += 1
 

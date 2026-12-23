@@ -39,7 +39,7 @@ class SearchStepTests(SearchDialogCase):
         await self.drain()
 
     async def circle(self, name):
-        self.shell.open_search(lambda: self.store.browse_asmr(keyword=name), options_open=True)
+        self.shell.open_search(lambda: self.store.browse_works(keyword=name), options_open=True)
         await self.drain()
 
     def shown(self):

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ...core import providers
 from ...core.search.models import SearchAuthor, SearchPageResult, SearchPlaylist, SearchVideo
 from ...i18n import tr
 
@@ -28,7 +29,7 @@ def request_problem(scope: str, source: str, keyword: str) -> tuple[str, str] | 
             "Oreno3D 在线搜索当前返回视频卡片；图片、作者或播放列表结果请切换到 Iwara 实时 API。",
             "Oreno3Dオンライン検索は現在動画カードを返します。画像・作者・プレイリストはIwaraライブAPIへ切り替えてください。",
         )
-    if keyword:
+    if keyword or source == providers.DLSITE:  # (an account's purchases are few enough to list whole)
         return None
     if scope == "authors":
         return PROBLEM_ERROR, tr("Enter an author name first", "请先输入作者名称", "作者名を入力してください")

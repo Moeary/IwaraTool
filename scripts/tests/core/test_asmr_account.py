@@ -6,7 +6,7 @@ import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from app.config import app_config
 from app.core import asmr
@@ -150,7 +150,8 @@ class WorkMarkTests(unittest.TestCase):
 class SiteAccountTests(unittest.TestCase):
     def shell(self, provider: str, **state):
         values = dict(provider=provider, hanime=provider == "hanime1", asmr=provider == "asmr", logged_in=True,
-                      profile={"name": "iwara-user"}, hanime_name="", asmr_name="")
+                      profile={"name": "iwara-user"}, hanime_name="", asmr_name="", dlsite_signed_in=False,
+                      server_names={})
         values.update(state)
         return SimpleNamespace(state=SimpleNamespace(**values))
 
@@ -165,7 +166,11 @@ class SiteAccountTests(unittest.TestCase):
         listener = self.shell("asmr", asmr_name="moe")
         self.assertEqual((account_name(listener), account_signed_in(listener)), ("moe", True))
         self.assertFalse(account_signed_in(self.shell("hanime1", asmr_name="moe")))
-        server = self.shell("emby", media_server="emby", server_names={"jellyfin": "me"})
+        buyer = self.shell("dlsite", asmr_name="moe")
+        self.assertFalse(account_signed_in(buyer))
+        buyer.state.dlsite_signed_in = True  # (its sign-in names no user)
+        self.assertTrue(account_signed_in(buyer))
+        server = self.shell("emby", server_names={"jellyfin": "me"})
         self.assertFalse(account_signed_in(server))
         self.assertNotEqual(account_name(server), "iwara-user")
         server.state.server_names = {"emby": "moe"}
@@ -193,6 +198,28 @@ class SessionTests(unittest.TestCase):
         with patch.object(asmr, "enabled", return_value=True):
             with self.assertRaises(client.SignInRequired):  # a page opened for the old account gets nothing
                 asyncio.run(session.call(epoch, lambda instance: instance.name))
+
+    def test_signing_out_while_the_sign_in_is_being_saved_forgets_it(self):
+        from app.ui.stores import asmr_account
+        from scripts.tests.ui.hanime_fixtures import sign_out_while_saving
+
+        vault = SimpleNamespace(set=AsyncMock(), remove=AsyncMock())
+        for name, value in (("_storage", vault), ("_options", {})):
+            self.enterContext(patch.object(asmr_account, name, return_value=value))
+        self.enterContext(patch.object(asmr, "enabled", return_value=True))
+        self.enterContext(patch.object(account.Account, "sign_in", return_value=account.Account("t", "moe", server="")))
+        self.enterContext(patch.dict(app_config.__dict__))  # what the session sets goes with the test
+        self.enterContext(patch.multiple(type(app_config), asmr_remembered=False, asmr_api_base=""))
+        shell = SimpleNamespace(state=SimpleNamespace(asmr_name=""), caps=SimpleNamespace(native=True, server=False),
+                                page=SimpleNamespace(web=False, url=""))
+        session = asmr_account.AsmrSession(shell, Mock())
+
+        async def run():
+            await sign_out_while_saving(vault, lambda: session.sign_in("moe", "pw", True), session.sign_out)
+
+        asyncio.run(run())
+        vault.remove.assert_awaited_once()
+        self.assertFalse(app_config.asmr_remembered or session.saved_login)
 
     def test_a_password_is_never_typed_over_plain_http_of_another_machine(self):
         from app.ui.stores.asmr_account import AsmrSession
@@ -275,6 +302,26 @@ class SessionTests(unittest.TestCase):
         with patch.object(account.Account, "set_rating") as write:
             self.assertFalse(asyncio.run(change_then_leave()))
         write.assert_not_called()
+
+    def test_a_kept_sign_in_that_could_not_be_checked_is_tried_again(self):
+        from app.ui.stores import asmr_account
+        from app.ui.stores.asmr_account import AsmrSession
+
+        shell = SimpleNamespace(state=SimpleNamespace(asmr_name=""), caps=SimpleNamespace(native=True, server=False),
+                                page=SimpleNamespace(web=False, url=""))
+        session = AsmrSession(shell, Mock())
+        session._vault = SimpleNamespace(get=AsyncMock(return_value=account.Account("t", "moe").for_storage()))
+        for name, value in (("_remembered", True), ("_options", {})):
+            self.enterContext(patch.object(asmr_account, name, return_value=value))
+        self.enterContext(patch.object(asmr, "enabled", return_value=True))
+        verify = self.enterContext(patch.object(account.Account, "verify", side_effect=asmr.AsmrError("offline")))
+        asyncio.run(session.restore())
+        self.assertFalse(session.signed_in or session.state.busy)
+        self.assertTrue(session.saved_login and session.state.error)  # kept, and the settings say what happened
+        verify.side_effect = None
+        asyncio.run(session.retry())
+        self.assertTrue(session.signed_in)
+        self.assertEqual((session.state.error, shell.state.asmr_name), ("", "moe"))
 
     def test_a_failed_sign_in_shows_why(self):
         from app.ui.stores.asmr_account import AsmrSession

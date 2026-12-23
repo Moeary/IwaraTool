@@ -4,9 +4,8 @@ Packaged apps draw it with their own control (``lyrics_view``).  What follows is
 it, a source run and the server's web page.
 
 While the track plays the line spoken glides to the middle.  Scrolling or dragging (finger, mouse,
-wheel, scrollbar) stops that and shows a guide across the middle: when the line under it is spoken,
-how far into the track that is, and a button that plays from there.  A few seconds after the last
-move, or with "Back to now", the list follows the track again.
+wheel) picks a line: a pointer and its time show beside the one in the middle, and once the list is
+still the track plays from there.  A jump of more than a few lines offers the way back for a moment.
 
 Row heights are worked out here (text width estimated, each row fixed to its height), so any line's
 offset is known without asking the client, and only the rows whose highlight changes are drawn again.
@@ -30,17 +29,21 @@ from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
 
-RESUME_AFTER = 4.0  # seconds without scrolling before the list follows the track again
+REST = 0.45  # seconds the list is still before the track plays from the line in the middle
+UNDO_FOR = 6.0  # seconds the way back is offered after a jump of UNDO_LINES or more
+UNDO_LINES = 3
+GUTTER = 44  # each side: the pointer and the time of the line picked
 GLIDE_MS = 380
-SETTLE = 0.12  # seconds past a glide in which its last scroll reports still arrive
 FIRST_FRAME = 0.08  # a new list needs one frame before it can scroll
 CHUNK = 24  # rows drawn again together when the highlight moves
 MAX_ROWS = 4  # lines of text one subtitle may take
 ROW_PADDING = Space.SM
+LINE_SIZE = 18
+WIDEST = 720  # the lines and their gutters on a wide panel
 SCROLL_REPORTS_MS = 40
 
 
-def _text_width(text: str, size: float) -> float:
+def text_width(text: str, size: float) -> float:
     """About how wide ``text`` is: full-width characters take the font size, others a little over half."""
     return size * sum(1.02 if unicodedata.east_asian_width(char) in "WFA" else 0.6 for char in text)
 
@@ -50,7 +53,7 @@ def row_layout(lines: tuple[Line, ...], width: float, size: float, leading: floa
         tuple[int, ...], tuple[float, ...], tuple[float, ...]]:
     """For each line: how many rows of text it takes, its height, and the offset of its top."""
     room = max(80.0, width)
-    rows = tuple(max(1, min(MAX_ROWS, int(_text_width(line.text, size) * 1.04 // room) + 1)) for line in lines)
+    rows = tuple(max(1, min(MAX_ROWS, int(text_width(line.text, size) * 1.04 // room) + 1)) for line in lines)
     heights = tuple(count * leading + 2 * ROW_PADDING for count in rows)
     return rows, heights, tuple(accumulate(heights, initial=0.0))
 
@@ -71,10 +74,11 @@ class Browse:
     """Where the listener has scrolled to (``line`` −1: following the track)."""
 
     line: int = -1
+    back: int = -1  # the line spoken before a jump, while the way back is offered
 
 
 class Follower:
-    """Keeps the list on the line spoken unless the listener is looking around in it."""
+    """Keeps the list on the line spoken; moved by the listener, it plays from the line it is left on."""
 
     def __init__(self, page):
         self.page = page
@@ -82,21 +86,22 @@ class Follower:
         self.view: ft.ListView | None = None
         self.tops: tuple[float, ...] = (0.0,)
         self.line = 0  # the line to follow
+        self.play = None  # plays from a line (async)
         self.pixels = 0.0
-        self._gliding_until = 0.0
         self._touched = 0  # counts the listener's moves: the last one starts the wait
+        self._jumps = 0
         self._held = False  # a mouse button is down on the list
         self._scrolling = False  # a finger moves the list, rests on it or let it run on
         self._grip = 0.0  # where the mouse was last
         self._pending = 0.0  # mouse movement not sent yet
         self._sending = False
 
-    @staticmethod
-    def _now() -> float:
-        return asyncio.get_running_loop().time()
+    def close(self) -> None:
+        """The list is gone (another track or panel): a move still waiting plays from nowhere."""
+        self._touched += 1
+        self.play = None
 
     async def _scroll(self, offset: float, duration: int) -> None:
-        self._gliding_until = self._now() + duration / 1000 + SETTLE
         try:
             await self.view.scroll_to(offset=max(0.0, offset), duration=duration, curve=ft.AnimationCurve.EASE_OUT_CUBIC)
         except Exception:  # the panel closed meanwhile
@@ -118,35 +123,52 @@ class Follower:
                 self._moved()
             return
         self.pixels = float(event.pixels or 0.0)
-        if kind == ft.ScrollType.END and self._scrolling:
+        if self.browse.line < 0:
+            return  # the list's own glide: it must never pick a line
+        if kind == ft.ScrollType.END:
             # Only now has the finger left (one resting on the list reports nothing): the wait starts here.
             self._scrolling = False
-            self._moved()
-            return
-        if self.browse.line < 0 and (self._now() < self._gliding_until or kind != ft.ScrollType.UPDATE):
-            return  # the list's own glide
         self._moved()
 
     def _moved(self) -> None:
         line = line_under(self.tops, self.pixels)
         if line != self.browse.line:
             self.browse.line = line
+        if self.browse.back >= 0:
+            self.browse.back = -1
         self._wait()
 
     def _wait(self) -> None:
         self._touched += 1
-        self.page.run_task(self._resume_later, self._touched)
+        self.page.run_task(self._rest, self._touched)
 
-    async def _resume_later(self, touched: int) -> None:
-        await asyncio.sleep(RESUME_AFTER)
-        if touched == self._touched and not self._held and not self._scrolling:
-            await self.resume()
+    async def _rest(self, touched: int) -> None:
+        await asyncio.sleep(REST)
+        if touched != self._touched or self._held or self._scrolling or self.browse.line < 0:
+            return
+        if self.browse.line == self.line:  # hardly moved: the track goes on as it was
+            self.browse.line = -1
+            await self.follow(self.line)
+        else:
+            await self.pick(self.browse.line)
 
-    async def resume(self) -> None:
-        """Back to the line spoken."""
+    async def pick(self, line: int, *, undo: bool = True) -> None:
+        """Play from a line and follow the track from there."""
         self._touched += 1
+        before, self.line = self.line, line
+        self._jumps += 1
         self.browse.line = -1
-        await self.follow(self.line)
+        self.browse.back = before if undo and abs(line - before) >= UNDO_LINES else -1
+        if self.browse.back >= 0:
+            self.page.run_task(self._drop_undo, self._jumps)
+        await self.follow(line)
+        if self.play is not None:
+            await self.play(line)
+
+    async def _drop_undo(self, jump: int) -> None:
+        await asyncio.sleep(UNDO_FOR)
+        if jump == self._jumps:
+            self.browse.back = -1
 
     # A mouse does not drag a Flutter list: the panel moves it by hand.
 
@@ -191,7 +213,7 @@ def _Rows(lines, start: int, stop: int, rows, heights, active: int, near: int, s
     """Some of the lines; drawn again only when the highlight enters or leaves them (memoized)."""
     primary, quiet = look[:2]
     spoken = ft.TextStyle(size=style.size, height=style.height, weight=ft.FontWeight.W_700, color=primary)
-    other = ft.TextStyle(size=style.size, height=style.height, color=ft.Colors.with_opacity(0.72, quiet))
+    other = ft.TextStyle(size=style.size, height=style.height, color=ft.Colors.with_opacity(0.6, quiet))
     last = ft.TextStyle(size=style.size, height=style.height, color=quiet)  # just spoken, nothing said now
     controls = []
     for index in range(start, stop):
@@ -207,50 +229,44 @@ def _Rows(lines, start: int, stop: int, rows, heights, active: int, near: int, s
 _MemoRows = ft.memo(_Rows)
 
 
+def way_back_label() -> str:
+    """The button that takes a jump back ("{}": the time)."""
+    return tr("Back to {}", "回到 {}", "{} に戻る")
+
+
 @ft.component
-def _Guide(follower: Follower, lines, duration: int, width: float, height: float, on_pick):
-    """The line across the middle while browsing: its time, how far in, and play from there."""
+def _Guide(follower: Follower, lines, height: float, side: float):
+    """Beside the line in the middle while browsing, a pointer and its time; after a jump, the way back."""
     shell = use_shell()
     browse = follower.browse
     subscribe(browse)
     palette = palette_for(shell.page)
-    line = browse.line
-    if not 0 <= line < len(lines):
+    if 0 <= browse.back < len(lines) and browse.line < 0:
+        back = browse.back
+        return ft.Stack(expand=True, controls=[ft.Container(
+            left=0, right=0, bottom=Space.SM, alignment=ft.Alignment.CENTER, content=ft.FilledTonalButton(
+                content=way_back_label().format(_format_duration(lines[back].start / 1000)), icon=AppIcon.UNDO,
+                on_click=lambda _e: shell.page.run_task(follower.pick, back, undo=False)))])
+    if not 0 <= browse.line < len(lines):
         return ft.Container(visible=False)
-    start = lines[line].start
-    where = _format_duration(start / 1000)
-    if duration > 0:
-        where += f" / {_format_duration(duration / 1000)} · {min(100, round(start * 100 / duration))}%"
-    rule = ft.Container(height=1, expand=True, bgcolor=ft.Colors.with_opacity(0.35, palette.primary))
-    chip = ft.Container(
-        padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=2), border_radius=Radius.BADGE,
-        bgcolor=palette.primary_container,
-        content=ft.Text(where, style=text_style(TYPE.badge, color=palette.on_primary_container)))
-    button = Size.ICON_LG + Space.SM
-    bar = ft.Row(spacing=Space.XS, height=button, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-        ft.IconButton(icon=AppIcon.PLAY, icon_color=palette.on_primary_container, bgcolor=palette.primary_container,
-                      icon_size=Size.ICON, width=button, height=button, style=ft.ButtonStyle(padding=0),
-                      tooltip=tr("Play from this line", "从这一句播放", "この行から再生"),
-                      on_click=lambda _e: on_pick(line)),
-        rule,
-    ])
-    back = ft.FilledTonalButton(
-        content=tr("Back to now", "回到当前", "再生位置へ"), icon=AppIcon.NOW_PLAYING, height=32,
-        on_click=lambda _e: shell.page.run_task(follower.resume))
-    # Between the button and the top of the text: the line itself stays readable.
-    return ft.Stack(expand=True, controls=[
-        ft.Container(left=0, width=button + 28, top=(height - button) / 2, content=bar),
-        ft.Container(right=0, width=28, top=height / 2, content=ft.Row(controls=[rule])),
-        # On a phone the lines reach the edge: the time goes below them.
-        ft.Container(right=Space.XS, top=height / 2 - 30, content=chip) if width >= 520 else
-        ft.Container(left=Space.XS, bottom=Space.SM, content=chip),
-        ft.Container(right=Space.XS, bottom=Space.XS, content=back),
-    ])
+    edge, top = side - GUTTER, height / 2 - Size.ICON_LG / 2
+    return ft.TransparentPointer(content=ft.Stack(expand=True, controls=[
+        ft.Container(left=edge, width=GUTTER, top=top, height=Size.ICON_LG, alignment=ft.Alignment.CENTER,
+                     content=ft.Icon(AppIcon.PLAY, size=Size.ICON_LG, color=palette.primary)),
+        ft.Container(right=edge, width=GUTTER, top=top, height=Size.ICON_LG, alignment=ft.Alignment.CENTER,
+                     content=ft.Text(_format_duration(lines[browse.line].start / 1000), no_wrap=True,
+                                     style=text_style(TYPE.badge, color=palette.primary))),
+    ]))
+
+
+async def play_from(session, lines: tuple[Line, ...], index: int) -> None:
+    """Play the track from one of its lines, unless another track's have taken their place."""
+    if session.state.lyrics is lines:
+        await session.play_at(lines[index].start)
 
 
 @ft.component
-def LyricList(lines: tuple[Line, ...], active: int, near: int, duration: int, width: float, height: float, large: bool,
-              look):
+def LyricList(lines: tuple[Line, ...], active: int, near: int, width: float, height: float, look):
     """``active``: the line spoken (−1 between lines); ``near``: the last one begun, which the list stays on."""
     shell = use_shell()
     page = shell.page
@@ -258,29 +274,25 @@ def LyricList(lines: tuple[Line, ...], active: int, near: int, duration: int, wi
     if ref.current is None:
         ref.current = Follower(page)
     follower: Follower = ref.current
-    style = TYPE.section_title_compact if large else TYPE.subtitle
-    size, leading = style.size, round(style.size * 1.45, 1)
-    gutter = 44  # each side: the guide's button and the end of its line
-    rows, heights, tops = row_layout(lines, width - 2 * gutter - 2 * Space.SM, size, leading)
+    size = LINE_SIZE
+    leading = round(size * 1.45, 1)
+    side = max(GUTTER, (width - WIDEST) / 2 + GUTTER)
+    rows, heights, tops = row_layout(lines, width - 2 * side - 2 * Space.SM, size, leading)
     follower.tops = tops
 
-    async def play_from(index: int) -> None:
-        await shell.audio.seek_to(lines[index].start)
-        await follower.resume()
-
-    latest = ft.use_ref(None)
-    latest.current = play_from
+    follower.play = lambda index: play_from(shell.audio, lines, index)
+    ft.use_effect(lambda: follower.close, [])
     pick = ft.use_ref(None)
     if pick.current is None:  # the same function on every render: the rows stay as they are
-        pick.current = lambda index: page.run_task(latest.current, index)
+        pick.current = lambda index: page.run_task(follower.pick, index)
     seen = ft.use_ref(None)
 
     async def follow() -> None:
-        shape = (id(lines), width, height, large)
+        shape = (id(lines), width, height)
         first, seen.current = seen.current != shape, shape
         await follower.follow(near, first=first)
 
-    ft.use_effect(follow, [near, id(lines), width, height, large])
+    ft.use_effect(follow, [near, id(lines), width, height])
     text = ft.TextStyle(size=size, height=1.45)
     chunks = [
         _MemoRows(lines, start, min(len(lines), start + CHUNK), rows, heights,
@@ -290,7 +302,8 @@ def LyricList(lines: tuple[Line, ...], active: int, near: int, duration: int, wi
     ]
     view = ft.ListView(
         expand=True, controls=chunks, build_controls_on_demand=True, spacing=0,
-        padding=ft.Padding.symmetric(horizontal=gutter, vertical=height / 2),
+        scroll=ft.ScrollMode.HIDDEN,
+        padding=ft.Padding.symmetric(horizontal=side, vertical=height / 2),
         on_scroll=follower.on_scroll, scroll_interval=SCROLL_REPORTS_MS)
     follower.view = view
     # Lines fade out at the top and bottom edge.
@@ -307,7 +320,7 @@ def LyricList(lines: tuple[Line, ...], active: int, near: int, duration: int, wi
             on_vertical_drag_start=follower.drag_start, on_vertical_drag_update=follower.drag,
             on_vertical_drag_end=follower.drag_end),
         ft.Container(left=0, right=0, top=0, bottom=0,
-                     content=_Guide(follower, lines, duration, width, height, pick.current)),
+                     content=_Guide(follower, lines, height, side)),
     ]))
 
 

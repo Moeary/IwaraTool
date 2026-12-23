@@ -1,6 +1,7 @@
 """Lightweight shell and video fixtures for private Hanime1 views."""
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -14,6 +15,24 @@ HAS_FLET = importlib.util.find_spec("flet") is not None
 def video(key="hanime1-8", title="Test"):
     return SearchVideo(key, title, source_kind="hanime1", author_name="Studio", download_video_id=key,
                        source_url="https://hanime1.me/watch?v=" + key.split("-")[-1], rating="ecchi")
+
+
+async def sign_out_while_saving(vault, sign_in, sign_out) -> None:
+    """The user signs out while the sign-in just made is still being written to the secure storage."""
+    writing, written = asyncio.Event(), asyncio.Event()
+
+    async def slow(*_args, **_kwargs):
+        writing.set()
+        await written.wait()
+
+    vault.set.side_effect = slow
+    signing_in = asyncio.create_task(sign_in())
+    await asyncio.wait_for(writing.wait(), 5)
+    signing_out = asyncio.create_task(sign_out())
+    for _ in range(5):
+        await asyncio.sleep(0)
+    written.set()
+    await asyncio.gather(signing_in, signing_out)
 
 
 def shell():

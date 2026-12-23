@@ -8,12 +8,13 @@ only results of the current generation are kept.
 from __future__ import annotations
 
 import asyncio
+import random
 from contextlib import nullcontext
 from dataclasses import replace as replace_filters
 from typing import Any
 
 from ...config import app_config
-from ...core import asmr, hanime1, providers, site as sites
+from ...core import asmr, dlsite, hanime1, providers, site as sites
 from ...core.hanime1.catalog import Refinements
 from ...core.hanime1.parsing import parse_search_link
 from ...core.cancellation import CancelToken
@@ -27,11 +28,13 @@ from ...logging_setup import get_logger
 from ...presentation import clipboard_links, preferences
 from ...presentation.media.cards import CardView, card_for
 from ...presentation.search import options, tag_completion
+from ...presentation.search.history_entries import genre_of
 from ...presentation.search.download_status import SearchDownloadStatus
 from ...presentation.search.request import PROBLEM_WARNING, ResultSet, page_size, request_problem
 from .oreno_links import OrenoLinks
 from .search_context import ScopeDraft, SearchContext, SearchSnapshot, SearchState
 from .search_history import SearchHistory
+from .search_media import MediaSearch
 from .search_presets import SearchPresets
 from .video_list import VideoListActions
 
@@ -40,7 +43,7 @@ AUTO_SEARCH_NEEDS_KEYWORD = frozenset({"authors", "tags", "playlists"})
 logger = get_logger(__name__)
 
 
-class SearchStore(SearchContext, OrenoLinks, VideoListActions):
+class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
     def __init__(self, shell, manager: Any, *, provider: str = providers.IWARA, persistent: bool = True):
         self.shell = shell
         self.manager = manager
@@ -67,7 +70,9 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._source_pinned = False
         self._auto_routed = False
         self._bump_generation: int | None = None
+        self._awaiting: str | None = None  # the words of a search that waits for its site's sign-in
         self._suggest_serial = 0
+        self._carried: tuple[str, str, str] | None = None  # source, scope and keyword of the site left (``offer``)
         self._snapshots: dict[str, SearchSnapshot] = {}
         self._drafts: dict[tuple[str, str], ScopeDraft] = {}
         self._epochs: dict[str, int] = {}  # provider -> how often its results went out of date
@@ -78,6 +83,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
 
     def set_keyword(self, text: str) -> None:
         self.state.keyword = str(text or "")
+        if self.state.keyword.strip():
+            self.drop_offer()  # something else to look for here
         if not self.link_target():
             self._fix_sort()
         self._schedule_suggestions()
@@ -131,23 +138,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self.state.suggestions = []
 
     def set_genre(self, genre: str) -> None:
-        self.state.genre = genre if genre in hanime1.GENRES else ""
+        self.state.genre = genre_of(self.state.source, genre)
         self.auto_search()
-
-    def search_for(self, source: str, keyword: str, scope: str = "videos") -> None:
-        """One explicit search from a post, without intermediate auto-searches."""
-        self.apply_history({"source": source, "keyword": keyword, "scope": scope})
-
-    def browse_hanime(self, *, keyword: str = "", genre: str = "", sort: str = "date",
-                      filters: Refinements = Refinements()) -> None:
-        """Commit all picks together. A category, a chart or a tag is itself a search."""
-        self.apply_history({"source": hanime1.SOURCE, "keyword": keyword, "genre": genre,
-                            "sort": sort, **filters.history()})
-
-    def browse_asmr(self, *, keyword: str = "", sort: str = "create_date", subtitle: bool = False,
-                    scope: str = "videos") -> None:
-        self.apply_history({"source": asmr.SOURCE, "keyword": keyword, "scope": scope, "sort": sort,
-                            "subtitle": "1" if subtitle else ""})
 
     def set_subtitle(self, only: bool) -> None:
         """ASMR.one: show only works with subtitles."""
@@ -157,44 +149,6 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
     def set_sort(self, sort: str) -> None:
         self.state.sort = sort
         self._fix_sort()
-        self.auto_search()
-
-    # ── Jellyfin / Emby: which library, which filters ───────────────────────
-
-    def media_libraries(self) -> tuple[tuple[str, str], ...]:
-        """The server's libraries as ``(id, name)``, once read (``load_media_libraries``)."""
-        return self._libraries.get(self.state.source, ())
-
-    async def load_media_libraries(self) -> None:
-        from ...core.mediaserver import browse
-
-        kind = self.state.source
-        session = getattr(self.shell, "media_accounts", {}).get(kind)
-        if session is None or not session.signed_in:
-            return
-        epoch = session.state.epoch
-        try:
-            found = await session.call(browse.libraries, kind)
-        except Exception:
-            return  # the page searches every library without the chips
-        named = tuple((item.id, item.name) for item in found if item.collection_type not in ("playlists", "boxsets"))
-        if epoch != session.state.epoch:
-            return
-        if self._libraries.get(kind) != named:
-            self._libraries[kind] = named
-            if self.state.library and self.state.library not in dict(named):
-                self.state.library = ""  # a library this account no longer sees
-            self.state.revision += 1
-
-    def set_library(self, library: str) -> None:
-        if library == self.state.library:
-            return
-        self.state.library = library
-        self.state.media_filter = None  # genres, tags and years differ from one library to the next
-        self.auto_search()
-
-    def set_media_filter(self, query) -> None:
-        self.state.media_filter = query
         self.auto_search()
 
     @property
@@ -212,12 +166,11 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
 
         Opening the page and changing the source, scope or sort start it; authors,
         tags and playlists wait for a keyword.  Empty-keyword searches stay out of
-        the history.
+        the history.  DLsite Play's purchases are searched in memory, so they always list.
         """
-        if not self.auto_enabled:
-            return
         keyword = self.state.keyword.strip()
-        if self.state.scope in AUTO_SEARCH_NEEDS_KEYWORD and not keyword:
+        waits = not self.auto_enabled or self.state.scope in AUTO_SEARCH_NEEDS_KEYWORD and not keyword
+        if self._signed_out() or waits and self.state.source != providers.DLSITE:
             return
         self.shell.page.run_task(self._auto_search, bool(keyword), self._generation)
 
@@ -241,6 +194,10 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         if self.state.source == asmr.SOURCE:
             return SearchFilters(keyword=keyword, sort=self.state.sort, rating=api_rating(preferences.current_rating()),
                                  subtitle_only=self.state.subtitle, page_size=24)
+        if self.state.source == dlsite.SOURCE:
+            return SearchFilters(keyword=keyword, sort=self.state.sort, rating=api_rating(preferences.current_rating()),
+                                 genre=self.state.genre,
+                                 seed=random.getrandbits(32) if self.state.sort == "random" else 0)
         if self.state.source in providers.MEDIA_SERVERS:
             return SearchFilters(keyword=keyword, sort=self.state.sort, page_size=48, library=self.state.library,
                                  media_filter=self.state.media_filter)
@@ -268,8 +225,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
                 elif not self.hanime_available():
                     message = hanime1.disabled_message()
                 else:
-                    message = tr("Choose Hanime1 in the sidebar first.", "请先在侧栏的站点菜单切换到 Hanime1。",
-                                 "先にサイドバーのサイトメニューで Hanime1 を選択してください。")
+                    message = tr("Choose Hanime1 in the site menu first.", "请先在站点菜单切换到 Hanime1。",
+                                 "先にサイトメニューで Hanime1 を選択してください。")
                 notice(self.shell.page, "warning", message)
                 return
             if linked:
@@ -279,8 +236,8 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
                 state.keyword = hanime1.watch_url(key)
                 state.genre, state.sort, state.hanime = "", "date", Refinements()
         elif state.source == hanime1.SOURCE and sites.is_iwara_url(state.keyword):
-            notice(self.shell.page, "warning", tr("Choose Iwara in the sidebar first.", "请先在侧栏切换到 Iwara。",
-                                                  "先にサイドバーで Iwara を選択してください。"))
+            notice(self.shell.page, "warning", tr("Choose Iwara in the site menu first.", "请先在站点菜单切换到 Iwara。",
+                                                  "先にサイトメニューで Iwara を選択してください。"))
             return
         # Taken before the keyword picks another source: Back returns to the results as they were asked for.
         shown = self._request
@@ -314,6 +271,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
 
     def _start_request(self, filters: SearchFilters, scope: str, source: str) -> None:
         self._restart()
+        self._awaiting = filters.keyword if self._signed_out() else None  # (it may come back while history is written)
         state = self.state
         state.loading = True
         state.status = options.searching_text()
@@ -332,12 +290,14 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
 
     async def rerun(self) -> None:
         """Reapply the rating to the last submitted query, leaving any newer draft alone."""
-        self.invalidate_results(providers.IWARA)
-        self.invalidate_results(asmr.SOURCE)
+        self._suggest_serial += 1
+        self.state.suggestions = []  # completions follow the rating too: typing on brings the right ones
+        for provider in (providers.IWARA, *providers.AUDIO_WORKS):
+            self.invalidate_results(provider)
         if self.state.source == hanime1.SOURCE and not self.hanime_available():
             self.disable_hanime()
-        if self.state.source == asmr.SOURCE:
-            if self._request is not None and self._request[2] == asmr.SOURCE:
+        if self.state.source in providers.AUDIO_WORKS:
+            if self._request is not None and self._request[2] == self.state.source:
                 current, scope, source = self._request
                 self._start_request(replace_filters(current, rating=api_rating(preferences.current_rating())),
                                     scope, source)
@@ -366,18 +326,9 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
             self._start_request(current, scope, source)
             await self._run_page(0, replace=True)
 
-    def media_account_changed(self, kind: str) -> None:
-        """Signed out of a Jellyfin / Emby server, or into another account: what the last account found
-        (results, saved drafts' results, its libraries) is gone, and a search still running is dropped."""
-        self.invalidate_results(providers.search_provider(kind))
-        self._libraries.pop(kind, None)
-        for saved in self._snapshots.values():  # a library or filters the last account chose
-            if saved.source == kind:
-                saved.library, saved.media_filter = "", None
+    def _forget_results(self) -> None:
+        """An empty page that was not searched yet."""
         state = self.state
-        if state.source != kind:
-            return
-        self._restart()
         self._request = None
         self.results.clear()
         self.items.clear()
@@ -386,8 +337,6 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._page_starts = []
         state.loading = False
         state.status = ""
-        state.library = ""
-        state.media_filter = None
         state.selected = frozenset()
         state.selecting = False
         state.searched = False
@@ -397,6 +346,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         self._token.cancel("superseded")
         self._token = CancelToken()
         self._generation += 1
+        self._awaiting = None
 
     async def go_page(self, page: int) -> None:
         if self._request is None or self.state.loading:
@@ -451,12 +401,15 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
 
         assert self._request is not None
         filters, scope, source = self._request
+        if self._signed_out():
+            self.await_account(filters.keyword)
+            return
         generation, token = self._generation, self._token
         state = self.state
         state.loading = True
         state.status = options.searching_text()
         try:
-            # Pin the X-Site header for this worker even if the sidebar changes while it is queued.
+            # Pin the X-Site header for this worker even if the site changes while it is queued.
             with sites.site_scope(self.site_key) if self.site_key in sites.SITES else nullcontext():
                 result: SearchPageResult = await asyncio.to_thread(
                     run_search, filters, scope, page, source=source, client=self.manager, should_stop=lambda: token.cancelled
@@ -513,8 +466,7 @@ class SearchStore(SearchContext, OrenoLinks, VideoListActions):
         return self.state.scope == "authors" or bool(self.results.playlists)
 
     def post_filter_applies(self) -> bool:
-        return (self.state.source not in (hanime1.SOURCE, asmr.SOURCE, *providers.MEDIA_SERVERS)
-                and self.state.post_filter.is_active()
+        return (self.state.source not in options.OWN_SEARCH and self.state.post_filter.is_active()
                 and not self.grid_only())
 
     def _visible_videos(self) -> list:

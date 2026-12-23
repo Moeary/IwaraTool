@@ -2,11 +2,26 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
+from app.config import app_config
+from app.core import asmr, dlsite, hanime1, mediaserver, providers
 from app.presentation.settings import catalog, groups
+
+SITES = dict(hanime1_enabled=False, asmr_enabled=False, dlsite_enabled=False, jellyfin_enabled=False,
+             emby_enabled=False, jellyfin_server="", emby_server="", site_order="", sites_hidden="")
 
 
 class GroupTests(unittest.TestCase):
+    def setUp(self):
+        self.use_sites()
+        for module in (asmr, dlsite, hanime1, mediaserver):
+            self.enterContext(patch.object(module, "available", return_value=True))
+
+    def use_sites(self, **settings):
+        self.enterContext(patch.dict(app_config.__dict__))
+        self.enterContext(patch.multiple(type(app_config), **SITES | settings))
+
     def test_every_classic_card_has_a_group(self):
         classic = {card for c in catalog.CATEGORIES for card in c.cards}
         grouped = {card for g in groups.groups() for card in groups.shared_cards(g)}
@@ -23,31 +38,50 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(groups.find("quality").key, "iwara")
         self.assertEqual(groups.find("media_servers").key, "jellyfin")
         self.assertEqual(groups.find("language").key, "appearance")
+        self.assertEqual(groups.find("site").key, "sites")
+        self.assertEqual({groups.find(key).key for key in ("home", "subscriptions", "search_engine")}, {"iwara"})
         self.assertIsNone(groups.find("shortcuts", desktop=False))
         self.assertEqual(groups.visible(desktop=True)[-1].key, "about")
 
-    def test_shared_pages_come_first_then_one_page_per_site(self):
-        every = groups.visible(desktop=True)
-        sites = [g.key for g in every if g.section == groups.SITES]
-        self.assertEqual(sites, ["iwara", "hanime1", "asmr", "jellyfin", "emby"])
-        general = [g for g in every if g.section == groups.GENERAL and g.key != "about"]
-        self.assertFalse({"quality", "account", "asmr", "media_servers"} & {c for g in general for c in g.cards})
-        self.assertEqual(groups.site_group("hanime1"), "hanime1")
-        self.assertEqual(groups.site_group("emby"), "emby")
+    def sites_shown(self):
+        return [g.key for g in groups.visible(desktop=True) if g.section == groups.SITES]
 
+    def test_shared_pages_come_first_then_the_pages_of_the_sites_in_use(self):
+        self.assertEqual(self.sites_shown(), ["sites", "iwara"])
+        self.use_sites(asmr_enabled=True, emby_enabled=True, emby_server="https://emby.example",
+                       jellyfin_enabled=True)  # (Jellyfin without its address is not in use yet)
+        self.assertEqual(self.sites_shown(), ["sites", "iwara", "asmr", "emby"])
+        self.use_sites(asmr_enabled=True, dlsite_enabled=True, site_order="dlsite,ai,asmr", sites_hidden="tv")
+        self.assertEqual(self.sites_shown(), ["sites", "dlsite", "iwara", "asmr"])  # in the site menu's order
+        self.use_sites(asmr_enabled=True, sites_hidden="tv,ai")
+        self.assertEqual(self.sites_shown(), ["sites", "asmr"])
 
-    def test_saved_search_and_quick_search_names_find_the_shared_card_for_both_sites(self):
+    def test_the_page_of_a_site_that_is_off_is_still_there_to_turn_it_on(self):
+        every = [g.key for g in groups.every(desktop=True) if g.provider]
+        self.assertEqual(every, ["iwara", "hanime1", "asmr", "dlsite", "jellyfin", "emby"])
+        self.assertEqual({groups.site_group(provider) for provider in providers.NATIVE_PROVIDERS}, set(every))
+        self.assertEqual(groups.find("asmr").key, "asmr")
+        with patch.object(dlsite, "available", return_value=False):  # a site that cannot run here has none
+            self.assertIsNone(groups.find("dlsite"))
+
+    def test_what_one_site_has_is_on_its_own_page_only(self):
+        general = {c for g in groups.groups() if g.section == groups.GENERAL for c in g.cards}
+        own = {c for g in groups.groups() if g.provider for c in g.cards}
+        self.assertFalse(general & own)
+        self.assertLessEqual({"home_layout", "home_cache", "search_engine", "search_bridge", "subscription_automation",
+                              "subscription_prompt", "hanime_home"}, own)
+
+    def test_saved_search_and_quick_search_names_find_the_shared_card(self):
         from app.i18n import pinned_language
 
         queries = {"en": ("Saved searches", "Quick search"), "zh": ("常用搜索", "快捷搜索", "搜索记录"),
                    "ja": ("保存した検索", "クイック検索")}
         for lang, terms in queries.items():
             with pinned_language(lang):
-                for hanime in (False, True):
-                    group = groups.find("search", desktop=False, hanime=hanime)
-                    shown = [(group, card) for card in group.cards]
-                    for query in terms:
-                        self.assertEqual(groups.search(query, shown, hanime=hanime), [(group, "search_history")])
+                group = groups.find("search", desktop=False)
+                shown = [(group, card) for card in group.cards]
+                for query in terms:
+                    self.assertEqual(groups.search(query, shown), [(group, "search_history")])
 
     def test_every_card_can_be_found_by_its_title(self):
         from app.i18n import pinned_language
@@ -63,6 +97,7 @@ class GroupTests(unittest.TestCase):
             self.assertEqual([c for _g, c in groups.search("下载 aria2", shown)], ["aria2"])
         with pinned_language("en"):
             self.assertEqual([c for _g, c in groups.search("PROXY", shown)], ["proxy"])
+
 
 if __name__ == "__main__":
     unittest.main()

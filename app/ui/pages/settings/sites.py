@@ -2,7 +2,8 @@
 
 Each site has its own page in Settings (Iwara, Hanime1, ASMR.one, Jellyfin, Emby) holding its account,
 its qualities and its folder below the shared download folder; the shared pages keep what every site
-uses (appearance, proxies, the download folder, concurrency, the NAS…).
+uses (appearance, proxies, the download folder, concurrency, the NAS…).  A site that is off shows only
+the card that turns it on.
 """
 from __future__ import annotations
 
@@ -11,14 +12,15 @@ import os
 import flet as ft
 
 from ....config import app_config
-from ....core import hanime1, mediaserver
+from ....core import hanime1, mediaserver, providers
 from ....core.download import paths
 from ....core.playback import preview_stream
 from ....i18n import tr
 from ....presentation.settings import values as sv
 from ....presentation.settings.texts import stext
-from ...services.dialogs import confirm
+from ...services import site_switches
 from ...stores.app_state import use_shell
+from .browsing import HomeLayoutCard
 from .common import hanime_quality, is_compact
 from .rows import card, dropdown, hint, row, switch_row, text_field, use_refresh
 
@@ -53,6 +55,18 @@ def _folder_rows(shell, site: str, refresh, tick: int, *, follows_switch: bool) 
     return rows
 
 
+def site_switch(shell, key: str, label: str, *, help: str = "", disabled: bool = False) -> ft.Control:
+    """The switch at the top of a site's page: the one of Manage sites (services/site_switches.py)."""
+    site = providers.BROWSE_SITES[key]
+
+    async def turn(value: bool) -> None:
+        if not await site_switches.turn(shell, site, value):
+            shell.state.sites_revision += 1  # refused: the switch goes back
+
+    return switch_row(shell.page, label, site.enabled(), lambda value: shell.page.run_task(turn, value),
+                      help=help, disabled=disabled)
+
+
 def downloads_title() -> str:
     return tr("Quality and downloads", "画质与下载", "画質とダウンロード")
 
@@ -83,36 +97,11 @@ def IwaraMediaCard():
 def HanimeSiteCard():
     """Turning Hanime1 on or off (off signs out of it on this device)."""
     shell = use_shell()
-    page = shell.page
-    _tick, refresh = use_refresh()
-
-    async def enable(value: bool) -> None:
-        session = shell.hanime_account
-        if not value:
-            if (session.signed_in or session.saved_login) and not await confirm(
-                page, tr("Disable Hanime1?", "关闭 Hanime1？", "Hanime1 を無効にしますか？"),
-                tr("This also signs you out of Hanime1 on this device. Downloads are kept.",
-                   "将退出本机 Hanime1 登录。已下载的文件会保留。",
-                   "この端末で Hanime1 からログアウトします。ダウンロード済みのファイルは残ります。"),
-                confirm_label=tr("Disable and sign out", "关闭并退出", "無効にしてログアウト"),
-            ):
-                refresh()
-                return
-            await session.sign_out()
-            app_config.hanime1_enabled = False
-            shell.disable_hanime()
-            if app_config.search_default_source == hanime1.SOURCE:
-                sv.set_search_source("iwara")
-        else:
-            app_config.hanime1_enabled = True
-        refresh()
-
-    return card(page, "Hanime1", [switch_row(
-        page, tr("Enable Hanime1 (18+)", "启用 Hanime1（18+）", "Hanime1 を有効にする（18+）"),
-        hanime1.enabled(), lambda value: page.run_task(enable, value),
-        help=tr("Selecting Hanime1 in the sidebar enables it. Iwara keeps its own content filter.",
-                "侧栏选择 Hanime1 即可启用。Iwara 的分级会单独保留。",
-                "サイドバーで Hanime1 を選ぶと有効になります。Iwara の区分は個別に保持されます。"))])
+    return card(shell.page, "Hanime1", [site_switch(
+        shell, hanime1.SOURCE, tr("Enable Hanime1 (18+)", "启用 Hanime1（18+）", "Hanime1 を有効にする（18+）"),
+        help=tr("Adds it to the site menu. It is always 18+; the content filter chosen for the other sites stays.",
+                "加入站点菜单。固定为 18+，不影响其他站点的分级。",
+                "サイトメニューに追加します。常に 18+ で、他のサイトの区分には影響しません。"))])
 
 
 @ft.component
@@ -120,10 +109,15 @@ def HanimeMediaCard():
     shell = use_shell()
     tick, refresh = use_refresh()
     return card(shell.page, downloads_title(), [
-        hanime_quality(shell, streaming=False, refresh=refresh, labelled=False),
-        hanime_quality(shell, streaming=True, refresh=refresh, labelled=False),
+        hanime_quality(shell, streaming=False, refresh=refresh),
+        hanime_quality(shell, streaming=True, refresh=refresh),
         *_folder_rows(shell, hanime1.SOURCE, refresh, tick, follows_switch=True),
     ])
+
+
+@ft.component
+def HanimeHomeCard():
+    return HomeLayoutCard(hanime1.SOURCE)
 
 
 @ft.component

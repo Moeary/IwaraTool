@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from ...core.media_sources import disabled_reason
 from ...core.search.models import SearchVideo
 from ...i18n import tr
 from ...presentation.media.cards import KIND_VIDEO
@@ -10,7 +11,7 @@ from ..icons import AppIcon, StateIcon
 from ..services.dialogs import confirm
 from ..services.notify import notice
 from ..stores.app_state import subscribe, use_shell
-from ..theme import palette_for, text_style
+from ..theme import filled_icon_style, palette_for, text_style
 from ..tokens import TYPE, Radius, Space
 from . import bookmarks
 from .back_step import use_back_step
@@ -30,6 +31,12 @@ def selected_videos(local, store) -> tuple[SearchVideo, ...]:
             return ()
         result.append(video)
     return tuple(result) if len(result) == len(selected) else ()
+
+
+def downloads(store, selected) -> bool:
+    """Whether the selection can be downloaded: a list is one site's, and DLsite Play only plays online."""
+    first = store.items.get(next(iter(selected), ""))
+    return not disabled_reason((getattr(first, "video_id", ""),))
 
 
 async def edit_saves(local, store, selected, videos: tuple[SearchVideo, ...]) -> None:
@@ -118,10 +125,10 @@ def SelectionBar(store, scope: str, width: float | None = None, *, on_download=N
         if remove:
             short = tr("Remove", "移除", "削除")
         actions.append(ft.IconButton(**props) if available < 490 else ft.OutlinedButton(content=short, **props))
-    if shell.caps.downloads:
+    if shell.caps.downloads and downloads(store, selected):
         label = tr("Download", "下载", "ダウンロード")
         props = dict(key="selection-download", icon=AppIcon.DOWNLOAD, tooltip=label, on_click=queue, disabled=not can_download)
-        actions.append(ft.FilledIconButton(**props) if available < 370 else ft.FilledButton(content=label, **props))
+        actions.append(ft.FilledIconButton(style=filled_icon_style(shell.page), **props) if available < 370 else ft.FilledButton(content=label, **props))
 
     palette = palette_for(shell.page)
     return ft.Container(

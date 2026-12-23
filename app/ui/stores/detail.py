@@ -23,6 +23,7 @@ from ...core.search.models import SearchVideo
 from ...core.search.normalize import normalize_image, normalize_video
 from ...logging_setup import get_logger
 from ...presentation import preferences
+from ...presentation.history.library import saved_post
 from ...presentation.media import comments as comment_text
 from ...presentation.media import detail_info
 from ...presentation.media.cards import CardView, video_card
@@ -77,6 +78,7 @@ class DetailModel:
         self._recent_request: tuple | None = None
         self.state = DetailViewState()
         self.started = False
+        self._saved: SearchVideo | None = None  # the post as the downloaded copy's record knows it
         self._request: asyncio.Task | None = None
         self._discarded = False
 
@@ -99,6 +101,8 @@ class DetailModel:
             return
         try:
             self.state.local = await asyncio.to_thread(video_player.downloaded_target, self.item_id, self.store.manager)
+            if self.state.local and self.state.video is None:
+                self._saved = await asyncio.to_thread(saved_post, self.item_id, self.store.manager)
         except Exception:
             logger.debug("Looking for a downloaded copy failed", exc_info=True)
 
@@ -281,6 +285,8 @@ class DetailModel:
         state.loading = False
         if not isinstance(info, dict):
             state.error = detail_info.load_failed_text(error)
+            if state.video is None and state.local:
+                state.video = self._saved  # opened by its link: the page still has a title and plays the copy (#56)
             state.comments_loading = False
             self.started = False  # a later visit tries again
             return

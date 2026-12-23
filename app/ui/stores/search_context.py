@@ -7,11 +7,12 @@ import flet as ft
 
 from ...core import hanime1, providers
 from ...core.hanime1.catalog import Refinements
+from ...core.rating import RATING_GENERAL
 from ...core.search.models import SearchFilters
 from ...core.search.post_filter import PostFilter
 from ...presentation import preferences
-from ...presentation.search import options
-from ...presentation.search.history_entries import SUBTITLED, history_site, query_entry
+from ...presentation.search import carry, options
+from ...presentation.search.history_entries import SUBTITLED, genre_of, history_site, query_entry
 from ...presentation.search.local_filters import local_filters
 from ...presentation.search.presets import SearchPreset, savable_entry
 from ...presentation.search.request import ResultSet
@@ -38,6 +39,7 @@ class SearchState:
     history: list[dict[str, str]] = field(default_factory=list)
     post_filter: PostFilter = field(default_factory=PostFilter)
     suggestions: list[tuple[str, str, str]] = field(default_factory=list)  # (tag key, label, tooltip)
+    offer: str = ""  # what was searched on the site just left, worth a try on this one (pages/search/elsewhere.py)
     options_open: bool = True  # scope / sort / filter row under the query bar
     subtitle: bool = False  # ASMR.one: only works with subtitles
     library: str = ""  # Jellyfin / Emby: the library searched (its id), "" = every library
@@ -127,7 +129,7 @@ class SearchContext:
         state = self.state
         stale = place.epoch != self._epoch(place.source)
         state.source, state.scope, state.keyword, state.sort = place.source, place.scope, place.keyword, place.sort
-        state.genre = place.genre if place.source == hanime1.SOURCE else ""
+        state.genre = genre_of(place.source, place.genre)
         state.subtitle = place.source == providers.ASMR and place.genre == SUBTITLED
         state.hanime, state.post_filter = place.hanime, place.post_filter
         media = place.source in providers.MEDIA_SERVERS and not stale  # else another account's library
@@ -163,17 +165,28 @@ class SearchContext:
             return self.hanime_available()
         return providers.for_provider(source, preferences.current_site()).enabled()
 
+    def _signed_out(self) -> bool:
+        """The site shows nothing without an account, and none is signed in."""
+        source = self.state.source
+        if source not in providers.ACCOUNT_ONLY:
+            return False
+        window = self.shell.state
+        return not (window.dlsite_signed_in if source == providers.DLSITE else window.server_names.get(source))
+
     def history_genre(self) -> str:
-        """Hanime1's category, or ASMR.one's "subtitles only", as history entries store them."""
+        """Hanime1's category, DLsite's kind of work or ASMR.one's "subtitles only", as history entries store them."""
         if self.state.source == providers.ASMR:
             return SUBTITLED if self.state.subtitle else ""
         return self.state.genre
 
     def switch_site(self, target: providers.BrowseSite) -> None:
-        if not target.enabled():
+        if not target.enabled() or self.site_key == target.key:
             return
-        if self.site_key == target.key:
-            return
+        state = self.state
+        if self._carried is None and state.keyword.strip():
+            self._carried = (state.source, state.scope, state.keyword)
+        if state.source == hanime1.SOURCE and preferences.current_rating() == RATING_GENERAL:
+            self._carried = None  # SFW: what was looked for on the 18+ site stays there
         source = target.provider
         if source == providers.IWARA:
             saved = self._snapshots.get(target.key)
@@ -181,6 +194,20 @@ class SearchContext:
             if source == options.SOURCE_ORENO3D and not options.oreno3d_available():
                 source = options.SOURCE_IWARA
         self._switch_context(source, site_key=target.key)
+        words = carry.words_for(target, *self._carried) if self._carried else ""
+        state.offer = "" if words.casefold() == state.keyword.strip().casefold() else words
+
+    def words_for(self, site: providers.BrowseSite) -> str:
+        """What of the search shown here makes sense on ``site``."""
+        keyword = self._request[0].keyword if self._request else self.state.keyword
+        return carry.words_for(site, self.state.source, self.state.scope, keyword)
+
+    def search_words(self, words: str) -> None:
+        """Another site's search, with this site's own engine and order."""
+        self.apply_history({"source": self.state.source, "keyword": words, "sort": self.state.sort}, pin_source=False)
+
+    def drop_offer(self) -> None:
+        self._carried, self.state.offer = None, ""
 
     def recent(self) -> list[dict[str, str]]:
         """A host's auxiliary indexes stay with it when switching sites."""
@@ -235,6 +262,7 @@ class SearchContext:
         if not self.source_allowed(source):
             return
         self._switch_context(source)
+        self.drop_offer()
         self._suggest_serial += 1
         self.state.suggestions = []
         if pin_source:
@@ -242,10 +270,10 @@ class SearchContext:
             self._auto_routed = False
         self.state.source = source
         self._change_scope(entry.get("scope", "videos"))
-        self.state.genre = entry["genre"] if source == hanime1.SOURCE and entry.get("genre") in hanime1.GENRES else ""
+        self.state.genre = genre_of(source, entry.get("genre"))
         self.state.hanime = Refinements.from_history(entry) if source == hanime1.SOURCE else Refinements()
-        self.state.post_filter = local_filters(entry) if source not in (hanime1.SOURCE, "asmr") else PostFilter()
-        self.state.subtitle = source == "asmr" and str(entry.get("subtitle", "")) in {"1", "true", "True"}
+        self.state.post_filter = PostFilter() if source in options.OWN_SEARCH else local_filters(entry)
+        self.state.subtitle = source == providers.ASMR and str(entry.get("subtitle", "")) in {"1", "true", "True"}
         if source not in providers.MEDIA_SERVERS:  # a media server keeps the library and filters chosen
             self.state.library, self.state.media_filter = "", None
         self.state.keyword = entry.get("keyword", "")
@@ -261,6 +289,22 @@ class SearchContext:
             self.shell.page.run_task(open_link)
             return
         self.shell.page.run_task(self._auto_search, True, self._generation)
+
+    def search_for(self, source: str, keyword: str, scope: str = "videos") -> None:
+        """One explicit search from a post, without intermediate auto-searches."""
+        self.apply_history({"source": source, "keyword": keyword, "scope": scope})
+
+    def browse_hanime(self, *, keyword: str = "", genre: str = "", sort: str = "date",
+                      filters: Refinements = Refinements()) -> None:
+        """Commit all picks together. A category, a chart or a tag is itself a search."""
+        self.apply_history({"source": hanime1.SOURCE, "keyword": keyword, "genre": genre,
+                            "sort": sort, **filters.history()})
+
+    def browse_works(self, source: str = providers.ASMR, *, keyword: str = "", sort: str = "", subtitle: bool = False,
+                     genre: str = "", scope: str = "videos") -> None:
+        """Audio works of ASMR.one or DLsite Play. Without ``sort``: the site's first order."""
+        self.apply_history({"source": source, "keyword": keyword, "scope": scope, "sort": sort, "genre": genre,
+                            "subtitle": "1" if subtitle else ""})
 
     def invalidate_results(self, provider: str) -> None:
         """Discard results for an old rating while preserving each host's draft."""
@@ -280,6 +324,7 @@ class SearchContext:
             return False
         self._restart()
         self._suggest_serial += 1
+        state.offer = ""
         self._snapshots[self.site_key] = SearchSnapshot(
             state.source, state.keyword, state.scope, state.sort, self.history_genre(), state.hanime, state.post_filter,
             self._request if not state.loading and not self.notice_text() else None, self.results, self._page_starts,
@@ -294,7 +339,7 @@ class SearchContext:
         state.keyword = saved.keyword if saved else ""
         state.scope = saved.scope if saved else "videos"
         state.sort = saved.sort if saved else "date"
-        state.genre = saved.genre if saved and source == hanime1.SOURCE else ""
+        state.genre = genre_of(source, saved.genre) if saved else ""
         state.subtitle = bool(saved) and source == providers.ASMR and saved.genre == SUBTITLED
         media = bool(saved) and source in providers.MEDIA_SERVERS and saved.source == source
         state.library = saved.library if media else ""
@@ -333,7 +378,11 @@ class SearchContext:
 
     def disable_hanime(self) -> None:
         if self.state.source == hanime1.SOURCE:
-            self.switch_site(providers.for_provider(providers.IWARA, preferences.current_site()))
+            site = providers.first(preferences.current_site())
+            if site.provider == providers.IWARA:
+                preferences.set_site(site.key)
+            self.switch_site(site)
+            self.drop_offer()
         self._snapshots.pop(hanime1.SOURCE, None)
 
     def set_source(self, source: str, *, auto: bool = True) -> None:

@@ -5,6 +5,10 @@
 // flick runs on. While the track is followed, a new line starts a spring to the middle: the line
 // itself leads, those after it leave a little later each, so the lines glide in one after another.
 //
+// Moving the list picks a line: the one in the middle stands out with its time, a flick comes to rest
+// exactly on one, and once the list is still the track plays from there. Nothing to press. A jump of
+// more than a few lines offers the way back for a moment, for a list moved by accident.
+//
 // Python gives the lines and which one is spoken (``app/ui/components/lyrics_view.py``) and hears
 // which line to play from. ``flet_build.py`` copies this file into every packaged client.
 import 'dart:async';
@@ -15,8 +19,10 @@ import 'dart:ui' as ui;
 import 'package:flet/flet.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 class LyricsExtension extends FletExtension {
   @override
@@ -77,7 +83,6 @@ class _LyricsControlState extends State<LyricsControl> {
         starts: _starts,
         active: control.getInt('active', -1)!,
         near: control.getInt('near', -1)!,
-        duration: control.getInt('duration', 0)!,
         size: control.getDouble('text_size', 16)!,
         blur: control.getBool('blur', false)!,
         accent: control.getColor('accent', context, scheme.primary)!,
@@ -85,7 +90,6 @@ class _LyricsControlState extends State<LyricsControl> {
         chip: control.getColor('chip_color', context, scheme.primaryContainer)!,
         onChip:
             control.getColor('on_chip_color', context, scheme.onPrimaryContainer)!,
-        playLabel: control.getString('play_label', '')!,
         backLabel: control.getString('back_label', '')!,
         onPlayFrom: (line) => control.triggerEvent('play_from', line),
       ),
@@ -93,13 +97,20 @@ class _LyricsControlState extends State<LyricsControl> {
   }
 }
 
-/// How long after the last move the list goes back to the line spoken.
-const resumeAfter = Duration(seconds: 4);
+/// How long the list is still before the track plays from the line in the middle: long enough to
+/// take hold again for another flick, or for the next notch of a wheel.
+const restAfterHand = Duration(milliseconds: 180);
+const restAfterWheel = Duration(milliseconds: 550);
+
+/// How long the way back is offered after a jump of at least [undoLines] lines.
+const undoFor = Duration(seconds: 6);
+const undoLines = 3;
 
 /// How long a line asked for may take to be spoken before the track's own report counts again.
 const seekPatience = Duration(milliseconds: 2500);
 
-const _gutter = 44.0; // each side: the guide's button and the end of its line
+const _gutter = 44.0; // each side: the pointer and the time of the line picked
+const _widest = 720.0; // the lines and their gutters on a wide panel
 const _rowPadding = 8.0;
 const _maxRows = 4; // rows of text one line may take
 const _quietScale = 0.9; // lines not spoken, against the one that is
@@ -113,7 +124,6 @@ class LyricsView extends StatefulWidget {
     required this.starts,
     required this.active,
     required this.near,
-    required this.duration,
     required this.size,
     required this.accent,
     required this.color,
@@ -121,7 +131,6 @@ class LyricsView extends StatefulWidget {
     required this.onChip,
     required this.onPlayFrom,
     this.blur = false,
-    this.playLabel = '',
     this.backLabel = '',
   });
 
@@ -129,15 +138,13 @@ class LyricsView extends StatefulWidget {
   final List<int> starts; // milliseconds
   final int active; // the line spoken, -1 between lines
   final int near; // the last line begun: the list stays on it
-  final int duration; // of the track, milliseconds
   final double size;
   final bool blur;
   final Color accent;
   final Color color;
   final Color chip;
   final Color onChip;
-  final String playLabel;
-  final String backLabel;
+  final String backLabel; // "{}" is the time gone back to
   final void Function(int line) onPlayFrom;
 
   @override
@@ -186,6 +193,42 @@ class _Spring {
       _next == null && (target - position).abs() < 0.3 && velocity.abs() < 4;
 }
 
+/// Lets a hand's scroll come to rest on a line: a flick keeps its speed and ends in the middle of one.
+class _LineSnap extends ScrollPhysics {
+  const _LineSnap(this.view, {super.parent});
+
+  final LyricsViewState view;
+
+  @override
+  _LineSnap applyTo(ScrollPhysics? ancestor) =>
+      _LineSnap(view, parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(
+      ScrollMetrics position, double velocity) {
+    final free = super.createBallisticSimulation(position, velocity);
+    if (!view._snaps) return free;
+    final from = position.pixels;
+    final low = position.minScrollExtent, high = position.maxScrollExtent;
+    final end = free?.x(double.infinity) ?? from;
+    final to = view._center(view._under(end.clamp(low, high)));
+    final tolerance = toleranceFor(position);
+    if ((to - from).abs() < tolerance.distance &&
+        velocity.abs() < tolerance.velocity) {
+      return null;
+    }
+    if (velocity.abs() < 200 ||
+        (to - from).sign != velocity.sign ||
+        end <= low ||
+        end >= high) {
+      return ScrollSpringSimulation(spring, from, to, velocity,
+          tolerance: tolerance);
+    }
+    return FrictionSimulation.through(
+        from, to, velocity, tolerance.velocity * velocity.sign);
+  }
+}
+
 class _Frame extends ChangeNotifier {
   void drawn() => notifyListeners();
 }
@@ -195,13 +238,14 @@ class LyricsViewState extends State<LyricsView>
   ScrollController? _scroll;
   late final Ticker _ticker = createTicker(_tick);
   final _frame = _Frame();
-  final _line = ValueNotifier<int>(0); // under the guide while browsing
+  int _line = 0; // in the middle while browsing
 
   // Layout, worked out once per width.
   List<double> _heights = const [];
   List<double> _tops = const [0];
   Object? _measured;
   double _height = 0;
+  double _side = _gutter; // left and right of the lines
 
   // Following.
   _Spring? _lead; // the list itself
@@ -217,12 +261,21 @@ class LyricsViewState extends State<LyricsView>
   // Browsing.
   bool _browsing = false;
   int _hands = 0; // fingers and mouse buttons down on the list
-  Timer? _resume;
+  bool _byHand = false; // moved by a hand last, not by the wheel
+  Timer? _rest;
+  int? _before; // the line spoken before a jump, while the way back is offered
+  Timer? _undo;
 
   double get offset =>
       _scroll?.hasClients == true ? _scroll!.offset : -1;
 
   bool get browsing => _browsing;
+
+  bool get _snaps => _browsing && _byHand && _heights.isNotEmpty;
+
+  // A line asked for counts as spoken at once.
+  int get _spoken => _asked ?? widget.near;
+  int get _lit => _asked ?? widget.active;
 
   /// How far line [index] is drawn from its place in the list.
   double lag(int index) {
@@ -243,7 +296,8 @@ class LyricsViewState extends State<LyricsView>
     if (!identical(old.texts, widget.texts)) {
       _forget();
       _browsing = false;
-      _resume?.cancel();
+      _rest?.cancel();
+      _dropUndo();
       _target = math.max(0, widget.near);
     } else if (old.near != widget.near) {
       _reported();
@@ -252,12 +306,12 @@ class LyricsViewState extends State<LyricsView>
 
   @override
   void dispose() {
-    _resume?.cancel();
+    _rest?.cancel();
+    _undo?.cancel();
     _patience?.cancel();
     _ticker.dispose();
     _scroll?.dispose();
     _frame.dispose();
-    _line.dispose();
     super.dispose();
   }
 
@@ -277,6 +331,7 @@ class LyricsViewState extends State<LyricsView>
     final before = _measured;
     _measured = key;
     _height = height;
+    _side = math.max(_gutter, (width - _widest) / 2 + _gutter);
     if (before is (List<String>, double, double, TextStyle, TextScaler) &&
         identical(before.$1, widget.texts) &&
         before.$2 == width &&
@@ -290,7 +345,7 @@ class LyricsViewState extends State<LyricsView>
         textScaler: scaler,
         maxLines: _maxRows,
         ellipsis: '…');
-    final room = math.max(80.0, width - 2 * _gutter - 2 * _rowPadding);
+    final room = math.max(80.0, width - 2 * _side - 2 * _rowPadding);
     _heights = [];
     _tops = [0];
     for (final text in widget.texts) {
@@ -440,6 +495,8 @@ class LyricsViewState extends State<LyricsView>
 
   void _down() {
     _hands++;
+    _byHand = true;
+    _rest?.cancel();
     _yield();
   }
 
@@ -453,38 +510,78 @@ class LyricsViewState extends State<LyricsView>
     }
   }
 
+  void _signal(PointerSignalEvent event) {
+    if (event is PointerScrollEvent) _byHand = false;
+  }
+
   bool _scrolled(ScrollNotification report) {
     if (_driving || report.depth != 0) return false;
     final byHand = report is UserScrollNotification
         ? report.direction != ScrollDirection.idle
         : report is ScrollUpdateNotification && _hands > 0;
+    final line = _under(report.metrics.pixels);
     if (byHand && !_browsing) {
       _yield();
-      setState(() => _browsing = true);
+      _dropUndo();
+      setState(() {
+        _browsing = true;
+        _line = line;
+      });
     }
     if (_browsing) {
-      _line.value = _under(report.metrics.pixels);
+      if (line != _line) {
+        if (_hands > 0) HapticFeedback.selectionClick();
+        setState(() => _line = line);
+      }
       _wait();
     }
     return false;
   }
 
+  /// Starts again with every move: it ends once the list has been still for a moment.
   void _wait() {
-    _resume?.cancel();
-    _resume = Timer(resumeAfter, () => _hands > 0 ? _wait() : _back());
+    _rest?.cancel();
+    if (_hands == 0) {
+      _rest = Timer(_byHand ? restAfterHand : restAfterWheel, _rested);
+    }
+  }
+
+  void _rested() {
+    if (!mounted || !_browsing || _hands > 0) return;
+    if (_scroll?.hasClients == true &&
+        _scroll!.position.isScrollingNotifier.value) {
+      _wait(); // a slow frame, not the end
+    } else if (_line == math.max(0, _spoken)) {
+      _back(); // hardly moved: the track goes on as it was
+    } else {
+      _play(_line);
+    }
   }
 
   void _back() {
-    _resume?.cancel();
+    _rest?.cancel();
     if (_browsing) setState(() => _browsing = false);
     _follow();
   }
 
-  void _play(int line) {
+  void _dropUndo() {
+    _undo?.cancel();
+    _before = null;
+  }
+
+  void _play(int line, {bool undo = true}) {
     _patience?.cancel();
-    _asked = _target = line;
+    final from = _spoken;
+    _dropUndo();
+    setState(() {
+      if (undo && from >= 0 && (line - from).abs() >= undoLines) {
+        _before = from;
+        _undo = Timer(undoFor, () => setState(_dropUndo));
+      }
+      _asked = _target = line;
+    });
     _patience = Timer(seekPatience, () {
-      _forget();
+      setState(_forget);
       _target = math.max(0, widget.near);
       _follow();
     });
@@ -495,26 +592,29 @@ class LyricsViewState extends State<LyricsView>
   // ── drawing ───────────────────────────────────────────────────────────────
 
   Widget _row(BuildContext context, int index, TextStyle style) {
-    final away = (index - math.max(0, widget.near)).abs();
-    final spoken = widget.near >= 0 && away == 0;
+    final near = _spoken;
+    final away = (index - math.max(0, near)).abs();
+    final spoken = near >= 0 && away == 0;
+    final large = _browsing ? index == _line : spoken;
     final double opacity;
-    if (spoken) {
+    if (large) {
       opacity = 1;
     } else if (_browsing) {
-      opacity = 0.8;
+      opacity = 0.55;
     } else {
       opacity = math.max(0.3, 0.68 - 0.09 * math.max(0, away - 1));
     }
     final sigma = widget.blur && !_browsing && !spoken
         ? math.min(1.8, 0.4 * math.max(0, away - 1))
         : 0.0;
-    const time = Duration(milliseconds: 420);
+    // Under a hand the line in the middle answers at once.
+    final time = Duration(milliseconds: _browsing ? 140 : 420);
     const curve = Curves.easeOutCubic;
     Widget text = AnimatedDefaultTextStyle(
       duration: time,
       curve: curve,
       style: style.copyWith(
-          color: index == widget.active ? widget.accent : widget.color),
+          color: index == _lit ? widget.accent : widget.color),
       textAlign: TextAlign.center,
       maxLines: _maxRows,
       overflow: TextOverflow.ellipsis,
@@ -548,7 +648,7 @@ class LyricsViewState extends State<LyricsView>
             duration: time,
             curve: curve,
             child: AnimatedScale(
-              scale: spoken ? 1 : _quietScale,
+              scale: large ? 1 : _quietScale,
               duration: time,
               curve: curve,
               child: Padding(
@@ -570,19 +670,22 @@ class LyricsViewState extends State<LyricsView>
       onPointerCancel: (_) => _up(),
       onPointerPanZoomStart: (_) => _down(),
       onPointerPanZoomEnd: (_) => _up(),
+      onPointerSignal: _signal,
       child: NotificationListener<ScrollNotification>(
         onNotification: _scrolled,
         child: ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(
             dragDevices: PointerDeviceKind.values.toSet(),
             overscroll: false,
+            scrollbars: false,
             physics: const BouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics()),
           ),
           child: ListView.builder(
             controller: _scroll,
+            physics: _LineSnap(this),
             padding: EdgeInsets.symmetric(
-                horizontal: _gutter, vertical: _height / 2),
+                horizontal: _side, vertical: _height / 2),
             itemCount: _heights.length,
             itemExtentBuilder: (index, _) =>
                 index < _heights.length ? _heights[index] : null,
@@ -602,73 +705,55 @@ class LyricsViewState extends State<LyricsView>
         : '$minutes:${two(total % 60)}';
   }
 
-  /// The line across the middle while browsing: its time, how far in, and play from there.
-  Widget _guide(BuildContext context, double width) {
-    const button = 32.0;
-    final rule = Container(height: 1, color: widget.accent.withValues(alpha: 0.35));
-    return ValueListenableBuilder<int>(
-      valueListenable: _line,
-      builder: (context, value, _) {
-        final line = value.clamp(0, widget.starts.length - 1);
-        final start = widget.starts[line];
-        var where = clock(start);
-        if (widget.duration > 0) {
-          final part = math.min(100, (start * 100 / widget.duration).round());
-          where += ' / ${clock(widget.duration)} · $part%';
-        }
-        final chip = IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-                color: widget.chip, borderRadius: BorderRadius.circular(8)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              child: Text(where,
-                  style: TextStyle(
-                      color: widget.onChip,
-                      fontSize: 12,
-                      fontFeatures: const [FontFeature.tabularFigures()])),
+  /// Beside the line in the middle while browsing: a pointer and when it is spoken.
+  Widget _pointer() {
+    final edge = _side - _gutter;
+    return Stack(children: [
+      Positioned(
+        left: edge,
+        width: _gutter,
+        top: _height / 2 - 12,
+        height: 24,
+        child: Icon(Icons.play_arrow_rounded, size: 24, color: widget.accent),
+      ),
+      Positioned(
+        right: edge,
+        width: _gutter,
+        top: _height / 2 - 12,
+        height: 24,
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              clock(widget.starts[_line.clamp(0, widget.starts.length - 1)]),
+              style: TextStyle(
+                  color: widget.accent,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()]),
             ),
           ),
-        );
-        // Between the button and the text: the line itself stays readable.
-        return Stack(children: [
-          Positioned(
-            left: 0,
-            top: (_height - button) / 2,
-            width: button,
-            height: button,
-            child: IconButton(
-              icon: const Icon(Icons.play_arrow_rounded),
-              iconSize: 20,
-              padding: EdgeInsets.zero,
-              tooltip: widget.playLabel.isEmpty ? null : widget.playLabel,
-              style: IconButton.styleFrom(
-                  backgroundColor: widget.chip,
-                  foregroundColor: widget.onChip,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-              onPressed: () => _play(line),
-            ),
-          ),
-          Positioned(left: button + 4, width: 24, top: _height / 2, child: rule),
-          Positioned(right: 0, width: 28, top: _height / 2, child: rule),
-          // On a phone the lines reach the edge: the time goes below them.
-          width >= 520
-              ? Positioned(right: 4, top: _height / 2 - 30, child: chip)
-              : Positioned(left: 4, bottom: 10, child: chip),
-          Positioned(
-            right: 4,
-            bottom: 4,
-            height: 32,
-            child: FilledButton.tonalIcon(
-              icon: const Icon(Icons.graphic_eq_rounded, size: 18),
-              label: Text(widget.backLabel),
-              onPressed: _back,
-            ),
-          ),
-        ]);
-      },
-    );
+        ),
+      ),
+    ]);
   }
+
+  /// Back to where the track was before a jump.
+  Widget _wayBack(int line) => Positioned(
+        left: 0,
+        right: 0,
+        bottom: 8,
+        child: Center(
+          child: FilledButton.icon(
+            icon: const Icon(Icons.undo_rounded, size: 18),
+            label: Text(widget.backLabel
+                .replaceFirst('{}', clock(widget.starts[line]))),
+            style: FilledButton.styleFrom(
+                backgroundColor: widget.chip, foregroundColor: widget.onChip),
+            onPressed: () => _play(line, undo: false),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -701,13 +786,13 @@ class LyricsViewState extends State<LyricsView>
                 child: _list(context),
               ),
               IgnorePointer(
-                ignoring: !_browsing,
                 child: AnimatedOpacity(
                   opacity: _browsing ? 1 : 0,
                   duration: const Duration(milliseconds: 160),
-                  child: _guide(context, box.maxWidth),
+                  child: _pointer(),
                 ),
               ),
+              if (_before case final line? when !_browsing) _wayBack(line),
             ]),
           );
         },

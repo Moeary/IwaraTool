@@ -1,19 +1,22 @@
 """The frame every page sits in: header (back, title, actions) over a width-limited body.
 
 On phones (bottom bar) the header doubles as the app bar and carries the
-account button; on wider windows the account button lives in the rail.
+account button; on wider windows the account button lives in the rail.  The
+pages that follow the site (Home, Subscriptions) show its name there instead of
+their own, which the bar below gives, and change it from there.
 """
 from __future__ import annotations
 
 import flet as ft
 
 from ...i18n import tr
-from .. import layout
+from .. import layout, routes
 from ..icons import AppIcon
 from ..stores.app_state import use_shell
 from ..theme import text_style
 from ..tokens import TYPE, Space
 from .navigation import account_button
+from .site_switcher import site_title
 
 
 @ft.component
@@ -53,6 +56,8 @@ def PageFrame(
                 on_click=lambda _e: shell.open_drawer(),
             )
         )
+        if title_content is None and state.destination in routes.BROWSING:
+            title_content = site_title(shell)
     trailing = list(actions or [])
     if show_account and state.layout.nav_mode == layout.NAV_BAR:
         trailing.append(account_button(shell))

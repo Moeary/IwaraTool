@@ -5,12 +5,14 @@ accepts which order live here, the widgets only show them.
 """
 from __future__ import annotations
 
-from ...core import asmr, hanime1, mediaserver, providers, site as sites
+from ...core import asmr, dlsite, hanime1, mediaserver, providers, site as sites
 from ...core.search.query_params import playlist_reference, profile_reference
 from ...i18n import tr
 
 SOURCE_IWARA = providers.IWARA
 SOURCE_ORENO3D = providers.ORENO3D
+# Sites searched with options of their own: never through Oreno3D, and without Iwara's result filter.
+OWN_SEARCH = frozenset({hanime1.SOURCE, *providers.AUDIO_WORKS, *providers.MEDIA_SERVERS})
 
 
 def source_label(source: str, *, short: bool = False) -> str:
@@ -18,6 +20,8 @@ def source_label(source: str, *, short: bool = False) -> str:
         return mediaserver.label(source)
     if source == asmr.SOURCE:
         return asmr.site_name()
+    if source == dlsite.SOURCE:
+        return dlsite.LABEL
     if source == hanime1.SOURCE:
         return "Hanime1" if short else "Hanime1 (18+)"
     if source == SOURCE_ORENO3D:
@@ -43,7 +47,7 @@ def scope_items(source: str = "") -> list[tuple[str, str]]:
             (tr("Series & folders", "剧集与文件夹", "シリーズ・フォルダー"), "playlists"),
             (tr("People", "人物", "人物"), "authors"),
         ]
-    if source == asmr.SOURCE:
+    if source in providers.AUDIO_WORKS:
         return [
             (tr("Works", "作品", "作品"), "videos"),
             (tr("Circles & voice actors", "社团与声优", "サークル・声優"), "authors"),
@@ -64,11 +68,18 @@ def supported_scopes(source: str) -> set[str]:
         return {"videos"}
     if source in mediaserver.KINDS:
         return {"videos", "playlists", "authors"}
-    if source == asmr.SOURCE:
+    if source in providers.AUDIO_WORKS:
         return {"videos", "authors", "tags"}
     if source == SOURCE_ORENO3D:
         return {"videos", "tags"}
     return {"videos", "images", "authors", "tags", "playlists"}
+
+
+def kind_label(kind: str) -> str:
+    """DLsite Play's kinds of audio work."""
+    from ...core.dlsite.models import MUSIC
+
+    return tr("Music", "音乐", "音楽") if kind == MUSIC else tr("Voice & ASMR", "音声", "ボイス・ASMR")
 
 
 def sort_choices(source: str, scope: str, keyword: str) -> list[tuple[str, str]]:
@@ -97,9 +108,17 @@ def sort_choices(source: str, scope: str, keyword: str) -> list[tuple[str, str]]
             (tr("Longest", "时长最长", "再生時間順"), "duration"),
             (tr("Watching now", "大家在看", "視聴中の動画"), "watching"),
         ]
+    if source in providers.AUDIO_WORKS and scope == "authors":
+        return [(tr("Most works", "作品最多", "作品数順"), "date")]
+    if source == dlsite.SOURCE:
+        return [
+            (tr("Recently bought", "最近购买", "購入日順"), "bought"),
+            (tr("Release date", "发售日期", "発売日"), "release"),
+            (tr("Title", "标题", "タイトル"), "title"),
+            (tr("Circle", "社团", "サークル"), "circle"),
+            (tr("Random", "随机", "ランダム"), "random"),
+        ]
     if source == asmr.SOURCE:
-        if scope == "authors":
-            return [(tr("Most works", "作品最多", "作品数順"), "date")]
         return [
             (tr("Newly added", "最新收录", "新着収録"), "create_date"),
             *([(tr("Popular", "热门推荐", "人気"), "popular")]
@@ -154,6 +173,19 @@ def scope_hint(scope: str, source: str) -> str:
         return tr(f"Titles on {name} whose name holds the words; leave blank to list everything, newest first.",
                   f"按名称搜索 {name} 上的条目；留空则按添加时间列出全部。",
                   f"{name} の項目を名前で検索します。空欄なら新しい順にすべて表示します。")
+    if source == dlsite.SOURCE:
+        if scope == "authors":
+            return tr("Circles and voice actors with works you bought, the most first; open one to list them.",
+                      "已购作品的社团和声优，按作品数量排列；点开即可列出其作品。",
+                      "購入した作品のサークルと声優を作品数順に表示します。開くと作品を一覧します。")
+        if scope == "tags":
+            return tr("Bought works with every tag entered (separate tags with commas).",
+                      "查找同时带有所填标签的已购作品（多个标签用逗号分隔）。",
+                      "入力したすべてのタグを持つ購入済み作品を探します（カンマ区切り）。")
+        return tr("Searches the audio works you bought: title, RJ code, circle, voice actor, series or tag. "
+                  "Leave blank to list them all.",
+                  "在已购音声中查找标题、RJ 号、社团、声优、系列或标签；留空则列出全部。",
+                  "購入した音声作品をタイトル、RJ 番号、サークル、声優、シリーズ、タグで探します。空欄ならすべて表示します。")
     if source == asmr.SOURCE:
         if scope == "authors":
             return tr("Find circles and voice actors by name; open one to list their works.",
@@ -251,7 +283,7 @@ def keyword_route(keyword: str, scope: str, source: str, *, pinned: bool, auto_r
     from ...config import app_config
     from .keyword_language import is_chinese_keyword
 
-    if source in (hanime1.SOURCE, asmr.SOURCE, *mediaserver.KINDS):
+    if source in OWN_SEARCH:
         return None, False
     if pinned or not oreno3d_available() or scope != "videos":
         return None, auto_routed

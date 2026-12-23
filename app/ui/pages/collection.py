@@ -73,7 +73,7 @@ def CollectionVideos(store, scope: str, empty: str, caption: str = "", width: fl
             return centered(AppIcon.EMPTY, empty)
 
     count = len(store.cards)
-    summary = (tr(f"{count} works", f"{count} 部作品", f"{count} 作品") if getattr(shell.state, "asmr", False)
+    summary = (tr(f"{count} works", f"{count} 部作品", f"{count} 作品") if getattr(shell.state, "works", "")
                else tr(f"{count} videos", f"{count} 个视频", f"{count} 件"))
     if store.paged_filter:
         hint = (tr("Search saves", "搜索收藏", "保存動画を検索") if compact else

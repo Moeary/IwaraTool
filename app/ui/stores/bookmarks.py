@@ -37,6 +37,11 @@ class BookmarkStores:
             self._sites[key] = BookmarkStore(self.shell, self.manager, key, self.path)
         return self._sites[key]
 
+    def account_changed(self, site: str) -> None:
+        """The works of followed creators were read with the account signed in there before (DLsite Play)."""
+        if site in self._sites:
+            self._sites[site].creator.clear()  # what is followed and saved is this device's: it stays
+
     def close(self) -> None:
         for local in self._sites.values():
             local.close()
@@ -150,15 +155,16 @@ class BookmarkStore:
 
     def creator_key(self, name: str) -> tuple:
         """The list a followed creator shows: its works are fetched under the rating, so it is part of it."""
+        from ...core import asmr, providers
         from ...presentation import preferences
 
         site = self.records.site
-        from ...core import asmr, providers
-
-        # Only ASMR.one fetches a followed creator's works under the rating (Hanime1's rating is fixed),
-        # and from the server chosen in Settings.
-        server = asmr.custom_server() if site.provider == providers.ASMR else ""
-        return site.key, "creators", name, preferences.current_rating() if not site.fixed_rating else "", server
+        # ASMR.one and DLsite Play list a followed creator's works under the rating (Hanime1's rating is
+        # fixed). ASMR.one's come from the server chosen in Settings, DLsite Play's from the account's purchases.
+        source = asmr.custom_server() if site.provider == providers.ASMR else ""
+        if site.provider == providers.DLSITE:
+            source = self.shell.dlsite_account.state.epoch
+        return site.key, "creators", name, preferences.current_rating() if not site.fixed_rating else "", source
 
     async def refresh_statuses(self) -> None:
         for store in (self.saved, self.creator):

@@ -1,6 +1,6 @@
-"""An ASMR.one work's page: its record, track tree, file selection and similar works.
+"""A work's page (ASMR.one, DLsite Play): its record, track tree, file selection and similar works.
 
-``AsmrWorks`` keeps the last few works on the shell, like ``DetailStore`` does
+``Works`` keeps the last few works on the shell, like ``DetailStore`` does
 for posts, so Back repaints at once.  Each part loads off the loop and fails on
 its own: a work whose tree does not load still shows its record.
 """
@@ -12,10 +12,10 @@ from dataclasses import dataclass, field
 
 import flet as ft
 
-from ...core import asmr
 from ...core.asmr import tree as asmr_tree
 from ...core.asmr.models import Node, Work
 from ...core.search.models import SearchVideo
+from ...core.works import WorkSite, site_of
 from ...logging_setup import get_logger
 from ...presentation.media.cards import CardView, video_card
 
@@ -46,10 +46,10 @@ def folder_path(node: Node) -> str:
 
 
 class WorkModel:
-    def __init__(self, store: "AsmrWorks", work_id: int):
-        self.store = store
-        self.work_id = int(work_id)
-        self.key = asmr.work_key(work_id)
+    def __init__(self, store: "Works", site: WorkSite, work_id):
+        self.store, self.site = store, site
+        self.work_id = work_id  # ASMR.one's number, DLsite's product code
+        self.key = site.work_key(work_id)
         self.state = WorkViewState()
         self.similar: dict[str, SearchVideo] = {}
         self._similar_works: list = []  # as the site recommends them; shown under the current rating
@@ -63,7 +63,7 @@ class WorkModel:
 
     @property
     def page_url(self) -> str:
-        return asmr.watch_url(self.key)
+        return self.site.page_url(self.key)
 
     def files(self) -> list[Node]:
         return asmr_tree.files(self.state.nodes)
@@ -126,11 +126,9 @@ class WorkModel:
         self.started = False
 
     async def _load_work(self) -> None:
-        from ...core.asmr import client
-
         state = self.state
         try:
-            work = await asyncio.to_thread(client.work, self.work_id)
+            work = await asyncio.to_thread(self.site.work, self.work_id)
         except Exception as exc:
             state.error = str(exc)
             state.loading = False
@@ -140,12 +138,10 @@ class WorkModel:
         state.revision += 1
 
     async def _load_tree(self) -> None:
-        from ...core.asmr import client
-
         state = self.state
         state.tree_loading = True
         try:
-            nodes = await asyncio.to_thread(client.tracks, self.work_id)
+            nodes = await asyncio.to_thread(self.site.tracks, self.work_id)
         except Exception as exc:
             state.tree_error, state.tree_loading = str(exc), False
             self.started = False
@@ -163,14 +159,12 @@ class WorkModel:
         state.expanded = frozenset(opened)
 
     async def _load_similar(self) -> None:
-        from ...core.asmr import client
-
         try:
-            found = await asyncio.to_thread(client.similar, self.work_id)
+            found = await asyncio.to_thread(self.site.similar, self.work_id)
         except Exception:
             logger.debug("Similar works did not load", exc_info=True)
             return
-        self._similar_works = [work for work in found.works if work.work_id != self.work_id]
+        self._similar_works = [work for work in found if work.work_id != self.work_id]
         self.apply_rating()
 
     def apply_rating(self) -> None:
@@ -199,7 +193,7 @@ class WorkModel:
         keys = [node.key(self.work_id) for node in self.files()]
         downloads = getattr(self.store.shell, "downloads", None)
         backend = downloads.manager if downloads is not None else self.store.manager
-        if not keys or backend is None:
+        if not keys or backend is None or not self.site.downloads:
             return
 
         def work():
@@ -238,19 +232,23 @@ class WorkModel:
         self.state.selected = frozenset(node.file_id for node in selection)
 
 
-class AsmrWorks:
+class Works:
     def __init__(self, shell, manager):
         self.shell = shell
         self.manager = manager
         self.closed = False
-        self._models: OrderedDict[int, WorkModel] = OrderedDict()
+        self._models: OrderedDict[str, WorkModel] = OrderedDict()
         self.generation = 0  # a page keyed by it loads anew after ``clear``
 
-    def model(self, work_id: int) -> WorkModel:
-        model = self._models.get(work_id)
+    def model(self, key: str) -> WorkModel:
+        """The page of the work ``key`` names (a file's key: the work it belongs to)."""
+        site = site_of(key)
+        work_id, _file = site.parse(key)
+        key = site.work_key(work_id)
+        model = self._models.get(key)
         if model is None:
-            model = self._models[work_id] = WorkModel(self, work_id)
-        self._models.move_to_end(work_id)
+            model = self._models[key] = WorkModel(self, site, work_id)
+        self._models.move_to_end(key)
         while len(self._models) > KEEP_WORKS:
             _, evicted = self._models.popitem(last=False)
             evicted.discard()
@@ -260,18 +258,18 @@ class AsmrWorks:
         for model in self._models.values():
             model.apply_rating()
 
-    def clear(self, *, keep_play: bool = False) -> None:
-        """``keep_play``: the same server reloads its works (a sign-in changed): a card's "Play"
-        still waiting for its work is handed to the work loaded anew."""
-        waiting = [(work_id, model._play_token) for work_id, model in self._models.items()
-                   if keep_play and model._play_requested]
-        for model in self._models.values():
-            model.discard()
-        self._models.clear()
+    def clear(self, site: str = "", *, keep_play: bool = False) -> None:
+        """Forget the works of ``site`` (every one without it). ``keep_play``: the same server reloads its
+        works (a sign-in changed): a card's "Play" still waiting for its work is handed to the work loaded anew."""
+        gone = [key for key, model in self._models.items() if not site or model.site.key == site]
+        waiting = [(key, self._models[key]._play_token) for key in gone
+                   if keep_play and self._models[key]._play_requested]
+        for key in gone:
+            self._models.pop(key).discard()
         self.generation += 1
         if not self.closed:
-            for work_id, token in waiting:
-                model = self.model(work_id)
+            for key, token in waiting:
+                model = self.model(key)
                 model._play_requested, model._play_token = True, token
 
     def close(self) -> None:

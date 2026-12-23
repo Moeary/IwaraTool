@@ -20,7 +20,7 @@ What you copy contains a token. Whoever has it can manage the app, so treat it l
 
 Ask in plain words, such as "refresh my subscriptions, download everything new and retry what fails".
 
-- **Sign in** with the account the app has saved. The desktop app can also restore ASMR.one, Hanime1, Jellyfin and Emby sign-ins. Answers never contain a password or token.
+- **Sign in** with the account the app has saved. The desktop app can also restore ASMR.one, Hanime1, DLsite Play, Jellyfin and Emby sign-ins. Answers never contain a password or token.
 - **Subscriptions**: refresh, list new videos, download what is missing, add or remove authors and playlists, import followed authors.
 - **Downloads**: download by link (an author or playlist link stands for all its videos), follow progress and errors, retry, cancel, confirm the waiting list, find out why a video was not downloaded.
 - **Repair**: scan a folder, match files automatically, rename them and add covers and NFO files. Existing files are never overwritten.

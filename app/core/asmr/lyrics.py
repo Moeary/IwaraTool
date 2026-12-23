@@ -113,8 +113,29 @@ def parse(text: str, ext: str) -> list[Line]:
     return parse_cues(text)
 
 
-def decode(data: bytes) -> str:
-    """Subtitle files come in UTF-8, UTF-16 or Shift-JIS / GBK."""
+def parse_any(text: str, ext: str) -> list[Line]:
+    """The lines of a file picked by hand: its name may say little (``.txt``) or be wrong."""
+    for kind in dict.fromkeys((ext.lower().lstrip("."), "lrc", "srt", "ass")):
+        if lines := parse(text, kind):
+            return lines
+    return []
+
+
+def shifted(lines: Sequence[Line], shift_ms: int) -> tuple[Line, ...]:
+    """The lines shown ``shift_ms`` later (below 0: earlier); those that would end before the track begins go."""
+    if not shift_ms:
+        return tuple(lines)
+    return tuple(Line(max(0, line.start + shift_ms), line.end + shift_ms if line.end else 0, line.text)
+                 for line in lines if not line.end or line.end + shift_ms > 0)
+
+
+ENCODINGS = ("utf-8", "shift_jis", "gb18030", "big5", "utf-16")
+
+
+def decode(data: bytes, encoding: str = "") -> str:
+    """Subtitle files come in UTF-8, UTF-16 or Shift-JIS / GBK; ``encoding``: read it as this one."""
+    if encoding:
+        return data.decode(encoding, errors="replace").lstrip("\ufeff")
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16", errors="replace")
     try:

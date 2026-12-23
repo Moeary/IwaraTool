@@ -12,13 +12,15 @@ from importlib.resources import files
 
 import flet as ft
 
+from ...core import hanime1, providers
 from ...i18n import tr
 from ...presentation.downloads.task_statuses import badge_text
+from ...presentation.settings.groups import site_group
 from .. import layout, routes
 from ..icons import IconPair, NavIcon, SettingsIcon, StateIcon
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
-from .site_switcher import site_button
+from .site_switcher import SITE_ICONS, site_button
 
 DESTINATION_ICONS: dict[str, IconPair] = {
     routes.HOME: NavIcon.HOME,
@@ -37,14 +39,10 @@ SETTINGS_GROUP_ICONS: dict[str, IconPair] = {
     "browsing": SettingsIcon.BROWSING,
     "network": SettingsIcon.NETWORK,
     "privacy": SettingsIcon.PRIVACY,
-    "iwara": SettingsIcon.SITE_VIDEO,
-    "hanime1": SettingsIcon.SITE_ANIME,
-    "asmr": SettingsIcon.SITE_AUDIO,
-    "jellyfin": SettingsIcon.SITE_SERVER,
-    "emby": SettingsIcon.SITE_SERVER,
+    "sites": SettingsIcon.SITES,
+    **{site_group(provider): icon for provider, icon in SITE_ICONS.items()},
     "downloads": NavIcon.DOWNLOADS,
     "search": NavIcon.SEARCH,
-    "subscriptions": NavIcon.SUBSCRIPTIONS,
     "storage": SettingsIcon.STORAGE,
     "system": SettingsIcon.SYSTEM,
     "shortcuts": SettingsIcon.KEYBOARD,
@@ -174,20 +172,21 @@ def account_avatar(shell, size: float) -> ft.Control:
 
 
 def on_iwara(shell) -> bool:
-    state = shell.state
-    return not (state.hanime or state.asmr or getattr(state, "media_server", ""))
+    return shell.state.provider == providers.IWARA
 
 
-def site_account_name(shell) -> str:
-    """The signed-in name on the site being browsed ("" for a guest); Iwara's lives in the profile."""
+def site_account_name(shell, provider: str = "") -> str:
+    """The signed-in name on a site, by default the one being browsed ("" for a guest); Iwara's lives in the profile."""
     state = shell.state
-    if state.hanime:
-        return state.hanime_name
-    if state.asmr:
-        return state.asmr_name
-    if server := getattr(state, "media_server", ""):
-        return state.server_names.get(server, "")
-    return (state.profile.get("name") or tr("Signed in", "已登录", "ログイン済み")) if state.logged_in else ""
+    provider = provider or state.provider
+    signed_in = tr("Signed in", "已登录", "ログイン済み")
+    if provider == providers.IWARA:
+        return (state.profile.get("name") or signed_in) if state.logged_in else ""
+    if provider == providers.DLSITE:  # its sign-in names no user
+        return signed_in if state.dlsite_signed_in else ""
+    if provider in providers.MEDIA_SERVERS:
+        return state.server_names.get(provider, "")
+    return state.hanime_name if provider == hanime1.SOURCE else state.asmr_name
 
 
 def account_signed_in(shell) -> bool:

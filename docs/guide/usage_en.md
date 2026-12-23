@@ -10,7 +10,21 @@ On a wide window the sidebar on the left holds the five main pages at the top �
 
 Tools is a hub: download rules, the Repair Center, the upload compressor and the cover preview are listed on the left and the chosen one is shown on the right. Phones have no Repair or Tools; rules and settings open from the account panel as full-screen pages.
 
-Click the current site at the top of the sidebar. In the menu, **Site** lists the sites and **Content filter** the Iwara ratings (All, SFW or NSFW). Choosing a site on a page all sites share, such as Downloads or the Library, opens that site's Home. On phones, open the top-left menu. The account panel also offers sign-in, site selection and theme controls.
+The current site's name is at the top of the sidebar. Click it to change the site and the content filter, as described under [Several sites](#several-sites). The account panel also offers sign-in, site selection and theme controls.
+
+## Several sites
+
+The app browses Iwara (iwara.tv and iwara.ai), Hanime1, ASMR.one, DLsite Play and your own Jellyfin or Emby server. Click the site's name at the top of the sidebar to open the site menu. On a phone, tap the name at the top of Home or Subscriptions, or the one that starts the search options. Choosing a site on a page all sites share, such as Downloads or the Library, opens that site's Home.
+
+The menu lists only the sites you use: iwara.tv and iwara.ai to begin with. Choose **Manage sites…** in the menu or open **Settings → Manage sites** to:
+
+- **Turn a site on or off.** Each row says whether you are signed in there and what is still missing. A site that is off leaves the menu and the settings list, and what plays from it stops. Your downloads, saves and subscriptions stay. When you turn it on again, a saved sign-in comes back by itself. Only Hanime1 signs out when you turn it off. You can also take iwara.tv or iwara.ai out of the menu: its links, downloads and subscriptions go on working.
+- **Change the order.** The menu and the site shortcut both follow it.
+- **Open a site's settings.** Each row leads to the site's own page with its account, quality and Home rows.
+
+The **Content filter** in the menu applies to Iwara, ASMR.one and DLsite Play together. Hanime1 is always 18+, and Jellyfin and Emby follow the server's own rules, so the menu leaves the filter out while you browse them.
+
+**Search on with another site.** After you change sites, **Search “…” here too** appears under the search field. Select it to look for the same words on this site, or × to dismiss it. When a search finds nothing, the other sites in your menu are listed below it; choose one to look for the same words there. Links and lists of tags are not taken along, and a circle or voice actor is looked up by name on a video site.
 
 ## Guest mode
 
@@ -24,7 +38,7 @@ You can browse public posts on Iwara and Hanime1 without signing in. Home hides 
 
 After sign-in, the default Home rows are My subscriptions, Hot videos and Hot images. Click a row’s title to fold it. Each row shows its last update time. Switch between trending, popular and newest in either public row. Use the row’s ⋮ menu to refresh it or download what it shows with the chosen rule. "More in Search" opens Search with the matching type, tag or keyword and sort, and "More" on My subscriptions opens the full paged grid.
 
-Select **Customize Home** at the top right of Home or go to **Settings → Browsing → Home rows**. Show, hide, reorder or rename rows. You can add videos and images by tag, creator or keyword and choose a sort order for each row. Iwara shows cached rows immediately. It checks for updates in the background after the interval under **Settings → Storage → Home cache**. The default is 15 minutes. Set it to 0 for manual refresh only.
+Select **Customize Home** at the top right of Home (in the **⋮** menu on a phone) or go to **Settings → Iwara → Home rows**. Show, hide, reorder or rename rows. You can add videos and images by tag, creator or keyword and choose a sort order for each row. Iwara shows cached rows immediately. It checks for updates in the background after the interval under **Settings → Iwara → Home cache**. The default is 15 minutes. Set it to 0 for manual refresh only.
 
 Click a cover to open its detail page. Wide windows show recent uploads by the creator and related videos to the right of the player. Image posts show the whole set. Configure cover clicks and double-clicks in Settings → Browsing → Clicks on covers; Hanime1 videos have their own click setting, which opens the video page by default. Home, Search and Subscriptions share the cover-size setting (Ctrl+= / Ctrl+- / Ctrl+0).
 
@@ -36,7 +50,7 @@ The content rating applies to Home and Iwara search and is remembered (Ctrl+Shif
 
 ## Shortcuts and Back
 
-Every shortcut is listed and can be changed in Settings → Keyboard shortcuts: click a button and press the new keys; Esc cancels, Backspace clears. Defaults: Ctrl+1 to Ctrl+9 go to Home, Subscriptions, Search, Downloads, Repair, Library, Rules, Settings and Tools; Ctrl+, opens Settings; Ctrl+Tab / Ctrl+Shift+Tab switch pages; Esc or Alt+← goes back; Ctrl+Shift+R cycles the content rating; Ctrl+Shift+S cycles through available sites; Ctrl+Shift+L toggles dark mode; Ctrl+= / Ctrl+- / Ctrl+0 change the cover size; F11 toggles full screen; Ctrl+Q quits.
+Every shortcut is listed and can be changed in Settings → Keyboard shortcuts: click a button and press the new keys; Esc cancels, Backspace clears. Defaults: Ctrl+1 to Ctrl+9 go to Home, Subscriptions, Search, Downloads, Repair, Library, Rules, Settings and Tools; Ctrl+, opens Settings; Ctrl+Tab / Ctrl+Shift+Tab switch pages; Esc or Alt+← goes back; Ctrl+Shift+R cycles the content rating; Ctrl+Shift+S goes round the sites in the site menu; Ctrl+Shift+L toggles dark mode; Ctrl+= / Ctrl+- / Ctrl+0 change the cover size; F11 toggles full screen; Ctrl+Q quits.
 
 **macOS**: Ctrl above is ⌘ (Command) on a Mac, and a few defaults follow Mac habits: ⌃Tab / ⌃⇧Tab switch pages, ⌃⌘F toggles full screen, ⌘W closes the window and ⌘M minimizes it. Settings shows the ⌘ ⌥ ⌃ ⇧ symbols. A two-finger swipe to the right on the trackpad goes back (not when the content under the pointer scrolls sideways itself).
 
@@ -44,7 +58,7 @@ Back (the arrow in the page header, Esc, Alt+←, the Mac trackpad swipe or a ph
 
 ## iwara.tv and iwara.ai
 
-iwara.tv and iwara.ai share an account. Use the site name at the top of the sidebar or press Ctrl+Shift+S (⌘⇧S on Mac). On a phone, open the menu at the top left. The app starts with iwara.tv and remembers your last choice. Each site has its own Home cache. Oreno3D indexes only iwara.tv, so Search uses Iwara on iwara.ai.
+iwara.tv and iwara.ai share an account. Switch in the site menu or press Ctrl+Shift+S (⌘⇧S on Mac). The app starts with iwara.tv and remembers the site you browsed last. Each site has its own Home cache. Oreno3D indexes only iwara.tv, so Search uses Iwara on iwara.ai.
 
 Switching sites closes video and creator pages from the previous site. Library entries and downloads keep their original site. You can subscribe to the same creator on each site. Subscriptions shows the current site’s list, and scheduled refreshes check each subscription on its own site.
 
@@ -60,6 +74,8 @@ Sign in to Iwara and select **Liked videos** in the header (**Likes** or the hea
 
 Subscriptions holds authors and playlists (the account's feed is "My subscriptions" on Home). A wide window shows two panes: on the left the subscriptions (avatar, name, not-downloaded count and a "new" badge; searchable and sortable), on the right the chosen one's works as a grid with title search, a state filter, sort and cover size. "Download shown / Download selected" picks a rule in the download sheet; everything else (download new, select all, mark as seen, mark as moved, restore moved, refresh, author page, delete the subscription) is in the "⋮" menu. Drag the divider between the panes; its position is remembered. On phones an overview lists each subscription with its latest works; tap one to open it. The header adds subscriptions, refreshes all and imports the authors you follow on Iwara.
 
+A work the site no longer gives (its author made it private, for example) is marked "Unavailable". One you downloaded before is marked "Downloaded" as well, and both filters find it. Its page still plays your saved copy.
+
 Covers of subscription works are cached locally by themselves: when the API returns only a stub without a cover address, the work's details are fetched for the cover and the address is remembered.
 
 ## Library
@@ -70,13 +86,13 @@ Selecting a record shows it on the right (its own page on phones): a cover stage
 
 ## Play history
 
-Plays on every site go into one history on this device: Iwara, Hanime1, ASMR.one, Jellyfin and Emby alike. Open it with **Play history** at the top of the Library. It stays on this device: it is not uploaded or synced, and backups include it.
+Plays on every site go into one history on this device: Iwara, Hanime1, ASMR.one, DLsite Play, Jellyfin and Emby alike. Open it with **Play history** at the top of the Library. It stays on this device: it is not uploaded or synced, and backups include it.
 
 - **By item**: one row per video or work, with where you stopped (the track, for audio), the site and when you last played it, grouped into today, yesterday, this week and earlier. Filter by site, search titles, authors or tracks, and open or remove a row from its **⋮** menu.
 - **Timeline**: every play, day by day, with its start and end and how long you really played it (skipped parts do not count). Each day shows its total and, when you played on more than one site, the time on each.
 - **Statistics**: how long you played in the last 7 days, the last 30 days or in all, with a bar per day (or week, or month), and the works, circles and authors you played most. It can be filtered by site.
 - **The way there**: under each row, a line names the pages you went through before playing it, such as “Search “dance” (Iwara) › Kumo Studio”. Click a step to go back there; a search step runs that search again on its site. Playing something again from the history keeps its original way there.
-- **Continue**: the **Continue watching** row (**Continue listening** on audio sites) at the top of Home lists what you have not finished; its small × removes one. An ASMR.one work page offers **Continue · track N/M**, and the desktop app puts the audio work you left unfinished back in the audio bar, paused, at start-up.
+- **Continue**: the **Continue watching** row (**Continue listening** on audio sites) at the top of Home lists what you have not finished; its small × removes one. An audio work's page offers **Continue · track N/M**, and the desktop app puts the audio work you left unfinished back in the audio bar, paused, at start-up.
 
 Under **Settings → History and privacy** you can stop recording, hide the Continue row, choose the sites recorded or clear the history. **Privacy mode** there keeps titles off the system's media controls and notification (they show the app's name instead) and, on Android, blanks the app's preview in recent apps.
 
@@ -104,7 +120,7 @@ In Iwara Search, choose the source (Iwara or Oreno3D) and enter a keyword. The c
 
 Paste a link to an Iwara video, image post, profile or playlist. If you have enabled Hanime1, you can also paste its video and search links. Press Enter or select the button naming the target site to open the link. After following a tag or creator search from a video, use Back to return to that video.
 
-The window keeps your draft, filters, results page and scroll position separately for iwara.tv, iwara.ai and Hanime1. Each site has its own saved searches and history. Older Iwara text searches without a site appear under iwara.tv.
+The window keeps your draft, filters, results page and scroll position separately for each site, and you can [go on with the same words](#several-sites) after changing sites. Each site has its own saved searches and history. Older Iwara text searches without a site appear under iwara.tv.
 
 - **Keywords and tags** keep separate drafts. Iwara remembers the text, order and local filters for each scope in this window. Sort video results by newest, relevance, views or likes. Put an exact phrase in double quotes or leave the field empty to browse. The Tags scope offers Chinese, English and Japanese suggestions. Separate tags with commas to find videos matching all of them.
 - **Download marks** come from the NAS’s records, files and tasks while connected to [IwaraTool on a NAS](./web_en.md). After disconnecting, they follow local history again. “Downloaded” means the file is present, “Moved” means its path is gone and “On NAS” means a remote aria2 saved it. Oreno3D results are checked once their Iwara ID is known.
@@ -121,7 +137,7 @@ Select the magnifying glass with a star or select Search again in the navigation
 
 ### Hanime1 (18+, experimental)
 
-Choose **Site → Hanime1 · 18+** from the sidebar to enable and open it. On phones, open the top-left menu first. This works even with SFW selected on Iwara. Hanime1 stays at 18+ and Iwara keeps its previous rating. The site shortcut cycles through enabled sites only. Turn off **Enable Hanime1** in **Settings → Hanime1** to disable it and sign out on this device. The sites have separate accounts, Home layouts and playback and download quality settings. They share appearance, proxy, download folder and NAS connection.
+Hanime1 is off by default. Turn it on in **Settings → Manage sites**, then choose it in the site menu, which works even with SFW selected. Hanime1 stays at 18+, and the other sites keep their previous rating. Turning it off in the same place signs you out of it on this device. Hanime1 has its own account, Home layout and playback and download quality; appearance, proxy, download folder and NAS connection are shared with the other sites.
 
 - **Home** shows All videos and Rankings by default. Switch between uploads and releases or daily, weekly and monthly rankings. More opens Search with the same filters. After sign-in, the Subscription updates row appears in its saved position if enabled. More on that row opens Subscriptions. Signing out preserves your layout.
 - **Customize Home** lets you reorder, hide or rename rows and add one by keyword, category and sort order. For a weekly MMD row, choose Custom search, select the weekly ranking and MMD, then select Done and Save. Back while editing cancels just that edit.
@@ -155,12 +171,13 @@ Public search, playback and downloads use a separate anonymous session. The app 
 
 ### ASMR.one audio works (optional)
 
-ASMR.one hosts doujin audio works and is off by default. Choose **Site → ASMR.one** from the sidebar to enable and open it. On phones, open the top-left menu first. You can also turn on **Enable ASMR.one** in **Settings → ASMR.one**. Works follow the current content rating: SFW shows all-ages works only, NSFW shows R-15 and R-18 works only, and All shows everything.
+ASMR.one hosts doujin audio works and is off by default. Turn it on in **Settings → Manage sites**, then choose it in the site menu. Works follow the current content rating: SFW shows all-ages works only, NSFW shows R-15 and R-18 works only, and All shows everything.
 
 - **Home** has five rows: Popular, Newest, Top rated, With subtitles and Something to listen to. Each row has its own sort tabs. **More in Search** keeps the sort.
 - **Search** covers Works, Circles & voice actors, and Tags. Sort works by date added, release date, sales, rating, reviews or at random. Choose **Subtitles only** to hide works without subtitles. Search for an RJ code such as `RJ01234567` to find that work directly.
-- **The work page** shows the cover, circle, voice actors, tags and rating. Tap a circle or voice actor to search for them, or the bell beside them to follow them on this device. Below is the work's own file tree: tap a track to play from there, or a picture, script or subtitle to preview it. To download, choose **Download…**: tick boxes appear beside the files; tick files or whole folders and choose **Download (n)**. Similar works are at the bottom.
-- **Playback** shows an audio bar at the bottom that keeps playing as you move between pages. Tap it for the full player with seeking, volume, the queue, repeat one or all, and a sleep timer. When a work includes LRC, VTT, SRT or ASS subtitles, the lines follow the track; drag or scroll them to see the time and place of the middle line, then play from there or go back to the current one (it also returns by itself a few seconds after you let go), or tap any line to jump to it. Each track remembers where you stopped (after 5 seconds) and resumes there. On phones, playback continues with the screen locked or the app in the background.
+- **The work page** shows the cover, circle, voice actors, tags and rating. Tap a circle or voice actor to search for them, or the bell beside them to follow them on this device. Below is the work's own file tree: tap a track to play from there, or a picture, script or subtitle to preview it; the arrows lead to the previous or next one. Subtitles show line by line with their times, and tapping a line plays its track from there. In a text you can change the size, center it or align it left, see a subtitle file as written, copy everything, and choose another encoding if it looks garbled. On a computer a PDF opens in the system's program. To download, choose **Download…**: tick boxes appear beside the files; tick files or whole folders and choose **Download (n)**. Similar works are at the bottom.
+- **Playback** shows an audio bar at the bottom that keeps playing as you move between pages. Tap it for the full player with seeking, volume, the queue, repeat one or all, and a sleep timer. When a work includes LRC, VTT, SRT or ASS subtitles, the lines follow the track; swipe, drag or scroll them and the middle line stands out with its time; once they stop, playback continues from that line. Tapping a line plays from it too. After a longer jump a **Back to …** button appears for a moment, in case you moved them by accident. On a phone held upright, tap the small cover at the top for the large one; the icons at the bottom switch between subtitles, queue and bookmarks, and volume, sleep timer, floating lyrics and stop are under **More** at the top right. Each track remembers where you stopped (after 5 seconds) and resumes there. On phones, playback continues with the screen locked or the app in the background.
+- **Subtitle file and timing**: when the lines are off or belong to something else, use the tune button at the top right of the lyrics (also under More in portrait). Take another of the work's subtitle files, or move all lines earlier or later; both are kept for that track. You can also open an LRC, VTT, SRT or ASS file from this device for now; it is forgotten when the app closes. Tracks without subtitles can take one the same way.
 - **Desktop lyrics / floating lyrics**: the lyrics button on the audio bar or in the full player keeps the current subtitle line above other windows. It shows only the current line unless you turn on “Show the next line” in the same button's menu. On a computer it is a small transparent window you can drag; its buttons show when the pointer is over it. On a phone it shows once you leave the app and can be dragged anywhere on the screen; the first time you need to allow “Display over other apps” in the system settings. Size, color and place are remembered. While it is locked, clicks go to what is behind it; on a computer, unlock it from the same button's menu.
 - **A-B loop and time bookmarks**: press **A-B** once for the start and again for the end, and that part repeats; a third press ends it. The bookmark button beside it marks the current moment, named after the subtitle line if there is one. Bookmarks are listed in the player's **Bookmarks** tab and on the work page; click one to play from there, and edit its note as you like. The video player has both in its playback settings menu. Bookmarks stay on this device, and clearing the play history does not delete them.
 - **Downloads** put the chosen files of a work in one batch, named after its RJ code and title. Files go into the **Work folder** template (default `ASMR/{rjid} {title}`), keeping the work's own subfolders. Each work folder also gets `folder.jpg` and `work.json`. Downloading on this device, work files always use the built-in downloader, even with aria2 on: direct connections only go to public addresses, while with a download proxy the proxy decides where it connects. With remote downloads on, the files go to the remote aria2 and straight into the work folder there; before handing one over, this device follows its address hop by hop and gives aria2 only the final public address. With the remote folder mounted here, `work.json` is written too. When you queue whole works from Home or search results, the app takes the tracks in one format from **Preferred formats**, plus subtitles, texts and images as set.
@@ -172,9 +189,23 @@ ASMR.one hosts doujin audio works and is off by default. Choose **Site → ASMR.
 - The same card holds the preferred formats, extra files, and the work folder template (`{rjid}`, `{title}`, `{circle}` and `{cv}` are replaced; a template without `{rjid}` gets the RJ code added at its end, so works with the same title stay apart).
 - With a NAS, update both the app and the NAS to v1.6.0 or later and enable ASMR.one on both.
 
+### Audio works bought on DLsite Play (optional)
+
+If you bought audio works on DLsite, sign in with your own account to browse, search and listen to them online in the app. It is off by default: turn on DLsite Play in **Settings → Manage sites**, select **Sign in** in the message that appears (or the row itself) to open its settings, then choose **Sign in to DLsite Play**.
+
+> This is not an official DLsite app. DLsite's [terms of use](https://www.dlsite.com/home/user/regulations) allow using works only in the ways it provides, and let it suspend accounts that break them. They do not say how they treat other players, so decide for yourself whether to use this.
+
+- **Signing in**: the packaged apps for macOS and Android 9 or later offer **Site login**: sign in on DLsite's own page, then press **Done**. For Google and other services, or where there is no sign-in window, sign in to DLsite Play in your browser and paste its `__DLsite_SID` cookie under **Import session**. The app never handles your password and keeps only this one cookie, in the system's secure storage if you choose **Stay signed in on this device**. Signing out forgets the sign-in on this device only; the session itself lasts at DLsite until it expires (about 60 days).
+- **Home** has two rows: your purchases (recently bought or newly released) and the ones you have not played yet on this device. After buying something, refresh the page or choose **Read the purchases again** in **Settings → DLsite Play**.
+- **Search** looks only through the audio works you bought, and lists them all when the box is empty. View works, circles and voice actors or tags, show only voice works or music, and sort by purchase date, release date, title, circle or at random. Works follow the content rating here too.
+- **Playing** works as on ASMR.one: the audio bar, lyrics, A-B loop, bookmarks, sleep timer, resume and play history. The sound is the MP3 that DLsite prepares for playing on the web.
+- **Subscriptions → Local saves / Local follows** keep works, circles and voice actors on this device only.
+- **Online listening only**: nothing is downloaded and nothing in your account is changed. Videos, pictures, PDFs and manga do not open in the app; choose **Open in browser** on the work's page.
+- It needs the app itself: the NAS web interface, the offline demo and the static web demo do not offer it.
+
 ### Jellyfin and Emby (optional)
 
-If you run a Jellyfin or Emby media server, you can browse and play its movies, series and music in the app. Under **Settings → Jellyfin** or **Settings → Emby**, enter the server's address (such as `http://192.168.1.10:8096`), press **Test the server** and sign in with your user name and password on that server. Only the sign-in token the server returns is kept, never the password. The server then appears in the sidebar's site menu.
+If you run a Jellyfin or Emby media server, you can browse and play its movies, series and music in the app. In **Settings → Manage sites**, choose Jellyfin or Emby and enter the server's address (such as `http://192.168.1.10:8096`): the server joins the site menu. Press **Test the server** and sign in with your user name and password on that server. Only the sign-in token the server returns is kept, never the password.
 
 - **Home** shows Continue watching, recently added items per library, the libraries and your favorites. **Customize Home** at the top right hides and moves rows, and can add a row of one library's items in the order you choose (newest, random, last played, release date, rating, name) so a library you use most comes first.
 - **Browse** libraries, folders, series, seasons, albums, collections, people, genres, studios, tags and years as sortable grids, filtered by watched, favorite, genre, tag, studio or year. Back returns you to a page as you left it.
@@ -213,7 +244,7 @@ Remote downloads are marked "On NAS", apart from "Downloaded" and "Moved": they 
 
 Type part of a card title or group name in “Search settings” to find and edit settings across all groups. Separate words with spaces to show only cards that match every word.
 
-Settings has two parts. **General** is grouped by purpose: Appearance (theme, language, font), Browsing (site, content rating, Home rows, clicks on covers, player), History and privacy (the play history on this device, privacy mode), Network (proxy, request pacing), Downloads (the download folder and a folder per site, the NAS, behavior, concurrency, policy, aria2), Storage (data folder, Home cache, backup / restore / logs / import from an older version), Search, Subscriptions, System (window and startup, [AI agents](mcp_en.md), FFmpeg, cover and refresh concurrency) and Keyboard shortcuts. Under **Sites**, Iwara, Hanime1, ASMR.one, Jellyfin and Emby each have a page with their account, playback and download quality and their own download folder. About sits at the foot of the list (version, licence, links, update checks and feedback). Every change is saved at once; text and numbers are saved when you leave the field or press Enter, and the proxy needs Apply.
+Settings has two parts, and neither depends on the site you are browsing. **General** holds what all sites share, grouped by purpose: Appearance (theme, language, font), Browsing (content rating, clicks on covers, player), History and privacy (the play history on this device, privacy mode), Network (proxy, request pacing), Downloads (the download folder and a folder per site, the NAS, behavior, concurrency, policy, aria2), Storage (data folder, backup / restore / logs / import from an older version), Search (quick search, history, limits), System (window and startup, [AI agents](mcp_en.md), FFmpeg, cover and refresh concurrency) and Keyboard shortcuts. **Sites** starts with [Manage sites](#several-sites), followed by one page for each site you use with what belongs to it alone, such as its account, quality, download folder and Home rows. Iwara's page also has its Home cache, search engine, tag bridge and automatic subscription refresh. Sites that are off are reached from Manage sites. About ends the list (version, licence, links, update checks and feedback). Every change is saved at once; text and numbers are saved when you leave the field or press Enter, and the proxy needs Apply.
 
 **Interface font**: Settings → Appearance → Interface font is "Automatic" by default and picks the system UI fonts for the platform and interface language, such as Segoe UI + Microsoft YaHei UI on Windows and the system font + PingFang on macOS; the Japanese interface puts Japanese fonts before Chinese ones. You can also type the name of any installed font; characters it lacks fall back to the platform and system fonts. The fonts in use are listed below, and "Automatic" restores the default.
 

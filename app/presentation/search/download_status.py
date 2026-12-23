@@ -10,7 +10,7 @@ from enum import Enum
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from ...core import asmr
+from ...core import asmr, dlsite
 from ...core import site as sites
 from ...core.download.locations import record_is_remote
 from ...core.search.models import SearchVideo
@@ -46,7 +46,8 @@ def iwara_history_id(video: SearchVideo) -> str:
             and parts[2]
         ):
             return unquote(parts[2])
-    if video.source_kind == "iwara" and not video.video_id.startswith("oreno3d:"):
+    # (A DLsite work has no download to name it: its own key is what its page, history and saves go by.)
+    if video.source_kind in ("iwara", dlsite.SOURCE) and not video.video_id.startswith("oreno3d:"):
         return str(video.video_id or "").strip()
     return ""
 

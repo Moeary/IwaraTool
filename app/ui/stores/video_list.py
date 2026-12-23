@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from ...core import works
 from ...core.remote.client import RemoteError
 from ...logging_setup import get_logger
 from ...presentation.media.cards import CardView
@@ -17,7 +18,7 @@ async def refresh_marks(shell, manager, grids) -> None:
     pending = []
     ticket = object()
     for grid in grids:
-        ids = [card.history_id for card in grid.cards if card.history_id]
+        ids = [card.history_id for card in grid.cards if card.history_id and works.may_be_downloaded(card.history_id)]
         grid._mark_request = ticket
         if ids:
             pending.append((grid, grid.cards, grid._generation, ids))
