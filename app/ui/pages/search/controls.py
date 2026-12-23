@@ -17,7 +17,7 @@ from ...icons import AppIcon, StateIcon
 from ...services.dialogs import prompt_text
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
-from ...theme import palette_for, text_style
+from ...theme import filled_icon_style, palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 from .filters import HanimeOptions, compact_filters, size_in_options, sort_controls
 
@@ -187,7 +187,7 @@ def QueryBar():
         search_button = (ft.FilledButton(content=tr("Search", "搜索", "検索"), icon=AppIcon.SEARCH, on_click=submit,
                                          disabled=state.loading) if wide else
                          ft.FilledIconButton(icon=AppIcon.SEARCH, tooltip=tr("Search", "搜索", "検索"), on_click=submit,
-                                             disabled=state.loading))
+                                             style=filled_icon_style(shell.page), disabled=state.loading))
         controls = [
             *([_source_menu(shell)] if state.source not in (hanime1.SOURCE, asmr.SOURCE, *providers.MEDIA_SERVERS)
               and _source_in_header(view) else []),

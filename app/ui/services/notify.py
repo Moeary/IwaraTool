@@ -7,7 +7,7 @@ import flet as ft
 
 from ..icons import AppIcon
 from ..theme import palette_for, text_style
-from ..tokens import TYPE, Size, Space
+from ..tokens import DARK, LIGHT, TYPE, Size, Space
 
 KINDS = ("info", "success", "warning", "error")
 
@@ -25,7 +25,8 @@ def _icon(kind: str):
 
 
 def _color(page: ft.Page, kind: str) -> str:
-    p = palette_for(page)
+    # The bar has the other brightness's background (inverse surface): so has its icon.
+    p = LIGHT if palette_for(page) is DARK else DARK
     role = {"success": p.success, "warning": p.warning, "error": p.danger}.get(kind, p.info)
     return role.fg
 

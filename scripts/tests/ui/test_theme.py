@@ -185,6 +185,21 @@ class FletThemeTests(unittest.TestCase):
         for mode in ("light", "dark"):
             walk(build_theme(mode), mode)
 
+    def test_icons_on_filled_buttons_and_notices_can_be_seen(self):
+        from types import SimpleNamespace
+
+        import flet as ft
+
+        from app.ui.services import notify
+        from app.ui.theme import filled_icon_style
+
+        for mode, palette in ((ft.ThemeMode.LIGHT, tk.LIGHT), (ft.ThemeMode.DARK, tk.DARK)):
+            page = SimpleNamespace(theme_mode=mode, platform_brightness=ft.Brightness.LIGHT)
+            icon = filled_icon_style(page).icon_color[ft.ControlState.DEFAULT]
+            self.assertGreaterEqual(tk.contrast_ratio(icon, palette.primary), 4.5)
+            for kind in notify.KINDS:
+                self.assertGreaterEqual(tk.contrast_ratio(notify._color(page, kind), palette.inverse_surface), 3, kind)
+
     def test_user_font_leads(self):
         from app.ui.theme import build_theme
 

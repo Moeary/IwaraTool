@@ -26,7 +26,7 @@ from ...stores.tasks import (
     TAB_SKIPPED,
     TABS,
 )
-from ...theme import palette_for, text_style
+from ...theme import filled_icon_style, palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 
 SCOPE = "downloads"
@@ -112,7 +112,8 @@ def LinkBar():
         vertical_alignment=ft.CrossAxisAlignment.CENTER,
         controls=[
             field,
-            ft.FilledIconButton(icon=AppIcon.DOWNLOAD, tooltip=tr("Download", "下载", "ダウンロード"), on_click=submit)
+            ft.FilledIconButton(icon=AppIcon.DOWNLOAD, tooltip=tr("Download", "下载", "ダウンロード"), on_click=submit,
+                                style=filled_icon_style(shell.page))
             if compact else ft.FilledButton(content=tr("Download", "下载", "ダウンロード"), icon=AppIcon.DOWNLOAD, on_click=submit),
         ],
     )

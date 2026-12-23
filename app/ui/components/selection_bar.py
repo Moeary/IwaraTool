@@ -10,7 +10,7 @@ from ..icons import AppIcon, StateIcon
 from ..services.dialogs import confirm
 from ..services.notify import notice
 from ..stores.app_state import subscribe, use_shell
-from ..theme import palette_for, text_style
+from ..theme import filled_icon_style, palette_for, text_style
 from ..tokens import TYPE, Radius, Space
 from . import bookmarks
 from .back_step import use_back_step
@@ -121,7 +121,7 @@ def SelectionBar(store, scope: str, width: float | None = None, *, on_download=N
     if shell.caps.downloads:
         label = tr("Download", "下载", "ダウンロード")
         props = dict(key="selection-download", icon=AppIcon.DOWNLOAD, tooltip=label, on_click=queue, disabled=not can_download)
-        actions.append(ft.FilledIconButton(**props) if available < 370 else ft.FilledButton(content=label, **props))
+        actions.append(ft.FilledIconButton(style=filled_icon_style(shell.page), **props) if available < 370 else ft.FilledButton(content=label, **props))
 
     palette = palette_for(shell.page)
     return ft.Container(
