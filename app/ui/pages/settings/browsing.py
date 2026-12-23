@@ -1,4 +1,4 @@
-"""Site and content filters, Home layout, click actions and playback."""
+"""The content filter, the Home rows of Iwara and Hanime1, click actions and playback."""
 from __future__ import annotations
 
 import asyncio
@@ -6,11 +6,13 @@ import asyncio
 import flet as ft
 
 from ....config import app_config
+from ....core import hanime1, providers
 from ....core.home import feed
 from ....core.home.cache import DEFAULT_CACHE_MINUTES, HOME_CACHE_MINUTES_KEY, shared_cache
 from ....core.playback import video_player
 from ....core.rating import RATINGS, rating_label
 from ....i18n import tr
+from ....presentation import preferences
 from ....presentation.click_actions import ACTIONS as CLICK_ACTIONS
 from ....presentation.click_actions import action_label
 from ....presentation.home import hanime as hanime_layout
@@ -18,7 +20,6 @@ from ....presentation.settings import groups
 from ....presentation.settings import values as sv
 from ....presentation.settings.texts import stext
 from ... import routes
-from ...components.site_switcher import site_button
 from ...icons import AppIcon
 from ...platform.storage import notification_access
 from ...services import pickers
@@ -30,45 +31,27 @@ from .rows import buttons, card, dropdown, hint, number_field, row, switch_row, 
 
 
 @ft.component
-def ContentSourceCard():
-    """Which site every list shows (its rating sits beside it in the same card)."""
-    shell = use_shell()
-    page = shell.page
-    return card(page, "", [row(page, stext("site"), site_button(shell, width=200, stay=True), compact=is_compact(shell),
-                               help=tr("Each site's account, quality and download folder are on its own page under "
-                                       "Sites. Appearance, proxies, the download folder and the NAS are shared.",
-                                       "各站点的账号、画质和下载文件夹在下方“站点”中各自的页面里设置；外观、代理、下载目录和 NAS 为通用设置。",
-                                       "各サイトのアカウント・画質・保存フォルダーは「サイト」の各ページにあります。外観・プロキシ・保存先・NAS は共通です。"))])
-
-
-@ft.component
-def SiteCard():
-    shell = use_shell()
-    page = shell.page
-    return card(page, stext("site"), [
-        row(page, stext("site"), site_button(shell, width=200, stay=True), compact=is_compact(shell)),
-    ])
-
-
-@ft.component
 def RatingCard():
+    """The filter every site without its own follows, whichever site is on screen."""
     shell = use_shell()
     page = shell.page
+    _tick, refresh = use_refresh()
     texts = groups.about_texts()
-    if shell.state.hanime:
-        return card(page, texts["rating_title"], [hint(page, "Hanime1 · 18+")])
     options = [(value, rating_label(value)) for value in RATINGS]
     return card(page, texts["rating_title"], [
-        row(page, texts["rating_title"], dropdown(shell.state.rating, options, shell.set_rating, width=200),
+        row(page, tr("Works to show", "显示的作品", "表示する作品"), dropdown(
+            preferences.current_rating(), options, lambda value: (preferences.set_rating(value), refresh()), width=200),
             help=texts["rating_help"], compact=is_compact(shell)),
     ])
 
 
 @ft.component
-def HomeLayoutCard():
+def HomeLayoutCard(provider: str = providers.IWARA):
+    """The rows of one site's Home, and the way to change them."""
     shell = use_shell()
     page = shell.page
-    storage = hanime_layout if shell.state.hanime else feed
+    hanime = provider == hanime1.SOURCE
+    storage = hanime_layout if hanime else feed
     shown = [spec.display_title() for spec in storage.load_specs() if spec.enabled]
 
     async def reset() -> None:
@@ -80,10 +63,10 @@ def HomeLayoutCard():
         hint(page, stext("showing") + (" · ".join(shown) if shown else stext("nothing"))),
         buttons(
             ft.FilledButton(content=stext("customize_rows"), icon=AppIcon.EDIT,
-                            on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "home", "rows"))),
+                            on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "rows", provider))),
             ft.OutlinedButton(content=stext("reset_to_default"), on_click=lambda _e: page.run_task(reset)),
         ),
-    ], description=hanime_layout.customize_hint() if shell.state.hanime else stext("rows_can_be_the_newest_uploads"))
+    ], description=hanime_layout.customize_hint() if hanime else stext("rows_can_be_the_newest_uploads"))
 
 
 @ft.component

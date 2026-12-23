@@ -46,7 +46,10 @@ class SearchFilterTests(unittest.TestCase):
 
     def test_narrow_view_uses_one_sort_picker_and_one_entry_for_categories(self):
         self.shell.state.layout = layout.LayoutState(360, 740)
-        first, selected = self.filters.HanimeOptions.__wrapped__().controls
+        chip = self.enterContext(patch.object(self.filters, "site_chip"))
+        line, selected = self.filters.HanimeOptions.__wrapped__().controls
+        self.assertIs(line.controls[0], chip.return_value)  # nothing else on a phone's Search names the site
+        first = line.controls[1].content
         self.assertEqual(first.controls[0].key, "categories")
         self.assertEqual(len(first.controls[1].items), len(hanime1.SORTS))
         self.assertEqual(len(selected.controls[0].controls), 2)

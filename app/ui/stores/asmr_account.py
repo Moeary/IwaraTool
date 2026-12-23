@@ -107,6 +107,11 @@ class AsmrSession:
     def can_remember(self) -> bool:
         return self.shell.caps.native and not self.shell.page.web
 
+    @property
+    def saved_login(self) -> bool:
+        """A sign-in kept on this device, whether it was taken up yet or not."""
+        return self.can_remember and _remembered()
+
     def _storage(self):
         if self._vault is None:
             self._vault = _storage()
@@ -175,13 +180,14 @@ class AsmrSession:
                 "ログインしました。安全なストレージが使えないため、次回は再ログインが必要です。"))
 
     async def restore(self) -> None:
-        """The remembered sign-in, once per window (after ASMR.one is chosen)."""
+        """The remembered sign-in, once per window (after ASMR.one is chosen, or its settings open)."""
         if (self._tried or self.state.busy or self.signed_in or not self.allowed or not self.can_remember
                 or not _remembered()):
             return
         self._tried = True
         epoch = self.state.epoch
         server = asmr.custom_server()  # the server whose sign-in is read
+        self.state.error = ""
         self.state.busy = True
         try:
             async with self._vault_lock:
@@ -199,13 +205,22 @@ class AsmrSession:
                 await self._forget()
             return
         except Exception:
-            # Offline or the vault is locked: kept for the next start; browse as the guest meanwhile.
+            # Offline, or the vault is locked: kept, and tried again when the site shows next; a guest meanwhile.
+            if epoch == self.state.epoch:
+                self._tried = False
+                self.state.error = tr("The saved sign-in could not be checked.", "已保存登录，但这次没能连上。",
+                                      "保存したログインを確認できませんでした。")
             return
         finally:
             if epoch == self.state.epoch:
                 self.state.busy = False
         if epoch == self.state.epoch and self.allowed and asmr.custom_server() == server:
             self._start(instance, remember=True)
+
+    async def retry(self) -> None:
+        """Try the kept sign-in again (after the site could not be reached)."""
+        self._tried = False
+        await self.restore()
 
     def _start(self, instance: Account, *, remember: bool) -> None:
         self._account = instance

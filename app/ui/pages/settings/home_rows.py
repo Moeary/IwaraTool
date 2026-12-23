@@ -1,6 +1,7 @@
-"""Customize Home (``/settings/home/rows``): which rows show, in what order, and what each searches.
+"""Customize Home (``/settings/rows/<site>``): which rows show, in what order, and what each searches.
 
-Both sites use the same row list and draft lifecycle. The editor is keyed by provider.
+Iwara and Hanime1 use the same row list and draft lifecycle. The editor is keyed by provider, and works
+whichever site is on screen.
 """
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ from dataclasses import dataclass, replace
 
 import flet as ft
 
+from ....core import hanime1
 from ....core.home import feed
 from ....core.home.feed import MODE_BROWSE, HomeSectionSpec
 from ....i18n import tr
@@ -21,6 +23,7 @@ from ...stores.app_state import use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 from . import hanime_rows
+from .common import rows_title
 from .rows import dropdown, hint
 
 
@@ -89,9 +92,8 @@ def RowEditor(form: Form, original: HomeSectionSpec | None, on_change, on_done, 
 
 
 @ft.component
-def _Editor(index: int, specs, on_done, on_cancel):
+def _Editor(hanime: bool, index: int, specs, on_done, on_cancel):
     # The edit route owns the current field values. Back discards just this form.
-    hanime = use_shell().state.hanime
     original = specs[index] if index >= 0 else None
     make_form = hanime_rows.form_for if hanime else _form_for
     form, set_form = ft.use_state(lambda: make_form(index, original))
@@ -101,12 +103,12 @@ def _Editor(index: int, specs, on_done, on_cancel):
 
 
 @ft.component
-def HomeRowsPage(editing: str = ""):
+def HomeRowsPage(provider: str, editing: str = ""):
     shell = use_shell()
     page = shell.page
     palette = palette_for(page)
     texts = rows_rules.list_texts()
-    hanime = shell.state.hanime
+    hanime = provider == hanime1.SOURCE
     storage = hanime_layout if hanime else feed
     presentation = hanime_layout if hanime else rows_rules
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
@@ -123,7 +125,7 @@ def HomeRowsPage(editing: str = ""):
     def edit(index: int = -1) -> None:
         # Use the position within this draft, never an imported row ID in a URL.
         part = "add" if index < 0 else f"edit-{index}"
-        shell.open(routes.route(routes.SETTINGS, "home", "rows", part))
+        shell.open(routes.route(routes.SETTINGS, "rows", provider, part))
 
     def done(index: int, spec: HomeSectionSpec | hanime_layout.RowSpec) -> None:
         if index < 0:
@@ -140,8 +142,6 @@ def HomeRowsPage(editing: str = ""):
     def save(_e) -> None:
         from ....signal_bus import signal_bus
 
-        if shell.state.hanime != hanime:
-            return
         storage.save_specs(list(specs))
         signal_bus.home_layout_changed.emit()
         shell.back()
@@ -173,13 +173,11 @@ def HomeRowsPage(editing: str = ""):
         return ft.Container(key=spec.id, bgcolor=palette.card, border_radius=Radius.CONTROL, content=content,
                             padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.XS))
 
-    title = rows_rules.customize_title()
-    if hanime and not compact:
-        title = f"Hanime1 · {title}"
+    title = rows_title(shell, "Hanime1" if hanime else "Iwara")
     if editing:
         index = next((i for i in range(len(specs)) if editing == f"edit-{i}"), -1)
         if index >= 0 or editing == "add":
-            editor = _Editor(index, specs, done, shell.back, key=editing)
+            editor = _Editor(hanime, index, specs, done, shell.back, key=editing)
             return PageFrame(title=title, body=ft.ListView(expand=True, controls=[editor]), max_width=layout.MAX_WIDTH_FORM)
     note = rows_rules.empty_note(specs)
     if hanime and not any(s.enabled for s in specs):

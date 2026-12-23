@@ -86,6 +86,11 @@ class MediaServerSession:
     def can_remember(self) -> bool:
         return self.shell.caps.native and not self.shell.page.web
 
+    @property
+    def saved_login(self) -> bool:
+        """A sign-in kept on this device, whether it was taken up yet or not."""
+        return self.can_remember and _remembered(self.kind)
+
     def _storage(self):
         if self._vault is None:
             self._vault = _storage()

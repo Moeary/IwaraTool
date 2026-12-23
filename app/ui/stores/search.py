@@ -221,8 +221,8 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
                 elif not self.hanime_available():
                     message = hanime1.disabled_message()
                 else:
-                    message = tr("Choose Hanime1 in the sidebar first.", "请先在侧栏的站点菜单切换到 Hanime1。",
-                                 "先にサイドバーのサイトメニューで Hanime1 を選択してください。")
+                    message = tr("Choose Hanime1 in the site menu first.", "请先在站点菜单切换到 Hanime1。",
+                                 "先にサイトメニューで Hanime1 を選択してください。")
                 notice(self.shell.page, "warning", message)
                 return
             if linked:
@@ -232,8 +232,8 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
                 state.keyword = hanime1.watch_url(key)
                 state.genre, state.sort, state.hanime = "", "date", Refinements()
         elif state.source == hanime1.SOURCE and sites.is_iwara_url(state.keyword):
-            notice(self.shell.page, "warning", tr("Choose Iwara in the sidebar first.", "请先在侧栏切换到 Iwara。",
-                                                  "先にサイドバーで Iwara を選択してください。"))
+            notice(self.shell.page, "warning", tr("Choose Iwara in the site menu first.", "请先在站点菜单切换到 Iwara。",
+                                                  "先にサイトメニューで Iwara を選択してください。"))
             return
         # Taken before the keyword picks another source: Back returns to the results as they were asked for.
         shown = self._request
@@ -398,7 +398,7 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
         state.loading = True
         state.status = options.searching_text()
         try:
-            # Pin the X-Site header for this worker even if the sidebar changes while it is queued.
+            # Pin the X-Site header for this worker even if the site changes while it is queued.
             with sites.site_scope(self.site_key) if self.site_key in sites.SITES else nullcontext():
                 result: SearchPageResult = await asyncio.to_thread(
                     run_search, filters, scope, page, source=source, client=self.manager, should_stop=lambda: token.cancelled

@@ -4,7 +4,7 @@ from __future__ import annotations
 import flet as ft
 
 from ....config import app_config
-from ....core import asmr, dlsite, hanime1, mediaserver, providers
+from ....core import asmr, dlsite, providers
 from ....i18n import tr
 from ... import routes
 from ...icons import AppIcon
@@ -18,17 +18,11 @@ from .rows import card, hint, switch_row, use_refresh
 
 
 def history_sites() -> list[str]:
-    """The sites whose plays can be recorded on this device."""
-    sites = [IWARA]
-    if hanime1.available():
-        sites.append(hanime1.SOURCE)
-    if asmr.available():
-        sites.append(asmr.SOURCE)
-    if dlsite.available():
-        sites.append(dlsite.SOURCE)
-    if mediaserver.available():
-        sites += list(providers.MEDIA_SERVERS)
-    return sites
+    """The sites to choose between: Iwara (its links always play), those in use, and any switched off here before."""
+    off = off_sites()
+    found = [IWARA, *(site.provider for site in providers.listed())]
+    found += [site.provider for site in providers.offered() if site.provider in off]
+    return list(dict.fromkeys(found))
 
 
 @ft.component
@@ -83,7 +77,7 @@ def PlayHistoryCard():
                               "两周内没听完的音声作品（ASMR.one、DLsite Play）会停在播放条上，位于上次那一轨，暂停状态；按播放才会出声。",
                               "2 週間以内に途中だった音声作品（ASMR.one・DLsite Play）が、そのトラックで一時停止したまま"
                               "プレーヤーバーに戻ります。"))]
-          if asmr.available() else []),
+          if asmr.enabled() or dlsite.enabled() else []),
         ft.Column(spacing=Space.XS, controls=[
             hint(page, tr("Record these sites", "记录这些站点", "記録するサイト")),
             ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=chips),

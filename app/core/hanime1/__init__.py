@@ -44,8 +44,8 @@ def enabled() -> bool:
 
 
 def disabled_message() -> str:
-    return tr("Enable Hanime1 in Settings → Sites → Hanime1 first.", "请先在「设置 → 站点 → Hanime1」中启用。",
-              "設定の「サイト → Hanime1」で有効にしてください。")
+    return tr("Turn on Hanime1 in Settings → Manage sites first.", "请先在「设置 → 管理站点」中启用 Hanime1。",
+              "設定の「サイトの管理」で Hanime1 を有効にしてください。")
 
 
 def preferred_quality(*, streaming: bool = False) -> str:

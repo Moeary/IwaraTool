@@ -172,20 +172,33 @@ class BackOrderTests(unittest.TestCase):
 
 @unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
 class SiteMenuTests(unittest.TestCase):
-    def test_every_site_is_in_the_menu_itself(self):
+    def test_the_menu_lists_the_sites_in_use_and_leads_to_the_others(self):
         import flet as ft
 
-        from app.core import providers
+        from app.config import app_config
+        from app.core import asmr
         from app.ui.components.site_switcher import _menu
         from app.ui.stores.app_state import AppState
 
-        picked = []
-        menu = _menu(SimpleNamespace(state=AppState()), picked.append)
-        self.assertFalse([item for item in menu if isinstance(item, ft.SubmenuButton)])
-        sites = [item for item in menu if str(item.key or "").startswith("site-")]
-        self.assertEqual([item.key for item in sites], [f"site-{site.key}" for site in providers.choices()])
-        sites[-1].on_click(None)
-        self.assertEqual(picked, [providers.choices()[-1].key])
+        off = dict.fromkeys(("hanime1_enabled", "dlsite_enabled", "jellyfin_enabled", "emby_enabled"), False)
+        self.enterContext(patch.dict(app_config.__dict__))
+        self.enterContext(patch.multiple(type(app_config), **off, asmr_enabled=True, site_order="asmr", sites_hidden="ai"))
+        self.enterContext(patch.object(asmr, "available", return_value=True))
+        picked, opened = [], []
+        shell = SimpleNamespace(state=AppState(), open=opened.append)
+
+        def keys(menu):
+            self.assertFalse([item for item in menu if isinstance(item, ft.SubmenuButton)])
+            return [item.key for item in menu if item.key]
+
+        menu = _menu(shell, picked.append)
+        ratings = ["rating-all", "rating-general", "rating-ecchi"]
+        self.assertEqual(keys(menu), ["site-asmr", "site-tv", "manage-sites", *ratings])
+        next(item for item in menu if item.key == "site-asmr").on_click(None)
+        next(item for item in menu if item.key == "manage-sites").on_click(None)
+        self.assertEqual((picked, opened), (["asmr"], ["/settings/sites"]))
+        shell.state.site = "ai"  # on screen through a link, though left out of the menu
+        self.assertEqual(keys(_menu(shell, picked.append))[:3], ["site-asmr", "site-tv", "site-ai"])
 
 
 @unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")

@@ -3,53 +3,29 @@ from __future__ import annotations
 
 import flet as ft
 
-from ....config import app_config
-from ....core import dlsite, providers
+from ....core import dlsite
 from ....core.source_error import SourceError
 from ....i18n import tr
-from ....presentation import preferences
 from ....presentation.settings.texts import stext
 from ...components import dlsite_account
 from ...icons import AppIcon
-from ...services.dialogs import confirm
 from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import text_style
 from ...tokens import TYPE
-from .rows import buttons, card, hint, switch_row, use_refresh
+from .common import use_kept_sign_in
+from .rows import buttons, card, hint
+from .sites import site_switch
 
 
 @ft.component
 def DlsiteCard():
     shell = use_shell()
     page = shell.page
-    _tick, refresh = use_refresh()
-
-    async def enable(value: bool) -> None:
-        session = shell.dlsite_account
-        if value:
-            app_config.dlsite_enabled = True
-            page.run_task(session.restore)  # a kept sign-in comes back with the site
-        else:
-            if session.signed_in and not session.state.remembered and not await confirm(
-                page, tr("Disable DLsite Play?", "关闭 DLsite Play？", "DLsite Play を無効にしますか？"),
-                tr("This sign-in is not kept on this device: you will have to sign in again.",
-                   "本次登录未保存在此设备，重新启用后需要再次登录。",
-                   "このログインは端末に保存されていないため、再度有効にしたときはログインが必要です。"),
-                confirm_label=tr("Disable", "关闭", "無効にする")):
-                refresh()
-                return
-            app_config.dlsite_enabled = False
-            if shell.state.provider == dlsite.SOURCE:
-                shell.set_site(providers.for_provider(providers.IWARA, preferences.current_site()).key)
-            session.turned_off()
-        refresh()
-
     available = dlsite.available()
     return card(page, dlsite.LABEL, [
-        switch_row(page, tr("Enable DLsite Play", "启用 DLsite Play", "DLsite Play を有効にする"), dlsite.enabled(),
-                   lambda value: page.run_task(enable, value), disabled=not available,
-                   help=dlsite_account.sign_in_help()),
+        site_switch(shell, dlsite.SOURCE, tr("Enable DLsite Play", "启用 DLsite Play", "DLsite Play を有効にする"),
+                    disabled=not available, help=dlsite_account.sign_in_help()),
         hint(page, dlsite_account.terms_text()) if available else
         hint(page, tr("Not available in the offline demo, the web interface or the static WebAssembly page.",
                       "离线演示、网页界面和静态网页演示页不可用。",
@@ -79,8 +55,7 @@ def DlsiteAccountCard():
 
     ft.use_effect(lambda: page.run_task(read, False) if session.signed_in and state.works < 0 else None,
                   [session.signed_in, state.epoch])
-    if not dlsite.enabled():
-        return ft.Container(visible=False)
+    use_kept_sign_in(shell, session)
     rows: list[ft.Control | None] = []
     if session.signed_in:
         rows += [

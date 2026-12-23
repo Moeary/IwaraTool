@@ -16,22 +16,8 @@ from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import text_style
 from ...tokens import TYPE, Space
-from .common import is_compact, shared_title
+from .common import is_compact, kept_text, use_kept_sign_in
 from .rows import buttons, card, hint, number_field, row, switch_row, text_field, use_refresh
-
-
-@ft.component
-def AccountCard():
-    state = use_shell().state
-    if state.hanime:
-        return HanimeAccountCard()
-    if state.asmr:
-        return AsmrAccountCard()
-    if state.works:
-        from .dlsite import DlsiteAccountCard
-
-        return DlsiteAccountCard()
-    return IwaraAccountCard()
 
 
 @ft.component
@@ -39,6 +25,7 @@ def AsmrAccountCard():
     shell = use_shell()
     page, session = shell.page, shell.asmr_account
     subscribe(session.state)
+    use_kept_sign_in(shell, session)
     auto_mark, set_auto_mark = ft.use_state(bool(app_config.asmr_auto_mark))
 
     def toggle_auto_mark(value: bool) -> None:
@@ -66,7 +53,10 @@ def AsmrAccountCard():
                  hint(page, asmr_account.sign_in_help()),
                  buttons(ft.FilledButton(content=asmr_account.sign_in_label(), icon=AppIcon.LOGIN,
                                          disabled=not session.allowed,
-                                         on_click=lambda _e: asmr_account.open_login(shell)))]
+                                         on_click=lambda _e: asmr_account.open_login(shell)),
+                         ft.OutlinedButton(content=tr("Try again", "重试", "再試行"), icon=AppIcon.REFRESH,
+                                           on_click=lambda _e: page.run_task(session.retry))
+                         if session.state.error and session.saved_login else None)]
     return card(page, asmr_account.account_title(), rows)
 
 
@@ -84,6 +74,12 @@ def HanimeAccountCard():
         ]
     elif session.state.busy:
         rows.append(ft.ProgressBar())
+    elif session.saved_login and not session.state.error:
+        rows.append(hint(page, kept_text("Hanime1")))  # taken up while the site is on screen only
+    elif shell.state.rating == "general":
+        rows.append(hint(page, tr("The content rating is SFW: open Hanime1 from the site menu, then sign in.",
+                                  "当前分级为 SFW：请先从站点菜单打开 Hanime1，再登录。",
+                                  "コンテンツ区分が SFW です。サイトメニューから Hanime1 を開いてからログインしてください。")))
     elif not session.allowed:
         rows.append(hint(page, hanime_account.transport_help()))
     else:
@@ -185,14 +181,8 @@ def ProxyCard():
         return ft.TextField(value=value, dense=True, hint_text="http://127.0.0.1:7890", disabled=not enabled,
                             on_change=lambda e: setter(e.control.value or ""), on_submit=apply)
 
-    api_help = (tr("Used for Hanime1 pages, session checks and subscriptions. The sign-in window uses the "
-                   "system network. Without this proxy the app connects directly or through a system tunnel.",
-                   "用于 Hanime1 页面、会话验证和订阅请求。原站登录窗口使用系统网络。关闭后，应用会直连或经系统隧道访问。",
-                   "Hanime1 のページ・セッション確認・購読に使用します。ログイン画面はシステムのネットワークを使用します。"
-                   "オフの場合は直接またはシステムトンネルで接続します。")
-                if shell.state.hanime else stext("api_proxy_is_used_for_login"))
-    return card(page, shared_title(stext("proxy")), [
-        switch_row(page, stext("login_parsing_proxy"), api_on, set_api_on, help=api_help),
+    return card(page, stext("proxy"), [
+        switch_row(page, stext("login_parsing_proxy"), api_on, set_api_on, help=stext("api_proxy_is_used_for_login")),
         url(api_url, set_api_url, api_on),
         switch_row(page, stext("video_download_proxy"), dl_on, set_dl_on, help=stext("only_affects_large_file_downloads_and")),
         url(dl_url, set_dl_url, dl_on),
@@ -218,6 +208,19 @@ def RequestPolicyCard():
         row(page, stext("retries_on_429_5xx_network_errors"), number_field(
             retries, lambda t: put("request_max_retries", sv.parse_int(t, current=retries, low=0, high=5)), key=f"retries:{tick}"),
             compact=is_compact(shell)),
-        text_field(app_config.x_version_salts, lambda t: put("x_version_salts", t.strip()),
-                   label=stext("extra_x_version_salts_comma_separated"), key=f"salts:{tick}"),
     ], description=stext("spacing_and_retries_for_iwara_api"))
+
+
+@ft.component
+def IwaraApiCard():
+    """A way out when Iwara changes the key its video links are signed with."""
+    shell = use_shell()
+    tick, refresh = use_refresh()
+
+    def put(text: str) -> None:
+        app_config.x_version_salts = text.strip()
+        refresh()
+
+    return card(shell.page, tr("If Iwara downloads start failing", "Iwara 下载突然失败时", "Iwara のダウンロードが失敗し始めたら"), [
+        text_field(app_config.x_version_salts, put, hint_text="X-Version", key=f"salts:{tick}"),
+    ], description=stext("extra_x_version_salts_comma_separated"))

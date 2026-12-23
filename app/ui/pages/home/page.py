@@ -285,10 +285,18 @@ def HomeFeed(provider: str):
     ft.use_effect(first_show, [shell.state.home_revision, login_epoch])
     resumable = use_continue(shell, provider)
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
+    customize_text = tr("Customize Home", "自定义首页", "ホームをカスタマイズ")
+    customizable = provider not in providers.AUDIO_WORKS  # (the rows of the audio works' sites are fixed)
+
+    def customize(_e) -> None:
+        shell.open(routes.route(routes.SETTINGS, "rows", provider))
+
     menu = ft.PopupMenuButton(
         icon=AppIcon.MORE,
         tooltip=tr("More", "更多", "その他"),
         items=[
+            *([ft.PopupMenuItem(content=customize_text, icon=AppIcon.TUNE, on_click=customize)]
+              if compact and customizable else []),
             ft.PopupMenuItem(content=tr("Refresh all", "全部刷新", "すべて更新"), icon=AppIcon.REFRESH,
                              on_click=lambda _e: shell.page.run_task(store.reload_all, True)),
             ft.PopupMenuItem(content=tr("Fold all", "全部折叠", "すべて折りたたむ"), icon=StateIcon.EXPAND.active,
@@ -314,10 +322,8 @@ def HomeFeed(provider: str):
                   *[HomeRowView(row, key=f"{row.section.id}:{store.revision}" if media_server else row.section.id)
                     for row in store.visible_rows()]],
     )
-    customize = ft.IconButton(icon=AppIcon.TUNE, tooltip=tr("Customize Home", "自定义首页", "ホームをカスタマイズ"),
-                              key="customize-home", on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "home", "rows")))
-    # (The rows of the audio works' sites are fixed.)
-    actions = [CoverSizeSlider(), *([] if provider in providers.AUDIO_WORKS else [customize]), menu]
+    actions = [CoverSizeSlider(), *([ft.IconButton(icon=AppIcon.TUNE, tooltip=customize_text, key="customize-home",
+                                                   on_click=customize)] if customizable and not compact else []), menu]
     return PageFrame(title=routes.label(routes.HOME), body=body, actions=actions)
 
 

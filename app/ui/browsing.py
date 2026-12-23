@@ -12,9 +12,10 @@ from .stores.search_context import SearchPlace
 
 
 def startup_site() -> providers.BrowseSite:
+    """The site browsed last, if it is still in the menu."""
     source = str(app_config.get_ui_value("browse_source", app_config.search_default_source))
     saved = providers.for_provider(source, preferences.current_site())
-    return saved if saved.enabled() else providers.for_provider(providers.IWARA, preferences.current_site())
+    return saved if saved.listed() else providers.first(preferences.current_site())
 
 
 class BrowsingActions:
@@ -83,14 +84,12 @@ class BrowsingActions:
         self.search.disable_hanime()
         self.hanime_home.close()
         self.hanime_account.close()
-        app_config.set_ui_value("browse_source", providers.IWARA)
 
     def set_site(self, key: str) -> None:
-        """Only a direct site choice can enable a provider. A pasted URL never can."""
+        """Browse a site that is on. Turning one on is done in Settings only (``services/site_switches.py``)."""
         target = providers.BROWSE_SITES.get(key)
-        if not target or not target.supported():
+        if not target or not target.enabled():
             return
-        target.activate()
         if target.provider == providers.IWARA:
             preferences.set_site(key)
             self._sync_iwara_site()
@@ -149,8 +148,8 @@ class BrowsingActions:
             self.open(routes.route(routes.DETAIL, link.kind, link.key))
 
     def toggle_site(self) -> None:
-        # The shortcut cycles only through sites already enabled by the user.
-        keys = [choice.key for choice in providers.choices(enabled_only=True)]
+        """The shortcut goes round the site menu."""
         current = self.state.browse_site.key
-        if keys:
+        keys = [choice.key for choice in providers.listed(current)]
+        if len(keys) > 1:
             self.pick_site(keys[(keys.index(current) + 1) % len(keys)] if current in keys else keys[0])

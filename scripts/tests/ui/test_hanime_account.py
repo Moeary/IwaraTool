@@ -17,18 +17,15 @@ from scripts.tests.ui.hanime_fixtures import HAS_FLET, shell, video
 
 
 class SettingsTests(unittest.TestCase):
-    def test_per_site_cards_search_and_summaries(self):
+    def test_the_settings_search_keeps_the_sites_apart(self):
         for desktop in (True, False):
-            visible = groups.visible(desktop=desktop, hanime=True)
-            shown = [(g, c) for g in visible for c in g.cards]
-            self.assertFalse(any(g.key == "subscriptions" for g in visible))
-            self.assertFalse(any(c in ("search_bridge", "search_engine", "home_cache", "request_policy") for g, c in shown))
-            self.assertNotIn("Iwara", groups.find("hanime1", desktop=desktop, hanime=True).summary)
-            self.assertIn("hanime_account", [c for _, c in groups.search("Hanime1", shown, hanime=True)])
-            self.assertNotIn("hanime_account", [c for _, c in groups.search("Iwara", shown, hanime=True)])
-            self.assertIsNotNone(groups.find("subscriptions", desktop=desktop))
-            self.assertIn("search_engine", groups.find("search", desktop=desktop).cards)
-            self.assertIsNone(groups.find("subscriptions", desktop=desktop, hanime=True))
+            shown = [(g, c) for g in groups.every(desktop=desktop) for c in g.cards]
+            hanime = [c for _, c in groups.search("Hanime1", shown)]
+            self.assertLessEqual({"sites", "hanime_site", "hanime_account", "hanime_media", "hanime_home"}, set(hanime))
+            self.assertNotIn("search_engine", hanime)
+            iwara = [c for _, c in groups.search("Iwara", shown)]
+            self.assertLessEqual({"iwara_account", "home_layout", "search_engine", "subscription_automation"}, set(iwara))
+            self.assertNotIn("hanime_account", iwara)
 
     def test_backup_does_not_turn_on_auto_login_and_diagnostics_redact_cookies(self):
         config = "[General]\nhanime1_remembered=true\nhanime1_enabled=true\n"

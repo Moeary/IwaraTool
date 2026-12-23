@@ -19,7 +19,7 @@ from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import filled_icon_style, palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
-from .filters import HanimeOptions, compact_filters, size_in_options, sort_controls
+from .filters import HanimeOptions, compact_filters, option_line, size_in_options, sort_controls
 
 # ── query bar ────────────────────────────────────────────────────────────────
 #
@@ -49,7 +49,9 @@ def _source_menu(shell) -> ft.Control:
             content=ft.Row(
                 tight=True,
                 spacing=Space.XS,
-                controls=[ft.Text(options.source_label(state.source, short=True), style=text_style(TYPE.label)),
+                controls=[ft.Text(tr("Site search", "站内", "サイト内") if state.source == options.SOURCE_IWARA
+                                  and shell.state.layout.nav_mode == layout.NAV_BAR  # the site's name is beside it
+                                  else options.source_label(state.source, short=True), style=text_style(TYPE.label)),
                           ft.Icon(StateIcon.EXPAND.rest, size=Size.ICON)],
             ),
         ),
@@ -248,7 +250,7 @@ def _works_options(shell) -> ft.Control:
         ))
     orders = sort_controls(shell, store.sort_choices(), state.sort, store.set_sort) if state.scope != "authors" else []
     if compact_filters(shell.state.layout):
-        return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=[*chips, *orders])
+        return option_line(shell, [*chips, *orders])
     return ft.Column(spacing=Space.XS, controls=[
         ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS, controls=chips),
         *([ft.Row(spacing=Space.XS, wrap=True, run_spacing=Space.XS, controls=orders)] if orders else []),
@@ -310,7 +312,7 @@ def _server_options(shell) -> ft.Control:
                                  on_click=lambda _e: store.set_media_filter(None)))
     orders = sort_controls(shell, store.sort_choices(), state.sort, store.set_sort) if not people else []
     if condensed:
-        return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=[*places, *chips, *orders, *tools])
+        return option_line(shell, [*places, *chips, *orders, *tools])
     rows: list[ft.Control] = [ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS,
                                      vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                      controls=[*places, *chips, *tools])]
@@ -364,7 +366,7 @@ def OptionsRow():
         )
     )
     if condensed:
-        return ft.Row(spacing=Space.SM, scroll=ft.ScrollMode.AUTO, controls=chips)
+        return option_line(shell, chips)
     return ft.Column(spacing=Space.XS, controls=[
         ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.XS, controls=chips),
         ft.Row(spacing=Space.XS, wrap=True, run_spacing=Space.XS, controls=orders),

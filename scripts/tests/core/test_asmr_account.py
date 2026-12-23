@@ -6,7 +6,7 @@ import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from app.config import app_config
 from app.core import asmr
@@ -280,6 +280,26 @@ class SessionTests(unittest.TestCase):
         with patch.object(account.Account, "set_rating") as write:
             self.assertFalse(asyncio.run(change_then_leave()))
         write.assert_not_called()
+
+    def test_a_kept_sign_in_that_could_not_be_checked_is_tried_again(self):
+        from app.ui.stores import asmr_account
+        from app.ui.stores.asmr_account import AsmrSession
+
+        shell = SimpleNamespace(state=SimpleNamespace(asmr_name=""), caps=SimpleNamespace(native=True, server=False),
+                                page=SimpleNamespace(web=False, url=""))
+        session = AsmrSession(shell, Mock())
+        session._vault = SimpleNamespace(get=AsyncMock(return_value=account.Account("t", "moe").for_storage()))
+        for name, value in (("_remembered", True), ("_options", {})):
+            self.enterContext(patch.object(asmr_account, name, return_value=value))
+        self.enterContext(patch.object(asmr, "enabled", return_value=True))
+        verify = self.enterContext(patch.object(account.Account, "verify", side_effect=asmr.AsmrError("offline")))
+        asyncio.run(session.restore())
+        self.assertFalse(session.signed_in or session.state.busy)
+        self.assertTrue(session.saved_login and session.state.error)  # kept, and the settings say what happened
+        verify.side_effect = None
+        asyncio.run(session.retry())
+        self.assertTrue(session.signed_in)
+        self.assertEqual((session.state.error, shell.state.asmr_name), ("", "moe"))
 
     def test_a_failed_sign_in_shows_why(self):
         from app.ui.stores.asmr_account import AsmrSession

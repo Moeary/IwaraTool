@@ -15,11 +15,12 @@ import flet as ft
 from ...core import hanime1, providers
 from ...i18n import tr
 from ...presentation.downloads.task_statuses import badge_text
+from ...presentation.settings.groups import site_group
 from .. import layout, routes
 from ..icons import IconPair, NavIcon, SettingsIcon, StateIcon
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
-from .site_switcher import site_button
+from .site_switcher import SITE_ICONS, site_button
 
 DESTINATION_ICONS: dict[str, IconPair] = {
     routes.HOME: NavIcon.HOME,
@@ -38,15 +39,10 @@ SETTINGS_GROUP_ICONS: dict[str, IconPair] = {
     "browsing": SettingsIcon.BROWSING,
     "network": SettingsIcon.NETWORK,
     "privacy": SettingsIcon.PRIVACY,
-    "iwara": SettingsIcon.SITE_VIDEO,
-    "hanime1": SettingsIcon.SITE_ANIME,
-    "asmr": SettingsIcon.SITE_AUDIO,
-    "dlsite": SettingsIcon.SITE_AUDIO,
-    "jellyfin": SettingsIcon.SITE_SERVER,
-    "emby": SettingsIcon.SITE_SERVER,
+    "sites": SettingsIcon.SITES,
+    **{site_group(provider): icon for provider, icon in SITE_ICONS.items()},
     "downloads": NavIcon.DOWNLOADS,
     "search": NavIcon.SEARCH,
-    "subscriptions": NavIcon.SUBSCRIPTIONS,
     "storage": SettingsIcon.STORAGE,
     "system": SettingsIcon.SYSTEM,
     "shortcuts": SettingsIcon.KEYBOARD,

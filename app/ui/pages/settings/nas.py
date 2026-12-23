@@ -13,7 +13,6 @@ from ...services.notify import notice
 from ...stores.app_state import use_shell
 from ...theme import text_style
 from ...tokens import TYPE, Space
-from .common import shared_title
 from .rows import buttons, card, hint, use_refresh
 
 logger = get_logger(__name__)
@@ -137,7 +136,7 @@ def NasCard():
         level = "warning" if skipped or conflicts else "success" if added else "info"
         notice(page, level, tr("Library imported", "资料库已导入", "ライブラリを取り込みました"), message)
 
-    title = shared_title(tr("IwaraTool on a NAS", "NAS 上的 IwaraTool", "NAS の IwaraTool"))
+    title = tr("IwaraTool on a NAS", "NAS 上的 IwaraTool", "NAS の IwaraTool")
     if backend is not None:
         shown = backend.name or backend.url
         return card(page, title, [

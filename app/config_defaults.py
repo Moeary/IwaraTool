@@ -165,6 +165,8 @@ DEFAULTS = {
     "playback_volume": 100,  # the built-in player's volume (desktop), kept for the next video
     "playback_fullscreen_orientation": "auto",  # phones: auto (by the video's shape) / landscape / portrait
     "iwara_site": "tv",  # tv / ai: the site browsing follows, see core/site
+    "site_order": "",  # the site menu's order, comma separated keys (core/providers); empty: as listed there
+    "sites_hidden": "",  # Iwara hosts left out of the site menu
     "mcp_enabled": False,  # AI agents may manage the app (app/mcp)
     "mcp_port": 8571,  # where the desktop app listens (127.0.0.1 only); a server answers on its own port
     "mcp_issue_reports": False,  # … and post bug reports to GitHub by themselves

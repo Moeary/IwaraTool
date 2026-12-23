@@ -230,9 +230,9 @@ class ServerSignIn(AsmrError):
     """The self-hosted server lets in signed-in accounts only."""
 
     def __init__(self):
-        super().__init__(tr("This Kikoeru server asks you to sign in (Settings → Account and network).",
-                            "这台 Kikoeru 服务器需要登录（设置 → 账号与网络）。",
-                            "この Kikoeru サーバーはログインが必要です（設定 → アカウントとネットワーク）。"))
+        super().__init__(tr("This Kikoeru server asks you to sign in (Settings → ASMR.one).",
+                            "这台 Kikoeru 服务器需要登录（设置 → ASMR.one）。",
+                            "この Kikoeru サーバーはログインが必要です（設定 → ASMR.one）。"))
 
 
 def request(method: str, path: str, *, params: dict | None = None, body: Any = None, token: str = "",

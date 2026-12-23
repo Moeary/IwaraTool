@@ -349,7 +349,10 @@ class SearchContext:
 
     def disable_hanime(self) -> None:
         if self.state.source == hanime1.SOURCE:
-            self.switch_site(providers.for_provider(providers.IWARA, preferences.current_site()))
+            site = providers.first(preferences.current_site())
+            if site.provider == providers.IWARA:
+                preferences.set_site(site.key)
+            self.switch_site(site)
         self._snapshots.pop(hanime1.SOURCE, None)
 
     def set_source(self, source: str, *, auto: bool = True) -> None:

@@ -19,9 +19,9 @@ def sign_in_label(kind: str) -> str:
 
 def setup_text(kind: str) -> str:
     name = mediaserver.label(kind)
-    return tr(f"Enter your {name} server's address in Settings → Sites → {name}, then sign in.",
-              f"请先在「设置 → 站点 → {name}」中填写服务器地址并登录。",
-              f"設定の「サイト → {name}」でサーバーのアドレスを入力してログインしてください。")
+    return tr(f"Enter your {name} server's address in Settings → Manage sites → {name}, then sign in.",
+              f"请先在「设置 → 管理站点 → {name}」中填写服务器地址并登录。",
+              f"設定の「サイトの管理 → {name}」でサーバーのアドレスを入力してログインしてください。")
 
 
 def open_login(shell, kind: str) -> None:

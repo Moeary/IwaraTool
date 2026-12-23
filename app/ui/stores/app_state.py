@@ -25,6 +25,7 @@ class AppState:
     home_revision: int = 0
     download_rules_revision: int = 0
     download_marks_revision: int = 0
+    sites_revision: int = 0  # a site was turned on or off, hidden or moved (Settings → Manage sites)
     language: str = "zh"
     theme_mode: str = "auto"
     rating: str = "all"

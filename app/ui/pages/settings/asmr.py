@@ -15,6 +15,7 @@ from ...services.notify import notice
 from ...stores.app_state import use_shell
 from .common import is_compact
 from .rows import buttons, card, dropdown, hint, row, switch_row, text_field, use_refresh
+from .sites import site_switch
 
 AUTO = ""
 
@@ -34,20 +35,6 @@ def AsmrCard():
 
     def put(name: str, value) -> None:
         setattr(app_config, name, value)
-        refresh()
-
-    def enable(value: bool) -> None:
-        app_config.asmr_enabled = bool(value)
-        if not value:
-            if shell.state.asmr:
-                from ....core import providers
-                from ....presentation import preferences
-
-                shell.set_site(providers.for_provider(providers.IWARA, preferences.current_site()).key)
-            shell.asmr_home.close()
-            shell.asmr_account.close()  # a remembered sign-in comes back when the site does
-            shell.works.clear(asmr.SOURCE)
-            shell.audio.stop_online(asmr.SOURCE)
         refresh()
 
     def switched() -> None:
@@ -128,12 +115,12 @@ def AsmrCard():
             put("asmr_folder_template", asmr_files.DEFAULT_FOLDER_TEMPLATE)
 
     enabled = asmr.enabled()
-    rows: list[ft.Control | None] = [switch_row(
-        page, tr("Enable ASMR.one", "启用 ASMR.one", "ASMR.one を有効にする"), enabled, enable,
-        help=tr("Browse, play and download audio works (voice dramas, ASMR). Selecting it in the site menu also "
-                "enables it. It follows the content filter.",
-                "浏览、播放和下载音声作品（ASMR、广播剧）。在站点菜单中选择它也会启用；分级跟随当前设置。",
-                "音声作品（ASMR・ボイスドラマ）を閲覧・再生・ダウンロードします。サイトメニューで選んでも有効になり、"
+    rows: list[ft.Control | None] = [site_switch(
+        shell, asmr.SOURCE, tr("Enable ASMR.one", "启用 ASMR.one", "ASMR.one を有効にする"), disabled=not asmr.available(),
+        help=tr("Adds it to the site menu: browse, play and download audio works (voice dramas, ASMR). It follows "
+                "the content rating.",
+                "加入站点菜单：浏览、播放和下载音声作品（ASMR、广播剧）。遵循内容分级设置。",
+                "サイトメニューに追加します。音声作品（ASMR・ボイスドラマ）を閲覧・再生・ダウンロードでき、"
                 "コンテンツ区分に従います。"))]
     if enabled:
         mirrors = [(AUTO, tr("Automatic (fastest that answers)", "自动（使用可用的镜像）", "自動（応答するミラー）"))]

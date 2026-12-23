@@ -66,11 +66,11 @@ def ffmpeg_missing_title() -> str:
 def ffmpeg_missing_text(error: str = "", *, no_h264: bool = False) -> str:
     text = tr(
         "This tool runs the ffmpeg program. Install it (macOS: brew install ffmpeg; Windows: winget install ffmpeg) "
-        "or choose ffmpeg / ffmpeg.exe under Settings → Tools.",
+        "or choose ffmpeg / ffmpeg.exe under Settings → System.",
         "此工具需要调用 ffmpeg 程序。请先安装（macOS：brew install ffmpeg；Windows：winget install ffmpeg），"
-        "或在“设置 → 工具”中选择 ffmpeg / ffmpeg.exe 的位置。",
+        "或在“设置 → 系统”中选择 ffmpeg / ffmpeg.exe 的位置。",
         "このツールは ffmpeg を使います。インストールするか（macOS: brew install ffmpeg / Windows: winget install ffmpeg）、"
-        "設定 → ツールで ffmpeg / ffmpeg.exe を選択してください。",
+        "設定 → システムで ffmpeg / ffmpeg.exe を選択してください。",
     )
     if no_h264:
         error = tr("This ffmpeg build has no H.264 encoder (libx264).", "这个 ffmpeg 没有 H.264 编码器（libx264）。",

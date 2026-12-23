@@ -1,8 +1,12 @@
-"""Browsing sites and their capabilities. Only Iwara hosts belong in the X-Site table."""
+"""Browsing sites and their capabilities. Only Iwara hosts belong in the X-Site table.
+
+Three lists of them: ``choices`` (what this device can browse), ``listed`` (what the user has in use: the site
+menu, the shortcut) and ``offered`` (everything Settings → Manage sites can turn on).
+"""
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Callable
 
 from . import asmr, dlsite, hanime1, mediaserver, site
 from .rating import RATING_ALL, RATING_ECCHI
@@ -16,6 +20,7 @@ JELLYFIN = mediaserver.JELLYFIN
 EMBY = mediaserver.EMBY
 MEDIA_SERVERS = mediaserver.KINDS
 ONLINE_ONLY = (DLSITE, *MEDIA_SERVERS)  # nothing from their Home is queued to download
+ACCOUNT_ONLY = (DLSITE, *MEDIA_SERVERS)  # nothing to browse there as a guest
 
 
 @dataclass(frozen=True)
@@ -51,11 +56,9 @@ class BrowseSite:
     def enabled(self) -> bool:
         return self.supported() and (self.active is None or self.active())
 
-    def activate(self) -> None:
-        from ..config import app_config
-
-        if self.opt_in and self.supported() and not getattr(app_config, self.opt_in):
-            setattr(app_config, self.opt_in, True)
+    def listed(self) -> bool:
+        """In the site menu. Iwara needs no turning on, but either of its hosts can be left out."""
+        return self.enabled() and (bool(self.opt_in) or self.key not in _saved_keys("sites_hidden"))
 
 
 class _AsmrSite(BrowseSite):
@@ -79,7 +82,7 @@ def _media_server(kind: str, short: str) -> BrowseSite:
     )
 
 
-# Keep insertion order for the site menu, keyboard shortcut and library filters.
+# The library's filters keep this order; the site menu and the shortcut start from it (``ordered``).
 BROWSE_SITES = {
     **{key: BrowseSite(key, item.label, key.upper(), IWARA) for key, item in site.SITES.items()},
     hanime1.SOURCE: BrowseSite(
@@ -146,3 +149,54 @@ def search_provider(source: str) -> str:
 def choices(*, enabled_only: bool = False) -> tuple[BrowseSite, ...]:
     return tuple(item for item in BROWSE_SITES.values()
                  if (item.enabled() if enabled_only else item.supported()))
+
+
+# ── the user's own list (Settings → Manage sites) ────────────────────────────
+
+
+def _saved_keys(name: str) -> list[str]:
+    from ..config import app_config
+
+    return [key for key in str(getattr(app_config, name, "") or "").split(",") if key in BROWSE_SITES]
+
+
+def ordered(items: Iterable[BrowseSite]) -> tuple[BrowseSite, ...]:
+    """In the order the user gave the sites; one added to the app since comes last."""
+    place = {key: n for n, key in enumerate(_saved_keys("site_order"))}
+    return tuple(sorted(items, key=lambda item: place.get(item.key, len(place))))
+
+
+def listed(current: str = "") -> tuple[BrowseSite, ...]:
+    """The sites in use. ``current``, the site on screen, is among them even when it is left out of the
+    menu (a pasted link leads there), and there is always one."""
+    found = tuple(item for item in BROWSE_SITES.values()
+                  if item.listed() or (item.key == current and item.enabled()))
+    return ordered(found) or (BROWSE_SITES[site.SITE_TV],)
+
+
+def first(iwara_site: str) -> BrowseSite:
+    """Where to go when the site on screen leaves the menu: its top one (Iwara: the host used last)."""
+    found = listed()
+    if found[0].provider == IWARA:
+        return next((item for item in found if item.key == iwara_site), found[0])
+    return found[0]
+
+
+def offered() -> tuple[BrowseSite, ...]:
+    """Every site this device can use, a media server without an address yet included."""
+    return ordered(item for item in BROWSE_SITES.values()
+                   if item.supported() or (item.provider in MEDIA_SERVERS and mediaserver.available()))
+
+
+def set_order(keys: Iterable[str]) -> None:
+    from ..config import app_config
+
+    app_config.site_order = ",".join(key for key in keys if key in BROWSE_SITES)
+
+
+def set_hidden(key: str, hidden: bool) -> None:
+    """Leave an Iwara host out of the menu (its links, downloads and subscriptions go on working)."""
+    from ..config import app_config
+
+    kept = [item for item in _saved_keys("sites_hidden") if item != key]
+    app_config.sites_hidden = ",".join([*kept, key] if hidden else kept)

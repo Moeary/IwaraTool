@@ -399,6 +399,8 @@ class AppConfig:
     mediaserver_device_id = _Setting()
     dlsite_enabled = _Setting()
     dlsite_remembered = _Setting()
+    site_order = _Setting()
+    sites_hidden = _Setting()
 
     @property
     def search_default_source(self) -> str:
@@ -519,11 +521,8 @@ class AppConfig:
         self._set("subscription_refresh_interval_minutes", max(1, min(24 * 60, int(v))))
 
     desktop_notifications_enabled = _Setting()
-
     subscription_auto_enqueue_enabled = _Setting()
-
     direct_download_single = _Setting()
-
     subscription_auto_enqueue_confirm = _Setting()
 
     @property

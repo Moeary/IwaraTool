@@ -64,9 +64,9 @@ class UserApiMixin:
 
         if not self.has_session:
             return False, tr(
-                "Sign in to Iwara first (Settings → Account).",
-                "请先在设置中登录 Iwara 账号。",
-                "先にIwaraへログインしてください（設定 → アカウント）。",
+                "Sign in to Iwara first (Settings → Iwara).",
+                "请先在「设置 → Iwara」中登录账号。",
+                "先にIwaraへログインしてください（設定 → Iwara）。",
             )
         resp = None
         try:

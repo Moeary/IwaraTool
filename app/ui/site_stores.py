@@ -36,6 +36,11 @@ class SiteStores:
         return {hanime1.SOURCE: self.hanime_account, providers.ASMR: self.asmr_account,
                 providers.DLSITE: self.dlsite_account, **self.media_accounts}.get(provider)
 
+    def can_browse(self, site: providers.BrowseSite) -> bool:
+        """The site shows something now: to a guest, or to an account signed in there (a kept sign-in counts)."""
+        session = self.site_session(site.provider)
+        return site.provider not in providers.ACCOUNT_ONLY or session.signed_in or session.saved_login
+
     def restore_site(self) -> None:
         """The kept sign-in of the site being browsed (each session tries once per window)."""
         session = self.site_session(self.state.provider)

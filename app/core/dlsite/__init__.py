@@ -65,8 +65,8 @@ def enabled() -> bool:
 
 
 def disabled_message() -> str:
-    return tr("Enable DLsite Play in Settings → Sites → DLsite Play first.",
-              "请先在「设置 → 站点 → DLsite Play」中启用。", "設定の「サイト → DLsite Play」で有効にしてください。")
+    return tr("Turn on DLsite Play in Settings → Manage sites first.", "请先在「设置 → 管理站点」中启用 DLsite Play。",
+              "設定の「サイトの管理」で DLsite Play を有効にしてください。")
 
 
 def invalid_link() -> str:

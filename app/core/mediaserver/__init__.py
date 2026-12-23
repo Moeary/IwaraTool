@@ -96,8 +96,8 @@ def enabled(kind: str) -> bool:
 
 def disabled_message(kind: str) -> str:
     name = label(kind)
-    return tr(f"Enable {name} in Settings → Sites → {name} first.", f"请先在「设置 → 站点 → {name}」中启用。",
-              f"設定の「サイト → {name}」で有効にしてください。")
+    return tr(f"Turn on {name} in Settings → Manage sites first.", f"请先在「设置 → 管理站点」中启用 {name}。",
+              f"設定の「サイトの管理」で {name} を有効にしてください。")
 
 
 # Keys -----------------------------------------------------------------------
