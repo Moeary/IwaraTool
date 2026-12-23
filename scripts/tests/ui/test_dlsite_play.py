@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -53,6 +54,7 @@ class PlayCase(unittest.IsolatedAsyncioTestCase):
         self.shell = shell = SimpleNamespace(
             loop=asyncio.get_running_loop(), caps=Capabilities("macos"), state=AppState(provider="dlsite"),
             page=SimpleNamespace(web=False, run_task=lambda fn, *args: self.tasks.append(asyncio.ensure_future(fn(*args)))),
+            bookmarks=Mock(), hanime_account=None,
             play_history=SimpleNamespace(core=history, recent=recent, started=Mock(), stopped=Mock(), progress=Mock()),
             progress=SimpleNamespace(resume_position=AsyncMock(return_value=0)), search=Mock(), downloads=SimpleNamespace(manager=SimpleNamespace(history=Mock())), stop_mini=Mock())
         shell.dlsite_account = self.session = DlsiteSession(shell)
@@ -174,7 +176,6 @@ class CardTests(PlayCase):
         await super().asyncSetUp()
         self.shell.bookmarks = BookmarkStores(self.shell, None, None)
         self.addCleanup(self.shell.bookmarks.close)
-        self.shell.hanime_account = None
         self.shell.downloads.page_action = Mock(return_value=("Download", False))
         self.shell.downloads.manager.history.get_record.return_value = None
         self.shell.open = Mock()
@@ -210,6 +211,33 @@ class CardTests(PlayCase):
         self.assertEqual([video.video_id for video in bar.selected_videos(local, local.saved)], [WORK])
         self.assertFalse(bar.downloads(local.saved, selected))
         self.assertTrue(bar.downloads(SimpleNamespace(items={"a": SimpleNamespace(video_id="iwara1")}), {"a"}))
+
+    async def test_a_followed_circles_works_come_and_go_with_the_account(self):
+        from app.core.dlsite.search import followed_works
+
+        local, circle = self.shell.bookmarks.current, f"circle:{self.video.author_name}"
+        self.assertTrue(await local.change(circle, True))
+        await local.visit_creator(circle, followed_works)
+        self.assertEqual([card.history_id for card in local.creator.cards], [WORK])
+        key = local.creator_key(circle)
+        await self.session.sign_out()
+        self.assertEqual((local.creator.cards, local.state.index.creators), ([], (circle,)))
+        self.assertNotEqual(local.creator_key(circle), key)  # the page reads the list again, for whoever signs in
+        await self.sign_in()
+        reading, answer = threading.Event(), threading.Event()
+
+        def slow(*args):
+            found = followed_works(*args)
+            reading.set()
+            answer.wait(3)
+            return found
+
+        late = asyncio.create_task(local.visit_creator(circle, slow))
+        self.assertTrue(await asyncio.to_thread(reading.wait, 2))
+        await self.session.sign_out()
+        answer.set()
+        await late
+        self.assertEqual(local.creator.cards, [])
 
     async def test_no_download_state_is_looked_up_for_a_work(self):
         from app.ui.stores.video_list import refresh_marks

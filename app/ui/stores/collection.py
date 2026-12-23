@@ -7,10 +7,9 @@ from dataclasses import dataclass, field
 
 import flet as ft
 
-from ...core.asmr import AsmrError
-from ...core.hanime1 import HanimeError
 from ...core.search.models import SearchVideo
 from ...core.search.personal import CollectionError, CollectionPage
+from ...core.source_error import SourceError
 from ...i18n import tr
 from ...presentation.media.cards import card_for
 from .video_list import VideoListActions
@@ -114,7 +113,7 @@ class CollectionStore(VideoListActions):
         except Exception as exc:
             if generation == self._generation:
                 self.state.loading = False
-                self.state.error = str(exc) if isinstance(exc, (CollectionError, HanimeError, AsmrError)) else tr(
+                self.state.error = str(exc) if isinstance(exc, (CollectionError, SourceError)) else tr(
                     "Can't load this list. Try again.", "列表读取失败，请重试。", "リストを読み込めません。再試行してください。")
             return
         if generation != self._generation:

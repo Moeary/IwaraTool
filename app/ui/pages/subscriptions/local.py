@@ -12,6 +12,7 @@ from ....i18n import tr
 from ... import routes
 from ...components import bookmarks
 from ...components.bookmarks import CREATORS, SAVED
+from ...components.dlsite_account import SignInPrompt
 from ...components.page_frame import PageFrame
 from ...icons import AppIcon, StateIcon
 from ...stores.app_state import subscribe, use_shell
@@ -108,18 +109,19 @@ def LocalFeed(local, title, tabs, tab: str):
     subscribe(store.state)
     view = shell.state.layout
     selected = "" if saved else local.state.selected
+    # DLsite Play lists a circle's works among the account's purchases: they come (and go) with the sign-in.
+    signed_out = not saved and shell.state.provider == providers.DLSITE and not shell.dlsite_account.signed_in
 
     def visit():
         if saved:
             shell.page.run_task(local.visit_saved)
-        else:
+        elif not signed_out:
             shell.page.run_task(local.visit_creator, selected, _creator_loader(shell.state.provider))
 
     # The root route can show saved videos without a /bookmarks suffix. Refresh
     # the mounted grid on Undo, even if another card kept the grid mounted.
-    dependency = local.state.index.videos if saved else selected
-    ft.use_effect(visit, [local.saved_key if saved else local.records.site.key, dependency,
-                          "" if saved else shell.state.rating])
+    ft.use_effect(visit, [local.saved_key if saved else local.creator_key(selected),
+                          local.state.index.videos if saved else signed_out])
     if not local.active:
         return ft.Container()
     actions = page_actions(shell, store, split=not saved and view.two_pane)
@@ -140,6 +142,8 @@ def LocalFeed(local, title, tabs, tab: str):
                 local.state.selected = name
 
         def videos(width=None):
+            if signed_out:
+                return SignInPrompt()
             if store.key != local.creator_key(selected):
                 return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
             empty = tr("No public videos matched this creator name.", "没有找到署名与该作者一致的公开作品。",
