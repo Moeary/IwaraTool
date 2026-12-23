@@ -250,31 +250,36 @@ class MediaServerSession:
     async def _persist(self, instance: Account) -> None:
         if not self.can_remember:
             return
-        try:
-            async with self._vault_lock:
+        async with self._vault_lock:
+            if self._account != instance:
+                return  # signed out before it was written
+            try:
                 await self._storage().set(_storage_key(self.kind), instance.for_storage(), **_options())
-            _set_remembered(self.kind, True)
-            self.state.remembered = True
-        except Exception:
-            self.state.remembered = False
-            _set_remembered(self.kind, False)
-            notice(self.shell.page, "warning", tr(
-                "Signed in for this session. Secure storage is unavailable.",
-                "本次登录成功，系统安全存储不可用，关闭后需重新登录。",
-                "ログインしました。安全なストレージが使えないため、次回は再ログインが必要です。"))
+                _set_remembered(self.kind, True)
+            except Exception:
+                _set_remembered(self.kind, False)
+                if self._account == instance:
+                    self.state.remembered = False
+                    notice(self.shell.page, "warning", tr(
+                        "Signed in for this session. Secure storage is unavailable.",
+                        "本次登录成功，系统安全存储不可用，关闭后需重新登录。",
+                        "ログインしました。安全なストレージが使えないため、次回は再ログインが必要です。"))
 
     async def _forget(self) -> None:
-        if not self.can_remember or not _remembered(self.kind):
+        if not self.can_remember:
             return
-        _set_remembered(self.kind, False)
-        try:
-            async with self._vault_lock:
-                await self._storage().remove(_storage_key(self.kind), **_options())
-        except Exception:
-            notice(self.shell.page, "warning", tr(
-                "Auto sign-in is off. Could not remove the item from secure storage.",
-                "已关闭自动登录，系统安全存储中的记录未能删除。",
-                "自動ログインを停止しましたが、安全なストレージの項目を削除できませんでした。"))
+        key = _storage_key(self.kind)
+        async with self._vault_lock:  # a sign-in still being written goes too
+            if not _remembered(self.kind):
+                return
+            _set_remembered(self.kind, False)  # never restored again, even if the vault refuses
+            try:
+                await self._storage().remove(key, **_options())
+            except Exception:
+                notice(self.shell.page, "warning", tr(
+                    "Auto sign-in is off. Could not remove the item from secure storage.",
+                    "已关闭自动登录，系统安全存储中的记录未能删除。",
+                    "自動ログインを停止しましたが、安全なストレージの項目を削除できませんでした。"))
 
     async def call(self, function, *args):
         """Run a blocking read for the account in use; a refused token signs the window out."""

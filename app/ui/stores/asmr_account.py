@@ -27,25 +27,22 @@ from ...logging_setup import get_logger
 logger = get_logger(__name__)
 
 
-def _storage_key() -> str:
+def _storage_key(server: str) -> str:
     """Per data folder, and per server: a self-hosted Kikoeru keeps its own sign-in."""
     path = os.fsencode(os.path.realpath(app_config.app_data_dir))
-    server = asmr.custom_server()
     if server:
         path += b"\0" + server.encode("utf-8")
     return "iwaratool.asmr." + hashlib.sha256(path).hexdigest()[:20]
 
 
-def _remembered() -> bool:
-    """A sign-in kept for the server in use (ASMR.one's flag, or the self-hosted server's address)."""
-    server = asmr.custom_server()
+def _remembered(server: str) -> bool:
+    """A sign-in kept for ``server`` (ASMR.one's flag, or the self-hosted server's address)."""
     if server:
         return server in str(app_config.asmr_server_remembered or "").split("\n")
     return bool(app_config.asmr_remembered)
 
 
-def _set_remembered(value: bool) -> None:
-    server = asmr.custom_server()
+def _set_remembered(value: bool, server: str) -> None:
     if not server:
         app_config.asmr_remembered = bool(value)
         return
@@ -110,7 +107,7 @@ class AsmrSession:
     @property
     def saved_login(self) -> bool:
         """A sign-in kept on this device, whether it was taken up yet or not."""
-        return self.can_remember and _remembered()
+        return self.can_remember and _remembered(asmr.custom_server())
 
     def _storage(self):
         if self._vault is None:
@@ -138,17 +135,20 @@ class AsmrSession:
         self._tried = False
 
     async def _forget(self) -> None:
-        if not self.can_remember or not _remembered():
+        if not self.can_remember:
             return
-        _set_remembered(False)  # never restored again, even if the vault refuses
-        try:
-            async with self._vault_lock:
-                await self._storage().remove(_storage_key(), **_options())
-        except Exception:
-            notice(self.shell.page, "warning", tr(
-                "Auto sign-in is off. Could not remove the item from secure storage.",
-                "已关闭自动登录，系统安全存储中的记录未能删除。",
-                "自動ログインを停止しましたが、安全なストレージの項目を削除できませんでした。"))
+        server = asmr.custom_server()
+        async with self._vault_lock:  # a sign-in still being written goes too
+            if not _remembered(server):
+                return
+            _set_remembered(False, server)  # never restored again, even if the vault refuses
+            try:
+                await self._storage().remove(_storage_key(server), **_options())
+            except Exception:
+                notice(self.shell.page, "warning", tr(
+                    "Auto sign-in is off. Could not remove the item from secure storage.",
+                    "已关闭自动登录，系统安全存储中的记录未能删除。",
+                    "自動ログインを停止しましたが、安全なストレージの項目を削除できませんでした。"))
 
     async def sign_out(self, *, expired: bool = False) -> None:
         server = self._account.server if self._account is not None else ""
@@ -167,22 +167,24 @@ class AsmrSession:
     async def _persist(self, instance: Account) -> None:
         if not self.can_remember or not self.state.remembered:
             return
-        try:
-            async with self._vault_lock:
-                await self._storage().set(_storage_key(), instance.for_storage(), **_options())
-            _set_remembered(True)
-        except Exception:
-            self.state.remembered = False
-            _set_remembered(False)
-            notice(self.shell.page, "warning", tr(
-                "Signed in for this session. Secure storage is unavailable.",
-                "本次登录成功，系统安全存储不可用，关闭后需重新登录。",
-                "ログインしました。安全なストレージが使えないため、次回は再ログインが必要です。"))
+        async with self._vault_lock:
+            if self._account is not instance:
+                return  # signed out before it was written
+            try:
+                await self._storage().set(_storage_key(instance.server), instance.for_storage(), **_options())
+                _set_remembered(True, instance.server)
+            except Exception:
+                _set_remembered(False, instance.server)
+                if self._account is instance:
+                    self.state.remembered = False
+                    notice(self.shell.page, "warning", tr(
+                        "Signed in for this session. Secure storage is unavailable.",
+                        "本次登录成功，系统安全存储不可用，关闭后需重新登录。",
+                        "ログインしました。安全なストレージが使えないため、次回は再ログインが必要です。"))
 
     async def restore(self) -> None:
         """The remembered sign-in, once per window (after ASMR.one is chosen, or its settings open)."""
-        if (self._tried or self.state.busy or self.signed_in or not self.allowed or not self.can_remember
-                or not _remembered()):
+        if self._tried or self.state.busy or self.signed_in or not self.allowed or not self.saved_login:
             return
         self._tried = True
         epoch = self.state.epoch
@@ -191,11 +193,11 @@ class AsmrSession:
         self.state.busy = True
         try:
             async with self._vault_lock:
-                value = await self._storage().get(_storage_key(), **_options())
+                value = await self._storage().get(_storage_key(server), **_options())
             if epoch != self.state.epoch or asmr.custom_server() != server:
                 return  # the server changed meanwhile (closing reset this window)
             if not value:
-                _set_remembered(False)
+                _set_remembered(False, server)
                 return
             instance = Account.from_storage(value, server)
             await asyncio.to_thread(instance.verify)

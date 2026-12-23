@@ -16,6 +16,7 @@ from app.core.dlsite import client, media, purchases
 from app.core.play_history import PlayHistory
 from app.ui.platform.capabilities import Capabilities
 from core.dlsite_fixtures import MUSIC, OLD, SID, VOICE, Site, hashed
+from scripts.tests.ui.hanime_fixtures import sign_out_while_saving
 
 HAS_FLET = importlib.util.find_spec("flet") is not None
 WORK, TRACK = f"dlsite-{VOICE}", f"dlsite-{VOICE}-{hashed(1)}"
@@ -87,6 +88,12 @@ class SessionTests(PlayCase):
         await self.session.sign_out()
         self.vault.remove.assert_awaited_once()
         self.assertFalse(app_config.dlsite_remembered)
+
+    async def test_signing_out_while_the_sign_in_is_being_saved_forgets_it(self):
+        await sign_out_while_saving(self.vault, lambda: self.session.sign_in(SID, True), self.session.sign_out)
+        self.vault.remove.assert_awaited_once()
+        self.assertFalse(app_config.dlsite_remembered or self.session.state.remembered or self.session.saved_login)
+        self.notice.assert_not_called()
 
     async def test_a_guests_cookie_is_refused(self):
         self.assertFalse(await self.session.sign_in("z" * 26, True))

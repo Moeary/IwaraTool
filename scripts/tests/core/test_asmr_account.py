@@ -199,6 +199,28 @@ class SessionTests(unittest.TestCase):
             with self.assertRaises(client.SignInRequired):  # a page opened for the old account gets nothing
                 asyncio.run(session.call(epoch, lambda instance: instance.name))
 
+    def test_signing_out_while_the_sign_in_is_being_saved_forgets_it(self):
+        from app.ui.stores import asmr_account
+        from scripts.tests.ui.hanime_fixtures import sign_out_while_saving
+
+        vault = SimpleNamespace(set=AsyncMock(), remove=AsyncMock())
+        for name, value in (("_storage", vault), ("_options", {})):
+            self.enterContext(patch.object(asmr_account, name, return_value=value))
+        self.enterContext(patch.object(asmr, "enabled", return_value=True))
+        self.enterContext(patch.object(account.Account, "sign_in", return_value=account.Account("t", "moe", server="")))
+        self.enterContext(patch.dict(app_config.__dict__))  # what the session sets goes with the test
+        self.enterContext(patch.multiple(type(app_config), asmr_remembered=False, asmr_api_base=""))
+        shell = SimpleNamespace(state=SimpleNamespace(asmr_name=""), caps=SimpleNamespace(native=True, server=False),
+                                page=SimpleNamespace(web=False, url=""))
+        session = asmr_account.AsmrSession(shell, Mock())
+
+        async def run():
+            await sign_out_while_saving(vault, lambda: session.sign_in("moe", "pw", True), session.sign_out)
+
+        asyncio.run(run())
+        vault.remove.assert_awaited_once()
+        self.assertFalse(app_config.asmr_remembered or session.saved_login)
+
     def test_a_password_is_never_typed_over_plain_http_of_another_machine(self):
         from app.ui.stores.asmr_account import AsmrSession
 

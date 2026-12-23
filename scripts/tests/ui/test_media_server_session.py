@@ -9,7 +9,7 @@ from app.config import app_config
 from app.core import mediaserver
 from app.core.mediaserver import client
 from app.ui.platform.capabilities import Capabilities
-from scripts.tests.ui.hanime_fixtures import HAS_FLET
+from scripts.tests.ui.hanime_fixtures import HAS_FLET, sign_out_while_saving
 
 SERVER = "https://jf.example"
 
@@ -47,6 +47,13 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("secret", stored)
         self.assertTrue(app_config.jellyfin_remembered)
         self.home.account_changed.assert_called()
+
+    async def test_signing_out_while_the_sign_in_is_being_saved_forgets_it(self):
+        with patch.object(client, "sign_in", return_value=self.account):
+            await sign_out_while_saving(self.vault, lambda: self.session.sign_in("me", "secret", True),
+                                        self.session.sign_out)
+        self.vault.remove.assert_awaited_once()
+        self.assertFalse(app_config.jellyfin_remembered or self.session.state.remembered)
 
     async def test_a_kept_sign_in_comes_back_once(self):
         app_config.jellyfin_remembered = True
