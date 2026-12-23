@@ -6,7 +6,7 @@ cancels one, the subscription, library and author routes get seeded records,
 the repair route gets a folder of badly named files (``IWARATOOL_DEMO_STEP``:
 ``options`` / ``preview`` scans / ``done`` also repairs), the tools route loads
 ``IWARATOOL_DEMO_VIDEO`` (``IWARATOOL_DEMO_TOOL=covers`` for the cover preview,
-``IWARATOOL_DEMO_STEP=run`` compresses it); the library route takes ``IWARATOOL_DEMO_STEP=viewer|tags|filters|play|choose``; an ASMR.one work with ``IWARATOOL_DEMO_PLAY=1`` takes ``choose|preview|link|download|expanded``; ``IWARATOOL_DEMO_LOGIN=1`` shows a signed-in account.  Nothing here is imported outside demo runs.
+``IWARATOOL_DEMO_STEP=run`` compresses it); the library route takes ``IWARATOOL_DEMO_STEP=viewer|tags|filters|play|choose``; an ASMR.one work with ``IWARATOOL_DEMO_PLAY=1`` takes ``choose|preview|link|download|expanded`` (the full player: ``IWARATOOL_DEMO_PANEL=cover|lyrics|queue|marks|more``); ``IWARATOOL_DEMO_LOGIN=1`` shows a signed-in account.  Nothing here is imported outside demo runs.
 """
 from __future__ import annotations
 
@@ -94,6 +94,12 @@ async def play(shell, route: str) -> None:
             if os.environ.get("IWARATOOL_DEMO_STEP") == "expanded":
                 await asyncio.sleep(1.5)
                 shell.audio.set_expanded(True)
+                panel = os.environ.get("IWARATOOL_DEMO_PANEL", "")
+                shell.audio.set_panel(panel)
+                if panel == "more":
+                    from app.ui.components.audio_player import _open_more
+
+                    _open_more(shell)
             return
     if destination == routes.DETAIL and os.environ.get("IWARATOOL_DEMO_PLAY"):
         from app.core.playback import video_player

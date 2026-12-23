@@ -58,7 +58,7 @@ class AudioState:
     expanded: bool = False
     start_index: int = 0
     loop: str = "off"  # off / one / all
-    panel: str = ""  # the expanded view's side: "lyrics" / "queue", "" = by the track (subtitles first)
+    panel: str = ""  # the expanded view's side: "cover" / "lyrics" / "queue" / "marks", "" = by the track (subtitles first)
     revision: int = field(default=0)
 
 
@@ -487,6 +487,16 @@ class AudioSession:
         self._set_position(target)
         return True
 
+    async def play_at(self, position_ms: int) -> None:
+        """Play from a moment of this track (a subtitle line picked), also when it was paused."""
+        if not await self.seek_to(position_ms):
+            return
+        try:
+            await self._quiet_others()
+            await self.ref.current.play()
+        except Exception:
+            logger.debug("Playing from a line failed", exc_info=True)
+
     async def add_mark(self) -> None:
         """Mark this moment; the line spoken names it."""
         from ..components.time_marks import add_mark
@@ -555,7 +565,7 @@ class AudioSession:
         self.state.loop = mode if mode in ("off", "one", "all") else "off"
 
     def set_panel(self, panel: str) -> None:
-        self.state.panel = panel if panel in ("lyrics", "queue", "marks") else ""
+        self.state.panel = panel if panel in ("cover", "lyrics", "queue", "marks") else ""
 
     def set_expanded(self, expanded: bool) -> None:
         self.state.expanded = bool(expanded) and self.active
