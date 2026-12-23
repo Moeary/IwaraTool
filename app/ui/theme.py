@@ -199,7 +199,8 @@ def build_theme(
         ),
         text_button_theme=ft.TextButtonTheme(style=button_style),
         icon_button_theme=ft.IconButtonTheme(
-            style=ft.ButtonStyle(shape=button_shape, icon_size=Size.ICON, icon_color=p.on_surface_variant)
+            style=ft.ButtonStyle(shape=button_shape, icon_size=Size.ICON, icon_color={
+                ft.ControlState.DISABLED: p.disabled, ft.ControlState.DEFAULT: p.on_surface_variant})
         ),
         floating_action_button_theme=ft.FloatingActionButtonTheme(
             bgcolor=p.primary,
