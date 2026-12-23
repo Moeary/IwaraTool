@@ -162,8 +162,10 @@ class HomeTests(PlayCase):
         await self.home.reload_all()
         self.assertEqual(sorted(self.shown()["dlsite_unplayed"]), sorted([f"dlsite-{MUSIC}", f"dlsite-{OLD}"]))
         app_config.play_history_enabled = False  # no history, no such row
-        self.home.rebuild()
+        self.home.sync_layout()  # (the history's settings call it)
         self.assertEqual([row.section.id for row in self.home.rows], ["dlsite_bought", "dlsite_random"])
+        await self.home.reload_all()
+        self.assertEqual(len(self.shown()["dlsite_random"]), 3)
 
     async def test_signing_out_empties_the_rows(self):
         await self.sign_in()

@@ -32,15 +32,18 @@ def PlayHistoryCard():
     _tick, refresh = use_refresh()
     on = bool(app_config.play_history_enabled)
 
+    def changed() -> None:
+        shell.play_history.state.revision += 1  # the history page and the "Continue" rows follow
+        shell.dlsite_home.sync_layout()  # its row of works not played yet comes and goes with the history
+        refresh()
+
     def put(name: str, value) -> None:
         setattr(app_config, name, value)
-        shell.play_history.state.revision += 1  # the history page and the Home rows follow
-        refresh()
+        changed()
 
     def toggle_site(site: str) -> None:
         set_site_recorded(site, site in off_sites())
-        shell.play_history.state.revision += 1
-        refresh()
+        changed()
 
     async def clear() -> None:
         if not await confirm(page, tr("Clear the play history", "清空播放历史", "再生履歴を消去"),
