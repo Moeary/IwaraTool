@@ -78,6 +78,8 @@ pixi run crawl        # Crawl tag data (updates docs/iwara_tags.md)
 pixi task list        # List every task
 ```
 
+Code convention: a `.py` file stays within 500 lines; split a longer one by task, so that it stays readable and maintainable. `scripts/tests/core/test_file_length.py` checks this; the files that were already longer are listed there and may only get shorter.
+
 `pixi run demo-guest` opens Hanime1 as a guest. The demo discards local saves and follows when you quit.
 
 `pixi run demo-asmr` opens an offline ASMR.one demo. The works, circles and tracks are made up; the tracks are tones generated with FFmpeg, with subtitles, texts and images, so you can try playback, lyrics, downloads and the library.

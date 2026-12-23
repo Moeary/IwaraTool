@@ -78,6 +78,8 @@ pixi run crawl        # 抓取标签数据（更新 docs/iwara_tags.md）
 pixi task list        # 列出全部任务
 ```
 
+代码约定：单个 `.py` 文件不超过 500 行，太长时按职责拆分，保证可读、好维护。`scripts/tests/core/test_file_length.py` 会检查；早先已超长的文件列在其中，只能变短，不能变长。
+
 `pixi run demo-guest` 直接以游客身份打开 Hanime1，退出后不保留演示中的收藏与关注。
 
 `pixi run demo-asmr` 打开 ASMR.one 离线演示：作品、社团和音轨都是虚构的，音轨是 FFmpeg 生成的提示音，带字幕、文本和图片，可试用播放、歌词、下载和资料库。
