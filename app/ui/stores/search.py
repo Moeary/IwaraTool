@@ -69,6 +69,7 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
         self._source_pinned = False
         self._auto_routed = False
         self._bump_generation: int | None = None
+        self._awaiting: str | None = None  # the words of a search that waits for its site's sign-in
         self._suggest_serial = 0
         self._carried: tuple[str, str, str] | None = None  # source, scope and keyword of the site left (``offer``)
         self._snapshots: dict[str, SearchSnapshot] = {}
@@ -340,6 +341,7 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
         self._token.cancel("superseded")
         self._token = CancelToken()
         self._generation += 1
+        self._awaiting = None
 
     async def go_page(self, page: int) -> None:
         if self._request is None or self.state.loading:
@@ -394,6 +396,9 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
 
         assert self._request is not None
         filters, scope, source = self._request
+        if self._signed_out():
+            self.await_account(filters.keyword)
+            return
         generation, token = self._generation, self._token
         state = self.state
         state.loading = True

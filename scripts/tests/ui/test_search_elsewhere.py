@@ -1,6 +1,7 @@
 """A search taken to another site: offered after a change of site, and where a search found nothing."""
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import unittest
 from types import SimpleNamespace
@@ -169,6 +170,51 @@ class NothingFoundTests(ElsewhereCase):
         with patch.object(type(app_config), "hanime1_enabled", False):  # turned off meanwhile
             self.shell.search_on("hanime1", "sea")
         self.assertEqual(self.shell.state.provider, "asmr")
+
+
+class BeforeTheSignInTests(ElsewhereCase):
+    """A kept sign-in is read back when its site shows for the first time: a search asked for before that waits."""
+
+    async def asyncSetUp(self):
+        self.tasks = []
+        self.shell.page.run_task = lambda fn, *args: self.tasks.append(asyncio.ensure_future(fn(*args)))
+        await self.find_nothing("sea")
+        self.play.saved_login = True
+        self.search = self.enterContext(patch("app.ui.stores.search.run_search", return_value=SearchPageResult("videos")))
+        self.shell.search_on("dlsite", "sea")
+        await self.settle()
+        self.search.assert_not_called()
+        self.assertFalse(self.store.state.searched or self.store.state.loading)
+
+    async def settle(self):
+        while self.tasks:
+            await self.tasks.pop(0)
+
+    async def sign_in(self):
+        self.play.signed_in = self.shell.state.dlsite_signed_in = True
+        self.store.account_changed("dlsite")
+        await self.settle()
+
+    async def test_it_runs_once_the_account_is_there(self):
+        await self.sign_in()
+        self.search.assert_called_once()
+        self.assertEqual(self.search.call_args.args[0].keyword, "sea")
+        self.assertTrue(self.store.state.searched)
+        self.store.account_changed("dlsite")  # into another account: only what waited is asked for again
+        await self.settle()
+        self.search.assert_called_once()
+
+    async def test_other_words_or_another_site_drop_it(self):
+        self.store.set_keyword("rain")
+        await self.sign_in()
+        self.search.assert_not_called()
+        self.play.signed_in = self.shell.state.dlsite_signed_in = False
+        self.store.search_words("sea")
+        await self.settle()
+        self.go("tv")
+        self.go("dlsite")
+        await self.sign_in()
+        self.search.assert_not_called()
 
 
 if __name__ == "__main__":
