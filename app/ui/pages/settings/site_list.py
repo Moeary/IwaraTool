@@ -39,7 +39,7 @@ def about_site(site: providers.BrowseSite) -> str:
 
 def needs_account(site: providers.BrowseSite) -> bool:
     """Nothing to browse there as a guest."""
-    return site.provider == providers.DLSITE or site.provider in providers.MEDIA_SERVERS
+    return site.provider in providers.ACCOUNT_ONLY
 
 
 def state_of(shell, site: providers.BrowseSite) -> tuple[str, str]:

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from app.config import app_config
-from app.core import asmr, dlsite, hanime1, mediaserver, providers
+from app.core import asmr, dlsite, hanime1, mediaserver
 from app.core.search.models import SearchPageResult
 
 OFF = dict(jellyfin_enabled=False, emby_enabled=False, jellyfin_server="", emby_server="", site_order="",
