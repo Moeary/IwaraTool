@@ -71,6 +71,15 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.session.signed_in and self.session.state.remembered and app_config.jellyfin_remembered)
         self.assertEqual([call[0] for call in self.vault.mock_calls], ["set", "remove", "set"])
 
+    async def test_the_server_ends_the_session_even_when_nothing_can_be_written_here(self):
+        with patch.object(client, "sign_in", return_value=self.account):
+            await self.session.sign_in("me", "secret", True)
+        with patch("app.ui.stores.media_server._set_remembered", side_effect=OSError("disk full")), \
+                self.assertRaises(OSError):
+            await self.session.sign_out()
+        client.sign_out.assert_called_once_with(self.account)
+        self.assertFalse(self.session.signed_in)
+
     async def test_a_kept_sign_in_comes_back_once(self):
         app_config.jellyfin_remembered = True
         self.vault.get.return_value = self.account.for_storage()
