@@ -12,10 +12,16 @@ from .stores.search_context import SearchPlace
 
 
 def startup_site() -> providers.BrowseSite:
-    """The site browsed last, if it is still in the menu."""
+    """The site browsed last if it is still in the menu, else the first one there (its Iwara host is then the
+    one in use, as if it had been picked)."""
     source = str(app_config.get_ui_value("browse_source", app_config.search_default_source))
     saved = providers.for_provider(source, preferences.current_site())
-    return saved if saved.listed() else providers.first(preferences.current_site())
+    if saved.listed():
+        return saved
+    first = providers.first(preferences.current_site())
+    if first.provider == providers.IWARA:
+        preferences.set_site(first.key)
+    return first
 
 
 class BrowsingActions:

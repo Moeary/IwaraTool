@@ -151,6 +151,21 @@ class OverviewTests(SwitchCase):
         with pinned_language("en"):
             return state_of(self.shell, self.site(key))
 
+    def test_the_app_opens_on_a_site_of_the_menu(self):
+        from app.ui.browsing import startup_site
+
+        self.enterContext(patch("app.presentation.preferences.current_site", return_value="ai"))
+        use = self.enterContext(patch("app.presentation.preferences.set_site"))
+        self.enterContext(patch.object(type(app_config), "get_ui_value", return_value="iwara"))
+        self.assertEqual(startup_site().key, "ai")
+        use.assert_not_called()
+        app_config.sites_hidden = "ai"  # a pasted link led there before the app was closed
+        self.assertEqual(startup_site().key, "tv")
+        use.assert_called_once_with("tv")
+        app_config.sites_hidden, app_config.asmr_enabled = "tv,ai", True
+        self.assertEqual(startup_site().key, "asmr")
+        use.assert_called_once_with("tv")
+
     def test_each_row_says_what_the_site_needs(self):
         from app.ui.pages.settings.site_list import GOOD, WAITING
 
