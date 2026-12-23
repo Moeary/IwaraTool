@@ -96,6 +96,11 @@ class Follower:
         self._pending = 0.0  # mouse movement not sent yet
         self._sending = False
 
+    def close(self) -> None:
+        """The list is gone (another track or panel): a move still waiting plays from nowhere."""
+        self._touched += 1
+        self.play = None
+
     async def _scroll(self, offset: float, duration: int) -> None:
         try:
             await self.view.scroll_to(offset=max(0.0, offset), duration=duration, curve=ft.AnimationCurve.EASE_OUT_CUBIC)
@@ -254,6 +259,12 @@ def _Guide(follower: Follower, lines, height: float, side: float):
     ]))
 
 
+async def play_from(session, lines: tuple[Line, ...], index: int) -> None:
+    """Play the track from one of its lines, unless another track's have taken their place."""
+    if session.state.lyrics is lines:
+        await session.play_at(lines[index].start)
+
+
 @ft.component
 def LyricList(lines: tuple[Line, ...], active: int, near: int, width: float, height: float, look):
     """``active``: the line spoken (−1 between lines); ``near``: the last one begun, which the list stays on."""
@@ -269,10 +280,8 @@ def LyricList(lines: tuple[Line, ...], active: int, near: int, width: float, hei
     rows, heights, tops = row_layout(lines, width - 2 * side - 2 * Space.SM, size, leading)
     follower.tops = tops
 
-    async def play(index: int) -> None:
-        await shell.audio.play_at(lines[index].start)
-
-    follower.play = play
+    follower.play = lambda index: play_from(shell.audio, lines, index)
+    ft.use_effect(lambda: follower.close, [])
     pick = ft.use_ref(None)
     if pick.current is None:  # the same function on every render: the rows stay as they are
         pick.current = lambda index: page.run_task(follower.pick, index)

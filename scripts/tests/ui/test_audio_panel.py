@@ -75,6 +75,21 @@ class FollowerTests(unittest.IsolatedAsyncioTestCase):
         self.follower.play.assert_awaited_once_with(2)
         self.assertEqual(self.scroll.call_args.kwargs["offset"], 100)
 
+    async def test_a_line_picked_just_before_the_track_changed_does_not_move_the_next_one(self):
+        await self.follower.follow(0)
+        play = self.follower.play
+        self.follower.on_scroll(self.event(ft.ScrollType.USER, direction=ft.ScrollDirection.REVERSE))
+        self.follower.on_scroll(self.event(ft.ScrollType.END, 90))
+        self.follower.close()  # the list went with its track
+        await asyncio.gather(*self.tasks)
+        play.assert_not_called()
+        session = SimpleNamespace(state=SimpleNamespace(lyrics=LINES), play_at=AsyncMock())
+        await audio_lyrics.play_from(session, LINES, 1)
+        session.play_at.assert_awaited_once_with(3000)
+        session.state.lyrics = LINES[:2]  # changed, and not drawn yet
+        await audio_lyrics.play_from(session, LINES, 1)
+        session.play_at.assert_awaited_once()
+
     async def test_late_reports_of_its_own_glide_never_pick_a_line(self):
         await self.follower.follow(0)
         for kind in (ft.ScrollType.START, ft.ScrollType.UPDATE, ft.ScrollType.END):
