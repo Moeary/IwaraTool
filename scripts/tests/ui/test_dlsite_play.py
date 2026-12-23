@@ -164,6 +164,62 @@ class HomeTests(PlayCase):
         self.assertEqual({key: cards for key, cards in self.shown().items() if cards}, {})
 
 
+class CardTests(PlayCase):
+    """A work found in Search or in a list: it opens, plays and can be saved; nothing offers to download it."""
+
+    async def asyncSetUp(self):
+        from app.presentation.media.cards import video_card
+        from app.ui.stores.bookmarks import BookmarkStores
+
+        await super().asyncSetUp()
+        self.shell.bookmarks = BookmarkStores(self.shell, None, None)
+        self.addCleanup(self.shell.bookmarks.close)
+        self.shell.hanime_account = None
+        self.shell.downloads.page_action = Mock(return_value=("Download", False))
+        self.shell.downloads.manager.history.get_record.return_value = None
+        self.shell.open = Mock()
+        self.shell.details = SimpleNamespace(remember=Mock())
+        await self.sign_in()
+        self.video = next(work for work in purchases.library().works if work.code == VOICE).search_video()
+        self.card = video_card(self.video)
+
+    async def test_a_card_is_known_by_the_works_key(self):
+        self.assertEqual((self.card.history_id, self.card.selectable), (WORK, False))
+
+    async def test_the_menu_opens_plays_and_saves_but_does_not_download(self):
+        from app.presentation.media import video_actions as va
+        from app.ui.components.video_actions import VideoMenu
+
+        menu = VideoMenu(self.shell, scope="search", item_for=lambda _card: self.video)
+        actions = {action.id: action for action in await menu.actions(self.card)}
+        self.assertEqual(list(actions), [va.DETAIL, va.PLAY, va.BOOKMARK, va.OPEN_BROWSER, va.COPY_LINK, va.AUTHOR_PAGE])
+        await menu.run(self.card, actions[va.DETAIL])
+        self.shell.open.assert_called_once_with(f"/detail/video/{WORK}")
+        self.shell.downloads.page_action.assert_not_called()
+
+    async def test_a_saved_work_can_be_selected_to_remove_it_only(self):
+        from app.ui.components import selection_bar as bar
+
+        local = self.shell.bookmarks.current
+        self.assertTrue(await local.change(self.video, True))
+        await local.visit_saved()
+        card, = local.saved.cards
+        self.assertEqual((card.history_id, card.selectable), (WORK, True))
+        local.saved.toggle(card)
+        selected = local.saved.state.selected
+        self.assertEqual([video.video_id for video in bar.selected_videos(local, local.saved)], [WORK])
+        self.assertFalse(bar.downloads(local.saved, selected))
+        self.assertTrue(bar.downloads(SimpleNamespace(items={"a": SimpleNamespace(video_id="iwara1")}), {"a"}))
+
+    async def test_no_download_state_is_looked_up_for_a_work(self):
+        from app.ui.stores.video_list import refresh_marks
+
+        grid = SimpleNamespace(cards=[self.card], _generation=1, statuses={}, state=SimpleNamespace(revision=0))
+        with patch("app.ui.stores.video_list.query_download_statuses") as query:
+            await refresh_marks(self.shell, None, [grid])
+        query.assert_not_called()
+
+
 class PlayingTests(PlayCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
