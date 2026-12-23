@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import threading
 
+from ...core import asmr, works
 from ...core.asmr.models import Node, Work
 from ...core.asmr.playback import Track, queue
 from ...i18n import tr
@@ -123,7 +124,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
         self._autoplay = not quiet
         self._moment = (tracks[index].key, moment) if moment is not None else None
         session = self._session
-        account = getattr(self.shell, "asmr_account", None)
+        account = getattr(self.shell, "asmr_account", None) if asmr.native_id(work.key) else None
         self._to_mark = (work.work_id, account.state.epoch) if account is not None and account.signed_in else None
         from .provenance import current_trail
 
@@ -173,11 +174,10 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
                 notice(self.shell.page, "error", tr("Could not play the work", "无法播放该作品", "作品を再生できません"),
                        str(exc))
             return
-        from ...core import asmr
-
+        site = works.site_of(work.key)
         sfw = work.adult and getattr(self.shell.state, "rating", "") == "general"
-        if session != self._session or held and not asmr.enabled() or sfw or not found:
-            # Gone, ASMR.one was turned off (or the rating went SFW) while the streams were being
+        if session != self._session or held and not (site and site.enabled()) or sfw or not found:
+            # Gone, the site was turned off (or the rating went SFW) while the streams were being
             # prepared, or nothing downloaded is left to play.
             for url in held:
                 release(url)
@@ -206,9 +206,10 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
         if rating == "general" and self._adult and self.active:
             self.stop()
 
-    def stop_online(self) -> None:
-        """ASMR.one was turned off: a queue streaming from it stops (downloaded files play on)."""
-        if self._held:
+    def stop_online(self, site: str) -> None:
+        """A site was turned off or signed out of: a queue streaming from it stops (downloaded files play on)."""
+        owner = works.site_of(self.state.work_key)
+        if self._held and owner is not None and owner.key == site:
             self.stop()
 
     def stop(self) -> None:

@@ -14,7 +14,6 @@ from app.core.asmr.playback import queue
 from app.core.asmr.subtitle_choices import SubtitleChoice, SubtitleChoices
 from app.core.play_history import PlayHistory
 from app.ui.services import pickers
-from app.ui.stores import audio_subtitles
 from app.ui.stores.audio import AudioSession
 
 NODES = (Node(AUDIO, "01.mp3", (), "1", stream_url="x"), Node(TEXT, "01.lrc", (), "2", download_url="x"),
@@ -44,7 +43,7 @@ class SubtitleTests(unittest.IsolatedAsyncioTestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.history = PlayHistory(str(Path(folder.name) / "history.db"))
-        self.enterContext(patch.object(audio_subtitles, "subtitle_lines", side_effect=lambda _w, node, _p: FILES[node.file_id]))
+        self.enterContext(patch("app.core.asmr.playback.subtitle_lines", side_effect=lambda _w, node, _p: FILES[node.file_id]))
         self.enterContext(patch("app.core.playback.video_player.downloaded_target", return_value=""))
         self.session = self.start()
 

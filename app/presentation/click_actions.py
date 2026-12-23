@@ -37,11 +37,11 @@ def action_label(action: str) -> str:
 
 def click_action(video_id: str = "") -> str:
     """Hanime1 is browsed to watch, so its cards have their own click (opening the video by default).
-    An ASMR.one work is a folder of files, not one video: a click always opens it."""
+    An audio work (ASMR.one, DLsite Play) is a folder of files, not one video: a click always opens it."""
 
-    from ..core import asmr, hanime1, mediaserver
+    from ..core import hanime1, mediaserver, works
 
-    if asmr.is_work_key(video_id):
+    if works.is_work_key(video_id):
         return ACTION_DETAIL
     if hanime1.native_id(video_id):
         return app_config.hanime1_media_click_action

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import time
 
+from ...core import dlsite, works
 from ...core.asmr import tree as asmr_tree
 from ...core.asmr.playback import queue
 from ...i18n import tr
@@ -17,8 +18,6 @@ RESTORE_DAYS = 14  # an older queue is not put back at start-up
 class Resuming:
     async def play_from(self, work, nodes, track_key: str, position_ms: int) -> None:
         """A work from a moment in one of its tracks (a time bookmark), in the very file marked."""
-        from ...core.asmr import file_key
-
         track = self.track
         here = self.state.work_key == work.key
         if here and self.ref.current is not None and not self.state.loading:
@@ -37,7 +36,7 @@ class Resuming:
         if all(item.key != track_key for item in queue(work.work_id, nodes)[0]):
             # Another version of the track than the work's own queue takes: with its folder, as if picked by hand.
             start = next((node for node in asmr_tree.files(nodes)
-                          if node.is_audio and file_key(work.work_id, node.file_id) == track_key), None)
+                          if node.is_audio and node.key(work.work_id) == track_key), None)
             if start is None:
                 from ..services.notify import notice
 
@@ -50,30 +49,31 @@ class Resuming:
         """Start-up: the work last left part-way (within ``RESTORE_DAYS``) waits in the bar, paused at
         its track, as Settings → History and privacy allows. Anything played meanwhile wins."""
         from ...config import app_config
-        from ...core import asmr
-        from ...core.asmr import client
-
-        history = getattr(self.shell, "play_history", None)
         from .play_history import recorded
 
-        if (history is None or not app_config.audio_restore_queue or not asmr.enabled()
-                or not recorded(asmr.SOURCE)):  # the history is off (or keeps no ASMR.one plays)
+        history = getattr(self.shell, "play_history", None)
+        # The history may be off, or keep no plays of a site.
+        sites = [site for site in works.SITES if site.enabled() and recorded(site.key)]
+        if history is None or not app_config.audio_restore_queue or not sites:
             return
         token = self.requests
         try:
-            entries = await history.recent(site=asmr.SOURCE, limit=1)
+            entries = [entry for site in sites for entry in await history.recent(site=site.key, limit=1)]
         except Exception:
             return
-        last = entries[0] if entries else None
+        last = max(entries, key=lambda entry: entry.last_played, default=None)
         if (last is None or not last.resumable or not last.part_key
                 or time.time() - last.last_played > RESTORE_DAYS * 86400):
             return
-        work_id, _file = asmr.parse_key(last.key)
-        if not work_id:
+        site = works.site_of(last.key)
+        if site is None:
             return
+        work_id, _file = site.parse(last.key)
         try:
-            work, nodes = await asyncio.gather(asyncio.to_thread(client.work, work_id),
-                                               asyncio.to_thread(client.tracks, work_id))
+            if site.key == dlsite.SOURCE and not await self.shell.dlsite_account.ready():
+                return  # nothing plays without the account
+            work, nodes = await asyncio.gather(asyncio.to_thread(site.work, work_id),
+                                               asyncio.to_thread(site.tracks, work_id))
         except Exception:
             logger.info("The last audio queue could not be put back", exc_info=True)
             return

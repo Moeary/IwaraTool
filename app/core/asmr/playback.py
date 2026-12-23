@@ -4,7 +4,6 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-from . import file_key
 from . import tree as asmr_tree
 from .lyrics import MAX_BYTES, Line, decode, parse
 from .models import Node
@@ -40,8 +39,8 @@ def queue(work_id: int, nodes: tuple[Node, ...], start: Node | None = None) -> t
     else:
         tracks = asmr_tree.tracks_in(nodes, start.folder)
     tracks = tracks or [node for node in asmr_tree.files(nodes) if node.is_audio]
-    found = [Track(file_key(work_id, node.file_id), node.title, node.duration, asmr_tree.subtitle_for(nodes, node),
-                   node.folder) for node in tracks]
+    found = [Track(node.key(work_id), node.title, node.duration, asmr_tree.subtitle_for(nodes, node), node.folder)
+             for node in tracks]
     index = next((i for i, node in enumerate(tracks) if start is not None and node.file_id == start.file_id), 0)
     return found, index
 

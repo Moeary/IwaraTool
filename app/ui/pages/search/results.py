@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import flet as ft
 
-from ....core import asmr, hanime1, mediaserver
+from ....core import dlsite, mediaserver, providers
 from ....i18n import tr
 from ....presentation.media.cards import KIND_AUTHOR, KIND_IMAGE, KIND_PLAYLIST, CardView
 from ....presentation.search import options
 from ... import layout, routes
+from ...components.dlsite_account import SignInPrompt
 from ...components.download_badges import card_badges
 from ...components.media_items import card_menu
 from ...components.video_actions import VideoMenu
@@ -64,11 +65,14 @@ def Results(on_scroll=None):
     state = store.state
     subscribe(state)
     subscribe(shell.tasks.index)  # queue badges follow tasks coming and going
+    subscribe(shell.dlsite_account.state)
 
+    if state.source == dlsite.SOURCE and not shell.dlsite_account.signed_in:
+        return SignInPrompt()  # only an account's purchases are there to be found
     if not store.cards and state.loading:
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
     if not state.searched:
-        if state.source in (hanime1.SOURCE, asmr.SOURCE, *mediaserver.KINDS) or state.scope != "videos":
+        if state.source in options.OWN_SEARCH or state.scope != "videos":
             return _empty(AppIcon.SEARCH, options.scope_hint(state.scope, state.source))
         return _empty(AppIcon.SEARCH, tr("Search Iwara or Oreno3D, or leave the box empty to browse the latest videos.",
                                          "搜索 Iwara 或 Oreno3D；留空直接搜索可浏览最新视频。",
@@ -84,9 +88,9 @@ def Results(on_scroll=None):
         item = store.items.get(card.key)
         if mediaserver.kind_of(card.cover_key):  # a Jellyfin / Emby item, person or collection: its own page
             shell.open(routes.route(routes.DETAIL, "video", card.cover_key))
-        elif card.kind == KIND_AUTHOR and state.source == asmr.SOURCE:
+        elif card.kind == KIND_AUTHOR and state.source in providers.AUDIO_WORKS:
             shell.open_search(lambda: store.search_for(
-                asmr.SOURCE, str(getattr(item, "raw", {}).get("keyword") or card.title)))
+                state.source, str(getattr(item, "raw", {}).get("keyword") or card.title)))
         elif card.kind == KIND_AUTHOR:
             shell.open(routes.route(routes.AUTHOR, getattr(item, "username", "") or card.cover_key))
         elif card.kind == KIND_PLAYLIST:

@@ -31,7 +31,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         playback.attach(flutterEngine.dartExecutor.binaryMessenger)
         loginChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
-            "io.github.moeary.iwaratool/hanime_sign_in").apply {
+            "io.github.moeary.iwaratool/site_sign_in").apply {
             setMethodCallHandler { call, result ->
                 when {
                     call.method != "open" -> result.notImplemented()
@@ -40,8 +40,9 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> {
                         pendingLogin = result
                         try {
-                            signIn.launch(Intent(this@MainActivity, HanimeSignInActivity::class.java)
-                                .putExtra("language", call.arguments as? String))
+                            signIn.launch(Intent(this@MainActivity, SiteSignInActivity::class.java)
+                                .putExtra("language", call.argument<String>("lang"))
+                                .putExtra("site", call.argument<String>("site")))
                         } catch (_: RuntimeException) {
                             pendingLogin = null
                             result.error("unavailable", "Sign-in window unavailable", null)

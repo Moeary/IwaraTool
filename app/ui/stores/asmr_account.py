@@ -150,7 +150,7 @@ class AsmrSession:
         if server:
             # This window's sign-in ends; the server goes on with another window's, if any.
             client.release_server_token(server, id(self))
-            self.shell.asmr_works.clear(keep_play=True)  # (before the page hears of the sign-out)
+            self.shell.works.clear("asmr", keep_play=True)  # (before the page hears of the sign-out)
         self._disconnect()
         if server:
             self._server_account_changed()
@@ -211,7 +211,7 @@ class AsmrSession:
         self._account = instance
         if instance.server:  # the self-hosted server has no guest: the account reads everything
             client.set_server_token(instance.server, instance.token, id(self))
-            self.shell.asmr_works.clear(keep_play=True)
+            self.shell.works.clear("asmr", keep_play=True)
             self._server_account_changed()
         self.feeds.clear()
         self._reset_marks()

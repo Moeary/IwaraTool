@@ -17,7 +17,7 @@ from ..stores.app_state import use_shell
 from ..theme import text_style
 from ..tokens import TYPE, Size, Space
 from .cover import Cover
-from . import asmr_account, media_server_account
+from . import asmr_account, dlsite_account, media_server_account
 from .hanime_account import open_login
 from .navigation import DESTINATION_ICONS, account_name, account_signed_in, current_entry, on_iwara, overflow_items
 from .site_switcher import site_button
@@ -70,6 +70,8 @@ def panel_content(shell, *, closable: bool = False) -> ft.Control:
         handle = tr("Hanime1 account", "Hanime1 账号", "Hanime1 アカウント")
     if state.asmr:
         handle = asmr_account.account_title()
+    elif state.works:
+        handle = dlsite_account.account_title()
     if state.media_server:
         server = shell.media_accounts[state.media_server].state.server_name
         handle = state.browse_site.label + (f" · {server}" if server else "")
@@ -80,6 +82,8 @@ def panel_content(shell, *, closable: bool = False) -> ft.Control:
             open_login(shell)
         elif state.asmr and not logged_in:
             asmr_account.open_login(shell)
+        elif state.works and not logged_in:
+            dlsite_account.open_login(shell)
         elif state.media_server and not logged_in:
             media_server_account.open_login(shell, state.media_server)
         else:

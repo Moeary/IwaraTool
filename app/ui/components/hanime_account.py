@@ -11,7 +11,7 @@ from ...core.hanime1.social import SAVE
 from ...i18n import tr
 from .. import routes
 from ..icons import AppIcon
-from ..platform import hanime_login
+from ..platform import site_login
 from ..services.dialogs import confirm
 from ..services.notify import notice
 from ..theme import palette_for, text_style
@@ -109,7 +109,7 @@ def open_login(shell) -> None:
     if not session.allowed:
         notice(page, "warning", transport_help())
         return
-    native = hanime_login.supported(shell)
+    native = site_login.supported(shell)
     manual = not native
     palette = palette_for(page)
     task = None
@@ -190,7 +190,7 @@ def open_login(shell) -> None:
         busy(True)
         try:
             if not manual:
-                value = await hanime_login.open_window()
+                value = await site_login.open_window("hanime1")
                 if not value:
                     return
             if epoch != session.state.epoch or not dialog.open:

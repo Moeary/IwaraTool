@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import unittest
 
+from app.core import providers
 from app.presentation.settings import catalog, groups
 
 
@@ -29,12 +30,11 @@ class GroupTests(unittest.TestCase):
     def test_shared_pages_come_first_then_one_page_per_site(self):
         every = groups.visible(desktop=True)
         sites = [g.key for g in every if g.section == groups.SITES]
-        self.assertEqual(sites, ["iwara", "hanime1", "asmr", "jellyfin", "emby"])
+        self.assertEqual(sites, ["iwara", "hanime1", "asmr", "dlsite", "jellyfin", "emby"])
         general = [g for g in every if g.section == groups.GENERAL and g.key != "about"]
         self.assertFalse({"quality", "account", "asmr", "media_servers"} & {c for g in general for c in g.cards})
         self.assertEqual(groups.site_group("hanime1"), "hanime1")
-        self.assertEqual(groups.site_group("emby"), "emby")
-
+        self.assertEqual({groups.site_group(provider) for provider in providers.NATIVE_PROVIDERS}, set(sites))
 
     def test_saved_search_and_quick_search_names_find_the_shared_card_for_both_sites(self):
         from app.i18n import pinned_language

@@ -44,7 +44,7 @@ async def play(shell, route: str) -> None:
         work_id = int(asmr.native_id(parsed.parts[1]) or 0)
         if work_id:
             # ASMR.one: play the work's queue (IWARATOOL_DEMO_STEP=expanded opens the full view).
-            model = shell.asmr_works.model(work_id)
+            model = shell.works.model(parsed.parts[1])
             for _ in range(300):
                 if model.state.work is not None and model.state.nodes:
                     break

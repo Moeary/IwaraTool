@@ -16,8 +16,8 @@ from collections import Counter
 from collections.abc import Iterable
 
 from ...i18n import tr
-from ..asmr.search import condition, tag_keyword
-from ..rating import RATING_ECCHI, RATING_GENERAL
+from ..asmr.search import condition, parse_follow, tag_keyword
+from ..rating import RATING_ECCHI, RATING_GENERAL, api_rating
 from ..search.models import SearchAuthor, SearchFilters, SearchPageResult
 from . import product_code
 from .models import PlayWork, fold
@@ -107,6 +107,27 @@ def run(filters: SearchFilters, scope: str, page: int) -> SearchPageResult:
                             **_page(scope, found, page))
 
 
+RELATED = 12
+
+
+def related(code: str) -> list[PlayWork]:
+    """Other bought works close to one: its series first, then its circle's, then its voice actors'."""
+    works = library().works
+    work = next((item for item in works if item.code == product_code(code)), None)
+    if work is None:
+        return []
+    circle, vas = work.circle.name if work.circle else "", {va.name for va in work.vas}
+
+    def closeness(item: PlayWork) -> int:
+        same_circle = bool(circle) and item.circle is not None and item.circle.name == circle
+        shared = len(vas & {va.name for va in item.vas})
+        return 100 * (bool(work.series) and item.series == work.series) + 10 * same_circle + min(9, shared)
+
+    scored = [(closeness(item), item) for item in works if item.code != work.code]
+    scored.sort(key=lambda pair: -pair[0])  # (the newest purchase first among equals)
+    return [item for score, item in scored if score][:RELATED]
+
+
 def people(rating: str = "", kind: str = "va") -> list[tuple[str, int]]:
     """Circles, voice actors or genres with how many bought works carry them, the most first."""
     counts: Counter[str] = Counter()
@@ -127,6 +148,20 @@ def _authors(filters: SearchFilters, page: int) -> SearchPageResult:
     found.sort(key=lambda author: (-author.video_count, fold(author.name)))
     start = page * PAGE
     return SearchPageResult(authors=found[start:start + PAGE], **_page("authors", found, page))
+
+
+def followed_works(value: str, page: int):
+    """The bought works of one followed circle or voice actor, newest first (a ``CollectionPage``)."""
+    from ...presentation import preferences
+    from ..search.personal import CollectionPage
+
+    kind, name = parse_follow(value)
+    if not kind:
+        return CollectionPage()
+    found = select(api_rating(preferences.current_rating()), keyword=condition(kind, name), sort=RELEASE)
+    start = max(0, int(page)) * PAGE
+    return CollectionPage([work.search_video() for work in found[start:start + PAGE]],
+                          next_page=page + 1 if start + PAGE < len(found) else None)
 
 
 def tag_names(prefix: str, limit: int = 8) -> list[tuple[str, int]]:

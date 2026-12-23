@@ -33,6 +33,7 @@ class AppState:
     hanime_name: str = ""
     asmr_name: str = ""  # the signed-in ASMR.one account ("" for the guest)
     server_names: dict = field(default_factory=dict)  # Jellyfin / Emby kind -> the signed-in account there
+    dlsite_signed_in: bool = False  # DLsite Play (its sign-in names no user)
     logged_in: bool = False
     iwara_login_epoch: int = 0
     active_downloads: int = 0
@@ -55,6 +56,11 @@ class AppState:
     @property
     def asmr(self) -> bool:
         return self.provider == providers.ASMR
+
+    @property
+    def works(self) -> str:
+        """The site of audio works being browsed (ASMR.one or DLsite Play), ``""`` on any other site."""
+        return self.provider if self.provider in providers.AUDIO_WORKS else ""
 
     @property
     def media_server(self) -> str:

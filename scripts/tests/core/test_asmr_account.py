@@ -150,7 +150,8 @@ class WorkMarkTests(unittest.TestCase):
 class SiteAccountTests(unittest.TestCase):
     def shell(self, provider: str, **state):
         values = dict(provider=provider, hanime=provider == "hanime1", asmr=provider == "asmr", logged_in=True,
-                      profile={"name": "iwara-user"}, hanime_name="", asmr_name="")
+                      profile={"name": "iwara-user"}, hanime_name="", asmr_name="", dlsite_signed_in=False,
+                      server_names={})
         values.update(state)
         return SimpleNamespace(state=SimpleNamespace(**values))
 
@@ -165,7 +166,11 @@ class SiteAccountTests(unittest.TestCase):
         listener = self.shell("asmr", asmr_name="moe")
         self.assertEqual((account_name(listener), account_signed_in(listener)), ("moe", True))
         self.assertFalse(account_signed_in(self.shell("hanime1", asmr_name="moe")))
-        server = self.shell("emby", media_server="emby", server_names={"jellyfin": "me"})
+        buyer = self.shell("dlsite", asmr_name="moe")
+        self.assertFalse(account_signed_in(buyer))
+        buyer.state.dlsite_signed_in = True  # (its sign-in names no user)
+        self.assertTrue(account_signed_in(buyer))
+        server = self.shell("emby", server_names={"jellyfin": "me"})
         self.assertFalse(account_signed_in(server))
         self.assertNotEqual(account_name(server), "iwara-user")
         server.state.server_names = {"emby": "moe"}

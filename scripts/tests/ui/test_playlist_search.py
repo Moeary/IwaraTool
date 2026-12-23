@@ -50,6 +50,7 @@ class PlaylistSearchTests(SearchDialogCase):
         self.store.results.playlists = [SearchPlaylist("list-1", "Ocean", source_url=self.url)]
         self.store._rebuild_cards()
         self.shell.tasks = SimpleNamespace(index=None)
+        self.shell.dlsite_account = SimpleNamespace(state=None)
         with patch.object(results, "use_shell", return_value=self.shell), patch.object(results, "subscribe"), \
                 patch.object(results, "VideoGrid") as grid, patch.object(results, "card_badges"):
             results.Results.__wrapped__()

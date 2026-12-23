@@ -142,10 +142,10 @@ def VideoCard(
             return click_actions.click_action(now_card.history_id or now_card.cover_key)
 
         def double() -> str:
-            from ...core import asmr
+            from ...core import works
 
             now_card = latest.current[0]
-            if asmr.is_work_key(now_card.history_id or now_card.cover_key):
+            if works.is_work_key(now_card.history_id or now_card.cover_key):
                 return click_actions.ACTION_NONE  # a work opens at once, without waiting for a second click
             return click_actions.double_click_action(now_card.history_id or now_card.cover_key)
 

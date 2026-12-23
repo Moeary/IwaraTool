@@ -155,8 +155,8 @@ class BookmarkStore:
         site = self.records.site
         from ...core import asmr, providers
 
-        # Only ASMR.one fetches a followed creator's works under the rating (Hanime1's rating is fixed),
-        # and from the server chosen in Settings.
+        # ASMR.one and DLsite Play list a followed creator's works under the rating (Hanime1's rating is
+        # fixed); ASMR.one's come from the server chosen in Settings.
         server = asmr.custom_server() if site.provider == providers.ASMR else ""
         return site.key, "creators", name, preferences.current_rating() if not site.fixed_rating else "", server
 

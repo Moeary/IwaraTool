@@ -13,7 +13,7 @@ from collections.abc import Callable  # noqa: F401 - annotations
 import flet as ft
 
 from ..config import app_config
-from ..core import account, hanime1, providers
+from ..core import account
 from ..core.download.manager import download_manager
 from ..core.playback import video_player
 from ..core.remote import connection as nas
@@ -35,22 +35,13 @@ from .services.events import EventBridge
 from .services.images import ImageService
 from .services.system_notices import SystemNotices
 from .shortcuts import ShortcutMap
+from .site_stores import SiteStores
 from .stores.app_state import AppState
 from .stores.bookmarks import BookmarkStores
 from .stores.collection import CollectionStore, HanimeFeeds
 from .stores.detail import DetailStore
-from .stores.asmr_home import AsmrHomeStore
-from .stores.asmr_work import AsmrWorks
 from .stores.audio import AudioSession
-from .stores.asmr_account import AsmrSession
 from .stores.floating_lyrics import FloatingLyrics
-from .stores.hanime import HanimeSession
-from .stores.hanime_home import HanimeHomeStore
-from .stores.home import HomeStore
-from .stores.media_home import MediaHomeStore
-from .stores.media_playback import MediaReports
-from .stores.media_server import MediaServerSessions
-from .stores.media_views import MediaViews
 from .stores.library import LibraryStore
 from .stores.play_history import HistoryStore
 from .stores.time_marks import MarkStore
@@ -61,12 +52,13 @@ from .stores.search import SearchStore
 from .stores.subscriptions import SubscriptionStore
 from .stores.tasks import TaskStore
 from .stores.tools import ToolsStore
+from .stores.works import Works
 from .window import WindowActions, platform_name
 
 logger = get_logger(__name__)
 
 
-class Shell(BrowsingActions, WindowActions):
+class Shell(BrowsingActions, SiteStores, WindowActions):
     def __init__(self, page: ft.Page, *, start: str | None = None, theme_override: str = ""):
         self.page = page
         self.loop = asyncio.get_running_loop()
@@ -120,19 +112,9 @@ class Shell(BrowsingActions, WindowActions):
         self.progress = PlaybackProgress(persistent=persistent)
         self.play_history = HistoryStore(self, local_path)
         self.marks = MarkStore(self.play_history.core)
-        self.hanime_account = HanimeSession(self)
-        self.asmr_account = AsmrSession(self, download_manager)
-        self.media_accounts = MediaServerSessions(self)
-        self.media_views = MediaViews()  # how each Jellyfin / Emby container page was left
-        self.media_reports = MediaReports(self)
-        self.home = HomeStore(self, download_manager)
-        self.hanime_home = HanimeHomeStore(self, download_manager)
-        self.asmr_home = AsmrHomeStore(self, download_manager)
-        self.media_homes = {kind: MediaHomeStore(self, download_manager, kind) for kind in providers.MEDIA_SERVERS}
-        self.homes = {providers.IWARA: self.home, hanime1.SOURCE: self.hanime_home, providers.ASMR: self.asmr_home,
-                      **self.media_homes}
+        self.open_sites(download_manager)
         self.details = DetailStore(self, download_manager)
-        self.asmr_works = AsmrWorks(self, download_manager)
+        self.works = Works(self, download_manager)
         self.audio = AudioSession(self, download_manager)
         self.lyrics = FloatingLyrics(self)
         self.subscriptions = SubscriptionStore(self, download_manager)
@@ -371,19 +353,12 @@ class Shell(BrowsingActions, WindowActions):
         self.bridge.close()
         self.images.close()
         self.search.close()
-        self.hanime_home.close()
-        self.asmr_home.close()
         self.likes.clear()
-        self.hanime_account.close()
-        self.asmr_account.close()
-        self.media_reports.close()
-        self.media_accounts.close()
-        for store in self.media_homes.values():
-            store.close()
+        self.close_sites()
         self.bookmarks.close()
         self.play_history.close()
         self.details.close()
-        self.asmr_works.close()
+        self.works.close()
         self.audio.close()
         self.lyrics.close()
         self.repair.close()
@@ -543,12 +518,7 @@ class Shell(BrowsingActions, WindowActions):
             logger.debug("Wakelock unavailable", exc_info=True)
 
     async def restore_login(self) -> None:
-        if self.state.hanime:
-            self.page.run_task(self.hanime_account.restore)
-        if self.state.asmr:
-            self.page.run_task(self.asmr_account.restore)
-        if self.state.media_server:
-            self.page.run_task(self.media_accounts[self.state.media_server].restore)
+        self.restore_site()
         try:
             await asyncio.to_thread(account.restore_login, download_manager)
         except Exception:

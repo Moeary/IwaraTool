@@ -27,6 +27,7 @@ from ...components.video_grid import cover_size_for
 from ...icons import AppIcon, StateIcon
 from ...stores.app_state import subscribe, use_shell
 from ...stores.home import RowControls
+from ...stores.works_home import UNPLAYED
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 from .continue_row import continue_row, use_continue
@@ -48,10 +49,10 @@ def show_more(shell, row: RowControls) -> None:
 
         media_more(shell, row)
         return
-    if getattr(shell.state, "asmr", False):
+    if site := getattr(shell.state, "works", ""):
         params = dict(tab.params)
-        shell.open_search(lambda: shell.search.browse_asmr(
-            sort=params.get("sort", "create_date"), subtitle=bool(params.get("subtitle"))), options_open=True)
+        shell.open_search(lambda: shell.search.browse_works(
+            site, sort=params.get("sort", ""), subtitle=bool(params.get("subtitle"))), options_open=True)
         return
     if shell.state.hanime:
         if tab.needs_login:
@@ -142,7 +143,8 @@ def _header(shell, row: RowControls, compact: bool) -> ft.Control:
         ft.PopupMenuItem(content=rules.refresh_tooltip(False), icon=AppIcon.REFRESH,
                          on_click=lambda _e: shell.page.run_task(row.reload, True)),
     ]
-    if row.feed.tab.kind == "video" and shell.caps.downloads and not state.selected and not shell.state.media_server:
+    if (row.feed.tab.kind == "video" and shell.caps.downloads and not state.selected
+            and shell.state.provider not in providers.ONLINE_ONLY):
         count = len(_queueable(shell, row))
         menu_items.insert(0, ft.PopupMenuItem(content=rules.queue_text(len(state.selected), count), icon=AppIcon.DOWNLOAD,
                                               disabled=count == 0, on_click=lambda _e: queue_row(shell, row)))
@@ -154,12 +156,11 @@ def _header(shell, row: RowControls, compact: bool) -> ft.Control:
                                 tooltip=state.age_tooltip or None))
     if state.pending:
         trailing.append(ft.TextButton(content=rules.new_posts_text(), on_click=lambda _e: row.apply_pending()))
-    trailing += [
-        ft.PopupMenuButton(icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=menu_items),
-        ft.TextButton(key=f"more-{row.section.id}", content=(
+    trailing.append(ft.PopupMenuButton(icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=menu_items))
+    if row.section.id != UNPLAYED:  # (Search cannot ask the play history)
+        trailing.append(ft.TextButton(key=f"more-{row.section.id}", content=(
             tr("More ›", "查看更多 ›", "もっと見る ›") if compact or shell.state.media_server else row.feed.more_text()),
-            on_click=lambda _e: show_more(shell, row)),
-    ]
+            on_click=lambda _e: show_more(shell, row)))
     rows: list[ft.Control] = [ft.Row(
         vertical_alignment=ft.CrossAxisAlignment.CENTER,
         spacing=Space.XS,
@@ -270,11 +271,12 @@ def HomeFeed(provider: str):
     media_server = provider if provider in providers.MEDIA_SERVERS else ""
     subscribe(shell.hanime_account.state)
     login_epoch = shell.hanime_account.state.epoch if provider == hanime1.SOURCE else 0
-    if media_server:
-        session = shell.media_accounts[media_server]
+    if media_server or provider == providers.DLSITE:
+        session = shell.site_session(provider)
         subscribe(session.state)
-        subscribe(store.view)
         login_epoch = session.state.epoch
+    if media_server:
+        subscribe(store.view)
 
     def first_show() -> None:
         store.refresh_ages()
@@ -299,6 +301,10 @@ def HomeFeed(provider: str):
         from .media import SignInPrompt
 
         return PageFrame(title=routes.label(routes.HOME), body=SignInPrompt(media_server))
+    if provider == providers.DLSITE and not shell.dlsite_account.signed_in:
+        from ...components.dlsite_account import SignInPrompt as PlayPrompt
+
+        return PageFrame(title=routes.label(routes.HOME), body=PlayPrompt())
     body = ft.ListView(
         expand=True,
         spacing=Space.XL if not compact else Space.LG,
@@ -310,7 +316,8 @@ def HomeFeed(provider: str):
     )
     customize = ft.IconButton(icon=AppIcon.TUNE, tooltip=tr("Customize Home", "自定义首页", "ホームをカスタマイズ"),
                               key="customize-home", on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "home", "rows")))
-    actions = [CoverSizeSlider(), customize, menu]
+    # (The rows of the audio works' sites are fixed.)
+    actions = [CoverSizeSlider(), *([] if provider in providers.AUDIO_WORKS else [customize]), menu]
     return PageFrame(title=routes.label(routes.HOME), body=body, actions=actions)
 
 
@@ -334,6 +341,6 @@ def HomePage(destination: str, path: str):
         from .media import ShelfPage
 
         return ShelfPage(route.parts[0], route.parts[1], key=f"{shell.state.media_server}:{path}")
-    if not shell.state.hanime and not shell.state.asmr and len(route.parts) >= 2:
+    if shell.state.provider == providers.IWARA and len(route.parts) >= 2:
         return HomeBrowse(route.parts[0], route.parts[1])
     return HomeFeed(shell.state.provider, key=shell.state.provider)

@@ -70,13 +70,13 @@ Selecting a record shows it on the right (its own page on phones): a cover stage
 
 ## Play history
 
-Plays on every site go into one history on this device: Iwara, Hanime1, ASMR.one, Jellyfin and Emby alike. Open it with **Play history** at the top of the Library. It stays on this device: it is not uploaded or synced, and backups include it.
+Plays on every site go into one history on this device: Iwara, Hanime1, ASMR.one, DLsite Play, Jellyfin and Emby alike. Open it with **Play history** at the top of the Library. It stays on this device: it is not uploaded or synced, and backups include it.
 
 - **By item**: one row per video or work, with where you stopped (the track, for audio), the site and when you last played it, grouped into today, yesterday, this week and earlier. Filter by site, search titles, authors or tracks, and open or remove a row from its **⋮** menu.
 - **Timeline**: every play, day by day, with its start and end and how long you really played it (skipped parts do not count). Each day shows its total and, when you played on more than one site, the time on each.
 - **Statistics**: how long you played in the last 7 days, the last 30 days or in all, with a bar per day (or week, or month), and the works, circles and authors you played most. It can be filtered by site.
 - **The way there**: under each row, a line names the pages you went through before playing it, such as “Search “dance” (Iwara) › Kumo Studio”. Click a step to go back there; a search step runs that search again on its site. Playing something again from the history keeps its original way there.
-- **Continue**: the **Continue watching** row (**Continue listening** on audio sites) at the top of Home lists what you have not finished; its small × removes one. An ASMR.one work page offers **Continue · track N/M**, and the desktop app puts the audio work you left unfinished back in the audio bar, paused, at start-up.
+- **Continue**: the **Continue watching** row (**Continue listening** on audio sites) at the top of Home lists what you have not finished; its small × removes one. An audio work's page offers **Continue · track N/M**, and the desktop app puts the audio work you left unfinished back in the audio bar, paused, at start-up.
 
 Under **Settings → History and privacy** you can stop recording, hide the Continue row, choose the sites recorded or clear the history. **Privacy mode** there keeps titles off the system's media controls and notification (they show the app's name instead) and, on Android, blanks the app's preview in recent apps.
 
@@ -172,6 +172,20 @@ ASMR.one hosts doujin audio works and is off by default. Choose **Site → ASMR.
 - If you run your own Kikoeru, choose **Self-hosted Kikoeru server** there, enter its address (what you open in a browser, such as `http://192.168.1.10:8888`; a link to any of its pages works too) and press **Test the server**. Browsing, search, playback, downloads and the account then use that server, and the sidebar calls the site **Kikoeru**; a server on your own network is reached directly, never through the proxy. Works are still known by their RJ code, so follows, saves and the library carry over; what only ASMR.one has (recommendations, similar works, playlists and the subtitles filter) is not shown. If the server asks for a sign-in, sign in under **Settings → ASMR.one**; each server keeps its own. Finish the downloads of a work before switching servers, and when a NAS downloads for you, choose the same server there.
 - The same card holds the preferred formats, extra files, and the work folder template (`{rjid}`, `{title}`, `{circle}` and `{cv}` are replaced; a template without `{rjid}` gets the RJ code added at its end, so works with the same title stay apart).
 - With a NAS, update both the app and the NAS to v1.6.0 or later and enable ASMR.one on both.
+
+### Audio works bought on DLsite Play (optional)
+
+If you bought audio works on DLsite, sign in with your own account to browse, search and listen to them online in the app. It is off by default: turn on **Enable DLsite Play** in **Settings → DLsite Play**, then choose **Sign in to DLsite Play**.
+
+> This is not an official DLsite app. DLsite's [terms of use](https://www.dlsite.com/home/user/regulations) allow using works only in the ways it provides, and let it suspend accounts that break them. They do not say how they treat other players, so decide for yourself whether to use this.
+
+- **Signing in**: the packaged apps for macOS and Android 9 or later offer **Site login**: sign in on DLsite's own page, then press **Done**. For Google and other services, or where there is no sign-in window, sign in to DLsite Play in your browser and paste its `__DLsite_SID` cookie under **Import session**. The app never handles your password and keeps only this one cookie, in the system's secure storage if you choose **Stay signed in on this device**. Signing out forgets the sign-in on this device only; the session itself lasts at DLsite until it expires (about 60 days).
+- **Home** has two rows: your purchases (recently bought or newly released) and the ones you have not played yet on this device. After buying something, refresh the page or choose **Read the purchases again** in **Settings → DLsite Play**.
+- **Search** looks only through the audio works you bought, and lists them all when the box is empty. View works, circles and voice actors or tags, show only voice works or music, and sort by purchase date, release date, title, circle or at random. Works follow the content rating here too.
+- **Playing** works as on ASMR.one: the audio bar, lyrics, A-B loop, bookmarks, sleep timer, resume and play history. The sound is the MP3 that DLsite prepares for playing on the web.
+- **Subscriptions → Local saves / Local follows** keep works, circles and voice actors on this device only.
+- **Online listening only**: nothing is downloaded and nothing in your account is changed. Videos, pictures, PDFs and manga do not open in the app; choose **Open in browser** on the work's page.
+- It needs the app itself: the NAS web interface, the offline demo and the static web demo do not offer it.
 
 ### Jellyfin and Emby (optional)
 

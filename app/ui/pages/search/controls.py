@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import flet as ft
 
-from ....core import asmr, hanime1, providers
+from ....core import asmr, dlsite, hanime1, providers
 from ....i18n import tr
 from ....presentation.search import options
 from ....presentation.search import post_filter_text
@@ -146,7 +146,7 @@ def QueryBar():
         hint = {"authors": tr("Person's name…", "人物名称…", "人物の名前…"),
                 "playlists": tr("Series, album or folder name…", "剧集、专辑或文件夹名…", "シリーズ・アルバム・フォルダー名…")}.get(
             state.scope, tr("Title…", "标题…", "タイトル…"))
-    elif state.source == asmr.SOURCE:
+    elif state.source in providers.AUDIO_WORKS:
         hint = {"authors": tr("Circle or voice actor…", "社团或声优名…", "サークル・声優名…"),
                 "tags": options.keyword_placeholder("tags")}.get(
             state.scope, tr("Title, RJ code or link…", "标题、RJ 号或链接…", "タイトル、RJ 番号、リンク…"))
@@ -189,8 +189,7 @@ def QueryBar():
                          ft.FilledIconButton(icon=AppIcon.SEARCH, tooltip=tr("Search", "搜索", "検索"), on_click=submit,
                                              style=filled_icon_style(shell.page), disabled=state.loading))
         controls = [
-            *([_source_menu(shell)] if state.source not in (hanime1.SOURCE, asmr.SOURCE, *providers.MEDIA_SERVERS)
-              and _source_in_header(view) else []),
+            *([_source_menu(shell)] if state.source not in options.OWN_SEARCH and _source_in_header(view) else []),
             field,
             search_button,
             quick_search_button(shell),
@@ -223,16 +222,25 @@ def Suggestions():
     )
 
 
-def _asmr_options(shell) -> ft.Control:
-    """ASMR.one: scope, sort and "subtitles only" (the content filter comes from the site menu)."""
+def _works_options(shell) -> ft.Control:
+    """ASMR.one and DLsite Play: scope, sort, and "subtitles only" or the kind of work (the content filter
+    comes from the site menu)."""
     store = shell.search
     state = store.state
     chips: list[ft.Control] = [
         ft.Chip(label=label, selected=state.scope == key, show_checkmark=False,
                 on_select=lambda _e, key=key: store.set_scope(key))
-        for label, key in options.scope_items(asmr.SOURCE)
+        for label, key in options.scope_items(state.source)
     ]
-    if state.scope != "authors" and not asmr.is_custom():  # a Kikoeru server knows no subtitle filter
+    if state.source == dlsite.SOURCE and state.scope != "authors":
+        from ....core.dlsite import purchases
+
+        bought = purchases.loaded()
+        kinds = sorted({work.kind for work in bought.works}, reverse=True) if bought else []
+        chips += [ft.Chip(label=options.kind_label(kind), selected=state.genre == kind, show_checkmark=False,
+                          on_select=lambda _e, kind=kind: store.set_genre("" if state.genre == kind else kind))
+                  for kind in kinds if len(kinds) > 1 or state.genre == kind]
+    if state.source == asmr.SOURCE and state.scope != "authors" and not asmr.is_custom():  # (Kikoeru has no such filter)
         chips.append(ft.Chip(
             label=tr("Subtitles only", "仅有字幕", "字幕ありのみ"), selected=state.subtitle,
             leading=ft.Icon(AppIcon.SUBTITLES, size=Size.ICON_SM), show_checkmark=False,
@@ -322,8 +330,8 @@ def OptionsRow():
                   [state.source, shell.media_accounts[state.source].state.epoch if media else 0])
     if state.source == hanime1.SOURCE:
         return HanimeOptions()
-    if state.source == asmr.SOURCE:
-        return _asmr_options(shell)
+    if state.source in providers.AUDIO_WORKS:
+        return _works_options(shell)
     if media:
         return _server_options(shell)
     supported = options.supported_scopes(state.source)

@@ -4,7 +4,7 @@ from __future__ import annotations
 import flet as ft
 
 from ....config import app_config
-from ....core import asmr, hanime1, mediaserver, providers
+from ....core import asmr, dlsite, hanime1, mediaserver, providers
 from ....i18n import tr
 from ... import routes
 from ...icons import AppIcon
@@ -24,6 +24,8 @@ def history_sites() -> list[str]:
         sites.append(hanime1.SOURCE)
     if asmr.available():
         sites.append(asmr.SOURCE)
+    if dlsite.available():
+        sites.append(dlsite.SOURCE)
     if mediaserver.available():
         sites += list(providers.MEDIA_SERVERS)
     return sites
@@ -68,18 +70,19 @@ def PlayHistoryCard():
         switch_row(page, tr("“Continue” row on Home", "首页显示“继续观看”", "ホームに「続きから」を表示"),
                    bool(app_config.play_history_continue_row), lambda value: put("play_history_continue_row", value),
                    disabled=not on,
-                   help=tr("Iwara, Hanime1 and ASMR.one: what you left part-way, at the top of Home. Jellyfin and Emby "
+                   help=tr("What you left part-way on the site you browse, at the top of its Home. Jellyfin and Emby "
                            "use the server's own “Continue watching”.",
-                           "Iwara、Hanime1、ASMR.one：没看完 / 没听完的内容排在首页最上方。Jellyfin 和 Emby 使用服务器自己的“继续观看”。",
-                           "Iwara・Hanime1・ASMR.one：途中のものをホームの先頭に。Jellyfin と Emby はサーバーの「続きを見る」を使います。")),
+                           "当前站点没看完 / 没听完的内容排在首页最上方。Jellyfin 和 Emby 使用服务器自己的“继续观看”。",
+                           "表示中のサイトで途中のものをホームの先頭に。Jellyfin と Emby はサーバーの「続きを見る」を使います。")),
         *([switch_row(page, tr("Put the last audio work back at start-up", "启动时恢复上次的音声队列",
                                "起動時に前回の音声作品を戻す"),
                       bool(app_config.audio_restore_queue), lambda value: put("audio_restore_queue", value),
                       disabled=not on,
-                      help=tr("An ASMR.one work left part-way in the last two weeks waits in the player bar, paused "
-                              "at its track; nothing plays until you press play.",
-                              "两周内没听完的 ASMR.one 作品会停在播放条上，位于上次那一轨，暂停状态；按播放才会出声。",
-                              "2 週間以内に途中だった ASMR.one の作品が、そのトラックで一時停止したままプレーヤーバーに戻ります。"))]
+                      help=tr("An audio work (ASMR.one, DLsite Play) left part-way in the last two weeks waits in the "
+                              "player bar, paused at its track; nothing plays until you press play.",
+                              "两周内没听完的音声作品（ASMR.one、DLsite Play）会停在播放条上，位于上次那一轨，暂停状态；按播放才会出声。",
+                              "2 週間以内に途中だった音声作品（ASMR.one・DLsite Play）が、そのトラックで一時停止したまま"
+                              "プレーヤーバーに戻ります。"))]
           if asmr.available() else []),
         ft.Column(spacing=Space.XS, controls=[
             hint(page, tr("Record these sites", "记录这些站点", "記録するサイト")),

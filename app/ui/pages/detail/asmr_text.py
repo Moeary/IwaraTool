@@ -6,7 +6,6 @@ import asyncio
 
 import flet as ft
 
-from ....core.asmr import file_key
 from ....core.asmr import tree as asmr_tree
 from ....core.asmr.lyrics import ENCODINGS, Line, decode, parse
 from ....core.asmr.models import Node, files
@@ -51,7 +50,7 @@ def track_of(nodes: tuple[Node, ...], subtitle: Node, playing: str = "", work_id
     tracks = [node for node in files(nodes) if node.is_audio
               and (match := asmr_tree.subtitle_for(nodes, node)) is not None and match.file_id == subtitle.file_id]
     return min(tracks, default=None, key=lambda node: (
-        file_key(work_id, node.file_id) != playing, node.folder != subtitle.folder))
+        node.key(work_id) != playing, node.folder != subtitle.folder))
 
 
 class TextViewer(Preview):
@@ -115,7 +114,7 @@ class TextViewer(Preview):
             self.data = data
             self.draw()
         else:
-            self.stage.content = message(self.page, problem or too_large_text())
+            self.stage.content = message(self.page, problem or too_large_text(node.key(self.work_id)))
             self.refresh()
 
     # ── drawing ──────────────────────────────────────────────────────────────
@@ -218,7 +217,7 @@ class TextViewer(Preview):
     async def play(self, line: Line) -> None:
         track = self.track()
         if track is not None:
-            await self.shell.audio.play_from(self.work, self.nodes, file_key(self.work_id, track.file_id), line.start)
+            await self.shell.audio.play_from(self.work, self.nodes, track.key(self.work_id), line.start)
 
     def usable(self) -> bool:
         """This work plays: its track can show this subtitle file instead of its own."""

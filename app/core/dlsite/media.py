@@ -144,14 +144,25 @@ def tracks(code: str) -> tuple[PlayNode, ...]:
     return nodes
 
 
-def subtitle_lines(node: PlayNode, limit: int = 4 * 1024 * 1024) -> list[Line]:
-    """A subtitle file's timed lines: the site hands WebVTT out as JSON, any other file as its text."""
+def file_bytes(node: PlayNode, limit: int = 4 * 1024 * 1024) -> bytes:
+    """A script or a subtitle file as its text; ``b""`` for a file only the site's own viewer shows."""
     if not node.stream_url:
-        return []
+        return b""
     data = read(node.stream_url, limit)
-    if urlsplit(node.stream_url).path.endswith(".json"):
-        return parse_webvtt(data)
-    return parse_any(decode(data), node.ext)
+    if not urlsplit(node.stream_url).path.endswith(".json"):
+        return data
+    # The site hands a WebVTT file out as JSON: back to the file's own form.
+    cues = [f"{_clock(line.start)} --> {_clock(line.end or line.start + 5000)}\n{line.text}" for line in parse_webvtt(data)]
+    return "\n\n".join(["WEBVTT", *cues]).encode() if cues else b""
+
+
+def subtitle_lines(node: PlayNode) -> list[Line]:
+    return parse_any(decode(file_bytes(node)), "vtt" if node.stream_url.partition("?")[0].endswith(".json") else node.ext)
+
+
+def _clock(ms: int) -> str:
+    seconds, ms = divmod(max(0, int(ms)), 1000)
+    return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}.{ms:03d}"
 
 
 _CLOCK = re.compile(r"(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})")

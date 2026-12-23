@@ -1,6 +1,7 @@
 """Settings card registry. Group order and site visibility live in presentation.settings.groups."""
 from .agents import AgentsCard
 from .asmr import AsmrCard
+from .dlsite import DlsiteAccountCard, DlsiteCard
 from .media_servers import MediaServersCard
 from .accounts import (AccountCard, AsmrAccountCard, HanimeAccountCard, IwaraAccountCard, ProxyCard,
                        RequestPolicyCard)
@@ -82,6 +83,8 @@ CARDS = {
     "hanime_account": HanimeAccountCard,
     "hanime_media": HanimeMediaCard,
     "asmr_account": AsmrAccountCard,
+    "dlsite": DlsiteCard,
+    "dlsite_account": DlsiteAccountCard,
     "jellyfin": JellyfinCard,
     "jellyfin_downloads": JellyfinDownloadsCard,
     "emby": EmbyCard,

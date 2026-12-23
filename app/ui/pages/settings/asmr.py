@@ -46,8 +46,8 @@ def AsmrCard():
                 shell.set_site(providers.for_provider(providers.IWARA, preferences.current_site()).key)
             shell.asmr_home.close()
             shell.asmr_account.close()  # a remembered sign-in comes back when the site does
-            shell.asmr_works.clear()
-            shell.audio.stop_online()
+            shell.works.clear(asmr.SOURCE)
+            shell.audio.stop_online(asmr.SOURCE)
         refresh()
 
     def switched() -> None:
@@ -56,9 +56,9 @@ def AsmrCard():
 
         client.clear_cache()
         shell.asmr_account.close()
-        shell.asmr_works.clear()
+        shell.works.clear(asmr.SOURCE)
         shell.asmr_home.rebuild()
-        shell.audio.stop_online()
+        shell.audio.stop_online(asmr.SOURCE)
         page.run_task(shell.search.server_changed)
         if shell.state.asmr:
             page.run_task(shell.asmr_account.restore)

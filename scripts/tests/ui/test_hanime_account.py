@@ -168,8 +168,8 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(ft.AlertDialog, "update"))
         self.enterContext(patch.object(ui, "notice"))
         self.enterContext(patch.object(ui, "palette_for"))
-        self.enterContext(patch.object(ui.hanime_login, "supported", return_value=True))
-        window = self.enterContext(patch.object(ui.hanime_login, "open_window", new_callable=AsyncMock))
+        self.enterContext(patch.object(ui.site_login, "supported", return_value=True))
+        window = self.enterContext(patch.object(ui.site_login, "open_window", new_callable=AsyncMock))
         window.side_effect = ["", "session-test"]
         ui.sign_in_actions(self.shell)[0].on_click(None)
         dialog = dialogs[-1]
@@ -225,7 +225,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(ft.AlertDialog, "update"))
         self.enterContext(patch.object(ui, "notice"))
         self.enterContext(patch.object(ui, "palette_for"))
-        open_window = self.enterContext(patch.object(ui.hanime_login, "open_window", new_callable=AsyncMock))
+        open_window = self.enterContext(patch.object(ui.site_login, "open_window", new_callable=AsyncMock))
         ui.open_login(owner)
         dialog, = dialogs
         modes, helper, advanced, warning, keep, *_ = dialog.content.content.controls

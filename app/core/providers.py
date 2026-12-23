@@ -15,6 +15,7 @@ AUDIO_WORKS = (ASMR, DLSITE)  # sites of works made of many tracks: they play in
 JELLYFIN = mediaserver.JELLYFIN
 EMBY = mediaserver.EMBY
 MEDIA_SERVERS = mediaserver.KINDS
+ONLINE_ONLY = (DLSITE, *MEDIA_SERVERS)  # nothing from their Home is queued to download
 
 
 @dataclass(frozen=True)

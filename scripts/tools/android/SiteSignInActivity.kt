@@ -20,14 +20,35 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
+/** Which pages the window may show, and which cookies it hands back once the site let the user in. */
+private class Site(
+    val login: String,
+    val hosts: Set<String>, // the main page never leaves them
+    val cookies: String, // the address whose cookies are looked at
+    val keeps: (String) -> Boolean, // by name; any other cookie stays in the window
+    val signedIn: (Uri) -> Boolean // the page the site shows after a sign-in
+)
+
+private val SITES = mapOf(
+    // The session cookie lasts about two hours. Also return Laravel's long-lived
+    // remember_web_* cookie when the site issues one. Never any other cookie.
+    "hanime1" to Site("https://hanime1.me/login", setOf("hanime1.me"), "https://hanime1.me/",
+        { it == "hanime1_session" || it.startsWith("remember_web_") },
+        { it.path?.trimEnd('/') != "/login" }),
+    // DLsite Play's own way in: DLsite's sign-in page, then back to Play. One cookie of dlsite.com holds it.
+    "dlsite" to Site("https://play.dlsite.com/login/",
+        setOf("play.dlsite.com", "www.dlsite.com", "login.dlsite.com"), "https://play.dlsite.com/",
+        { it == "__DLsite_SID" },
+        { it.host == "play.dlsite.com" && it.path?.startsWith("/login") != true })
+)
+
 /** A private activity in its own process. Never use another WebView's cookie store. */
-class HanimeSignInActivity : Activity() {
+class SiteSignInActivity : Activity() {
     companion object {
-        private const val SITE = "https://hanime1.me"
-        private const val LOGIN = "$SITE/login"
         private var isolated = false
     }
 
+    private lateinit var site: Site
     private var web: WebView? = null
     private var cookies: CookieManager? = null
     private lateinit var hint: TextView
@@ -39,23 +60,25 @@ class HanimeSignInActivity : Activity() {
         else -> en
     }
 
-    private fun trusted(uri: Uri) = uri.scheme == "https" && uri.encodedAuthority == "hanime1.me"
+    private fun trusted(uri: Uri) = uri.scheme == "https" && uri.encodedAuthority in site.hosts
     private fun canFinish(url: String?): Boolean {
         val uri = Uri.parse(url.orEmpty())
-        return trusted(uri) && uri.path?.trimEnd('/') != "/login"
+        return trusted(uri) && site.signedIn(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (Build.VERSION.SDK_INT < 28 || callingPackage != packageName ||
-            Application.getProcessName() != "$packageName:hanime_login") {
+        val chosen = SITES[intent.getStringExtra("site")]
+        if (chosen == null || Build.VERSION.SDK_INT < 28 || callingPackage != packageName ||
+            Application.getProcessName() != "$packageName:site_login") {
             unavailable()
             return
         }
+        site = chosen
         try {
             if (!isolated) {
-                WebView.setDataDirectorySuffix("hanime_login")
+                WebView.setDataDirectorySuffix("site_login")
                 isolated = true
             }
             buildWindow()
@@ -80,15 +103,15 @@ class HanimeSignInActivity : Activity() {
         val pad = (8 * resources.displayMetrics.density).toInt()
         hint = TextView(this).apply {
             setPadding(pad, pad, pad, pad)
-            text = "hanime1.me"
+            text = Uri.parse(site.login).host
         }
         bar.addView(hint, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(Button(this).apply {
-            text = this@HanimeSignInActivity.text("Cancel", "取消", "キャンセル")
+            text = this@SiteSignInActivity.text("Cancel", "取消", "キャンセル")
             setOnClickListener { finish() }
         })
         done = Button(this).apply {
-            text = this@HanimeSignInActivity.text("Done", "完成登录", "完了")
+            text = this@SiteSignInActivity.text("Done", "完成登录", "完了")
             isEnabled = false
             setOnClickListener { accept() }
         }
@@ -111,15 +134,16 @@ class HanimeSignInActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false // verification widgets
                 val url = request.url
-                if ((trusted(url) && url.path?.trimEnd('/') == "/auth/google") || url.host == "accounts.google.com") {
+                if (!trusted(url) || url.path?.trimEnd('/') == "/auth/google") {
+                    // Google refuses embedded windows; other services' pages do not belong in this one either.
                     hint.text = text(
-                        "For Google, sign in using your browser and choose Import session in the app.",
-                        "此处请用邮箱和密码。使用 Google 时，请在浏览器登录后回应用选「导入会话」。",
-                        "ここではメールアドレスとパスワードを使用してください。Google の場合はブラウザーでログインし、アプリで「セッション取り込み」を選んでください。"
+                        "Use your e-mail and password here. For Google and other services, sign in using your browser and choose Import session in the app.",
+                        "此处请用邮箱和密码。使用 Google 等第三方账号时，请在浏览器登录后回应用选「导入会话」。",
+                        "ここではメールアドレスとパスワードを使用してください。Google などの場合はブラウザーでログインし、アプリで「セッション取り込み」を選んでください。"
                     )
                     return true
                 }
-                return !trusted(url)
+                return false
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -141,16 +165,14 @@ class HanimeSignInActivity : Activity() {
         jar.setAcceptCookie(true)
         // This is the isolated sign-in process only. Start clean even after an interrupted login.
         WebStorage.getInstance().deleteAllData()
-        jar.removeAllCookies { if (!isFinishing && !isDestroyed) view.loadUrl(LOGIN) }
+        jar.removeAllCookies { if (!isFinishing && !isDestroyed) view.loadUrl(site.login) }
     }
 
     private fun accept() {
         if (!canFinish(web?.url)) return
-        // The session cookie lasts about two hours. Also return Laravel's long-lived
-        // remember_web_* cookie when the site issues one. Never any other cookie.
-        val value = cookies?.getCookie("$SITE/").orEmpty().split(';')
+        val value = cookies?.getCookie(site.cookies).orEmpty().split(';')
             .map { it.trim() }
-            .filter { (it.startsWith("hanime1_session=") || it.startsWith("remember_web_")) && it.substringAfter('=').isNotEmpty() }
+            .filter { site.keeps(it.substringBefore('=')) && it.substringAfter('=', "").isNotEmpty() }
             .joinToString("; ")
         if (value.isEmpty()) {
             hint.text = text("Sign in first", "请先登录", "ログインしてください")

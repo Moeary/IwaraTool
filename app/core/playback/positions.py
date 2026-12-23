@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from ...config import app_config
 from ...logging_setup import get_logger
+from .. import works
 
 logger = get_logger(__name__)
 
@@ -41,7 +42,7 @@ AUDIO_MARGIN_MS = 5_000  # an audio track (often short): both ends are 5 seconds
 
 def checkpoint(position_ms: int, duration_ms: int, video_id: str = "") -> Progress | None:
     """Apply the same thresholds to a new checkpoint and to data restored from disk."""
-    audio = str(video_id).startswith("asmr-")
+    audio = works.is_file_key(video_id)
     start, end = (AUDIO_MARGIN_MS, AUDIO_MARGIN_MS) if audio else (MIN_POSITION_MS, END_MARGIN_MS)
     try:
         position, duration = int(position_ms), int(duration_ms)

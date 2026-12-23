@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 
+from ...core import works
 from ...core.asmr.playback import Track
 from ...logging_setup import get_logger
 
@@ -43,7 +44,9 @@ def resolve(manager, tracks: list[Track], must: Track | None, offline: bool, hel
     ``abandoned`` is set the caller is gone."""
     from ..components.player import release, resolve_source
     found = []
-    on_nas = None if offline else nas_copies(tracks)
+    site = works.site_of(tracks[0].key) if tracks else None
+    copies = site is None or site.downloads  # a site to listen to online has none, here or on the NAS
+    on_nas = (nas_copies(tracks) if copies else set()) if not offline else None
     for track in tracks:
         if abandoned.is_set():
             break

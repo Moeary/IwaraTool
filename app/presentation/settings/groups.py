@@ -37,7 +37,7 @@ def site_group(provider: str) -> str:
     from ...core import providers
 
     return {providers.IWARA: "iwara", hanime1.SOURCE: "hanime1", providers.ASMR: "asmr",
-            providers.JELLYFIN: "jellyfin", providers.EMBY: "emby"}.get(provider, "iwara")
+            providers.DLSITE: "dlsite", providers.JELLYFIN: "jellyfin", providers.EMBY: "emby"}.get(provider, "iwara")
 
 
 def groups() -> tuple[Group, ...]:
@@ -95,6 +95,9 @@ def groups() -> tuple[Group, ...]:
                                      "启用、服务器、账号、格式与作品下载内容",
                                      "有効化・サーバー・アカウント・形式・作品のダウンロード内容"),
               ("asmr", "asmr_account"), section=SITES),
+        Group("dlsite", "DLsite Play", tr("Turn it on, account and purchases", "启用、账号与已购作品",
+                                          "有効化・アカウント・購入した作品"),
+              ("dlsite", "dlsite_account"), section=SITES),
         Group("jellyfin", "Jellyfin", tr("Server, account, playback and its download folder", "服务器、账号、播放与下载文件夹",
                                          "サーバー・アカウント・再生・保存フォルダー"),
               ("jellyfin", "media_playback", "jellyfin_downloads"), section=SITES),
@@ -137,6 +140,8 @@ def card_titles(*, hanime: bool = False) -> dict[str, tuple[str, ...]]:
         "source": (stext("site"), about["rating_title"]),
         "asmr": ("ASMR.one", tr("Audio works", "音声", "音声作品"), tr("Mirror", "镜像", "ミラー")),
         "asmr_account": ("ASMR.one", stext("account_login")),
+        "dlsite": ("DLsite Play", tr("Audio works", "音声", "音声作品")),
+        "dlsite_account": ("DLsite Play", stext("account_login"), tr("Purchases", "已购作品", "購入した作品")),
         "iwara_account": ("Iwara", stext("account_login")),
         "iwara_media": ("Iwara", stext("preferred_quality"), stext("streaming_quality"), folder),
         "hanime_site": ("Hanime1", "18+"),

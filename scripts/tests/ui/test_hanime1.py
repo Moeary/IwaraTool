@@ -160,6 +160,10 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
 
         shell.details = Mock()
         shell.hanime_home = Mock()
+        shell.home = Mock()
+        shell.homes = {"iwara": shell.home, h.SOURCE: shell.hanime_home}
+        shell.asmr_account = shell.dlsite_account = Mock()
+        shell.media_accounts = {}
         shell.state.rating = self.rating.return_value = "general"
         # The class-level setting is a plain attribute in this test, never persisted.
         with patch.dict(app_config.__dict__), patch.object(type(app_config), "hanime1_enabled", False), \

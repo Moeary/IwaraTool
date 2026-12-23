@@ -1,4 +1,4 @@
-"""Words and numbers on ASMR.one pages (both the work page and its download dialog)."""
+"""Words and numbers on the pages of audio works (ASMR.one, DLsite Play)."""
 from __future__ import annotations
 
 from ...core.asmr.models import Node, Work
@@ -20,8 +20,11 @@ def age_label(age: str) -> str:
 
 
 def meta_text(work: Work) -> str:
-    """``RJ01234567 · 2024-05-01 · 1:23:45 · ★4.52 (120) · 3.4K sold``."""
+    """``RJ01234567 · 2024-05-01 · 1:23:45 · ★4.52 (120) · 3.4K sold``; DLsite Play: when it was bought."""
     parts = [work.code, work.release[:10]]
+    if bought := getattr(work, "bought", ""):
+        day = bought[:10]
+        parts.append(tr(f"Bought {day}", f"{day} 购入", f"{day} 購入"))
     if work.duration:
         parts.append(_format_duration(work.duration))
     if work.rating:
@@ -33,6 +36,18 @@ def meta_text(work: Work) -> str:
         count = _format_count(work.reviews)
         parts.append(tr(f"{count} reviews", f"{count} 条评论", f"レビュー {count}"))
     return " · ".join(part for part in parts if part)
+
+
+def _roles() -> dict[str, str]:
+    return {"scenario_by": tr("Scenario", "剧本", "シナリオ"), "illust_by": tr("Illustration", "插画", "イラスト"),
+            "music_by": tr("Music", "音乐", "音楽"), "created_by": tr("Author", "作者", "作者"),
+            "other_by": tr("Others", "其他", "その他")}
+
+
+def credits_text(work: Work) -> str:
+    """``Scenario: A, B · Illustration: C`` (DLsite Play names them; ASMR.one does not)."""
+    roles = _roles()
+    return " · ".join(f"{roles.get(role, role)}: {', '.join(names)}" for role, names in getattr(work, "credits", ()))
 
 
 def node_meta(node: Node) -> str:
@@ -67,6 +82,14 @@ def tracks_title() -> str:
 
 def similar_title() -> str:
     return tr("Similar works", "相似作品", "似ている作品")
+
+
+def related_title() -> str:
+    return tr("More from your purchases", "已购的相关作品", "購入済みの関連作品")
+
+
+def series_tooltip() -> str:
+    return tr("Works in this series", "该系列的作品", "このシリーズの作品")
 
 
 def circle_tooltip() -> str:

@@ -74,7 +74,7 @@ class PictureViewer(Preview):
     async def _load(self, index: int) -> None:
         try:
             data = await asyncio.to_thread(fetch, self.work_id, self.shown[index], self.shell.audio.manager, IMAGE_LIMIT)
-            problem = "" if data else too_large_text()
+            problem = "" if data else too_large_text(self.shown[index].key(self.work_id))
         except Exception as exc:
             logger.debug("Preview did not load", exc_info=True)
             data, problem = b"", failed_text(exc)

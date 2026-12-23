@@ -91,7 +91,7 @@ class Response:
             raise ValueError("no JSON")
         return self._data
 
-    def iter_content(self, _size):
+    def iter_content(self, chunk_size=65536):
         yield self.content
 
     def close(self):

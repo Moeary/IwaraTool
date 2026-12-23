@@ -29,6 +29,7 @@ _HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": PLAY + "/"}
 _local = threading.local()
 _lock = threading.Lock()
 _account: "Account | None" = None
+_refused = False  # the last account was turned away by the site, not signed out here
 _visit: dict[str, str] = {}
 _caches: list[Callable[[], None]] = []  # what other modules keep for the account
 
@@ -79,28 +80,35 @@ def account() -> Account | None:
     return _account
 
 
-def set_account(value: Account | None) -> None:
+def set_account(value: Account | None, *, refused: bool = False) -> None:
     """Sign in (or out, with ``None``); what was read for the last account goes."""
-    global _account
+    global _account, _refused
     with _lock:
-        changed, _account = _account != value, value
+        changed, _account, _refused = _account != value, value, refused
     if changed:
         clear_cache()
+
+
+def refused() -> bool:
+    """Whether the account in use was signed out because the site no longer takes its session."""
+    return _refused
 
 
 def signed_in() -> bool:
     return _account is not None
 
 
-def on_change(clear: Callable[[], None]) -> None:
-    """``clear`` runs when another account (or none) takes over."""
+def on_change(clear: Callable[[], None]) -> Callable[[], None]:
+    """``clear`` runs when another account (or none) takes over, on whichever thread did it; the result
+    takes it off the list again."""
     _caches.append(clear)
+    return lambda: _caches.remove(clear) if clear in _caches else None
 
 
 def clear_cache() -> None:
     with _lock:
         _visit.clear()
-    for clear in _caches:
+    for clear in tuple(_caches):
         clear()
 
 
@@ -181,7 +189,7 @@ def _send(method: str, path: str, *, sid: str, params: dict | None = None, body:
         with _lock:
             current = _account is not None and _account.sid == sid
         if current:
-            set_account(None)
+            set_account(None, refused=True)
         raise ended()
     check(response)
     with _lock:

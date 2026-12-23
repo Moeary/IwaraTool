@@ -269,9 +269,9 @@ def find_executable(target: str, out: Path) -> Path:
 def add_macos_login(out: Path) -> None:
     """Put WebKit login inside the app so users do not need a Swift toolchain."""
     bundle = find_executable("macos", out).parents[2]
-    helper = bundle / "Contents/Helpers/HanimeSignIn"
+    helper = bundle / "Contents/Helpers/SiteSignIn"
     helper.parent.mkdir(exist_ok=True)
-    source = ROOT / "scripts/tools/macos/HanimeSignIn.swift"
+    source = ROOT / "scripts/tools/macos/SiteSignIn.swift"
     subprocess.run(["xcrun", "swiftc", "-O", str(source), "-o", str(helper)], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", str(helper)], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements,flags",

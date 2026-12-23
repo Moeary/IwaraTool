@@ -27,6 +27,10 @@ def AccountCard():
         return HanimeAccountCard()
     if state.asmr:
         return AsmrAccountCard()
+    if state.works:
+        from .dlsite import DlsiteAccountCard
+
+        return DlsiteAccountCard()
     return IwaraAccountCard()
 
 

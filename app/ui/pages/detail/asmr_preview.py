@@ -11,6 +11,9 @@ import os
 import tempfile
 from pathlib import Path
 
+import flet as ft
+
+from ....core import works
 from ....core.asmr.models import IMAGE, TEXT, Node, files
 from ....i18n import tr
 from ....logging_setup import get_logger
@@ -34,6 +37,15 @@ def previewable(node: Node) -> bool:
 
 def look_at(shell, work, work_id: int, node: Node, nodes: tuple[Node, ...]) -> None:
     """A tap on a file that is not a track."""
+    site = works.site_of(node.key(work_id))
+    if site is not None and not site.downloads and not node.stream_url:
+        # DLsite Play keeps pictures, PDFs and videos for its own viewer.
+        url = site.page_url(node.key(work_id))
+        notice(shell.page, "info", tr(f"This file opens on {site.label}", f"这个文件需在 {site.label} 中查看",
+                                      f"このファイルは {site.label} で開きます"), node.title,
+               action=tr("Open in browser", "在浏览器中打开", "ブラウザーで開く"),
+               on_action=lambda: shell.page.run_task(ft.UrlLauncher().launch_url, url), duration_ms=6000)
+        return
     if previewable(node):
         preview_file(shell, work_id, node, nodes, work)
     elif node.ext == "pdf" and shell.caps.desktop and shell.caps.native:
@@ -58,11 +70,10 @@ def preview_file(shell, work_id: int, node: Node, nodes: tuple[Node, ...] = (), 
 
 async def open_pdf(shell, work_id: int, node: Node) -> None:
     """In the program the computer opens PDFs with: the downloaded copy, else one in the temporary folder."""
-    from ....core.asmr import file_key
     from ....core.playback import video_player
 
     def ready() -> str:
-        copy = video_player.downloaded_target(file_key(work_id, node.file_id), shell.audio.manager)
+        copy = video_player.downloaded_target(node.key(work_id), shell.audio.manager)
         if copy and not video_player.is_url(copy):
             return copy
         data = fetch(work_id, node, shell.audio.manager, PDF_LIMIT)
@@ -78,7 +89,7 @@ async def open_pdf(shell, work_id: int, node: Node) -> None:
         path = await asyncio.to_thread(ready)
         if path:
             await asyncio.to_thread(video_player.open_with_system, os.path.abspath(path))
-        problem = "" if path else too_large_text()
+        problem = "" if path else too_large_text(node.key(work_id))
     except Exception as exc:
         logger.debug("The PDF did not open", exc_info=True)
         problem = failed_text(exc)

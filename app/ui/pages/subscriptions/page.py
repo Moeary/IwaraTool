@@ -477,14 +477,14 @@ def SubscriptionsPage(destination: str, path: str):
         from .media import MediaLists
 
         return MediaLists(route.parts[0] if route.parts else "", key=f"media:{shell.state.media_server}")
-    if getattr(shell.state, "asmr", False):
+    if getattr(shell.state, "works", ""):
         from ...stores.asmr_account import TABS
         from .local import LocalLists
 
         session = shell.asmr_account
         subscribe(session.state)
         tab = route.parts[0] if route.parts else bookmarks.SAVED
-        if tab in TABS and session.signed_in:
+        if shell.state.asmr and tab in TABS and session.signed_in:
             from .asmr import AsmrAccountLists
 
             return AsmrAccountLists(tab, session.state.epoch, key=f"asmr:{session.state.epoch}:{tab}")

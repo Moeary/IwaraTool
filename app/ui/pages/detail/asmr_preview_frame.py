@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import flet as ft
 
-from ....core.asmr import file_key
+from ....core import works
 from ....core.asmr.models import Node
 from ....i18n import tr
 from ...theme import palette_for, text_style
@@ -12,24 +12,22 @@ from ...tokens import TYPE, Space
 COMPACT = 600  # a narrower or lower window: the preview takes nearly all of it
 
 
-def fetch(work_id: int, node: Node, manager, limit: int) -> bytes:
+def fetch(work_id, node: Node, manager, limit: int) -> bytes:
     """The file (blocking), from its downloaded copy when there is one; empty when over ``limit``."""
-    from ....core.asmr import playback
-    from ....core.playback import video_player
-    from ....core.remote import connection
-
-    copy = video_player.downloaded_target(file_key(work_id, node.file_id), manager)
-    remote = connection.active()
-    if copy and video_player.is_url(copy) and remote is not None:
-        return playback.file_bytes_at(remote.client.session, copy, limit)
-    return playback.file_bytes(node, copy if copy and not video_player.is_url(copy) else "", limit)
+    return works.site_of(node.key(work_id)).file_bytes(work_id, node, manager, limit)
 
 
 def failed_text(exc: Exception) -> str:
     return tr(f"Could not load the file: {exc}", f"未能载入文件：{exc}", f"ファイルを読み込めませんでした：{exc}")
 
 
-def too_large_text() -> str:
+def too_large_text(key: str = "") -> str:
+    """``key``: the file's; a site without downloads opens its files on its own page."""
+    site = works.site_of(key)
+    if site is not None and not site.downloads:
+        return tr(f"This file cannot be previewed (it may be too large). Open it on {site.label}.",
+                  f"无法预览这个文件（可能太大），请在 {site.label} 中查看。",
+                  f"このファイルはプレビューできません（大きすぎる可能性があります）。{site.label} で開いてください。")
     return tr("This file cannot be previewed (it may be too large). Download it to open it.",
               "无法预览这个文件（可能太大）。下载后即可打开。",
               "このファイルはプレビューできません（大きすぎる可能性があります）。ダウンロードして開いてください。")
@@ -47,7 +45,7 @@ class Preview:
 
     WIDEST = 960
 
-    def __init__(self, shell, work_id: int, shown: tuple[Node, ...], index: int):
+    def __init__(self, shell, work_id, shown: tuple[Node, ...], index: int):
         self.shell, self.page, self.work_id = shell, shell.page, work_id
         self.shown, self.index = shown, index
         self._keys = None

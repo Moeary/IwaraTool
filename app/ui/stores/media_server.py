@@ -124,7 +124,7 @@ class MediaServerSession:
             home.account_changed()
         search = getattr(self.shell, "search", None)
         if search is not None:
-            search.media_account_changed(self.kind)
+            search.account_changed(self.kind)
 
     async def restore(self) -> None:
         """The kept sign-in, once per window (when the site is chosen or the app starts on it)."""

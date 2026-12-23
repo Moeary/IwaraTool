@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import asyncio
 
+from ...core import works
 from ...core.asmr import lyrics as asmr_lyrics
 from ...core.asmr import tree as asmr_tree
 from ...core.asmr.models import Node, files
-from ...core.asmr.playback import Track, subtitle_lines, subtitle_lines_at
+from ...core.asmr.playback import Track
 from ...core.asmr.subtitle_choices import SubtitleChoice, SubtitleChoices
 from ...logging_setup import get_logger
 
@@ -86,25 +87,12 @@ class SubtitleLines:
             self._show_subtitle(lines, node.title, source, node.file_id, choice.shift_ms)
 
     async def _lines_of(self, track: Track, node: Node) -> list:
-        from ...core.asmr import file_key, parse_key
-        from ...core.playback import video_player
-
-        work_id, _file = parse_key(track.key)
-        key = f"{work_id}/{node.file_id}"
+        site = works.site_of(track.key)
+        work_id, _file = site.parse(track.key)
+        key = node.key(work_id)
         if key in self._lyrics:
             return self._lyrics[key]
-
-        def work():
-            from ...core.remote import connection
-
-            # The copy the track itself plays from: on the NAS while one is paired, else here.
-            copy = video_player.downloaded_target(file_key(work_id, node.file_id), self.manager)
-            remote = connection.active()
-            if copy and video_player.is_url(copy) and remote is not None:
-                return subtitle_lines_at(remote.client.session, copy, node.ext)
-            return subtitle_lines(work_id, node, copy if copy and not video_player.is_url(copy) else "")
-
-        lines = self._lyrics[key] = await asyncio.to_thread(work)
+        lines = self._lyrics[key] = await asyncio.to_thread(site.subtitle_lines, work_id, node, self.manager)
         if len(self._lyrics) > KEPT:
             self._lyrics.pop(next(iter(self._lyrics)))
         return lines

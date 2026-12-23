@@ -10,7 +10,7 @@ import asyncio
 
 import flet as ft
 
-from ....core import asmr, hanime1, mediaserver
+from ....core import hanime1, mediaserver, works
 from ....core.playback import video_player
 from ....core.search.models import SearchVideo
 from ....i18n import tr
@@ -373,10 +373,10 @@ def DetailPage(destination: str, path: str):
         extra = route.parts[2] if len(route.parts) > 2 else ""
         sort = extra[5:] if extra.startswith("sort-") else ""
         return MediaPage(item_id, play=extra == "play", sort=sort, key=f"media:{item_id}:{sort}")
-    if asmr.native_id(item_id):
+    if works.site_of(item_id) is not None:
         from .asmr import WorkPage
 
-        return WorkPage(item_id, key=f"asmr:{asmr.work_of(item_id)}")
+        return WorkPage(item_id, key=f"work:{works.work_of(item_id)}")
     if hanime1.native_id(item_id) and not shell.search.hanime_available():
         message = tr("Hanime1 is unavailable in SFW mode.", "SFW 分级下不可浏览 Hanime1。",
                      "SFW では Hanime1 を閲覧できません。") if shell.state.rating == "general" else hanime1.disabled_message()
