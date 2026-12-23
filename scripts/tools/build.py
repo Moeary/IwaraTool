@@ -236,6 +236,8 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
             # Gradle and pip fetch from servers that drop or rate-limit CI runners now and then.
             print(f"flet build failed (attempt {attempt}); retrying in {BUILD_RETRY_WAIT} s")
             time.sleep(BUILD_RETRY_WAIT)
+            if target == "linux" and not verbose:
+                command.append("-vv")  # of a failed link Flutter shows clang's last line only, not what was missing
     return out
 
 
