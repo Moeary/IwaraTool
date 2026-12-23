@@ -70,6 +70,7 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
         self._auto_routed = False
         self._bump_generation: int | None = None
         self._suggest_serial = 0
+        self._carried: tuple[str, str, str] | None = None  # source, scope and keyword of the site left (``offer``)
         self._snapshots: dict[str, SearchSnapshot] = {}
         self._drafts: dict[tuple[str, str], ScopeDraft] = {}
         self._epochs: dict[str, int] = {}  # provider -> how often its results went out of date
@@ -80,6 +81,8 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
 
     def set_keyword(self, text: str) -> None:
         self.state.keyword = str(text or "")
+        if self.state.keyword.strip():
+            self.drop_offer()  # something else to look for here
         if not self.link_target():
             self._fix_sort()
         self._schedule_suggestions()
@@ -164,10 +167,8 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
         the history.  DLsite Play's purchases are searched in memory, so they always list.
         """
         keyword = self.state.keyword.strip()
-        if self.state.source == providers.DLSITE:
-            if not self.shell.state.dlsite_signed_in:
-                return
-        elif not self.auto_enabled or self.state.scope in AUTO_SEARCH_NEEDS_KEYWORD and not keyword:
+        waits = not self.auto_enabled or self.state.scope in AUTO_SEARCH_NEEDS_KEYWORD and not keyword
+        if self._signed_out() or waits and self.state.source != providers.DLSITE:
             return
         self.shell.page.run_task(self._auto_search, bool(keyword), self._generation)
 

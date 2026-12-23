@@ -19,6 +19,7 @@ from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import filled_icon_style, palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .elsewhere import offer
 from .filters import HanimeOptions, compact_filters, option_line, size_in_options, sort_controls
 
 # ── query bar ────────────────────────────────────────────────────────────────
@@ -212,7 +213,8 @@ def Suggestions():
     if shell.state.layout.width_class == layout.WIDTH_COMPACT and (link := store.link_target()):
         return ft.Row(controls=[_open_link_button(shell, link)])
     if not state.suggestions:
-        return ft.Container(height=0)
+        chip = offer(shell)
+        return ft.Row(controls=[chip]) if chip is not None else ft.Container(height=0)
     return ft.Row(
         scroll=ft.ScrollMode.AUTO,
         spacing=Space.SM,

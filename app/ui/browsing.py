@@ -118,6 +118,12 @@ class BrowsingActions:
         else:
             self.open(routes.route(routes.SEARCH), before=before)
 
+    def search_on(self, key: str, words: str) -> None:
+        """Look for the words on another site: they found nothing on this one."""
+        self.set_site(key)
+        if self.state.browse_site.key == key:
+            self.open_search(lambda: self.search.search_words(words))
+
     def search_step(self, before: SearchPlace) -> None:
         """A keyword typed on the Search page replaced the results of another one."""
         path = routes.route(routes.SEARCH)

@@ -7,10 +7,11 @@ import flet as ft
 
 from ...core import hanime1, providers
 from ...core.hanime1.catalog import Refinements
+from ...core.rating import RATING_GENERAL
 from ...core.search.models import SearchFilters
 from ...core.search.post_filter import PostFilter
 from ...presentation import preferences
-from ...presentation.search import options
+from ...presentation.search import carry, options
 from ...presentation.search.history_entries import SUBTITLED, genre_of, history_site, query_entry
 from ...presentation.search.local_filters import local_filters
 from ...presentation.search.presets import SearchPreset, savable_entry
@@ -38,6 +39,7 @@ class SearchState:
     history: list[dict[str, str]] = field(default_factory=list)
     post_filter: PostFilter = field(default_factory=PostFilter)
     suggestions: list[tuple[str, str, str]] = field(default_factory=list)  # (tag key, label, tooltip)
+    offer: str = ""  # what was searched on the site just left, worth a try on this one (pages/search/elsewhere.py)
     options_open: bool = True  # scope / sort / filter row under the query bar
     subtitle: bool = False  # ASMR.one: only works with subtitles
     library: str = ""  # Jellyfin / Emby: the library searched (its id), "" = every library
@@ -163,6 +165,14 @@ class SearchContext:
             return self.hanime_available()
         return providers.for_provider(source, preferences.current_site()).enabled()
 
+    def _signed_out(self) -> bool:
+        """The site shows nothing without an account, and none is signed in."""
+        source = self.state.source
+        if source not in providers.ACCOUNT_ONLY:
+            return False
+        window = self.shell.state
+        return not (window.dlsite_signed_in if source == providers.DLSITE else window.server_names.get(source))
+
     def history_genre(self) -> str:
         """Hanime1's category, DLsite's kind of work or ASMR.one's "subtitles only", as history entries store them."""
         if self.state.source == providers.ASMR:
@@ -170,10 +180,13 @@ class SearchContext:
         return self.state.genre
 
     def switch_site(self, target: providers.BrowseSite) -> None:
-        if not target.enabled():
+        if not target.enabled() or self.site_key == target.key:
             return
-        if self.site_key == target.key:
-            return
+        state = self.state
+        if self._carried is None and state.keyword.strip():
+            self._carried = (state.source, state.scope, state.keyword)
+        if state.source == hanime1.SOURCE and preferences.current_rating() == RATING_GENERAL:
+            self._carried = None  # SFW: what was looked for on the 18+ site stays there
         source = target.provider
         if source == providers.IWARA:
             saved = self._snapshots.get(target.key)
@@ -181,6 +194,20 @@ class SearchContext:
             if source == options.SOURCE_ORENO3D and not options.oreno3d_available():
                 source = options.SOURCE_IWARA
         self._switch_context(source, site_key=target.key)
+        words = carry.words_for(target, *self._carried) if self._carried else ""
+        state.offer = "" if words.casefold() == state.keyword.strip().casefold() else words
+
+    def words_for(self, site: providers.BrowseSite) -> str:
+        """What of the search shown here makes sense on ``site``."""
+        keyword = self._request[0].keyword if self._request else self.state.keyword
+        return carry.words_for(site, self.state.source, self.state.scope, keyword)
+
+    def search_words(self, words: str) -> None:
+        """Another site's search, with this site's own engine and order."""
+        self.apply_history({"source": self.state.source, "keyword": words, "sort": self.state.sort}, pin_source=False)
+
+    def drop_offer(self) -> None:
+        self._carried, self.state.offer = None, ""
 
     def recent(self) -> list[dict[str, str]]:
         """A host's auxiliary indexes stay with it when switching sites."""
@@ -235,6 +262,7 @@ class SearchContext:
         if not self.source_allowed(source):
             return
         self._switch_context(source)
+        self.drop_offer()
         self._suggest_serial += 1
         self.state.suggestions = []
         if pin_source:
@@ -296,6 +324,7 @@ class SearchContext:
             return False
         self._restart()
         self._suggest_serial += 1
+        state.offer = ""
         self._snapshots[self.site_key] = SearchSnapshot(
             state.source, state.keyword, state.scope, state.sort, self.history_genre(), state.hanime, state.post_filter,
             self._request if not state.loading and not self.notice_text() else None, self.results, self._page_starts,
@@ -353,6 +382,7 @@ class SearchContext:
             if site.provider == providers.IWARA:
                 preferences.set_site(site.key)
             self.switch_site(site)
+            self.drop_offer()
         self._snapshots.pop(hanime1.SOURCE, None)
 
     def set_source(self, source: str, *, auto: bool = True) -> None:

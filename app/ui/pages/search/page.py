@@ -27,8 +27,9 @@ def SearchPage(destination: str, path: str):
         if not state.searched and not state.loading and not state.keyword.strip():
             shell.search.auto_search()  # opening the page shows results, as the classic page does
 
-    # (DLsite Play lists nothing before its sign-in, which may come back after the page opened.)
-    ft.use_effect(first_visit, [shell.state.browse_site.key, shell.state.dlsite_signed_in])
+    # (DLsite Play and the media servers list nothing before a sign-in, which may come back after the page opened.)
+    ft.use_effect(first_visit, [shell.state.browse_site.key, shell.state.dlsite_signed_in,
+                                shell.state.server_names.get(shell.state.provider, "")])
     # Options hidden: the header leaves while the covers scroll down and returns on the way up.
     link = shell.search.link_target()
     collapsed, on_scroll = use_scroll_collapse(reveal_on_scroll_up=True, enabled=not state.options_open and not link)

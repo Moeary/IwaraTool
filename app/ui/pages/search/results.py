@@ -8,9 +8,9 @@ from ....i18n import tr
 from ....presentation.media.cards import KIND_AUTHOR, KIND_IMAGE, KIND_PLAYLIST, CardView
 from ....presentation.search import options
 from ... import layout, routes
-from ...components.dlsite_account import SignInPrompt
+from ...components.dlsite_account import SignInPrompt as PlaySignIn
 from ...components.download_badges import card_badges
-from ...components.media_items import card_menu
+from ...components.media_items import SignInPrompt as ServerSignIn, card_menu
 from ...components.video_actions import VideoMenu
 from ...components.video_grid import VideoGrid
 from ...icons import AppIcon
@@ -18,6 +18,7 @@ from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Size, Space
+from .elsewhere import elsewhere
 
 SCOPE = "search"
 
@@ -68,7 +69,9 @@ def Results(on_scroll=None):
     subscribe(shell.dlsite_account.state)
 
     if state.source == dlsite.SOURCE and not shell.dlsite_account.signed_in:
-        return SignInPrompt()  # only an account's purchases are there to be found
+        return PlaySignIn()  # only an account's purchases are there to be found
+    if state.source in mediaserver.KINDS and not shell.state.server_names.get(state.source):
+        return ServerSignIn(state.source, key=state.source)
     if not store.cards and state.loading:
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.ProgressRing())
     if not state.searched:
@@ -82,7 +85,7 @@ def Results(on_scroll=None):
             return _empty(AppIcon.REFRESH, tr("Could not load results", "未能载入结果", "読み込めませんでした"),
                           ft.OutlinedButton(content=tr("Retry", "重试", "再試行"),
                                             on_click=lambda _e: shell.page.run_task(store.search, record=False)))
-        return _empty(AppIcon.EMPTY, tr("Nothing found", "没有找到结果", "見つかりませんでした"))
+        return _empty(AppIcon.EMPTY, tr("Nothing found", "没有找到结果", "見つかりませんでした"), elsewhere(shell))
 
     def open_card(card: CardView) -> None:
         item = store.items.get(card.key)
