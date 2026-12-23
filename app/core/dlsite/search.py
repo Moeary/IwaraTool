@@ -81,10 +81,6 @@ def select(rating: str = "", *, keyword: str = "", kind: str = "", sort: str = B
                     and (work.code == code if code else matches(work, keyword))), sort, seed=seed)
 
 
-_shuffle = random.Random()
-_seed = 0
-
-
 def _page(scope: str, items: list, page: int) -> dict:
     last = max(0, -(-len(items) // PAGE) - 1)
     return {"scope": scope, "total": len(items), "has_more": page < last, "next_page": page + 1 if page < last else None,
@@ -93,15 +89,12 @@ def _page(scope: str, items: list, page: int) -> dict:
 
 def run(filters: SearchFilters, scope: str, page: int) -> SearchPageResult:
     """One page of results; the page number counts from 0. Raises ``DlsiteError``."""
-    global _seed
     page = max(0, int(page))
     if scope == "authors":
         return _authors(filters, page)
-    if not page:
-        _seed = _shuffle.getrandbits(32)  # another order for each search, the same one on its next pages
     keyword = tag_keyword(filters.keyword) if scope == "tags" else str(filters.keyword or "")
     found = select(filters.rating, keyword=keyword, kind=filters.genre,
-                   sort=filters.sort if filters.sort in SORTS else BOUGHT, seed=_seed)
+                   sort=filters.sort if filters.sort in SORTS else BOUGHT, seed=filters.seed)
     start = page * PAGE
     return SearchPageResult(videos=[work.search_video() for work in found[start:start + PAGE]],
                             **_page(scope, found, page))
@@ -165,12 +158,14 @@ def followed_works(value: str, page: int):
 
 
 def tag_names(prefix: str, limit: int = 8) -> list[tuple[str, int]]:
-    """Genre completions from the purchases already read (nothing is asked for while typing)."""
+    """Genre completions from the purchases already read (nothing is asked for while typing), of the works the
+    content filter lets show."""
+    from ...presentation import preferences
     from .purchases import loaded
 
     text = fold(prefix)
     if not text or loaded() is None:
         return []
-    names = people(kind="tag")
+    names = people(api_rating(preferences.current_rating()), "tag")
     starts = [item for item in names if fold(item[0]).startswith(text)]
     return (starts + [item for item in names if text in fold(item[0]) and item not in starts])[:limit]

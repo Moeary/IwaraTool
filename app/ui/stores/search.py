@@ -8,6 +8,7 @@ only results of the current generation are kept.
 from __future__ import annotations
 
 import asyncio
+import random
 from contextlib import nullcontext
 from dataclasses import replace as replace_filters
 from typing import Any
@@ -195,7 +196,8 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
                                  subtitle_only=self.state.subtitle, page_size=24)
         if self.state.source == dlsite.SOURCE:
             return SearchFilters(keyword=keyword, sort=self.state.sort, rating=api_rating(preferences.current_rating()),
-                                 genre=self.state.genre)
+                                 genre=self.state.genre,
+                                 seed=random.getrandbits(32) if self.state.sort == "random" else 0)
         if self.state.source in providers.MEDIA_SERVERS:
             return SearchFilters(keyword=keyword, sort=self.state.sort, page_size=48, library=self.state.library,
                                  media_filter=self.state.media_filter)
@@ -287,6 +289,8 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
 
     async def rerun(self) -> None:
         """Reapply the rating to the last submitted query, leaving any newer draft alone."""
+        self._suggest_serial += 1
+        self.state.suggestions = []  # completions follow the rating too: typing on brings the right ones
         for provider in (providers.IWARA, *providers.AUDIO_WORKS):
             self.invalidate_results(provider)
         if self.state.source == hanime1.SOURCE and not self.hanime_available():

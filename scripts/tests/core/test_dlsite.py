@@ -341,8 +341,10 @@ class SearchTests(Signed):
 
     def test_pages(self):
         with patch.object(search, "PAGE", 2):
-            first = search.run(SearchFilters(sort="random"), "videos", 0)
-            second = search.run(SearchFilters(sort="random"), "videos", first.next_page)
+            first = search.run(SearchFilters(sort="random", seed=1), "videos", 0)
+            for seed in range(2, 9):
+                search.run(SearchFilters(sort="random", seed=seed), "videos", 0)  # other searches in between
+            second = search.run(SearchFilters(sort="random", seed=1), "videos", first.next_page)
         self.assertEqual((first.total, first.has_more, first.last_page), (3, True, 1))
         self.assertFalse(second.has_more)
         self.assertEqual(sorted(v.slug for v in first.videos + second.videos), sorted([VOICE, MUSIC, OLD]))
@@ -351,7 +353,10 @@ class SearchTests(Signed):
         self.assertEqual(search.tag_names("治"), [])
         purchases.library()
         self.site.calls.clear()
-        self.assertEqual(search.tag_names("治"), [("治愈", 2)])
+        with patch("app.presentation.preferences.current_rating", return_value="all"):
+            self.assertEqual((search.tag_names("治"), search.tag_names("環")), ([("治愈", 2)], [("環境音", 2)]))
+        with patch("app.presentation.preferences.current_rating", return_value="general"):  # no adult work's genres
+            self.assertEqual((search.tag_names("治"), search.tag_names("環")), ([], [("環境音", 1)]))
         self.assertEqual(self.site.calls, [])
 
 

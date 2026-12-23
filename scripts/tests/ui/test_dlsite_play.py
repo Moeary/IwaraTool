@@ -325,6 +325,30 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
         filters, scope, _page = self.case.search.call_args.args
         self.assertEqual((filters.keyword, scope, self.case.search.call_args.kwargs["source"]), ("", "authors", "dlsite"))
 
+    async def test_a_random_order_belongs_to_its_search_after_going_back_too(self):
+        from app.core import providers
+
+        self.shell.state.dlsite_signed_in = True
+        self.store.switch_site(providers.BROWSE_SITES["dlsite"])
+        self.store.state.sort = "random"
+        await self.store.search(record=False)
+        seed, place = self.case.search.call_args.args[0].seed, self.store.place()
+        self.store.set_keyword("rain")
+        await self.store.search(record=False)
+        self.assertNotEqual(self.case.search.call_args.args[0].seed, seed)
+        self.store.restore_place(place)
+        await self.store.go_page(1)
+        filters, _scope, page = self.case.search.call_args.args
+        self.assertEqual((filters.keyword, filters.seed, page), ("", seed, 1))
+
+    async def test_completions_go_when_the_content_filter_changes(self):
+        self.store.state.scope, self.store.state.suggestions = "tags", [("a", "a", "")]
+        self.store.set_keyword("a")
+        with patch("app.ui.stores.search.tag_completion.suggestions_for", return_value=[Mock()]):
+            await self.store.rerun()
+            await self.case.drain()  # what was still being looked up for the last one
+        self.assertEqual(self.store.state.suggestions, [])
+
 
 @unittest.skipUnless(HAS_FLET, "Flet required")
 class DialogTests(PlayCase):
