@@ -21,9 +21,12 @@ from ...core.media_identity import record_site, site_label
 from ...core.search.models import SearchVideo
 from ...core.search.normalize import normalize_video
 from ...i18n import tr
+from ...logging_setup import get_logger
 from ..media.cards import CardView, video_card
 from .record_state import compute_record_state as compute_record_state
 from .record_state import record_search_text
+
+logger = get_logger(__name__)
 
 # ── ways in ──────────────────────────────────────────────────────────────────
 
@@ -347,8 +350,12 @@ def saved_post(video_id: str, manager) -> SearchVideo:
     """The post of a downloaded copy as its record knows it: this device's, or the connected NAS's.  Blocking."""
     from ...core.remote import connection
 
-    record = (connection.active() or manager).history.get_record(video_id, include_raw=True)
-    return record_video({**(record or {}), "video_id": video_id})  # a temporary copy has no record: its id alone
+    try:
+        record = (connection.active() or manager).history.get_record(video_id, include_raw=True)
+    except Exception:
+        logger.debug("Reading the record of a downloaded copy failed", exc_info=True)
+        record = None
+    return record_video({**(record or {}), "video_id": video_id})  # none (a temporary copy, too): its id alone
 
 
 def record_card(record: dict[str, Any]) -> CardView:

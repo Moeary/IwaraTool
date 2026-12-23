@@ -22,7 +22,7 @@ from ...core.download.quality_upgrade import BEST_QUALITY, quality_rank
 from ...i18n import tr
 from ...presentation.media import detail_info
 from ...presentation.media import video_actions as va
-from ...presentation.media.cards import KIND_IMAGE, CardView
+from ...presentation.media.cards import KIND_IMAGE, CardView, not_played_online
 from .. import routes
 from ..icons import AppIcon, StateIcon
 from ..services.notify import notice
@@ -128,7 +128,8 @@ class VideoMenu:
             location,
             url=url,
             detail=bool(history_id) and online,
-            can_stream=bool(history_id) and not image and online and (video.downloadable or work_site is not None),
+            can_stream=bool(history_id) and not image and online and (
+                video.downloadable or work_site is not None and not not_played_online(video)),
             download=download, download_text=label,
             # An audio work's author is its circle: the entry lists the circle's works.
             author=(video.author_name if work_site else video.author_username) if online else "",

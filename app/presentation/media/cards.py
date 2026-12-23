@@ -62,15 +62,24 @@ def author_line(username: str, name: str = "") -> str:
     return name or tr("Unknown author", "未知作者", "作者不明")
 
 
+def _purchase(video: SearchVideo) -> dict:
+    info = video.raw.get("dlsite") if isinstance(video.raw, dict) else None
+    return info if isinstance(info, dict) else {}
+
+
+def not_played_online(video: SearchVideo) -> bool:
+    """DLsite says that this work cannot be listened to on DLsite Play."""
+    return _purchase(video).get("playable") is False
+
+
 def _purchase_stats(video: SearchVideo) -> str:
     """DLsite Play: music or not, when it was bought (a saved card: released) and the product code."""
-    info = video.raw.get("dlsite") if isinstance(video.raw, dict) else None
-    info = info if isinstance(info, dict) else {}
+    info = _purchase(video)
     bought = str(info.get("bought") or "")[:10]
     parts = []
     if info.get("kind") == "MUS":
         parts.append(tr("Music", "音乐", "音楽"))
-    if info.get("playable") is False:
+    if not_played_online(video):
         parts.append(tr("Not playable online", "不支持在线收听", "オンライン再生不可"))
     parts.append(tr(f"Bought {bought}", f"{bought} 购入", f"{bought} 購入") if bought else video.published_at[:10])
     parts.append(video.slug or dlsite.parse_key(video.video_id)[0])

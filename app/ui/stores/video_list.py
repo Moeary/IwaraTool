@@ -13,17 +13,12 @@ from ...presentation.search.download_status import query_download_statuses, stat
 logger = get_logger(__name__)
 
 
-def _downloads(key: str) -> bool:
-    site = works.site_of(key)
-    return site is None or site.downloads  # nothing of DLsite Play is ever here or on the NAS: not asked
-
-
 async def refresh_marks(shell, manager, grids) -> None:
     """Read a page of shelves in one batch, even if the same post occurs in several."""
     pending = []
     ticket = object()
     for grid in grids:
-        ids = [card.history_id for card in grid.cards if card.history_id and _downloads(card.history_id)]
+        ids = [card.history_id for card in grid.cards if card.history_id and works.may_be_downloaded(card.history_id)]
         grid._mark_request = ticket
         if ids:
             pending.append((grid, grid.cards, grid._generation, ids))

@@ -203,17 +203,18 @@ class MediaServerSession:
             return False
         previous = client.account(self.kind)
         self._start(instance, remember=remember)
-        if previous is not None and previous.token != instance.token:
-            await asyncio.to_thread(client.sign_out, previous)
+        self._tried = True
         if remember:
             await self._persist(instance)
         else:
             await self._forget()
-        self._tried = True
+        if previous is not None and previous.token != instance.token:
+            await asyncio.to_thread(client.sign_out, previous)
         return True
 
     async def sign_out(self) -> None:
-        """End the session on the server and here; the kept sign-in goes too."""
+        """End the session here and on the server; the kept sign-in goes too, and goes first: the server
+        may take long to answer, and another sign-in be made and kept meanwhile."""
         instance = client.account(self.kind)
         client.set_account(self.kind, None)
         self._account = None
@@ -223,9 +224,9 @@ class MediaServerSession:
         self.state.remembered = False
         self._tried = True
         self._changed()
+        await self._forget()
         if instance is not None:
             await asyncio.to_thread(client.sign_out, instance)
-        await self._forget()
 
     def expired(self) -> None:
         """A page was refused: the token no longer works (the core dropped it already)."""

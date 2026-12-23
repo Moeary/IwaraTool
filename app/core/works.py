@@ -149,6 +149,12 @@ def site_of(key: object) -> WorkSite | None:
     return next((site for site in SITES if site.parse(text)[0]), None)
 
 
+def may_be_downloaded(key: object) -> bool:
+    """Whether a copy can be here or on the paired NAS: never of DLsite Play's, so nobody is asked for one."""
+    site = site_of(key)
+    return site is None or site.downloads
+
+
 def site_named(key: str) -> WorkSite:
     """The site called ``key`` (one of ``providers.AUDIO_WORKS``)."""
     return next(site for site in SITES if site.key == key)

@@ -204,6 +204,19 @@ class BeforeTheSignInTests(ElsewhereCase):
         await self.settle()
         self.search.assert_called_once()
 
+    async def test_the_account_may_come_back_while_its_words_are_written_to_the_history(self):
+        async def slow(*_args, **_kwargs):
+            if not self.play.signed_in:
+                self.play.signed_in = self.shell.state.dlsite_signed_in = True
+                self.store.account_changed("dlsite")
+
+        with patch.object(self.store.history, "record", side_effect=slow):
+            self.store.search_words("rain")
+            await self.settle()
+        self.search.assert_called_once()
+        self.assertEqual(self.search.call_args.args[0].keyword, "rain")
+        self.assertTrue(self.store.state.searched)
+
     async def test_other_words_or_another_site_drop_it(self):
         self.store.set_keyword("rain")
         await self.sign_in()

@@ -1,6 +1,8 @@
 """A window's Jellyfin / Emby sign-in: kept as a token only, restored once, ended on the server."""
 from __future__ import annotations
 
+import asyncio
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -19,7 +21,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         from app.ui.stores.media_server import MediaServerSessions
 
-        self.vault = SimpleNamespace(set=AsyncMock(), get=AsyncMock(return_value=""), remove=AsyncMock())
+        self.vault = Mock(set=AsyncMock(), get=AsyncMock(return_value=""), remove=AsyncMock())
         for p in (patch.multiple(type(app_config), jellyfin_enabled=True, jellyfin_server=SERVER,
                                  jellyfin_remembered=False, mediaserver_device_id="d" * 32),
                   patch.object(mediaserver, "available", return_value=True),
@@ -54,6 +56,20 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                                         self.session.sign_out)
         self.vault.remove.assert_awaited_once()
         self.assertFalse(app_config.jellyfin_remembered or self.session.state.remembered)
+
+    async def test_another_sign_in_made_while_the_server_ends_the_last_one_stays_kept(self):
+        ending, ended = threading.Event(), threading.Event()
+        with patch.object(client, "sign_in", return_value=self.account):
+            await self.session.sign_in("me", "secret", True)
+            with patch.object(client, "sign_out", side_effect=lambda _account: (ending.set(), ended.wait(5))):
+                leaving = asyncio.create_task(self.session.sign_out())
+                self.assertTrue(await asyncio.to_thread(ending.wait, 5))
+                self.assertFalse(app_config.jellyfin_remembered)
+                self.assertTrue(await self.session.sign_in("me", "secret", True))
+                ended.set()
+                await leaving
+        self.assertTrue(self.session.signed_in and self.session.state.remembered and app_config.jellyfin_remembered)
+        self.assertEqual([call[0] for call in self.vault.mock_calls], ["set", "remove", "set"])
 
     async def test_a_kept_sign_in_comes_back_once(self):
         app_config.jellyfin_remembered = True

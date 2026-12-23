@@ -271,6 +271,7 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
 
     def _start_request(self, filters: SearchFilters, scope: str, source: str) -> None:
         self._restart()
+        self._awaiting = filters.keyword if self._signed_out() else None  # (it may come back while history is written)
         state = self.state
         state.loading = True
         state.status = options.searching_text()

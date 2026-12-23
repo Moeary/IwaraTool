@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ...core import hanime1
+from ...core import hanime1, works
 from ...core.download.locations import FileLocation, record_is_remote, resolve_record_location
 from ...i18n import tr
 
@@ -51,7 +51,7 @@ class VideoAction:
 
 def record_location(manager, video_id: str) -> FileLocation:
     """Where the downloaded copy of ``video_id`` is (empty when unknown or on error)."""
-    if not video_id:
+    if not video_id or not works.may_be_downloaded(video_id):
         return FileLocation()
     try:
         record = manager.history.get_record(video_id)

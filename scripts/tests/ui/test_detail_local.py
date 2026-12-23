@@ -47,6 +47,9 @@ class LocalCopyTests(unittest.TestCase):
         self.assertTrue(model.can_play and _only_local(model.state))
         self.assertIn("HTTP 403", model.state.error)
         self.assertEqual(failed("temp", "/x/temp.mp4").state.video.title, "temp")  # a temporary copy: no record
+        with mock.patch.object(history, "get_record", side_effect=OSError("the NAS does not answer")):
+            unread = failed("abc", "http://nas/media/abc")
+        self.assertEqual((unread.state.video.title, unread.can_play), ("abc", True))
         nothing = failed("abc", "")  # its file was moved away: nothing to play, the page says why
         self.assertIsNone(nothing.state.video)
         self.assertFalse(_only_local(nothing.state))

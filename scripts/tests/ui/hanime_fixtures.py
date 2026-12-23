@@ -27,7 +27,7 @@ async def sign_out_while_saving(vault, sign_in, sign_out) -> None:
 
     vault.set.side_effect = slow
     signing_in = asyncio.create_task(sign_in())
-    await writing.wait()
+    await asyncio.wait_for(writing.wait(), 5)
     signing_out = asyncio.create_task(sign_out())
     for _ in range(5):
         await asyncio.sleep(0)

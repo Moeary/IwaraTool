@@ -205,7 +205,12 @@ class CardTests(PlayCase):
         self.assertEqual(list(actions), [va.DETAIL, va.PLAY, va.BOOKMARK, va.OPEN_BROWSER, va.COPY_LINK, va.AUTHOR_PAGE])
         await menu.run(self.card, actions[va.DETAIL])
         self.shell.open.assert_called_once_with(f"/detail/video/{WORK}")
+        self.assertFalse(await menu.choose_player(self.card))
         self.shell.downloads.page_action.assert_not_called()
+        self.shell.downloads.manager.history.get_record.assert_not_called()  # (a paired NAS would be asked)
+        self.video.raw["dlsite"]["playable"] = False  # its page and the saves stay; the site does not play it
+        self.assertEqual([action.id for action in await menu.actions(self.card)],
+                         [va.DETAIL, va.BOOKMARK, va.OPEN_BROWSER, va.COPY_LINK, va.AUTHOR_PAGE])
 
     async def test_a_saved_work_can_be_selected_to_remove_it_only(self):
         from app.ui.components import selection_bar as bar
