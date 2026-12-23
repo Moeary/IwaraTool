@@ -10,18 +10,30 @@ from ..tokens import TYPE, Radius, Size, Space
 from . import lyrics_view
 from .audio_controls import clock
 from .audio_lyrics import LINE_SIZE, MemoLyricList, way_back_label
+from .audio_subtitle_sheet import device_file_label, open_device_subtitle, open_subtitles
 from .cover import Cover
 from .time_marks import MarkList
-
 
 LYRIC_ROW = 34  # the least a line of the subtitle panel takes
 
 
 def lyrics_panel(shell, width: float, height: float) -> ft.Control:
-    """The track's subtitles (``audio_lyrics``), or why there are none."""
+    """The track's subtitles, with the way to other files and their timing in the corner."""
+    if not shell.audio.state.lyrics:
+        return _no_lyrics(shell, height)
+    return ft.Stack(width=width, height=height, controls=[
+        ft.Container(left=0, right=0, top=0, content=_lines(shell, width, height)),
+        ft.Container(right=Space.XS, top=0, content=ft.IconButton(
+            icon=AppIcon.TUNE, icon_color=palette_for(shell.page).on_surface_variant,
+            tooltip=tr("Subtitle file and timing", "更换字幕与调整时间", "字幕ファイルとタイミング"),
+            on_click=lambda _e: open_subtitles(shell))),
+    ])
+
+
+def _lines(shell, width: float, height: float) -> ft.Control:
     state = shell.audio.state
     palette = palette_for(shell.page)
-    if state.lyrics and lyrics_view.available(shell.caps):
+    if lyrics_view.available(shell.caps):
         async def play_from(event) -> None:
             line = int(event.data)
             if 0 <= line < len(state.lyrics):
@@ -33,20 +45,34 @@ def lyrics_panel(shell, width: float, height: float) -> ft.Control:
             blur=shell.caps.desktop, accent=palette.primary, color=palette.on_surface,
             chip_color=palette.primary_container, on_chip_color=palette.on_primary_container,
             back_label=way_back_label(), on_play_from=play_from)
-    if state.lyrics:
-        return MemoLyricList(state.lyrics, state.lyric, state.near, width, height,
-                             (palette.primary, palette.on_surface, shell.state.language),
-                             key=f"lyrics:{state.serial}:{state.index}")
+    return MemoLyricList(state.lyrics, state.lyric, state.near, width, height,
+                         (palette.primary, palette.on_surface, shell.state.language),
+                         key=f"lyrics:{state.serial}:{state.index}")
+
+
+def _no_lyrics(shell, height: float) -> ft.Control:
+    """Why there are no lines, and where to take some from."""
+    state = shell.audio.state
+    palette = palette_for(shell.page)
     track = shell.audio.track
+    loading = False
     if state.lyrics_state == "failed":
         text = tr("Subtitles did not load. Play the track again to retry.", "字幕加载失败，重新播放该音轨可重试。",
                   "字幕を読み込めませんでした。トラックを再生し直すと再試行します。")
     elif track and track.subtitle and not state.lyrics_state:
-        text = tr("Loading subtitles…", "正在加载字幕…", "字幕を読み込み中…")
+        text, loading = tr("Loading subtitles…", "正在加载字幕…", "字幕を読み込み中…"), True
     else:
         text = tr("No subtitles for this track", "此音轨没有字幕", "このトラックには字幕がありません")
-    return ft.Container(height=height, alignment=ft.Alignment.CENTER,
-                        content=ft.Text(text, style=text_style(TYPE.meta, color=palette.on_surface_variant)))
+    others = shell.audio.subtitle_files()
+    ways = [] if loading else [
+        *([ft.FilledTonalButton(content=tr("Choose from this work", "从作品里选字幕", "作品の字幕から選ぶ"),
+                                icon=AppIcon.SUBTITLES, on_click=lambda _e: open_subtitles(shell))] if others else []),
+        ft.OutlinedButton(content=device_file_label(), icon=AppIcon.FOLDER_OPEN,
+                          on_click=lambda _e: shell.page.run_task(open_device_subtitle, shell))]
+    return ft.Container(height=height, alignment=ft.Alignment.CENTER, content=ft.Column(
+        tight=True, spacing=Space.MD, horizontal_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+            ft.Text(text, text_align=ft.TextAlign.CENTER,
+                    style=text_style(TYPE.body, color=palette.on_surface_variant)), *ways]))
 
 
 def _queue_rows(shell) -> list[ft.Control]:
@@ -80,8 +106,7 @@ def panel_choice(shell, *, cover: bool) -> str:
     chosen = shell.audio.state.panel
     if chosen and (chosen != "cover" or cover):
         return chosen
-    track = shell.audio.track
-    return "lyrics" if track and track.subtitle else "cover" if cover else "queue"
+    return "lyrics" if shell.audio.has_subtitle else "cover" if cover else "queue"
 
 
 def panel_choices(shell) -> list[tuple[str, object, str]]:
@@ -105,7 +130,7 @@ def panel_body(shell, chosen: str, width: float, height: float) -> ft.Control:
     if chosen == "lyrics":
         return lyrics_panel(shell, width, height)
     if chosen == "cover":
-        other = "lyrics" if session.track and session.track.subtitle else "queue"
+        other = "lyrics" if session.has_subtitle else "queue"
         side = max(80.0, min(420.0, width - 2 * Space.XXL, height - 2 * Space.LG))
         return ft.Container(height=height, alignment=ft.Alignment.CENTER, content=ft.Container(
             border_radius=Radius.CARD, on_click=lambda _e: session.set_panel(other),

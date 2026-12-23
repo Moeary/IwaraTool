@@ -13,7 +13,7 @@ from app.core.asmr.lyrics import Line, begun_at, line_at, next_change
 from app.core.asmr.models import IMAGE
 from app.ui.components import audio_lyrics, audio_panels, lyrics_view, player
 from app.ui.components.audio_lyrics import Follower, line_center, line_under, row_layout
-from app.ui.pages.detail import asmr_preview
+from app.ui.pages.detail import asmr_pictures
 from app.ui.platform.capabilities import Capabilities
 from app.ui.stores.audio import AudioSession
 
@@ -132,7 +132,7 @@ class OwnPanelTests(unittest.IsolatedAsyncioTestCase):
     async def test_it_gets_the_lines_and_plays_from_the_one_picked(self):
         shell = self.shell()
         with patch.object(lyrics_view, "is_packaged", return_value=True):
-            view = audio_panels.lyrics_panel(shell, 400, 300)
+            view = audio_panels._lines(shell, 400, 300)
         self.assertEqual(json.loads(view.lines)[:2], [[1000, "one"], [3000, "two"]])
         self.assertEqual((view.active, view.near, view.blur), (0, 0, True))
         await view.on_play_from(SimpleNamespace(data=1))
@@ -143,8 +143,7 @@ class OwnPanelTests(unittest.IsolatedAsyncioTestCase):
 
 class FullViewTests(unittest.TestCase):
     def shell(self, panel="", subtitle=True):
-        track = SimpleNamespace(subtitle=subtitle)
-        return SimpleNamespace(audio=SimpleNamespace(state=SimpleNamespace(panel=panel), track=track))
+        return SimpleNamespace(audio=SimpleNamespace(state=SimpleNamespace(panel=panel), has_subtitle=subtitle))
 
     def test_the_panel_shown_first(self):
         choice = audio_panels.panel_choice
@@ -206,8 +205,8 @@ class PictureTests(unittest.IsolatedAsyncioTestCase):
                                pop_dialog=Mock(), theme_mode=ft.ThemeMode.LIGHT, platform_brightness=ft.Brightness.LIGHT)
         shell = SimpleNamespace(page=page, key_capture=None, audio=SimpleNamespace(manager=None))
         fetched = []
-        with patch.object(asmr_preview, "_fetch", side_effect=lambda _w, node, *_a: fetched.append(node.file_id) or b"x"):
-            viewer = asmr_preview.PictureViewer(shell, 1, shown, 0)
+        with patch.object(asmr_pictures, "fetch", side_effect=lambda _w, node, *_a: fetched.append(node.file_id) or b"x"):
+            viewer = asmr_pictures.PictureViewer(shell, 1, shown, 0)
             viewer.open()
             await asyncio.sleep(0.05)
             self.assertEqual(sorted(fetched), [0, 1])  # the next one loads ahead

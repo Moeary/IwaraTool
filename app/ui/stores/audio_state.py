@@ -28,6 +28,10 @@ class AudioState:
     lyric: int = -1  # the line spoken, -1 between lines
     near: int = -1  # the last line begun: the subtitle panel stays on it between lines
     volume: float = 100.0  # 0–100, shared with the video players
+    subtitle: str = ""  # the name of the file the lines come from
+    subtitle_from: str = "auto"  # "auto" (matched by name) / "work" (another of its files) / "device"
+    subtitle_id: str = ""  # the work's file shown
+    shift: int = 0  # ms the lines are moved: above 0 later
     lyrics_state: str = ""  # "" while loading, "none" (no lines in the file) or "failed"
     expanded: bool = False
     start_index: int = 0

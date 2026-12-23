@@ -1,4 +1,4 @@
-"""The audio player's "More" sheet in portrait: volume, sleep timer, floating lyrics, the work, stop."""
+"""The audio player's "More" sheet in portrait: volume, sleep timer, floating lyrics, subtitles, the work, stop."""
 from __future__ import annotations
 
 import flet as ft
@@ -11,6 +11,7 @@ from ..theme import palette_for, text_style
 from ..tokens import TYPE, Space
 from .audio_controls import (choose_sleep, floating_name, floating_options, open_work, sleep_choices, sleep_name,
                              volume_controls)
+from .audio_subtitle_sheet import open_subtitles
 from .player import sleep_choice
 
 
@@ -59,6 +60,8 @@ def MoreSheet():
                 for label, run, checked in floating_options(shell)]))
     sections += [
         ft.Column(spacing=0, tight=True, controls=[
+            row(AppIcon.SUBTITLES, tr("Subtitle file and timing", "更换字幕与调整时间", "字幕ファイルとタイミング"),
+                lambda: open_subtitles(shell)),
             row(AppIcon.OPEN_IN_NEW, tr("Work page", "作品页", "作品ページ"), lambda: open_work(shell)),
             row(AppIcon.STOP, tr("Stop playing", "停止播放", "再生を停止"), session.stop)]),
     ]

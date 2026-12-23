@@ -88,6 +88,23 @@ def _tracks(work_id: int) -> list:
     return folders
 
 
+_READ_ME = """《雨夜图书馆》
+
+A made-up work for the IwaraTool demo.
+
+【トラックリスト】
+01 Welcome（3:00）
+02 Ear cleaning（3:00）
+03 Whispers（3:00）
+04 Good night（3:00）
+
+【使用说明】
+请佩戴耳机收听。为了获得更好的体验，建议在安静的房间里、睡前半小时开始播放，音量调到刚好能听清说话声的程度就可以了，不需要太大。
+
+ヘッドホン、またはイヤホンでお聴きください。
+"""
+
+
 def _lyrics(name: str) -> str:
     said = ("Welcome back.", "The rain has not stopped since this morning, so stay a while and listen to it with me.",
             "这边坐吧，茶刚刚泡好。", "目を閉じて、ゆっくり息を吸って。",
@@ -141,7 +158,7 @@ class DemoAsmr:
         if name.endswith(".lrc"):
             return 200, {"Content-Type": "text/plain"}, _lyrics(name[:-4]).encode()
         if name.endswith(".txt"):
-            return 200, {"Content-Type": "text/plain"}, b"A made-up work for the IwaraTool demo.\n"
+            return 200, {"Content-Type": "text/plain"}, _READ_ME.encode()
         if name.endswith(".jpg"):
             return 200, {"Content-Type": "image/jpeg"}, demo.artwork(path)
         body = self.audio()

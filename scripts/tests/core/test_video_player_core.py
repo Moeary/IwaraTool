@@ -112,7 +112,7 @@ class LocalFileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, "a.mp4")
             open(path, "wb").close()
-            with mock.patch.object(video_player, "_open_with_system") as opener:
+            with mock.patch.object(video_player, "open_with_system") as opener:
                 ok, _ = video_player.open_local_video(path, mode=video_player.MODE_SYSTEM)
             self.assertTrue(ok)
             opener.assert_called_once_with(path)
@@ -121,7 +121,7 @@ class LocalFileTests(unittest.TestCase):
         with mock.patch.object(video_player.os, "name", "posix"), \
                 mock.patch.object(video_player.sys, "platform", "darwin"), \
                 mock.patch.object(video_player, "_spawn") as spawn:
-            video_player._open_with_system("/Users/test/Downloads/a video.mp4")
+            video_player.open_with_system("/Users/test/Downloads/a video.mp4")
         spawn.assert_called_once_with(["/usr/bin/open", "/Users/test/Downloads/a video.mp4"])
 
 

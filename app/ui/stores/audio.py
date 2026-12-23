@@ -40,7 +40,12 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
         self.ref = PlayerRef()  # the mounted player (the sleep timer pauses it)
         self.loop = ABLoop(shell.page, self.ref)
         self._held: list[str] = []
-        self._lyrics: dict[str, list] = {}
+        self._nodes: tuple[Node, ...] = ()  # the queue's work: its other subtitle files
+        self._lyrics: dict[str, list] = {}  # by file
+        self._raw_lyrics: tuple = ()  # the lines as their file has them
+        self._device_subtitles: dict[str, tuple] = {}  # track: (name, lines, shift) of a file of the device
+        self._subtitle_load = 0
+        self._choice_lock = asyncio.Lock()
         self._pending_seek: tuple[int, int] | None = None
         self._moment: tuple[str, int] | None = None  # (track, ms) to start at, over its resume point
         self._duration_for = -1  # the track whose duration the player reported
@@ -132,7 +137,8 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
         state.tracks, state.index, state.start_index = tuple(tracks), index, index
         state.loading, state.error, state.sources = True, "", ()
         state.position = state.duration = 0
-        state.lyrics, state.lyric, state.near = (), -1, -1
+        self._nodes = nodes
+        self._reset_subtitles()
         self._sync_volume()
         if not quiet:
             self.shell.stop_mini()
@@ -232,7 +238,8 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
         state.tracks, state.sources, state.work_key = (), (), ""
         self.now.work_key = self.now.track_key = ""
         state.playing = state.loading = state.expanded = False
-        state.lyrics, state.lyric, state.near, state.error = (), -1, -1, ""
+        self._nodes, state.error = (), ""
+        self._reset_subtitles()
         self._sampled = None
 
     def _register(self) -> None:
@@ -282,7 +289,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
         self._moment = (self.state.tracks[index].key, moment) if moment is not None else None
         if moment is not None and index == self.state.index:
             self._pending_seek = (index, max(1, moment))  # its length is not known yet: the seek waits for it
-        if index == self.state.index and track and track.subtitle and self.state.lyrics_state == "failed":
+        if index == self.state.index and track and self.state.lyrics_state == "failed":
             self.state.lyrics_state = ""
             self.shell.page.run_task(self._load_lyrics, index, track)  # the same track again: retry
         try:
@@ -451,7 +458,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
             self._duration_for = -1
         self.loop.clear()
         state.index, state.position, state.duration = index, 0, 0
-        state.lyrics, state.lyric, state.near, state.lyrics_state = (), -1, -1, ""
+        self._reset_subtitles()
         self._sampled = None
         track = self.track
         if track is None:
@@ -472,8 +479,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
             await self._apply_pending_seek()  # the duration may have come while this was read
         else:
             self._pending_seek = None
-        if track.subtitle is not None:
-            self.shell.page.run_task(self._load_lyrics, index, track)
+        self.shell.page.run_task(self._load_lyrics, index, track)
 
     def player_error(self, message: str) -> None:
         if message.lower().startswith(("can not open external file", "cannot open external file")):

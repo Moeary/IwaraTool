@@ -43,7 +43,7 @@ WIDEST = 720  # the lines and their gutters on a wide panel
 SCROLL_REPORTS_MS = 40
 
 
-def _text_width(text: str, size: float) -> float:
+def text_width(text: str, size: float) -> float:
     """About how wide ``text`` is: full-width characters take the font size, others a little over half."""
     return size * sum(1.02 if unicodedata.east_asian_width(char) in "WFA" else 0.6 for char in text)
 
@@ -53,7 +53,7 @@ def row_layout(lines: tuple[Line, ...], width: float, size: float, leading: floa
         tuple[int, ...], tuple[float, ...], tuple[float, ...]]:
     """For each line: how many rows of text it takes, its height, and the offset of its top."""
     room = max(80.0, width)
-    rows = tuple(max(1, min(MAX_ROWS, int(_text_width(line.text, size) * 1.04 // room) + 1)) for line in lines)
+    rows = tuple(max(1, min(MAX_ROWS, int(text_width(line.text, size) * 1.04 // room) + 1)) for line in lines)
     heights = tuple(count * leading + 2 * ROW_PADDING for count in rows)
     return rows, heights, tuple(accumulate(heights, initial=0.0))
 
