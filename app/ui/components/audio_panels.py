@@ -9,7 +9,7 @@ from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
 from . import lyrics_view
 from .audio_controls import clock
-from .audio_lyrics import LINE_SIZE, MemoLyricList, way_back_label
+from .audio_lyrics import LINE_SIZE, MemoLyricList, play_from, way_back_label
 from .audio_subtitle_sheet import device_file_label, open_device_subtitle, open_subtitles
 from .cover import Cover
 from .time_marks import MarkList
@@ -34,17 +34,19 @@ def _lines(shell, width: float, height: float) -> ft.Control:
     state = shell.audio.state
     palette = palette_for(shell.page)
     if lyrics_view.available(shell.caps):
-        async def play_from(event) -> None:
+        lines = state.lyrics
+
+        async def picked(event) -> None:
             line = int(event.data)
-            if 0 <= line < len(state.lyrics):
-                await shell.audio.play_at(state.lyrics[line].start)
+            if 0 <= line < len(lines):
+                await play_from(shell.audio, lines, line)
 
         return lyrics_view.LyricsView(
             key=f"lyrics:{state.serial}:{state.index}", height=height, lines=lyrics_view.encoded(state.lyrics),
             active=state.lyric, near=state.near, text_size=LINE_SIZE + 2,
             blur=shell.caps.desktop, accent=palette.primary, color=palette.on_surface,
             chip_color=palette.primary_container, on_chip_color=palette.on_primary_container,
-            back_label=way_back_label(), on_play_from=play_from)
+            back_label=way_back_label(), on_play_from=picked)
     return MemoLyricList(state.lyrics, state.lyric, state.near, width, height,
                          (palette.primary, palette.on_surface, shell.state.language),
                          key=f"lyrics:{state.serial}:{state.index}")

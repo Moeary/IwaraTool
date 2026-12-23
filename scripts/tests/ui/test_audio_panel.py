@@ -153,6 +153,8 @@ class OwnPanelTests(unittest.IsolatedAsyncioTestCase):
         await view.on_play_from(SimpleNamespace(data=1))
         shell.audio.play_at.assert_awaited_once_with(3000)
         await view.on_play_from(SimpleNamespace(data=99))
+        shell.audio.state.lyrics = LINES[1:]  # another track's: what was picked in the last one's is void
+        await view.on_play_from(SimpleNamespace(data=0))
         shell.audio.play_at.assert_awaited_once()
 
 
