@@ -21,6 +21,7 @@ class BadgeKind(str, Enum):
     DOWNLOADED = "downloaded"
     MOVED = "moved"
     REMOTE = "remote"
+    UNAVAILABLE = "unavailable"  # the site does not give it (private, removed)
     FAILED = "failed"
     NEUTRAL = "neutral"  # skipped, cancelled: always given an explicit text
 
@@ -33,6 +34,7 @@ def badge_label(kind: BadgeKind) -> str:
         BadgeKind.DOWNLOADED: tr("Downloaded", "已下载", "ダウンロード済み"),
         BadgeKind.MOVED: tr("Moved", "已移走", "移動済み"),
         BadgeKind.REMOTE: tr("Remote", "远端", "リモート"),
+        BadgeKind.UNAVAILABLE: tr("Unavailable", "不可下载", "保存不可"),
         BadgeKind.FAILED: tr("Failed", "失败", "失敗"),
         BadgeKind.NEUTRAL: "",
     }[kind]
@@ -49,6 +51,7 @@ def badge_colors(kind: BadgeKind, palette: Palette) -> Semantic:
         BadgeKind.DOWNLOADED: palette.success,
         BadgeKind.MOVED: palette.warning,
         BadgeKind.REMOTE: palette.info,
+        BadgeKind.UNAVAILABLE: palette.danger,
         BadgeKind.FAILED: palette.danger,
     }[kind]
 

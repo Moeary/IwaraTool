@@ -198,10 +198,6 @@ def _state_role(
     return "text_secondary"
 
 
-def _item_not_downloadable(item: dict[str, Any]) -> bool:
-    return bool(str(item.get("download_state", "") or ""))
-
-
 def _task_status_from_value(value: str) -> TaskStatus | None:
     try:
         return TaskStatus(str(value or ""))

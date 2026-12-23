@@ -343,6 +343,14 @@ def record_video(record: dict[str, Any]) -> SearchVideo:
     )
 
 
+def saved_post(video_id: str, manager) -> SearchVideo:
+    """The post of a downloaded copy as its record knows it: this device's, or the connected NAS's.  Blocking."""
+    from ...core.remote import connection
+
+    record = (connection.active() or manager).history.get_record(video_id, include_raw=True)
+    return record_video({**(record or {}), "video_id": video_id})  # a temporary copy has no record: its id alone
+
+
 def record_card(record: dict[str, Any]) -> CardView:
     """A poster card with the local thumbnail first (``cover_local``)."""
 

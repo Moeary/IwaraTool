@@ -79,6 +79,7 @@ def VideoGrid(
     selected: frozenset[str] = frozenset(),
     selecting: bool = False,
     badges: dict[str, tuple[BadgeKind, str | None]] | None = None,
+    unavailable: frozenset[str] = frozenset(),  # cards the site does not give: marked besides their badge
     on_open: Callable[[CardView], None] | None = None,
     on_toggle: Callable[[CardView], None] | None = None,
     on_end_reached: Callable[[], None] | None = None,
@@ -158,6 +159,7 @@ def VideoGrid(
                 selecting=selecting,
                 touch=state.is_touch,
                 badge=badges.get(card.key),
+                unavailable=card.key in unavailable,
                 on_open=open_card if on_open else None,
                 on_toggle=toggle_card if on_toggle else None,
                 menu=menu_card if menu else None,

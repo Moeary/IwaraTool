@@ -130,6 +130,31 @@ class SubscriptionStoreTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_a_downloaded_work_its_author_made_private_shows_both(self):
+        from app.ui.components.status_badge import BadgeKind
+        from app.ui.pages.subscriptions.page import item_badges
+
+        store, manager, _staged = self.make()
+        private = {"download_state": "unavailable", "download_reason": "Private video."}
+        manager.get_subscription_items = lambda _id: [
+            {"video_id": "kept", "title": "Kept", "downloaded": 1, "download_file_exists": 1, **private},
+            {"video_id": "lost", "title": "Lost", "is_new": 1, **private},
+            {"video_id": "plain", "title": "Plain", "downloaded": 1, "download_file_exists": 1}]
+
+        async def run():
+            model = store.items_for(1)
+            await model.load()
+            return model
+
+        model = asyncio.run(run())
+        name = {key: video.video_id for key, video in model.videos.items()}
+        self.assertEqual({name[key]: badge[0] for key, badge in item_badges(model).items()},
+                         {"kept": BadgeKind.DOWNLOADED, "plain": BadgeKind.DOWNLOADED})
+        self.assertEqual({name[key] for key in model.unavailable}, {"kept", "lost"})
+        self.assertEqual(model.download_ids(), [])
+        model.set_mode("unavailable")
+        self.assertEqual({c.title for c in model.cards}, {"Kept", "Lost"})
+
     def test_remove_and_pause(self):
         store, manager, _staged = self.make()
 

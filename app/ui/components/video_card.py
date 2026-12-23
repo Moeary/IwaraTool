@@ -59,6 +59,7 @@ def VideoCard(
     selecting: bool = False,
     touch: bool = False,
     badge: tuple[BadgeKind, str | None] | None = None,
+    unavailable: bool = False,  # the site does not give it: said next to ``badge``, never instead of it (#56)
     on_open: Callable[[CardView], None] | None = None,
     on_toggle: Callable[[CardView], None] | None = None,
     menu: "VideoMenu | None" = None,
@@ -88,8 +89,16 @@ def VideoCard(
             bgcolor=palette.cover_scrim,
             content=ft.Text(card.duration, style=text_style(TYPE.meta, color=palette.on_cover_scrim)),
         ))
-    if badge is not None:
-        overlays.append(ft.Container(left=Space.SM, top=Space.SM, content=status_badge(badge[0], palette, text=badge[1])))
+    badges = [status_badge(badge[0], palette, text=badge[1])] if badge is not None else []
+    if unavailable:
+        badges.append(status_badge(BadgeKind.UNAVAILABLE, palette))
+    if badges:
+        overlays.append(ft.Container(
+            left=Space.SM, top=Space.SM,
+            # Two of them: side by side, or one under the other where they would reach under the tick.
+            width=width - Space.SM - Space.XS - Size.TOUCH_TARGET if len(badges) > 1 else None,
+            content=ft.Row(wrap=True, spacing=Space.XS, run_spacing=Space.XS, controls=badges) if len(badges) > 1 else badges[0],
+        ))
     show_tick = card.selectable and (selecting or selected or (hovered and not touch))
     if show_tick:
         icon = StateIcon.SELECT.active if selected else StateIcon.SELECT.rest

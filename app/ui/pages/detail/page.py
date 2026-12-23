@@ -95,6 +95,12 @@ def _stage(shell, model: DetailModel, width: float, playing: bool, set_playing) 
     )
 
 
+def _only_local(state) -> bool:
+    """The site does not give the video (any more), but its downloaded copy is here."""
+    given = state.loading or (state.video is not None and state.video.downloadable)
+    return bool(state.local) and (bool(state.error) or not given)
+
+
 async def _play(shell, model: DetailModel, set_playing) -> None:
     """In place, unless Settings send downloaded files to the system / a custom player."""
 
@@ -338,6 +344,8 @@ def DetailBody(model: DetailModel):
                             overflow=ft.TextOverflow.ELLIPSIS))
     if model.embedded():
         main.append(ft.Text(detail_info.embedded_text(), style=text_style(TYPE.body, color=palette.warning.fg)))
+    if _only_local(state):
+        main.append(ft.Text(detail_info.only_local_text(), style=text_style(TYPE.body, color=palette.success.fg)))
     save = None
     if (model.kind == "video" and state.video and not model.is_hanime and not shell.state.hanime
             and model.site == shell.state.site):

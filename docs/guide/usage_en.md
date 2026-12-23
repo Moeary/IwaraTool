@@ -74,6 +74,8 @@ Sign in to Iwara and select **Liked videos** in the header (**Likes** or the hea
 
 Subscriptions holds authors and playlists (the account's feed is "My subscriptions" on Home). A wide window shows two panes: on the left the subscriptions (avatar, name, not-downloaded count and a "new" badge; searchable and sortable), on the right the chosen one's works as a grid with title search, a state filter, sort and cover size. "Download shown / Download selected" picks a rule in the download sheet; everything else (download new, select all, mark as seen, mark as moved, restore moved, refresh, author page, delete the subscription) is in the "⋮" menu. Drag the divider between the panes; its position is remembered. On phones an overview lists each subscription with its latest works; tap one to open it. The header adds subscriptions, refreshes all and imports the authors you follow on Iwara.
 
+A work the site no longer gives (its author made it private, for example) is marked "Unavailable". One you downloaded before is marked "Downloaded" as well, and both filters find it. Its page still plays your saved copy.
+
 Covers of subscription works are cached locally by themselves: when the API returns only a stub without a cover address, the work's details are fetched for the cover and the address is remembered.
 
 ## Library

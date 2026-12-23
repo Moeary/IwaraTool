@@ -29,7 +29,7 @@ LONGER = {
     "app/core/download/task_control.py": 517,
     "app/core/mediaserver/models.py": 515,
     "scripts/tests/core/test_asmr.py": 512,
-    "app/ui/pages/subscriptions/page.py": 510,
+    "app/ui/pages/subscriptions/page.py": 507,
     "app/core/subscription/refresh.py": 509,
     "app/core/tools/compress.py": 504,
 }
