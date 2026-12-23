@@ -113,11 +113,12 @@ def _load_genres(numbers: list[int]) -> None:
 def library(*, refresh: bool = False, max_age: float = LIBRARY_SECONDS) -> Library:
     """The account's audio works (blocking; asked for once an hour, or when ``refresh``)."""
     global _purchases, _parsed
-    buyer, asked = owner(), time.monotonic()
+    kept, buyer, asked = _purchases, owner(), time.monotonic()
     with _loading:
         found = _purchases
-        if (found is None or found.buyer != buyer or asked - found.read > max_age
-                or refresh and found.read < asked):
+        # (A refresh takes the list another caller read while this one waited, told by the list and not by the
+        # clock, which stands still for 15 ms at a time on Windows.)
+        if found is None or found.buyer != buyer or asked - found.read > max_age or refresh and found is kept:
             found = _load(buyer)
             with _lock:
                 if account() != buyer:

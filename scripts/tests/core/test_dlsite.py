@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import threading
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.config import app_config
@@ -172,8 +174,32 @@ class PurchaseTests(Signed):
         count = len(self.site.calls)
         purchases.library()
         self.assertEqual(len(self.site.calls), count)
-        purchases.library(refresh=True)
+        with patch.object(purchases, "time", SimpleNamespace(monotonic=lambda: purchases._purchases.read)):
+            purchases.library(refresh=True)  # within one tick of the clock, too
         self.assertGreater(len(self.site.calls), count)
+
+    def test_two_who_ask_at_once_share_one_reading(self):
+        purchases.library()
+        asked, reading, answer, readers = threading.Semaphore(0), threading.Event(), threading.Event(), []
+        load = purchases._load
+
+        def slow(buyer):
+            readers.append(buyer)
+            reading.set()
+            answer.wait(5)
+            return load(buyer)
+
+        clock = SimpleNamespace(monotonic=lambda: (asked.release(), purchases._purchases.read)[1])
+        with patch.object(purchases, "_load", side_effect=slow), patch.object(purchases, "time", clock):
+            both = [threading.Thread(target=purchases.library, kwargs={"refresh": True}) for _ in range(2)]
+            for thread in both:
+                thread.start()
+                self.assertTrue(asked.acquire(timeout=5))
+            self.assertTrue(reading.wait(5))
+            answer.set()
+            for thread in both:
+                thread.join(5)
+        self.assertEqual(len(readers), 1)
 
     def test_genres_or_hidden_works_that_do_not_load_leave_the_list_usable(self):
         self.site.answers["/api/v3/genres"] = Response(400, {})
