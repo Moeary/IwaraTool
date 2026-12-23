@@ -97,9 +97,9 @@ async def play(shell, route: str) -> None:
                 panel = os.environ.get("IWARATOOL_DEMO_PANEL", "")
                 shell.audio.set_panel(panel)
                 if panel == "more":
-                    from app.ui.components.audio_player import _open_more
+                    from app.ui.components.audio_more import open_more
 
-                    _open_more(shell)
+                    open_more(shell)
             return
     if destination == routes.DETAIL and os.environ.get("IWARATOOL_DEMO_PLAY"):
         from app.core.playback import video_player

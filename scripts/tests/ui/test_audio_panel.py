@@ -11,7 +11,7 @@ import flet as ft
 
 from app.core.asmr.lyrics import Line, begun_at, line_at, next_change
 from app.core.asmr.models import IMAGE
-from app.ui.components import audio_lyrics, audio_player, lyrics_view, player
+from app.ui.components import audio_lyrics, audio_panels, lyrics_view, player
 from app.ui.components.audio_lyrics import Follower, line_center, line_under, row_layout
 from app.ui.pages.detail import asmr_preview
 from app.ui.platform.capabilities import Capabilities
@@ -132,7 +132,7 @@ class OwnPanelTests(unittest.IsolatedAsyncioTestCase):
     async def test_it_gets_the_lines_and_plays_from_the_one_picked(self):
         shell = self.shell()
         with patch.object(lyrics_view, "is_packaged", return_value=True):
-            view = audio_player._lyrics(shell, 400, 300)
+            view = audio_panels.lyrics_panel(shell, 400, 300)
         self.assertEqual(json.loads(view.lines)[:2], [[1000, "one"], [3000, "two"]])
         self.assertEqual((view.active, view.near, view.blur), (0, 0, True))
         await view.on_play_from(SimpleNamespace(data=1))
@@ -147,7 +147,7 @@ class FullViewTests(unittest.TestCase):
         return SimpleNamespace(audio=SimpleNamespace(state=SimpleNamespace(panel=panel), track=track))
 
     def test_the_panel_shown_first(self):
-        choice = audio_player._panel_choice
+        choice = audio_panels.panel_choice
         self.assertEqual(choice(self.shell(), cover=True), "lyrics")
         self.assertEqual(choice(self.shell(subtitle=False), cover=True), "cover")
         self.assertEqual(choice(self.shell(subtitle=False), cover=False), "queue")
