@@ -63,18 +63,23 @@ def _trail(shell, trail) -> ft.Control | None:
     if not trail:
         return None
     palette = palette_for(shell.page)
-    controls: list[ft.Control] = [ft.Icon(AppIcon.ROUTE, size=14, color=palette.on_surface_variant)]
+    steps: list[ft.Control] = []
     for index, (path, label) in enumerate(trail):
         if index:
-            controls.append(ft.Text("›", style=text_style(TYPE.meta, color=palette.on_surface_variant)))
-        controls.append(ft.Container(
+            steps.append(ft.Text("›", style=text_style(TYPE.meta, color=palette.on_surface_variant)))
+        steps.append(ft.Container(
             border_radius=Radius.CHIP, padding=ft.Padding.symmetric(horizontal=2),
             tooltip=tr("Go back there", "回到这里", "ここへ戻る"),
             on_click=lambda _e, path=path: open_step(shell, path),
             content=ft.Text(label, style=text_style(TYPE.meta, color=palette.primary), max_lines=1,
                             overflow=ft.TextOverflow.ELLIPSIS)))
-    return ft.Row(spacing=Space.XS, wrap=True, run_spacing=0, controls=controls,
-                  vertical_alignment=ft.CrossAxisAlignment.CENTER)
+    # The icon beside the steps, not among them: a long first step would leave it alone on a line.
+    return ft.Row(spacing=Space.XXS, vertical_alignment=ft.CrossAxisAlignment.START, controls=[
+        ft.Container(padding=ft.Padding.only(top=1), content=ft.Icon(
+            AppIcon.ROUTE, size=14, color=palette.on_surface_variant)),
+        ft.Row(expand=True, spacing=Space.XS, wrap=True, run_spacing=0, controls=steps,
+               vertical_alignment=ft.CrossAxisAlignment.CENTER),
+    ])
 
 
 def _row(shell, entry: Entry, now: float, thumb: float) -> ft.Control:
