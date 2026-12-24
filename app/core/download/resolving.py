@@ -22,6 +22,7 @@ from .. import site as sites
 from ..media_sources import SourceError, source_for
 from .locations import STORAGE_REMOTE, join_remote_path, remote_mode_enabled
 from .media import download_quality
+from .staging import STAGE_PICKED
 
 
 logger = get_logger(__name__)
@@ -64,9 +65,10 @@ class ResolvingMixin:
         meta = self._store_task_metadata(task, task_id, video_info)
         if self._cancel_if_requested(task_id):
             return
-        # An upgrade replaces a file the user already chose to keep: the rule's filters do not apply.
+        # An upgrade replaces a file the user already chose to keep, and a video picked by hand is wanted
+        # as it is: the rule's filters do not apply.
         source = source_for(task.video_id)
-        filtered = source is None or source.rule_filters
+        filtered = (source is None or source.rule_filters) and task.stage_verdict != STAGE_PICKED
         if not task.replace_path and filtered and not self._task_passes_filters(task_id, meta, rule_payload):
             return
         resolved = self._resolve_download_url(task, task_id, video_info, meta)

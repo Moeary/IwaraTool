@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SIZES = ("411x800", "800x1280", "960x411", "1280x800")
 PHONE = 1000  # narrower than this: as the phone app
 MARK = "PAGE "
+WAITING = "/downloads/waiting/first"  # the demo's waiting batch, whatever its id
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,7 @@ FILLED = {"IWARATOOL_DEMO_FILL": "1", "IWARATOOL_DEMO_LOGIN": "1", "IWARATOOL_DE
 DEMOS = {
     "iwara": Demo((
         "/home", "/home/hot_videos/trending", "/home/subscriptions/videos", "/subscriptions", "/subscriptions/1",
-        "/subscriptions/bookmarks", "/subscriptions/likes", "/search", "/downloads", "/downloads/log", "/library",
+        "/subscriptions/bookmarks", "/subscriptions/likes", "/search", "/downloads", WAITING, "/downloads/log", "/library",
         "/library/demo030", "/library/played", "/library/temp", "/library/folders", "/rules", "/repair", "/tools",
         "/settings", *(f"/settings/{group}" for group in (
             "appearance", "browsing", "privacy", "network", "downloads", "storage", "search", "system", "shortcuts",
@@ -53,6 +54,7 @@ DEMOS = {
         "/detail/video/demo001", "/detail/video/demo030", "/detail/image/img001", "/author/tsuki_anim"), FILLED),
     "guest": Demo((  # signed out, and nothing in any list
         "/home", "/home/gone/tab", "/subscriptions", "/subscriptions/bookmarks", "/subscriptions/likes", "/downloads",
+        "/downloads/waiting/gone",
         "/library", "/library/played", "/repair")),
     "hanime1": Demo((
         "/home", "/subscriptions", "/subscriptions/saves", "/subscriptions/playlists", "/subscriptions/bookmarks",
@@ -146,7 +148,8 @@ async def visit(shell, fill=None) -> None:
             continue
         failures.client_told.clear()
         failures.recent.clear()
-        shell.open(path)
+        batch = (shell.downloads.manager.staged_batches() or [{}])[0].get("batch_id", "gone") if path == WAITING else ""
+        shell.open(path.replace("first", batch) if batch else path)
         await asyncio.sleep(1.2)
         visible = await draws()
         if not visible:

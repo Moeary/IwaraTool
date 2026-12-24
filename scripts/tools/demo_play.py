@@ -60,6 +60,19 @@ async def fill_downloads() -> None:
         download_manager.cancel_task(tasks[-1].task_id)
 
 
+async def fill_waiting() -> None:
+    """A batch on the waiting list: to download, stopped by its rule, downloaded before, and one not offered."""
+    from app.core.download.manager import download_manager
+    from app.core.rules import rule_store
+
+    rule = rule_store.save("Popular only", {
+        "filter_enabled": True, "filter_min_likes_enabled": True, "filter_min_likes": 3000})
+    posts = [demo_fixture.video(index) for index in (*range(12, 24), 30)]
+    posts[4].update(private=True, fileUrl="")
+    preview = await asyncio.to_thread(download_manager.preview_videos, posts, rule_id=rule["id"], label="Winter dances")
+    download_manager.stage_preview(preview)
+
+
 async def fill_repair(shell, step: str) -> None:
     folder = demo_fixture.ROOT / "Unsorted"
     folder.mkdir(parents=True, exist_ok=True)
@@ -108,6 +121,7 @@ async def play(shell, route: str) -> None:
         async def fill() -> None:
             await fill_library(shell)
             await fill_downloads()
+            await fill_waiting()
             await fill_repair(shell, "preview")
 
         await page_check.visit(shell, fill)
@@ -251,6 +265,8 @@ async def play(shell, route: str) -> None:
                 store.play(video_id)
     elif destination == routes.DOWNLOADS:
         await fill_downloads()
+        if os.environ.get("IWARATOOL_DEMO_STEP") == "waiting":
+            await fill_waiting()
     elif destination == routes.REPAIR and demo_fixture.ROOT:
         await fill_repair(shell, os.environ.get("IWARATOOL_DEMO_STEP", ""))
     elif destination == routes.TOOLS and os.environ.get("IWARATOOL_DEMO_VIDEO"):

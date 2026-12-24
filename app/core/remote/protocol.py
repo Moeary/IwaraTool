@@ -21,6 +21,7 @@ MANAGER_METHODS = frozenset({
     # waiting list
     "preview_videos", "preview_selection", "preview_listing", "stage_preview", "confirm_staged",
     "discard_staged", "staged_batches", "staged_example", "staged_rule_name", "restage", "staged_counts",
+    "download_anyway",
     # links
     "listing_kind", "add_url", "add_url_mark_downloaded",
     # tasks

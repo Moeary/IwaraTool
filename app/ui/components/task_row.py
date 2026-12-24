@@ -134,6 +134,9 @@ def _primary_action(shell, task: DownloadTask) -> ft.Control | None:
     if task.status == TaskStatus.CANCELLED:
         return ft.IconButton(icon=AppIcon.UNDO, tooltip=tr("Restore", "恢复", "元に戻す"),
                              on_click=lambda _e: shell.page.run_task(service.run, "restore_cancelled_task", task_id))
+    if task.status == TaskStatus.SKIPPED:
+        return ft.IconButton(icon=AppIcon.DOWNLOAD, tooltip=tr("Download anyway", "仍要下载", "それでも保存"),
+                             on_click=lambda _e: shell.page.run_task(service.download_anyway, task_id))
     return None
 
 

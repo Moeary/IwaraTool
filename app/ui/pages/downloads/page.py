@@ -1,7 +1,8 @@
 """Downloads: links in, the waiting list, task tabs and rows, the log.
 
 ``/downloads`` is the workbench; ``/downloads/log`` the log (its own route so
-it gets the whole window on phones).
+it gets the whole window on phones); ``/downloads/waiting/<batch>`` the videos
+of a batch that waits (``waiting.py``).
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from ...stores.tasks import (
 )
 from ...theme import filled_icon_style, palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .waiting import WaitingPage
 
 SCOPE = "downloads"
 
@@ -138,14 +140,14 @@ def StagingCard():
         shown = {}
         for batch in found[:3]:
             batch_id = str(batch.get("batch_id") or "")
-            example = await shell.downloads.staged_example(batch_id)
-            shown[batch_id] = example_text(example) if example else ""
+            shown[batch_id] = example_text(await shell.downloads.staged_example(batch_id))
         set_examples(shown)
 
     ft.use_effect(load, [state.staged_downloads])
     if not state.staged_downloads or not batches:
         return ft.Container(height=0)
     palette = palette_for(shell.page)
+    compact = state.layout.width_class == layout.WIDTH_COMPACT
 
     async def confirm(batch_id: str) -> None:
         result = await shell.downloads.confirm_staged(batch_id)
@@ -179,14 +181,20 @@ def StagingCard():
                  ft.Text(" · ".join(part for part in (detail, rule_name) if part), style=text_style(TYPE.meta))]
         if examples.get(batch_id):
             lines.append(ft.Text(examples[batch_id], style=text_style(TYPE.meta, color=palette.on_surface_variant),
-                                 max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, selectable=True))
+                                 max_lines=1, overflow=ft.TextOverflow.ELLIPSIS))
         rows.append(
             ft.Row(
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
-                    ft.Column(spacing=0, expand=True, controls=lines),
-                    ft.IconButton(icon=AppIcon.DELETE, tooltip=tr("Discard", "放弃", "破棄"),
-                                  on_click=lambda _e, b=batch_id: shell.page.run_task(discard, b)),
+                    ft.Container(
+                        expand=True, border_radius=Radius.CONTROL, on_click=lambda _e, b=batch_id: shell.open(routes.waiting(b)),
+                        tooltip=tr("See the videos and pick from them", "查看并挑选作品", "作品を見て選ぶ"),
+                        content=ft.Row(spacing=Space.XS, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+                            ft.Column(spacing=0, expand=True, controls=lines),
+                            ft.Icon(AppIcon.CHEVRON_RIGHT, size=Size.ICON, color=palette.on_surface_variant)])),
+                    # (a phone has no room for it beside the names: the batch's own page has it)
+                    *([] if compact else [ft.IconButton(icon=AppIcon.DELETE, tooltip=tr("Discard", "放弃", "破棄"),
+                                                        on_click=lambda _e, b=batch_id: shell.page.run_task(discard, b))]),
                     ft.FilledTonalButton(content=tr("Confirm", "确认", "確定"),
                                          on_click=lambda _e, b=batch_id: shell.page.run_task(confirm, b)),
                 ],
@@ -346,6 +354,8 @@ def DownloadsPage(destination: str, path: str):
     route = routes.parse(path)
     if route.parts[:1] == ("log",):
         return LogPage()
+    if route.parts[:1] == (routes.WAITING,) and len(route.parts) > 1:
+        return WaitingPage(route.parts[1], key=route.parts[1])
     compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
     query = ft.TextField(
         hint_text=tr("Filter tasks", "筛选任务", "タスクを絞り込み"),

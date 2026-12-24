@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from app.core.models import DownloadTask, TaskStatus
-from app.presentation.downloads.staging import batch_counts_text, confirmed_text
+from app.presentation.downloads.staging import batch_counts_text, confirmed_text, example_text
 from app.presentation.downloads.task_text import task_cover_url, task_meta_text
 
 HAS_FLET = importlib.util.find_spec("flet") is not None
@@ -66,7 +66,10 @@ class PresentationTests(unittest.TestCase):
     def test_staging_texts(self):
         title, content = confirmed_text({"queued": 2, "marked": 1, "dropped": 3})
         self.assertTrue(title)
-        self.assertIn("2", content)
+        self.assertEqual(content.count(" · "), 2)
+        self.assertNotIn("0", confirmed_text({"queued": 2, "marked": 0, "dropped": 0})[1])  # only what happened
+        self.assertIn("Ann/one.mp4", example_text({"title": "One", "relative_path": "Ann/one.mp4"}))
+        self.assertEqual(example_text({}), "")
         self.assertIn("3", batch_counts_text({"ready": 3, "skip": 1}))
         self.assertNotEqual(batch_counts_text({"ready": 3, "skip": 1}), batch_counts_text({"ready": 3, "skip": 1, "unavailable": 2}))
 
