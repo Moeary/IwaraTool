@@ -21,19 +21,19 @@ class Following:
         """Sleep to the next poll, changing the line on time when that falls between two polls."""
         end = time.monotonic() + POLL_SECONDS
         while (left := end - time.monotonic()) > 0:
-            sampled, lyrics, pace = self._sampled, self.state.lyrics, 1000 * self.state.rate  # ms of the track a second
+            sampled, pace = self._sampled, 1000 * self.state.rate  # ms of the track a second
             change = -1
-            if sampled is not None and lyrics:
+            if sampled is not None and self.state.lyrics:
                 position = sampled[0] + int((time.monotonic() - sampled[1]) * pace)
-                change = asmr_lyrics.next_change(lyrics, position)
+                change = asmr_lyrics.next_change(self.state.lyrics, position)
             if change < 0 or (change - position) / pace >= left:
                 await asyncio.sleep(left)
                 return
             await asyncio.sleep((change - position) / pace)
             if session != self._session:
                 return
-            if self._sampled is sampled and self.state.lyrics is lyrics and not self._starting:
-                self._show_line(change)
+            if self._sampled is sampled and not self._starting:
+                self._show_line(change)  # (of the lines there now: a translation may have come)
 
     async def _follow(self, session: int) -> None:
         from ..components.initial_seek import milliseconds

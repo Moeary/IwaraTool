@@ -100,10 +100,10 @@ def start_client(executable: Path, address: str) -> tuple[subprocess.Popen, obje
     return subprocess.Popen(["/bin/sh", "-c", _WATCH, "iwaratool-lyrics", str(executable), address], **quiet), None
 
 
-def fitting(text: str, size: float) -> float:
-    """``size``, or smaller for a line that would need a third row."""
+def fitting(text: str, size: float, rows: int = 2) -> float:
+    """``size``, or smaller for a line that would need more rows than these."""
     line = (Line(0, 0, text),)
-    while size > 16 and row_layout(line, WIDTH - 48, size, size)[0][0] > 2:
+    while size > 16 and row_layout(line, WIDTH - 48, size, size)[0][0][0] > rows:
         size -= 2
     return size
 
@@ -206,8 +206,8 @@ class LyricsWindow:
 
     def _height(self) -> int:
         size = SIZES[self.owner.state.size]
-        following = size * 0.62 * 1.4 if self.owner.state.following else 0
-        return int(TOOLBAR + size * 1.35 * 2 + following + 20)
+        second = size * 0.62 * 1.4 if self.owner.two_rows(self.owner.view) else 0
+        return int(TOOLBAR + size * 1.35 * 2 + second + 20)
 
     @staticmethod
     def _outlined(lines: int) -> tuple[ft.Stack, ft.Text, ft.Text]:
@@ -266,8 +266,9 @@ class LyricsWindow:
             face.style = ft.TextStyle(size=points, height=1.35, weight=weight, color=ft.Colors.with_opacity(alpha, color))
 
         draw(self.edge, self.face, view.text, fitting(view.text, size), 1.0)
-        draw(self.next_edge, self.next_face, view.following, size * 0.62, 0.8)
-        self.second.visible = state.following
+        second = self.owner.second(view)
+        draw(self.next_edge, self.next_face, second, fitting(second, size * 0.62, 1), 0.8)
+        self.second.visible = self.owner.two_rows(view)
         self.play.icon = AppIcon.PAUSE if view.playing else AppIcon.PLAY
         self.play.tooltip = tr("Pause", "暂停", "一時停止") if view.playing else tr("Play", "播放", "再生")
         if state.locked:

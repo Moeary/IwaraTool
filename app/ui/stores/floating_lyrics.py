@@ -30,6 +30,7 @@ class LyricView:
     text: str = ""
     following: str = ""
     playing: bool = False
+    under: str | None = None  # its translation, when lines show with theirs ("": this one has none)
 
 
 @ft.observable
@@ -49,8 +50,11 @@ def view_of(audio) -> LyricView:
     if not state.lyrics:
         return LyricView(track.name if track else state.work_title, "", state.playing)
     following = state.near + 1
-    return LyricView(state.lyrics[state.lyric].text if state.lyric >= 0 else "",
-                     state.lyrics[following].text if following < len(state.lyrics) else "", state.playing)
+    spoken = state.lyrics[state.lyric] if state.lyric >= 0 else None
+    paired = any(line.under for line in state.lyrics)
+    return LyricView(spoken.text if spoken else "",
+                     state.lyrics[following].text if following < len(state.lyrics) else "", state.playing,
+                     (spoken.under if spoken else "") if paired else None)
 
 
 class FloatingLyrics:
@@ -89,14 +93,20 @@ class FloatingLyrics:
         if self._window is not None:
             self._window.show()
 
+    def two_rows(self, view: LyricView) -> bool:
+        return self.state.following or view.under is not None
+
+    def second(self, view: LyricView) -> str:
+        """Under the line: its translation when they are shown together, else the next line when that is wanted."""
+        return view.under if view.under is not None else view.following if self.state.following else ""
+
     def overlay(self, view: LyricView) -> str:
         """What Android draws; nothing elsewhere or while it is off."""
         if not (self.state.on and self.available and self.shell.caps.mobile):
             return ""
         from ..services.lyrics_window import COLORS, SIZES
 
-        following = view.following if self.state.following else ""
-        return json.dumps({"text": view.text, "next": following, "locked": self.state.locked,
+        return json.dumps({"text": view.text, "next": self.second(view), "locked": self.state.locked,
                            "size": round(SIZES[self.state.size] * PHONE_SIZE, 1), "color": COLORS[self.state.color]},
                           ensure_ascii=False)
 

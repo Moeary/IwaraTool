@@ -1,4 +1,5 @@
-"""Finding a line of the track that plays: the lines with the words in them, and a tap plays from there."""
+"""Finding a line of the track that plays: the lines with the words in them or in the translation under them, and a tap
+plays from there."""
 from __future__ import annotations
 
 import flet as ft
@@ -32,7 +33,7 @@ class LineSearch:
         self.shell, self.page = shell, shell.page
         self.palette = palette_for(self.page)
         self.lines = shell.audio.state.lyrics
-        self.texts = [comparable(line.text) for line in self.lines]
+        self.texts = [[comparable(line.text) for line in self.lines], [comparable(line.under) for line in self.lines]]
         self.shown: list[int] = []  # the lines listed
         quiet = text_style(TYPE.meta, color=self.palette.on_surface_variant)
         self.count = ft.Text(style=quiet)
@@ -60,24 +61,29 @@ class LineSearch:
 
     def fill(self) -> None:
         words = (self.field.value or "").strip()
-        found: dict[int, list[int]] = {}
-        for number, start in places(self.texts, words, MOST):
-            found.setdefault(number, []).append(start)
-        self.shown = list(found) if words else list(range(len(self.lines)))  # (nothing typed: the whole track)
-        self.count.value = (tr("None", "无结果", "なし") if not found else str(len(found))) if words else ""
-        style = ft.TextStyle(size=TYPE.body.size, height=1.45, color=self.palette.on_surface)
+        found: tuple[dict[int, list[int]], ...] = ({}, {})  # in the lines, in their translations
+        for matches, texts in zip(found, self.texts):
+            for number, start in places(texts, words, MOST):
+                matches.setdefault(number, []).append(start)
+        self.shown = sorted({*found[0], *found[1]}) if words else list(range(len(self.lines)))  # (nothing typed: all)
+        self.count.value = (str(len(self.shown)) if self.shown else tr("None", "无结果", "なし")) if words else ""
+        styles = (ft.TextStyle(size=TYPE.body.size, height=1.45, color=self.palette.on_surface),
+                  ft.TextStyle(size=TYPE.meta.size, height=1.45, color=self.palette.on_surface_variant))
         look = looks(self.palette)
         rows = []
         for place, number in enumerate(self.shown):
             line = self.lines[number]
-            text = words_in(style, None, line.text, expand=True)
-            mark(text, line.text, found.get(number, []), len(words), look)
+            texts = []
+            for said, matches, style in zip((line.text, line.under), found, styles):
+                if said:
+                    texts.append(words_in(style, None, said))
+                    mark(texts[-1], said, matches.get(number, []), len(words), look)
             rows.append(ft.Container(
                 border_radius=Radius.CONTROL, padding=ft.Padding.symmetric(horizontal=Space.XS, vertical=Space.SM),
                 on_click=lambda _e, place=place: self.play(place), content=ft.Row(spacing=Space.XS, controls=[
                     ft.Container(width=TIME_WIDTH, content=ft.Text(
                         _format_duration(line.start / 1000), style=text_style(TYPE.meta, color=self.palette.primary))),
-                    text])))
+                    ft.Column(expand=True, spacing=0, tight=True, controls=texts)])))
         self.list.controls = rows
 
     def play(self, place: int) -> None:

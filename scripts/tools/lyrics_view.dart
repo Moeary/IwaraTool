@@ -10,6 +10,9 @@
 // rest exactly on one, and once the list is still the track plays from there. Nothing to press. A jump
 // of more than a few lines offers the way back for a moment, for a list moved by accident.
 //
+// A line can have its translation under it. Translations come in while the track plays: lines at the same
+// times are the same lines with other words, and the list stays where it is.
+//
 // Python gives the lines and which one is spoken (``app/ui/components/lyrics_view.py``) and hears
 // which line to play from. ``flet_build.py`` copies this file into every packaged client.
 import 'dart:async';
@@ -18,6 +21,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flet/flet.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -45,6 +49,7 @@ class _LyricsControlState extends State<LyricsControl> {
   final _view = GlobalKey<LyricsViewState>();
   String _source = '';
   List<String> _texts = const [];
+  List<String> _unders = const [];
   List<int> _starts = const [];
 
   @override
@@ -72,6 +77,7 @@ class _LyricsControlState extends State<LyricsControl> {
       _source = source;
       final lines = source.isEmpty ? const [] : jsonDecode(source) as List;
       _texts = [for (final line in lines) '${line[1]}'];
+      _unders = [for (final line in lines) line.length > 2 ? '${line[2]}' : ''];
       _starts = [for (final line in lines) (line[0] as num).toInt()];
     }
     final scheme = Theme.of(context).colorScheme;
@@ -80,6 +86,7 @@ class _LyricsControlState extends State<LyricsControl> {
       child: LyricsView(
         key: _view,
         texts: _texts,
+        unders: _unders,
         starts: _starts,
         active: control.getInt('active', -1)!,
         near: control.getInt('near', -1)!,
@@ -121,10 +128,14 @@ const _widest = 720.0; // the lines and their gutters on a wide panel
 const _rowPadding = 8.0;
 const _maxRows = 4; // rows of text one line may take
 const _quietScale = 0.9; // lines not spoken, against the one that is
+const _underScale = 0.76; // a translation, against the line it is under
+const _underGap = 3.0;
 // With the weight axis: the theme's styles carry one of their own, which won over the weight in variable
 // fonts, and some letters then came out broken.
 const _bold = TextStyle(
     fontWeight: FontWeight.w600, fontVariations: [FontVariation('wght', 600)]);
+const _medium = TextStyle(
+    fontWeight: FontWeight.w500, fontVariations: [FontVariation('wght', 500)]);
 const _stagger = 0.032; // seconds each following line leaves after the one before it
 const _mostStagger = 9; // lines further on leave together
 
@@ -141,11 +152,13 @@ class LyricsView extends StatefulWidget {
     required this.chip,
     required this.onChip,
     required this.onPlayFrom,
+    this.unders = const [],
     this.blur = false,
     this.backLabel = '',
   });
 
   final List<String> texts;
+  final List<String> unders; // a translation under each line, '' for none
   final List<int> starts; // milliseconds
   final int active; // the line spoken, -1 between lines
   final int near; // the last line begun: the list stays on it
@@ -200,6 +213,13 @@ class _Spring {
     }
   }
 
+  /// The same way, from and to somewhere else.
+  void shift(double by) {
+    position += by;
+    target += by;
+    if (_next case final next?) _next = next + by;
+  }
+
   bool get settled =>
       _next == null && (target - position).abs() < 0.3 && velocity.abs() < 4;
 }
@@ -252,6 +272,10 @@ class LyricsViewState extends State<LyricsView>
   final _frame = _Frame();
   int _line = 0; // in the middle while browsing
 
+  // The words drawn: the widget's, but for those that came while the list was browsed.
+  List<String> _texts = const [];
+  List<String> _unders = const [];
+
   // Layout, worked out once per width.
   List<double> _heights = const [];
   List<double> _tops = const [0];
@@ -300,21 +324,39 @@ class LyricsViewState extends State<LyricsView>
   void initState() {
     super.initState();
     _target = math.max(0, widget.near);
+    _take();
   }
 
   @override
   void didUpdateWidget(LyricsView old) {
     super.didUpdateWidget(old);
-    if (!identical(old.texts, widget.texts)) {
+    if (!listEquals(old.starts, widget.starts)) {
       _forget();
       _browsing = false;
       _rest?.cancel();
       _dropUndo();
       _target = math.max(0, widget.near);
-    } else if (old.near != widget.near) {
-      _reported();
+      _measured = null;
+      _take();
+      return;
+    }
+    if (!_browsing && _hands == 0) _take(); // else once the list is let go of
+    if (old.near != widget.near) _reported();
+  }
+
+  void _take() {
+    _texts = widget.texts;
+    _unders = widget.unders;
+  }
+
+  /// The words that came while a hand was on the list.
+  void _catchUp() {
+    if (!identical(_texts, widget.texts) || !identical(_unders, widget.unders)) {
+      setState(_take);
     }
   }
+
+  String _under(int index) => index < _unders.length ? _unders[index] : '';
 
   @override
   void dispose() {
@@ -333,23 +375,41 @@ class LyricsViewState extends State<LyricsView>
       .style
       .merge(_bold.copyWith(fontSize: widget.size, height: 1.45));
 
+  TextStyle _underStyle(TextStyle style) => style
+      .merge(_medium.copyWith(fontSize: widget.size * _underScale, height: 1.4));
+
   /// Every line's height at this width, so any line's place is known without building it.
   bool _measure(BuildContext context, double width, double height) {
     final style = _style(context);
     final scaler = MediaQuery.textScalerOf(context);
-    final key = (widget.texts, width, height, style, scaler);
+    final key = (_texts, _unders, width, height, style, scaler);
     if (key == _measured) return false;
     final before = _measured;
     _measured = key;
     _height = height;
     _side = math.max(_gutter, (width - _widest) / 2 + _gutter);
-    if (before is (List<String>, double, double, TextStyle, TextScaler) &&
-        identical(before.$1, widget.texts) &&
-        before.$2 == width &&
-        before.$4 == style &&
-        before.$5 == scaler) {
-      return true; // only the height: the lines are as they were
+    var texts = const <String>[], unders = const <String>[], heights = const <double>[];
+    if (before
+            case (
+              List<String> a,
+              List<String> b,
+              double wide,
+              double _,
+              TextStyle drawn,
+              TextScaler scaled
+            )
+        when a.length == _texts.length &&
+            wide == width &&
+            drawn == style &&
+            scaled == scaler) {
+      if (identical(a, _texts) && identical(b, _unders)) {
+        return true; // only the height: the lines are as they were
+      }
+      texts = a; // other words: lines without a change keep their height
+      unders = b;
+      heights = _heights;
     }
+    final place = heights.isEmpty ? 0.0 : _center(_target);
     final painter = TextPainter(
         textAlign: TextAlign.center,
         textDirection: Directionality.of(context),
@@ -357,16 +417,42 @@ class LyricsViewState extends State<LyricsView>
         maxLines: _maxRows,
         ellipsis: '…');
     final room = math.max(80.0, width - 2 * _side - 2 * _rowPadding);
-    _heights = [];
-    _tops = [0];
-    for (final text in widget.texts) {
+    double tall(String text, TextStyle style) {
       painter.text = TextSpan(text: text, style: style);
       painter.layout(maxWidth: room);
-      _heights.add(painter.height.ceilToDouble() + 2 * _rowPadding);
-      _tops.add(_tops.last + _heights.last);
+      return painter.height.ceilToDouble();
+    }
+
+    final small = _underStyle(style);
+    _heights = [
+      for (var i = 0; i < _texts.length; i++)
+        if (heights.isNotEmpty &&
+            texts[i] == _texts[i] &&
+            (i < unders.length ? unders[i] : '') == _under(i))
+          heights[i]
+        else
+          tall(_texts[i], style) +
+              (_under(i).isEmpty ? 0 : _underGap + tall(_under(i), small)) +
+              2 * _rowPadding
+    ];
+    _tops = [0];
+    for (final height in _heights) {
+      _tops.add(_tops.last + height);
     }
     painter.dispose();
-    return true;
+    if (heights.isEmpty) return true;
+    _shift(_center(_target) - place);
+    return false;
+  }
+
+  /// The lines above the one spoken take more or less room than before: everything moves along, unseen.
+  void _shift(double by) {
+    if (by == 0 || _scroll?.hasClients != true) return;
+    _scroll!.position.correctBy(by); // (the list is laid out next, at its new place)
+    _lead?.shift(by);
+    for (final row in _rows.values) {
+      row.shift(by);
+    }
   }
 
   /// The offset that puts [line] in the middle (the list is padded by half its height).
@@ -377,7 +463,7 @@ class LyricsViewState extends State<LyricsView>
   }
 
   /// The line in the middle at an offset.
-  int _under(double pixels) {
+  int _at(double pixels) {
     var low = 0, high = _heights.length - 1;
     while (low < high) {
       final middle = (low + high + 1) ~/ 2;
@@ -393,7 +479,7 @@ class LyricsViewState extends State<LyricsView>
   /// The line a list let go of at [pixels] stops on: the one there, or the next the way it was going.
   int _stop(double pixels, double velocity) {
     final carry = (velocity * _carryFor).clamp(-_mostCarry, _mostCarry);
-    final line = _under(pixels + carry);
+    final line = _at(pixels + carry);
     if (velocity.abs() < _flick || (_center(line) - pixels) * velocity >= 0) {
       return line;
     }
@@ -440,8 +526,8 @@ class LyricsViewState extends State<LyricsView>
       return;
     }
     // Every line on the screen now or at the end.
-    final first = _under(math.min(from, to) - _height / 2);
-    final last = _under(math.max(from, to) + _height / 2);
+    final first = _at(math.min(from, to) - _height / 2);
+    final last = _at(math.max(from, to) + _height / 2);
     _rows.removeWhere((index, _) => index < first || index > last);
     for (var index = first; index <= last; index++) {
       final after = way >= 0 ? index - _target + 1 : _target + 1 - index;
@@ -527,6 +613,7 @@ class LyricsViewState extends State<LyricsView>
     if (_browsing) {
       _wait();
     } else {
+      _catchUp();
       _follow(); // only a touch: on with what it interrupted
     }
   }
@@ -540,7 +627,7 @@ class LyricsViewState extends State<LyricsView>
     final byHand = report is UserScrollNotification
         ? report.direction != ScrollDirection.idle
         : report is ScrollUpdateNotification && _hands > 0;
-    final line = _under(report.metrics.pixels);
+    final line = _at(report.metrics.pixels);
     if (byHand && !_browsing) {
       _yield();
       _dropUndo();
@@ -582,6 +669,7 @@ class LyricsViewState extends State<LyricsView>
   void _back() {
     _rest?.cancel();
     if (_browsing) setState(() => _browsing = false);
+    _catchUp();
     _follow();
   }
 
@@ -631,16 +719,24 @@ class LyricsViewState extends State<LyricsView>
     // Under a hand the line in the middle answers at once.
     final time = Duration(milliseconds: _browsing ? 140 : 420);
     const curve = Curves.easeOutCubic;
-    Widget text = AnimatedDefaultTextStyle(
-      duration: time,
-      curve: curve,
-      style: style.copyWith(
-          color: index == _lit ? widget.accent : widget.color),
-      textAlign: TextAlign.center,
-      maxLines: _maxRows,
-      overflow: TextOverflow.ellipsis,
-      child: Text(widget.texts[index]),
-    );
+    final color = index == _lit ? widget.accent : widget.color;
+    Widget words(String text, TextStyle style) => AnimatedDefaultTextStyle(
+          duration: time,
+          curve: curve,
+          style: style,
+          textAlign: TextAlign.center,
+          maxLines: _maxRows,
+          overflow: TextOverflow.ellipsis,
+          child: Text(text),
+        );
+    Widget text = words(_texts[index], style.copyWith(color: color));
+    if (_under(index) case final under when under.isNotEmpty) {
+      text = Column(mainAxisSize: MainAxisSize.min, spacing: _underGap, children: [
+        text,
+        words(under,
+            _underStyle(style).copyWith(color: color.withValues(alpha: 0.82))),
+      ]);
+    }
     if (widget.blur) {
       text = TweenAnimationBuilder<double>(
         tween: Tween(end: sigma),

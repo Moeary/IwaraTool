@@ -23,7 +23,8 @@ def available(caps) -> bool:
 @lru_cache(maxsize=4)
 def encoded(lines: tuple) -> str:
     """The lines as one string: Flet then compares and sends them as one value, once per track."""
-    return json.dumps([[line.start, line.text] for line in lines], ensure_ascii=False, separators=(",", ":"))
+    return json.dumps([[line.start, line.text, *([line.under] if line.under else [])] for line in lines],
+                      ensure_ascii=False, separators=(",", ":"))
 
 
 @ft.control("LyricsView")

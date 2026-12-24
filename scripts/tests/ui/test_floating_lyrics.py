@@ -62,6 +62,17 @@ class FloatingTests(unittest.IsolatedAsyncioTestCase):
         state.lyrics = ()
         self.assertEqual(view_of(audio), LyricView("track", "", True))
 
+    async def test_a_translation_takes_the_row_of_the_next_line(self):
+        state = SimpleNamespace(lyrics=(Line(1000, 0, "一", "one"), Line(3000, 0, "……")), lyric=0, near=0, playing=True)
+        audio = SimpleNamespace(state=state, track=None)
+        lyrics = FloatingLyrics(self.shell)
+        self.assertEqual((lyrics.second(view_of(audio)), lyrics.two_rows(view_of(audio))), ("one", True))
+        state.lyric = state.near = 1  # one without: its row stays, so the window keeps its height
+        self.assertEqual((lyrics.second(view_of(audio)), lyrics.two_rows(view_of(audio))), ("", True))
+        lyrics.state.following = True
+        self.assertEqual(lyrics.second(LyricView("一", "two", True, "one")), "one")
+        self.assertEqual(lyrics.second(LyricView("一", "two", True)), "two")
+
     async def test_the_window_is_there_while_it_is_on_and_something_plays(self):
         lyrics = FloatingLyrics(self.shell)
         await lyrics.turn_on()
@@ -131,6 +142,7 @@ class FloatingTests(unittest.IsolatedAsyncioTestCase):
     def test_a_long_line_shrinks_to_two_rows(self):
         self.assertEqual(lyrics_window.fitting("short", 46), 46)
         self.assertLess(lyrics_window.fitting("a long line of words " * 6, 46), 46)
+        self.assertLess(lyrics_window.fitting("a line of words " * 6, 28, 1), 28)  # the second row is one
 
 
 @unittest.skipIf(sys.platform == "win32", "a job object there")

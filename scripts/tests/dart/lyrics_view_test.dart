@@ -13,7 +13,11 @@ void main() {
   LyricsViewState view() => panel.currentState!;
 
   Future<void> show(WidgetTester tester, int near,
-      {double width = 420, List<String>? lines, ThemeData? theme}) async {
+      {double width = 420,
+      List<String>? lines,
+      List<String> unders = const [],
+      List<int>? times,
+      ThemeData? theme}) async {
     await tester.pumpWidget(MaterialApp(
       theme: theme,
       home: Center(
@@ -24,7 +28,8 @@ void main() {
             child: LyricsView(
               key: panel,
               texts: lines ?? texts,
-              starts: starts,
+              unders: unders,
+              starts: times ?? starts,
               active: near,
               near: near,
               size: 16,
@@ -343,10 +348,95 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  /// How far the middle of a text is from the middle of the panel.
+  double from(WidgetTester tester, String text) =>
+      tester.getCenter(find.text(text)).dy -
+      tester.getCenter(find.byType(LyricsView)).dy;
+
+  testWidgets('a translation stands under its line, in the same row', (tester) async {
+    final unders = [for (var i = 0; i < 60; i++) i.isEven ? 'under $i' : ''];
+    await show(tester, 20, unders: unders);
+    await tester.pumpAndSettle();
+    final line = from(tester, 'line 20'), under = from(tester, 'under 20');
+    expect(line, lessThan(0));
+    expect(under, greaterThan(0));
+    expect(line + under, closeTo(0, 6)); // both around the middle
+    double size(String text) => tester
+        .widget<RichText>(find.descendant(of: find.text(text), matching: find.byType(RichText)))
+        .text
+        .style!
+        .fontSize!;
+    expect(size('under 20'), lessThan(size('line 20')));
+    await tester.tap(find.text('under 22'));
+    await tester.pump();
+    expect(asked, [22]);
+    await show(tester, 22, unders: unders);
+    await tester.pumpAndSettle();
+    await show(tester, 23, unders: unders); // one without
+    await tester.pumpAndSettle();
+    expect(from(tester, 'line 23'), closeTo(0, 1));
+  });
+
+  testWidgets('words that arrive leave the list where it is, at rest and in a glide', (tester) async {
+    List<String> translated(int until) =>
+        [for (var i = 0; i < 60; i++) i < until ? 'translated $i ${'and longer ' * (i % 9)}' : texts[i]];
+    await show(tester, 20);
+    await show(tester, 20, lines: translated(10)); // lines out of sight, above
+    expect(from(tester, 'line 20'), closeTo(0, 0.01)); // in the very same frame
+    final all = translated(60);
+    await show(tester, 20, lines: all);
+    expect(from(tester, all[20]), closeTo(0, 0.01));
+
+    await show(tester, 21, lines: all);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 90));
+    final way = from(tester, all[21]);
+    expect(way, greaterThan(5));
+    await show(tester, 21, lines: all, unders: [for (var i = 0; i < 60; i++) i < 20 ? 'under $i' : '']);
+    expect(from(tester, all[21]), closeTo(way, 0.01));
+    await tester.pumpAndSettle();
+    expect(from(tester, all[21]), closeTo(0, 1));
+    expect(asked, isEmpty);
+  });
+
+  testWidgets('words that arrive under a hand wait until it lets go', (tester) async {
+    final others = [for (var i = 0; i < 60; i++) 'other $i'];
+    await show(tester, 20);
+    final hand = await tester.startGesture(tester.getCenter(find.byType(LyricsView)));
+    await hand.moveBy(const Offset(0, -30));
+    await hand.moveBy(const Offset(0, -100));
+    await tester.pump();
+    final held = view().offset;
+    await show(tester, 21, lines: others);
+    expect(view().browsing, true);
+    expect(view().offset, held);
+    expect(find.text('line 22'), findsOneWidget);
+    await hand.up();
+    await tester.pumpAndSettle();
+    await tester.pump(restAfterHand);
+    await tester.pump();
+    final line = asked.single;
+    expect(find.text('line $line'), findsNothing);
+    await show(tester, line, lines: others);
+    await tester.pumpAndSettle();
+    expect(from(tester, 'other $line'), closeTo(0, 1));
+    await tester.pump(undoFor);
+    await tester.pumpAndSettle();
+
+    asked.clear();
+    final finger = await tester.startGesture(tester.getCenter(find.byType(LyricsView)));
+    await show(tester, line, lines: texts);
+    expect(find.text('other $line'), findsOneWidget);
+    await finger.cancel(); // only a touch
+    await tester.pumpAndSettle();
+    expect(find.text('line $line'), findsOneWidget);
+  });
+
   testWidgets('another track starts on its own line', (tester) async {
     await show(tester, 40);
     await tester.drag(find.byType(LyricsView), const Offset(0, 100));
-    await show(tester, 0, lines: [for (var i = 0; i < 60; i++) 'other $i']);
+    await show(tester, 0,
+        lines: [for (var i = 0; i < 60; i++) 'other $i'], times: [for (var i = 0; i < 60; i++) i * 3000]);
     await tester.pumpAndSettle();
     expect(view().browsing, false);
     expect(

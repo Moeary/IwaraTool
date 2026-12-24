@@ -38,11 +38,20 @@ class LineSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.look("雨"), ["雨が降る", "アメ、雨、あめ"])
         self.assertEqual(self.search.count.value, "2")
         self.assertEqual(self.look("あめ"), ["アメ、雨、あめ"])  # once, with both places marked
-        text = self.search.list.controls[0].content.controls[1]
+        text = self.search.list.controls[0].content.controls[1].controls[0]
         self.assertEqual([span.text for span in text.spans if span.style], ["アメ", "あめ"])
         self.assertEqual(self.look("none"), [])
         self.assertTrue(self.search.count.value)
         self.search.field.on_submit(None)  # nothing to play
+
+    async def test_a_translation_under_its_line_counts_as_well(self):
+        self.state.lyrics = (Line(1000, 0, "雨が降る", "It rains"), Line(2000, 0, "Rain", ""), LINES[1])
+        self.search = LineSearch(self.shell)
+        self.search.dialog.open = True
+        self.assertEqual(self.look("rain"), ["雨が降る", "Rain"])
+        line, translation = self.search.list.controls[0].content.controls[1].controls
+        self.assertEqual(([bool(text.spans) for text in (line, translation)], line.value), ([False, True], "雨が降る"))
+        self.assertEqual(len(self.search.list.controls[1].content.controls[1].controls), 1)  # one without
 
     async def test_a_tap_plays_from_the_line_and_closes(self):
         self.look("雨")
@@ -68,10 +77,10 @@ class LineSearchTests(unittest.IsolatedAsyncioTestCase):
         self.shell.caps = None
         with patch.object(audio_panels, "_lines", return_value=ft.Container()), \
                 patch.object(audio_panels, "open_line_search") as opened:
-            corner = audio_panels.lyrics_panel(self.shell, 400, 300).controls[1]
-            corner.controls[0].on_click(None)
+            find = audio_panels.lyrics_panel(self.shell, 400, 300).controls[1].controls[-2]
+            find.on_click(None)
         opened.assert_called_once_with(self.shell)
-        self.assertEqual(corner.controls[0].tooltip, lyric_search.find_line_name())
+        self.assertEqual(find.tooltip, lyric_search.find_line_name())
 
 
 if __name__ == "__main__":

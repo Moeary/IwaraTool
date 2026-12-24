@@ -28,12 +28,15 @@ class LineTimeTests(unittest.TestCase):
 
     def test_rows_grow_with_the_text_and_the_middle_names_its_line(self):
         rows, heights, tops = row_layout(LINES, 300, 16, 23)
-        self.assertEqual(rows[:2], (1, 1))
-        self.assertGreater(rows[2], 1)
+        self.assertEqual(rows[:2], ((1, 0), (1, 0)))
+        self.assertGreater(rows[2][0], 1)
         self.assertEqual(tops[-1], sum(heights))
         for index in range(len(LINES)):
             self.assertEqual(line_under(tops, line_center(tops, index)), index)
         self.assertEqual((line_under(tops, -50), line_under(tops, 1e6)), (0, 2))
+        rows, taller, _tops = row_layout((Line(1000, 2000, "one", "一"), *LINES[1:]), 300, 16, 23)
+        self.assertEqual(rows[0], (1, 1))  # a translation has its own row under the line
+        self.assertGreater(taller[0], heights[0])
 
 
 class FollowerTests(unittest.IsolatedAsyncioTestCase):
@@ -89,6 +92,9 @@ class FollowerTests(unittest.IsolatedAsyncioTestCase):
         session.state.lyrics = LINES[:2]  # changed, and not drawn yet
         await audio_lyrics.play_from(session, LINES, 1)
         session.play_at.assert_awaited_once()
+        session.state.lyrics = tuple(Line(line.start, line.end, "translated") for line in LINES)  # the same lines
+        await audio_lyrics.play_from(session, LINES, 2)
+        session.play_at.assert_awaited_with(5000)
 
     async def test_late_reports_of_its_own_glide_never_pick_a_line(self):
         await self.follower.follow(0)
@@ -167,6 +173,7 @@ class OwnPanelTests(unittest.IsolatedAsyncioTestCase):
             view = audio_panels._lines(shell, 400, 300)
         self.assertEqual(json.loads(view.lines)[:2], [[1000, "one"], [3000, "two"]])
         self.assertEqual((view.active, view.near, view.blur), (0, 0, True))
+        self.assertEqual(json.loads(lyrics_view.encoded((Line(1000, 0, "one", "一"),))), [[1000, "one", "一"]])
         await view.on_play_from(SimpleNamespace(data=1))
         shell.audio.play_at.assert_awaited_once_with(3000)
         await view.on_play_from(SimpleNamespace(data=99))

@@ -39,7 +39,8 @@ GLIDE_MS = 380
 CARRY, MOST_CARRY, FLICK, STOP_MS = 0.04, 44.0, 120.0, 240
 FIRST_FRAME = 0.08  # a new list needs one frame before it can scroll
 CHUNK = 24  # rows drawn again together when the highlight moves
-MAX_ROWS = 4  # lines of text one subtitle may take
+MAX_ROWS = 4  # lines of text one subtitle may take, and its translation under it
+UNDER = 0.76  # the size of a translation under its line
 ROW_PADDING = Space.SM
 LINE_SIZE = 18
 WIDEST = 720  # the lines and their gutters on a wide panel
@@ -53,11 +54,15 @@ def text_width(text: str, size: float) -> float:
 
 @lru_cache(maxsize=8)
 def row_layout(lines: tuple[Line, ...], width: float, size: float, leading: float) -> tuple[
-        tuple[int, ...], tuple[float, ...], tuple[float, ...]]:
-    """For each line: how many rows of text it takes, its height, and the offset of its top."""
+        tuple[tuple[int, int], ...], tuple[float, ...], tuple[float, ...]]:
+    """For each line: how many rows of text it and its translation take, its height, and the offset of its top."""
     room = max(80.0, width)
-    rows = tuple(max(1, min(MAX_ROWS, int(text_width(line.text, size) * 1.04 // room) + 1)) for line in lines)
-    heights = tuple(count * leading + 2 * ROW_PADDING for count in rows)
+
+    def rows_of(text: str, points: float) -> int:
+        return max(1, min(MAX_ROWS, int(text_width(text, points) * 1.04 // room) + 1)) if text else 0
+
+    rows = tuple((rows_of(line.text, size) or 1, rows_of(line.under, size * UNDER)) for line in lines)
+    heights = tuple(own * leading + under * leading * UNDER + 2 * ROW_PADDING for own, under in rows)
     return rows, heights, tuple(accumulate(heights, initial=0.0))
 
 
@@ -225,13 +230,21 @@ def _Rows(lines, start: int, stop: int, rows, heights, active: int, near: int, s
     other = ft.TextStyle(size=style.size, height=style.height, color=ft.Colors.with_opacity(0.6, quiet))
     last = ft.TextStyle(size=style.size, height=style.height, color=quiet)  # just spoken, nothing said now
     controls = []
+
+    def words(text: str, most: int, style: ft.TextStyle) -> ft.Control:
+        return ft.Text(text, text_align=ft.TextAlign.CENTER, max_lines=most, overflow=ft.TextOverflow.ELLIPSIS, style=style)
+
     for index in range(start, stop):
-        on = index == active
+        line, (own, under) = lines[index], rows[index]
+        look_now = spoken if index == active else last if index == near else other
+        content = words(line.text, own, look_now)
+        if under:
+            content = ft.Column(spacing=0, tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER, controls=[
+                content, words(line.under, under, look_now.copy(size=style.size * UNDER, weight=ft.FontWeight.W_500))])
         controls.append(ft.Container(
             height=heights[index], alignment=ft.Alignment.CENTER, border_radius=Radius.CONTROL,
             padding=ft.Padding.symmetric(horizontal=Space.SM), on_click=lambda _e, index=index: on_pick(index),
-            content=ft.Text(lines[index].text, text_align=ft.TextAlign.CENTER, max_lines=rows[index],
-                            overflow=ft.TextOverflow.ELLIPSIS, style=spoken if on else last if index == near else other)))
+            content=content))
     return ft.Column(spacing=0, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=controls)
 
 
@@ -269,8 +282,9 @@ def _Guide(follower: Follower, lines, height: float, side: float):
 
 
 async def play_from(session, lines: tuple[Line, ...], index: int) -> None:
-    """Play the track from one of its lines, unless another track's have taken their place."""
-    if session.state.lyrics is lines:
+    """Play the track from one of its lines, unless another track's have taken their place (a translation of
+    these is no other: it has their times)."""
+    if [line.start for line in session.state.lyrics] == [line.start for line in lines]:
         await session.play_at(lines[index].start)
 
 
