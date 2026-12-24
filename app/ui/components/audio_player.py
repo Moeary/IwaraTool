@@ -24,8 +24,8 @@ from ..tokens import TYPE, Radius, Space
 from .audio_controls import floating_menu, spoken_line, transport_buttons, volume_controls
 from .audio_view import full_view
 from .cover import Cover
-from .player import SLEEP_END_OF_VIDEO, sleep_choice
 from .player_controls import PlayerVideo
+from .sleep_timer import SLEEP_END_OF_VIDEO, sleep_choice
 
 BAR_WIDTH = 620
 MARGIN = Space.MD
@@ -85,7 +85,7 @@ def _player(shell) -> ft.Control:
         on_media_command=media_command,
         autoplay=False,
         playlist_mode=mode,
-        volume=state.volume,
+        volume=state.volume * state.fade,
         on_volume_change=lambda e: session.volume_reported(e.data),
         pause_upon_entering_background_mode=False,  # audio works are listened to with the screen off
         background_playback=pip,

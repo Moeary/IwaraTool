@@ -25,9 +25,7 @@ some minutes or at the end of the video.
 from __future__ import annotations
 
 import asyncio
-import weakref
 from dataclasses import dataclass
-from typing import Callable
 
 import flet as ft
 import flet_video as ftv
@@ -42,17 +40,20 @@ from .. import routes
 from ..icons import AppIcon
 from ..lifecycle import keeps_playing_hidden
 from ..platform import privacy
-from . import player_extras
+from . import player_extras, sleep_timer
 from ...core.mediaserver.segments import skip_label
 from ..platform.capabilities import HOST_BROWSER, current_host
 from ..services.media_urls import browser_src
 from ..services.notify import notice
+from ..services.per_page import for_page
 from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
 from .ab_loop import ABLoop, loop_label, loop_text
 from .initial_seek import InitialSeek, milliseconds as _milliseconds
 from .player_controls import PlayerVideo, player_controls
+from .sleep_timer import (SLEEP_END_OF_VIDEO, SLEEP_MINUTES, set_sleep_timer, sleep_at_end, sleep_choice,
+                          sleep_minutes_left)
 from .time_marks import add_mark, marks_title, open_marks
 
 logger = get_logger(__name__)
@@ -130,19 +131,15 @@ def _saved_rate() -> float:
     return value if value in PLAYBACK_RATES else 1
 
 
-# Per page: in server mode every browser tab is a page of its own, and one tab's timer must not
-# pause another's videos.  Keyed by id, dropped when the page goes away.
+# Per page: in server mode every browser tab is a page of its own, and one tab must not pause another's
+# videos.  Keyed by id, dropped when the page goes away.
 _PLAYERS: dict[int, set] = {}  # refs to each page's mounted Video controls
 _WINDOW = {"hidden": False}  # desktop: minimized or in the tray (a player loading then does not start)
-SLEEP_MINUTES = (15, 30, 60)  # few: the menu is also the fullscreen one, and a dialog would open behind it
-SLEEP_END_OF_VIDEO = -1
-# One timer per page, not per player: it outlives the video page's player when the mini player takes over.
-_SLEEP: dict[int, dict] = {}
 _VOLUME: dict[int, dict] = {}  # per page too: what its last player reported (0–100), at first the volume kept
 
 
 def _page_volume(page) -> dict:
-    return _for_page(_VOLUME, page, lambda: {"level": float(app_config.playback_volume), "changed": False})
+    return for_page(_VOLUME, page, lambda: {"level": float(app_config.playback_volume), "changed": False})
 
 
 def _start_volume(page) -> float:
@@ -168,88 +165,15 @@ def _keep_volume(page) -> None:
         volume["changed"] = False
 
 
-def _for_page(table: dict, page, empty):
-    """``table``'s entry for ``page``, created (and dropped with the page) on first use."""
-    key = id(page)
-    if key not in table:
-        table[key] = empty()
-        try:
-            weakref.finalize(page, table.pop, key, None)
-        except TypeError:  # an object without weak references (tests)
-            pass
-    return table[key]
-
-
-def _timer(page) -> dict:
-    return _for_page(_SLEEP, page, lambda: {"minutes": 0, "deadline": 0.0, "serial": 0})
-
-
-def sleep_choice(page) -> int:
-    """The page's running timer: minutes, ``SLEEP_END_OF_VIDEO``, or 0 when off."""
-    return int(_timer(page)["minutes"])
-
-
-def sleep_minutes_left(page, now: float) -> int:
-    timer = _timer(page)
-    return max(1, round((timer["deadline"] - now) / 60)) if timer["minutes"] > 0 else 0
-
-
-def set_sleep_timer(page, minutes: int) -> None:
-    """Start (or with 0 cancel) the page's timer; ``SLEEP_END_OF_VIDEO`` waits for the playing video to end."""
-    timer = _timer(page)
-    timer["serial"] += 1
-    timer["minutes"] = minutes
-    timer["deadline"] = 0.0
-    if minutes > 0:
-        loop = asyncio.get_running_loop()
-        timer["deadline"] = loop.time() + minutes * 60
-        page.run_task(_sleep_after, page, timer["serial"], minutes * 60)
-
-
-_SLEEP_HOOKS: dict[int, Callable] = {}  # page -> what else pauses when the timer ends (the audio queue)
-
-
-def on_sleep(page, pause) -> None:
-    """``pause`` (a coroutine function) runs too when ``page``'s timer ends: a player that is not
-    registered yet (an audio queue still being prepared) must not start afterwards."""
-    _SLEEP_HOOKS[id(page)] = pause
-
-
-async def _sleep_after(page, serial: int, seconds: float) -> None:
-    await asyncio.sleep(seconds)
-    timer = _SLEEP.get(id(page))  # gone with a closed tab
-    if timer is None or timer["serial"] != serial:
-        return
-    set_sleep_timer(page, 0)
-    await _pause_all(page)
-    hook = _SLEEP_HOOKS.get(id(page))
-    if hook is not None:
-        try:
-            await hook()
-        except Exception:
-            logger.debug("Pausing on the sleep timer failed", exc_info=True)
-    notice(page, "info", tr("Sleep timer: playback paused", "定时停止：已暂停播放", "スリープタイマー：再生を一時停止しました"))
-
-
-def _sleep_at_end(page) -> bool:
-    """A video ended: True (and the page's timer is spent) when the timer was waiting for it."""
-    timer = _timer(page)
-    if timer["minutes"] != SLEEP_END_OF_VIDEO:
-        return False
-    timer["serial"] += 1
-    timer["minutes"] = 0
-    return True
-
-
 def forget_page(page) -> None:
     """The page's session ended: drop its players and timer (an expired browser tab never unmounts
     its player, which keeps the page alive, so the weak reference would not do it)."""
     _PLAYERS.pop(id(page), None)
-    _SLEEP.pop(id(page), None)
+    sleep_timer.forget(page)
 
 
 def _register_player(page, ref) -> None:
-    _for_page(_PLAYERS, page, set).add(ref)
+    for_page(_PLAYERS, page, set).add(ref)
 
 
 def _unregister_player(page, ref) -> None:
@@ -575,7 +499,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             history.finished(video_id)
         if reports is not None:
             reports.stop(video_id, ended=True)
-        stopped_at_end = _sleep_at_end(page)
+        stopped_at_end = sleep_at_end(page)
         if stopped_at_end:
             set_sleep_tick(_sleep_tick + 1)
             if not mini or loop:

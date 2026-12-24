@@ -1,73 +1,12 @@
-"""The built-in player's app-wide sleep timer and volume hand-over (no window)."""
+"""The built-in player's volume hand-over (no window)."""
 from __future__ import annotations
 
-import asyncio
 import importlib.util
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 HAS_FLET = importlib.util.find_spec("flet") is not None
-
-
-@unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
-class SleepTimerTests(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
-        from app.ui.components import player
-
-        self.player = player
-        self.tasks: list[asyncio.Task] = []
-        self.page = SimpleNamespace(run_task=lambda fn, *args: self.tasks.append(asyncio.create_task(fn(*args))))
-        self.video = SimpleNamespace(pause=AsyncMock())
-        self.ref = type("Ref", (), {"current": self.video})()
-        player._register_player(self.page, self.ref)
-        self.addCleanup(player._PLAYERS.pop, id(self.page), None)
-        self.addCleanup(player._SLEEP.pop, id(self.page), None)
-        self.notice = self.enterContext(patch.object(player, "notice"))
-
-    async def test_minutes_pause_every_player_once_and_a_new_choice_replaces_the_old(self):
-        with patch.object(self.player.asyncio, "sleep", AsyncMock()):
-            self.player.set_sleep_timer(self.page, 30)
-            self.player.set_sleep_timer(self.page, 15)  # the 30-minute timer is dropped
-            self.assertEqual(self.player.sleep_choice(self.page), 15)
-            await asyncio.gather(*self.tasks)
-        self.video.pause.assert_awaited_once()
-        self.notice.assert_called_once()
-        self.assertEqual(self.player.sleep_choice(self.page), 0)
-
-    async def test_end_of_video_is_spent_by_the_next_ending_only(self):
-        self.player.set_sleep_timer(self.page, self.player.SLEEP_END_OF_VIDEO)
-        self.assertFalse(self.tasks)
-        self.assertTrue(self.player._sleep_at_end(self.page))
-        self.assertFalse(self.player._sleep_at_end(self.page))
-        self.assertEqual(self.player.sleep_choice(self.page), 0)
-
-    async def test_a_timer_stays_in_its_own_browser_tab(self):
-        """Server mode: one tab's timer neither shows in another nor pauses its videos."""
-        other = SimpleNamespace(run_task=self.page.run_task)
-        other_video = SimpleNamespace(pause=AsyncMock())
-        self.player._register_player(other, type("Ref", (), {"current": other_video})())
-        self.addCleanup(self.player._PLAYERS.pop, id(other), None)
-        self.addCleanup(self.player._SLEEP.pop, id(other), None)
-        with patch.object(self.player.asyncio, "sleep", AsyncMock()):
-            self.player.set_sleep_timer(self.page, 15)
-            self.player.set_sleep_timer(other, self.player.SLEEP_END_OF_VIDEO)
-            self.assertEqual(self.player.sleep_choice(other), self.player.SLEEP_END_OF_VIDEO)
-            await asyncio.gather(*self.tasks)
-        self.video.pause.assert_awaited_once()
-        other_video.pause.assert_not_awaited()
-        self.assertEqual(self.player.sleep_choice(other), self.player.SLEEP_END_OF_VIDEO)
-
-    async def test_a_closed_tab_leaves_nothing_behind_and_its_timer_never_fires(self):
-        with patch.object(self.player.asyncio, "sleep", AsyncMock()):
-            self.player.set_sleep_timer(self.page, 15)
-            self.player.forget_page(self.page)
-            await asyncio.gather(*self.tasks)
-        self.video.pause.assert_not_awaited()
-        self.notice.assert_not_called()
-        self.assertNotIn(id(self.page), self.player._SLEEP)
-        self.assertNotIn(id(self.page), self.player._PLAYERS)
-
 
 
 @unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")

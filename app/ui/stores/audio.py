@@ -20,6 +20,7 @@ from ...core.asmr.playback import Track, queue
 from ...i18n import tr
 from ...logging_setup import get_logger
 from ..components.ab_loop import ABLoop
+from ..components.sleep_timer import on_sleep, sleep_at_end
 from .audio_backdrop import AudioBackdrop
 from .audio_follow import Following
 from .audio_modes import Modes
@@ -67,9 +68,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
         self._sampled: tuple[int, float] | None = None  # (position, when) while playing: the time between polls
         self._volume_set = float("-inf")
         self._loud = 0.0  # the volume before a mute
-        from ..components.player import on_sleep
-
-        on_sleep(shell.page, self.pause)  # the timer also holds a queue that is still being prepared
+        on_sleep(shell.page, self.pause, self.fade_out)  # (it also holds a queue still being prepared)
 
     @property
     def active(self) -> bool:
@@ -288,6 +287,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
                 await video.pause()
             except Exception:
                 logger.debug("Pausing the queue failed", exc_info=True)
+        self.sound_back()
 
     async def jump(self, index: int, moment: int | None = None) -> None:
         """Move to a track of the queue; ``moment``: and start it there (ms)."""
@@ -382,8 +382,6 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
             self._starting = False
 
     async def track_changed(self, index: int) -> None:
-        from ..components.player import _sleep_at_end
-
         if not 0 <= index < len(self.state.tracks) or index == self.state.index and self.state.position:
             return
         if self._starting:
@@ -395,7 +393,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
         self._remember()
         await self._prepare_track(index)
         # mpv moves to the next track itself: "end of this track" stops there.
-        if moved_on and _sleep_at_end(self.shell.page):
+        if moved_on and sleep_at_end(self.shell.page):
             await self.pause()
 
     async def duration_known(self) -> None:
@@ -424,14 +422,12 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
 
     async def completed(self) -> None:
         """The last track ended (or one track, at the sleep timer's "end of this track")."""
-        from ..components.player import _sleep_at_end
-
         self.shell.progress.remember(self.track.key if self.track else "", 0, 0)
         history = getattr(self.shell, "play_history", None)
         state = self.state
         if history is not None and state.work_key and state.loop == "off" and state.index >= len(state.tracks) - 1:
             history.finished(state.work_key)
-        if _sleep_at_end(self.shell.page):
+        if sleep_at_end(self.shell.page):
             await self.pause()
 
     async def _prepare_track(self, index: int) -> None:

@@ -14,7 +14,7 @@ from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Size, Space
 from .ab_loop import loop_label, loop_text
-from .player import SLEEP_END_OF_VIDEO, SLEEP_MINUTES, set_sleep_timer, sleep_choice, sleep_minutes_left
+from .sleep_timer import SLEEP_AUDIO_MINUTES, SLEEP_END_OF_VIDEO, set_sleep_timer, sleep_choice, sleep_minutes_left
 from .time_marks import use_marks
 
 
@@ -155,7 +155,7 @@ def floating_menu(shell) -> list[ft.Control]:
 
 
 def sleep_choices() -> list[tuple[int, str]]:
-    return [*((minutes, tr(f"{minutes} min", f"{minutes} 分钟", f"{minutes} 分")) for minutes in SLEEP_MINUTES),
+    return [*((minutes, tr(f"{minutes} min", f"{minutes} 分钟", f"{minutes} 分")) for minutes in SLEEP_AUDIO_MINUTES),
             (SLEEP_END_OF_VIDEO, tr("End of this track", "播完本曲", "このトラックの終わり"))]
 
 

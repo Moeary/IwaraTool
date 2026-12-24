@@ -28,6 +28,7 @@ class AudioState:
     lyric: int = -1  # the line spoken, -1 between lines
     near: int = -1  # the last line begun: the subtitle panel stays on it between lines
     volume: float = 100.0  # 0–100, shared with the video players
+    fade: float = 1.0  # the part of it that is heard: less just before the sleep timer stops the queue
     subtitle: str = ""  # the name of the file the lines come from
     subtitle_from: str = "auto"  # "auto" (matched by name) / "work" (another of its files) / "device"
     subtitle_id: str = ""  # the work's file shown
