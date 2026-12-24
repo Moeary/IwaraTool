@@ -26,6 +26,7 @@ from ..components.audio_lyrics import row_layout
 from ..icons import AppIcon
 from ..runner import host_executable, is_packaged
 from ..tokens import LYRIC_COLORS
+from . import failures
 
 logger = get_logger(__name__)
 
@@ -179,7 +180,9 @@ class LyricsWindow:
             window.alignment = ft.Alignment.BOTTOM_CENTER
         window.on_event = self._window_event
         self._make_controls()
+        page.on_error = failures.client_failed
         page.add(self.root)
+        failures.watch(page)  # its notices show in the main window
         self.page = page
         self.show()
         await asyncio.sleep(0.25)  # the first transparent frame, before anything can be seen

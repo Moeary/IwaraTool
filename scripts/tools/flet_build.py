@@ -8,7 +8,8 @@
 * the file's audio tracks: list them and switch (``get_tracks`` / ``set_audio_track``; flet-video
   does not offer them, media_kit does — plan.md has the upstream proposal);
 * another order for a playlist that plays (``arrange_playlist``, ``player_order.dart``), without the gap
-  of opening it anew: the audio player's shuffled queue.
+  of opening it anew: the audio player's shuffled queue;
+* Flutter's own errors reach ``page.on_error``, as with Flet's stock client (``client_errors.dart``).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ _ORDER_DART = Path(__file__).with_name("player_order.dart")
 _LOGIN_DART = Path(__file__).with_name("site_login.dart")
 _LYRICS_DART = Path(__file__).with_name("lyrics_view.dart")
 _BACKDROP_DART = Path(__file__).with_name("backdrop_view.dart")
+_ERRORS_DART = Path(__file__).with_name("client_errors.dart")
 _KOTLIN = Path(__file__).with_name("android")
 _FLET_ACTIVITY = "class MainActivity : FlutterFragmentActivity()"
 _PIP_ATTRIBUTE = 'android:supportsPictureInPicture="true"'
@@ -311,6 +313,23 @@ def wire_own_controls(flutter: Path) -> None:
     _register(flutter, _BACKDROP_DART, "BackdropExtension")
 
 
+def wire_client_errors(flutter: Path) -> None:
+    """What Flutter cannot build is reported and named, in every client (``app/ui/services/failures.py``)."""
+    main = flutter / "lib/main.dart"
+    source = main.read_text(encoding="utf-8")
+    if _ERRORS_DART.name in source:
+        return
+    shutil.copyfile(_ERRORS_DART, main.with_name(_ERRORS_DART.name))
+    app = "return FletApp("
+    if app not in source:
+        raise SystemExit("The pinned Flet main.dart changed: there is no FletApp to give the error handler to")
+    source = source.replace(app, f"{app}\n      errorsHandler: clientErrors,")
+    source = _replace_once(source, "import 'flet_generated.dart';", f"import '{_ERRORS_DART.name}';\nimport 'flet_generated.dart';",
+                           "Flet main imports")
+    first = "  for (var ext in extensions) {"
+    main.write_text(_replace_once(source, first, f"  watchClientErrors();\n{first}", "Flet main"), encoding="utf-8")
+
+
 def clear_macos_lyrics_window(macos: Path) -> None:
     """The desktop lyrics' process (``lyrics_window.py`` sets the variable) draws on a clear window.
 
@@ -340,6 +359,7 @@ class IwaraBuild(Command):
     def copy_android_resources(self) -> None:
         super().copy_android_resources()
         wire_own_controls(self.flutter_dir)
+        wire_client_errors(self.flutter_dir)
         if self.package_platform == "Android":
             install_android_playback(self.flutter_dir / "android")
             wire_android_login(self.flutter_dir)

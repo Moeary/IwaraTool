@@ -118,7 +118,7 @@ More in the [Usage Guide](./usage_en.md) and the [Reference](./reference_en.md).
 - Linux: check the dependencies listed above and run it from a writable folder.
 - Still nothing: attach the logs from `data/logs/` beside the program (`~/Library/Application Support/IwaraTool/logs/` on macOS) to an [issue](https://github.com/Moeary/IwaraTool/issues/new/choose).
 
-**How do I report a problem?** Settings → About → Feedback → Report a problem opens a report on GitHub with the version, platform and settings filled in; Export logs makes a zip without your account, tokens or user name to drop into it.
+**How do I report a problem?** Settings → About → Feedback → Report a problem opens a report on GitHub with the version, platform and settings filled in; Export logs makes a zip without your account, tokens or user name to drop into it. When a part of the interface fails, the app says “Something went wrong” or “This part could not be shown” and the rest goes on working; the details are in these logs.
 
 **Where is my data, and how do I uninstall?** On macOS settings and caches live in `~/Library/Application Support/IwaraTool/`, and videos go to `~/Downloads/IwaraTool/` by default. To uninstall, move IwaraTool from Applications to the Trash, and delete the data folder too if you no longer need it. The Windows and Linux builds keep their data in the `data/` folder next to the program. See [Local Data and Cache](./data_en.md).
 

@@ -75,7 +75,8 @@ class WrappingRowTests(unittest.TestCase):
         trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in sorted(UI.rglob("*.py"))}
         expanding = expanding_functions(list(trees.values()))
         broken = {str(path.relative_to(UI)): lines for path, tree in trees.items() if (lines := broken_rows(tree, expanding))}
-        self.assertEqual(broken, {}, "Give the expanding control a row of its own")
+        on_purpose = broken.pop("desktop_check.py", ())  # the build's self-check: does the client tell of it?
+        self.assertEqual((broken, len(on_purpose)), ({}, 1), "Give the expanding control a row of its own")
 
     def test_it_sees_every_way_to_put_one_in(self):
         for body in ("ft.Row(wrap=narrow, controls=[ft.TextField(expand=True)])",

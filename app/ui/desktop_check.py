@@ -18,6 +18,7 @@ Runs inside the packaged app, against its temporary smoke-test data folder:
   A window that draws nothing (GitHub's macOS machines) cannot show it: one of Flet's own controls,
   put next to it, tells that apart from a panel that does not work;
 - the picture behind the audio player (``backdrop_view.dart``) is read from a file and drawn, sharp and blurred;
+- a control Flutter cannot build is reported by this client (``client_errors.dart``), and nothing else failed;
 - the SDK that translates subtitles loads, with its native modules and the certificates (nothing is sent).
 
 Returns a report; ``failures`` lists what did not work.
@@ -35,6 +36,7 @@ import flet as ft
 from ..config import app_config
 from ..core import login_items, system_notify
 from .platform import tray
+from .services import failures
 
 WAIT = 8.0
 STEP = 15.0  # any one client round trip; a step that hangs is reported, not waited for
@@ -277,6 +279,22 @@ async def _backdrop_view(page: ft.Page, report: dict) -> None:
             page.update()
 
 
+async def _client_errors(page: ft.Page, report: dict) -> None:
+    broken = ft.Row(wrap=True, controls=[ft.Text("self-check", expand=True)])  # a row that wraps has no rest to take
+    page.overlay.append(broken)
+    page.update()
+    try:
+        for _ in range(int(WAIT * 4)):
+            await asyncio.sleep(0.25)
+            if heard := [text for text in failures.client_told if "ParentData" in text]:
+                report["client_errors"] = heard[0]
+                return
+        report["failures"].append("client errors: a control that cannot be built was not reported")
+    finally:
+        page.overlay.remove(broken)
+        page.update()
+
+
 def _translation(report: dict) -> None:
     from ..core.translation import claude
 
@@ -308,6 +326,11 @@ async def run(page: ft.Page) -> dict:
         await asyncio.wait_for(_backdrop_view(page, report), STEP)
     except Exception as exc:
         report["failures"].append(f"backdrop check: {exc!r}")
+    if "lyrics_check" not in report:  # (this window draws frames)
+        try:
+            await asyncio.wait_for(_client_errors(page, report), STEP)
+        except Exception as exc:
+            report["failures"].append(f"client errors check: {exc!r}")
     try:
         await asyncio.wait_for(asyncio.to_thread(_translation, report), 2 * STEP)
     except Exception as exc:
@@ -325,4 +348,5 @@ async def run(page: ft.Page) -> dict:
         system_notify.notify, "IwaraTool", "Packaged build self-check")
     if not report["notification"] and sys.platform in ("win32", "darwin"):
         report["failures"].append("the system notification command failed")
+    report["failures"] += [f"a part of the interface failed (see the log): {what}" for what in failures.recent]
     return report

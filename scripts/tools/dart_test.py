@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCES = ("lyrics_view.dart", "backdrop_view.dart", "player_order.dart")
+SOURCES = ("lyrics_view.dart", "backdrop_view.dart", "player_order.dart", "client_errors.dart")
 PUBSPEC = """name: iwaratool_dart_tests
 environment:
   sdk: ^3.8.0
