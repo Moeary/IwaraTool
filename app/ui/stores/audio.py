@@ -29,6 +29,7 @@ from .audio_resume import Resuming
 from .audio_sources import resolve
 from .audio_state import AudioState, NowPlaying, PlayerRef
 from .audio_subtitles import SubtitleLines
+from .audio_translation import AudioTranslation
 from .audio_volume import VolumeControls
 
 logger = get_logger(__name__)
@@ -45,6 +46,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes, Pl
         self.ref = PlayerRef()  # the mounted player (the sleep timer pauses it)
         self.loop = ABLoop(shell.page, self.ref, lambda: self.state.rate)
         self.backdrop = AudioBackdrop(self)
+        self.translation = AudioTranslation(self)
         self._held: list[str] = []
         self._nodes: tuple[Node, ...] = ()  # the queue's work: its other subtitle files
         self._places: dict[str, int] = {}  # the tracks' places in the work's own order
@@ -61,7 +63,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes, Pl
         self._autoplay = True  # False once something paused the queue before it started
         self._jump_target = -1  # the track the listener jumped to: its change is not the queue moving on
         self._wanted = ""  # the track a queue being prepared starts at
-        self._adult = False  # the queue's work is not all-ages
+        self.adult = False  # the queue's work is not all-ages
         self._offline = False  # the queue plays the downloaded files only
         self._starting = False  # the player reports its first track before it jumps to the chosen one
         self._to_mark: tuple[int, int] | None = None  # (work, sign-in) marked "Listening" once a track plays
@@ -144,7 +146,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes, Pl
                               "cover": work.thumbnail or work.cover,
                               "trail": () if quiet else current_trail(self.shell)}  # () keeps the known way
         # Set with the session, before anything is awaited: a stale request never writes them.
-        self._adult, self._offline = work.adult, offline
+        self.adult, self._offline = work.adult, offline
         state = self.state
         state.work_key, state.work_title, state.cover = work.key, work.title, work.cover or work.thumbnail
         state.tracks, state.index, state.start_index = tuple(tracks), index, index
@@ -215,7 +217,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes, Pl
 
     def rating_changed(self, rating: str) -> None:
         """SFW now: a work that is not all-ages stops (an all-ages one plays on)."""
-        if rating == "general" and self._adult and self.active:
+        if rating == "general" and self.adult and self.active:
             self.stop()
 
     def stop_online(self, site: str) -> None:
@@ -477,4 +479,5 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes, Pl
         self.state.error = message
 
     def close(self) -> None:
+        self.translation.close()
         self.stop()

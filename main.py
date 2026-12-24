@@ -53,9 +53,11 @@ if "--demo" in sys.argv:
     # Made-up offline Iwara and a throw-away data folder (scripts/tools/demo_fixture.py).
     sys.path.insert(0, str(Path(__file__).resolve().parent / "scripts" / "tools"))
     import demo_fixture  # noqa: E402
+    import demo_translation  # noqa: E402
 
     _lang = sys.argv[sys.argv.index("--lang") + 1] if "--lang" in sys.argv else "zh"
     demo_fixture.install(language={"zh": "zh_CN", "ja": "ja_JP"}.get(_lang, "en_US"))
+    demo_translation.install()
 
 from app import bootstrap  # noqa: E402
 

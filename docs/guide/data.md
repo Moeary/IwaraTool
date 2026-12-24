@@ -10,8 +10,9 @@ macOS 的运行数据统一位于 `~/Library/Application Support/IwaraTool/`，�
 | --- | --- |
 | `data/config.ini` | 登录 token、界面、搜索记录、常用搜索、并发和下载行为配置 |
 | `data/tasks.json` | 可恢复的排队、运行中、失败和已中断任务状态 |
-| `data/history.db` | 下载历史、订阅源、订阅作品、刷新状态，以及按站点保存的本机收藏和关注 |
+| `data/history.db` | 下载历史、订阅源、订阅作品、刷新状态，按站点保存的本机收藏和关注，以及音声字幕的译文 |
 | `data/playback_positions.json` | 内置播放器最近 300 条续播位置。播放不足 10 秒或剩余不超过 15 秒时不保留位置 |
+| `data/backdrops/` | 选作播放背景的本机图片的副本 |
 | `data/library_covers/` | 从本机文件夹导入的音声作品的封面（取自站点）。作品从资料库移除后，下次导入时一并清理 |
 | `data/rules.json` | 命名、筛选、封面和 NFO 等下载规则 |
 | `data/logs/` | 滚动日志（`iwaratool.log`，最多 4 个 1 MB 文件） |

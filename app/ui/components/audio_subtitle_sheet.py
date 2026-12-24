@@ -1,4 +1,5 @@
-"""The audio player's subtitle sheet: another file of the work, one of the device, or lines moved in time."""
+"""The audio player's subtitle sheet: another file of the work, one of the device, lines moved in time, and the way
+to their translation."""
 from __future__ import annotations
 
 import flet as ft
@@ -13,6 +14,7 @@ from ..services.pickers import pick_file_data
 from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
+from .translation_sheet import offered, open_translation
 
 STEPS = (-5000, -500, 500, 5000)
 
@@ -73,6 +75,10 @@ def SubtitleSheet():
         session.show_lines()
         await session.choose_subtitle(node)
 
+    def translate() -> None:
+        shell.page.pop_dialog()
+        open_translation(shell)
+
     async def step(by: int) -> None:
         await session.shift_subtitle(session.state.shift + by)
 
@@ -125,6 +131,8 @@ def SubtitleSheet():
                                       "この作品には字幕ファイルがありません。"), style=quiet)]),
         ft.OutlinedButton(content=device_file_label(), icon=AppIcon.FOLDER_OPEN,
                           on_click=lambda _e: run(open_device_subtitle, shell)),
+        *([ft.OutlinedButton(content=tr("Translate with Claude…", "用 Claude 翻译…", "Claude で翻訳…"), icon=AppIcon.TRANSLATE,
+                             on_click=lambda _e: translate())] if offered(shell) else []),
     ])
 
 

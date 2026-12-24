@@ -6,7 +6,7 @@ cancels one, the subscription, library and author routes get seeded records,
 the repair route gets a folder of badly named files (``IWARATOOL_DEMO_STEP``:
 ``options`` / ``preview`` scans / ``done`` also repairs), the tools route loads
 ``IWARATOOL_DEMO_VIDEO`` (``IWARATOOL_DEMO_TOOL=covers`` for the cover preview,
-``IWARATOOL_DEMO_STEP=run`` compresses it); the library route takes ``IWARATOOL_DEMO_STEP=viewer|tags|filters|play|choose``; an ASMR.one work with ``IWARATOOL_DEMO_PLAY=1`` takes ``choose|preview|link|download|expanded`` (the full player: ``IWARATOOL_DEMO_PANEL=cover|lyrics|queue|marks|more|subtitles|backdrop``); ``IWARATOOL_DEMO_LOGIN=1`` shows a signed-in account.  Nothing here is imported outside demo runs.
+``IWARATOOL_DEMO_STEP=run`` compresses it); the library route takes ``IWARATOOL_DEMO_STEP=viewer|tags|filters|play|choose``; an ASMR.one work with ``IWARATOOL_DEMO_PLAY=1`` takes ``choose|preview|link|download|expanded`` (the full player: ``IWARATOOL_DEMO_PANEL=cover|lyrics|queue|marks|more|subtitles|backdrop``, and of its translation ``unset|key|translate|translating|translated|both``); ``IWARATOOL_DEMO_LOGIN=1`` shows a signed-in account.  Nothing here is imported outside demo runs.
 """
 from __future__ import annotations
 
@@ -14,6 +14,32 @@ import asyncio
 import os
 
 import demo_fixture
+
+
+TRANSLATION = ("unset", "key", "translate", "translating", "translated", "both")
+
+
+async def _translation(shell, step: str) -> None:
+    """The subtitle translation (``demo_translation`` answers): not set up, its dialog, ready, at work, done, and
+    both texts in the panel."""
+    from app.ui.components.translation_key import open_key
+    from app.ui.components.translation_sheet import open_translation
+
+    translation = shell.audio.translation
+    if step == "key":
+        open_key(shell)
+        return
+    if step != "unset":
+        await translation.key.enter("demo-key", keep=False)
+    if step in ("translated", "both"):
+        translation.set_view("both" if step == "both" else "translated")
+        await translation.start()
+    if step == "both":
+        return
+    open_translation(shell)
+    if step == "translating":
+        translation.set_whole(True)
+        shell.page.run_task(translation.start)
 
 
 async def play(shell, route: str) -> None:
@@ -98,7 +124,7 @@ async def play(shell, route: str) -> None:
                 await asyncio.sleep(1.5)
                 shell.audio.set_expanded(True)
                 panel = os.environ.get("IWARATOOL_DEMO_PANEL", "")
-                shell.audio.set_panel(panel)
+                shell.audio.set_panel("lyrics" if panel in TRANSLATION else panel)
                 if panel == "more":
                     from app.ui.components.audio_more import open_more
 
@@ -111,6 +137,8 @@ async def play(shell, route: str) -> None:
                     from app.ui.components.audio_backdrop_sheet import open_backdrop
 
                     open_backdrop(shell)
+                elif panel in TRANSLATION:
+                    await _translation(shell, panel)
             return
     if destination == routes.DETAIL and os.environ.get("IWARATOOL_DEMO_PLAY"):
         from app.core.playback import video_player

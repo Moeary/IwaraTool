@@ -29,6 +29,7 @@ from .sites import (EmbyCard, EmbyDownloadsCard, HanimeHomeCard, HanimeMediaCard
 from .history import PlayHistoryCard, PrivacyCard
 from .media_playback import MediaPlaybackCard
 from .tools import FfmpegCard, ShortcutsCard
+from .translation import TranslationCard
 
 CARDS = {
     "appearance": AppearanceCard,
@@ -62,6 +63,7 @@ CARDS = {
     "mcp": AgentsCard,
     "card_clicks": CardClicksCard,
     "playback": PlaybackCard,
+    "translation": TranslationCard,
     "play_history": PlayHistoryCard,
     "privacy_mode": PrivacyCard,
     "media_playback": MediaPlaybackCard,

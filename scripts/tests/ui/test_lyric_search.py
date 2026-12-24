@@ -76,6 +76,7 @@ class LineSearchTests(unittest.IsolatedAsyncioTestCase):
     def test_the_subtitle_panel_leads_to_it(self):
         self.shell.caps = None
         with patch.object(audio_panels, "_lines", return_value=ft.Container()), \
+                patch.object(audio_panels, "TranslationButton"), \
                 patch.object(audio_panels, "open_line_search") as opened:
             find = audio_panels.lyrics_panel(self.shell, 400, 300).controls[1].controls[-2]
             find.on_click(None)

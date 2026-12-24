@@ -14,6 +14,8 @@ from .audio_backdrop_sheet import background_name, open_backdrop
 from .audio_controls import floating_name, floating_options, open_work, speed_name
 from .audio_subtitle_sheet import open_subtitles
 from .lyric_search import find_line_name, open_line_search
+from .translation_key import translation_name
+from .translation_sheet import in_use, open_translation
 
 
 @ft.component
@@ -61,6 +63,8 @@ def MoreSheet():
             row(AppIcon.SUBTITLES, tr("Subtitle file and timing", "更换字幕与调整时间", "字幕ファイルとタイミング"),
                 lambda: open_subtitles(shell)),
             *([row(AppIcon.SEARCH, find_line_name(), lambda: open_line_search(shell))] if session.state.lyrics else []),
+            *([row(AppIcon.TRANSLATE, translation_name(), lambda: open_translation(shell))]
+              if session.state.lyrics and in_use(shell) else []),
             *([row(AppIcon.IMAGE, background_name(), lambda: open_backdrop(shell))] if session.backdrop.available else []),
             row(AppIcon.OPEN_IN_NEW, tr("Work page", "作品页", "作品ページ"), lambda: open_work(shell)),
             row(AppIcon.STOP, tr("Stop playing", "停止播放", "再生を停止"), session.stop)]),

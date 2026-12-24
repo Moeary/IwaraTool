@@ -218,6 +218,8 @@ class AppIcon:
     ADD_MARK = _I.BOOKMARK_ADD_OUTLINED
     MARKS = _I.BOOKMARK_ADDED_OUTLINED  # moments marked in what plays
     LYRICS = _I.LYRICS_OUTLINED  # the floating lyrics
+    TRANSLATE = _I.TRANSLATE_ROUNDED  # subtitles into another language
+    KEY = _I.KEY_ROUNDED  # an API key
     LOCK = _I.LOCK_OUTLINED
     PALETTE = _I.PALETTE_OUTLINED
     AUDIO = _I.HEADPHONES_OUTLINED
