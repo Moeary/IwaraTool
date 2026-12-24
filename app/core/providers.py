@@ -34,7 +34,8 @@ class MediaKeys:
     watch_url: Callable[[str], str]
     cover_url: Callable[[str], str] | None = None
     # The key a link to the item's page resolves to when that page belongs to a larger item
-    # (an ASMR.one file → its work); keys that stand alone return themselves.
+    # (an ASMR.one file → its work, a version of a Hanime1 film → the film); keys that stand alone
+    # return themselves.
     parent: Callable[[str], str] = lambda key: key
 
 
@@ -89,7 +90,7 @@ BROWSE_SITES = {
         hanime1.SOURCE, "Hanime1", "H1", hanime1.SOURCE, fixed_rating=RATING_ECCHI,
         opt_in="hanime1_enabled", available=lambda: hanime1.available(), active=lambda: hanime1.enabled(),
         media_keys=MediaKeys(hanime1.PREFIX, hanime1.native_id, hanime1.key_from_url,
-                             hanime1.is_site_url, hanime1.watch_url, hanime1.media_url),
+                             hanime1.is_site_url, hanime1.watch_url, hanime1.media_url, parent=hanime1.film_key),
     ),
     asmr.SOURCE: _AsmrSite(
         asmr.SOURCE, "ASMR.one", "ASMR", asmr.SOURCE, opt_in="asmr_enabled",

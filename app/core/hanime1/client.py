@@ -15,7 +15,7 @@ from ..search.models import SearchFilters, SearchPageResult
 from ..search.personal import CollectionPage
 from ..site import is_iwara_url
 from . import (GENRES, ROOT, SORTS, HanimeError, disabled_message, enabled, invalid_link, is_site_url, key_from_url,
-               media_url, native_id, pick_quality, watch_url)
+               media_url, native_id, pick_quality, subtitle_language, version, watch_url)
 from .catalog import TagGroups, parse_tag_groups
 from .network import connection_hint, file_proxies, page_proxies
 from .parsing import (Comment, CommentBatch, Detail, _changed, parse_comments, parse_detail, parse_downloads,
@@ -66,8 +66,11 @@ def _session(*, page: bool):
 
 
 def _page(path: str, params: dict) -> str:
+    # The site's own switch for a film with a file for either Chinese: a cookie its two pages go by.
+    language = subtitle_language() if path in ("/watch", "/download") else ""
     try:
         with _session(page=True).get(ROOT + path, params=params, allow_redirects=False, timeout=(8, 25),
+                                     cookies={"user_lang": language} if language else None,
                                      headers={"Referer": ROOT + "/", "Accept": "text/html,application/xhtml+xml"}) as r:
             if r.status_code == 403 or r.headers.get("cf-mitigated") == "challenge":
                 raise HanimeError(tr("Hanime1 requires verification or refused access. Check the site in a browser.",
@@ -132,10 +135,10 @@ def replies(key: str, comment_id: str) -> tuple[Comment, ...]:
 
 
 def _params(key: str) -> dict:
-    value = native_id(key)
+    value, name = native_id(key), version(key)
     if not value:
         raise HanimeError(invalid_link())
-    return {"v": value}
+    return {"v": value, "var": name} if name else {"v": value}
 
 
 def detail(key: str) -> Detail:
@@ -180,7 +183,10 @@ def _search_page(params: dict, page: int) -> SearchPageResult:
 
 
 def download(key: str, preferred: str) -> tuple[str, str]:
-    return pick_quality(parse_downloads(_page("/download", _params(key))), preferred)
+    files = parse_downloads(_page("/download", _params(key)), key)
+    if not files and version(key):
+        files = detail(key).sources  # the video page names its files' version itself
+    return pick_quality(files, preferred)
 
 
 def stream(key: str, quality: str) -> tuple[str, str, str, tuple[str, ...]]:

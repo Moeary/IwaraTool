@@ -5,7 +5,7 @@ import asyncio
 
 import flet as ft
 
-from ...core.hanime1 import ROOT, HanimeError
+from ...core.hanime1 import ROOT, HanimeError, film_key
 from ...core.hanime1.account import Account
 from ...core.hanime1.social import SAVE
 from ...i18n import tr
@@ -87,7 +87,7 @@ async def watch_later(shell, epoch: int, video_id: str, wanted: bool) -> None:
         return
     path = routes.route(routes.SUBSCRIPTIONS, "saves")
     if store.key[:2] == (epoch, "saves"):
-        store.changed(video_id, removed=not wanted)
+        store.changed(film_key(video_id), removed=not wanted)  # (the site saves the film, not one version)
         if wanted and shell.state.path == path:
             await store.load()
     if epoch != session.state.epoch or not shell.state.hanime:

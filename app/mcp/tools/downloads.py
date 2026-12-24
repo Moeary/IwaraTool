@@ -157,11 +157,12 @@ def add_downloads(links: list[str], rule_id: str | None, start: bool, wait_secon
         source = source_for_link(url)
         parsed = None if source else host.local_manager()._parse_iwara_url(url)
         if source:
-            if source.key not in taken:
-                taken[source.key] = not getattr(manager, "remote", False) or manager.client.info().get(source.key) is True
-            if not taken[source.key]:
-                raise ToolError(f"The NAS cannot take {source.key} downloads: update it, or turn the site on there.")
             key = source.key_from_link(url)
+            needed = hanime1.VERSIONS_SUPPORT if hanime1.version(key) else source.key
+            if needed not in taken:
+                taken[needed] = not getattr(manager, "remote", False) or manager.client.info().get(needed) is True
+            if not taken[needed]:
+                raise ToolError(f"The NAS cannot take {needed} downloads: update it, or turn the site on there.")
             title = asmr.rj_code(asmr.native_id(key)) if asmr.is_work_key(key) else key
             videos.append({"id": key, "title": title}) if key else refused.append(url)
         elif parsed and parsed[0] in ("user", "playlist"):

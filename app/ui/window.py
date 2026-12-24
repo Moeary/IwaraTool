@@ -7,7 +7,7 @@ from dataclasses import replace
 import flet as ft
 
 from ..config import app_config
-from ..core import providers
+from ..core import hanime1, providers
 from ..logging_setup import get_logger
 from ..presentation import preferences
 from ..presentation.media import card_size
@@ -85,7 +85,10 @@ class WindowActions:
     def start_mini(self, video_id: str, title: str, site: str) -> None:
         """Keep a video playing in the corner after its page was left."""
         media = providers.media_site(video_id)
-        if media and not self.search.source_allowed(media.provider):
+        shown = routes.parse(self.state.path)
+        film = hanime1.film_key(video_id) if shown.destination == routes.DETAIL else ""
+        turned = bool(film) and hanime1.film_key(shown.parts[-1]) == film  # to another version, which plays on there
+        if turned or media and not self.search.source_allowed(media.provider):
             self.handoff_positions.pop(video_id, None)
             self.handoff_quality.pop(video_id, None)
             return

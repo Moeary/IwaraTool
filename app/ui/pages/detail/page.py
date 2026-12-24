@@ -31,6 +31,7 @@ from ...stores.detail import DetailModel
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 from .comments import comment_section, linked_text
+from .hanime_versions import HanimeChoices
 from .related import playlist_section, related_grid, related_sidebar
 
 AVATAR = 40
@@ -64,9 +65,12 @@ def _stage(shell, model: DetailModel, width: float, playing: bool, set_playing) 
         ])
     width = video_stage_width(width, shell.state.layout.usable_height)
     if playing and video is not None:
+        # (the other subtitles are another file: a new player, which goes on from the same second)
+        language = hanime1.subtitle_language() if model.has_both_subtitles() else ""
         return InlinePlayer(video.video_id, video.title, model.site, width, on_close=lambda: set_playing(False),
                             handoff=True, author=video.author_name or video.author_username,
-                            cover=video.thumbnail_url, key=f"player:{video.video_id}")
+                            cover=video.thumbnail_url, on_position=lambda ms: setattr(model, "position", ms),
+                            key=f"player:{video.video_id}:{language}")
     overlays: list[ft.Control] = [
         # No cover URL (opened from a library record whose post did not load): the cover cache finds it by id.
         Cover("video" if model.is_hanime or (video and video.thumbnail_url) else SUBSCRIPTION, model.item_id,
@@ -276,6 +280,7 @@ def DetailBody(model: DetailModel):
     playing = state.playing
 
     def set_playing(value: bool) -> None:
+        model.position = 0
         state.playing = bool(value)
     palette = palette_for(shell.page)
     view = shell.state.layout
@@ -346,6 +351,8 @@ def DetailBody(model: DetailModel):
         main.append(ft.Text(detail_info.embedded_text(), style=text_style(TYPE.body, color=palette.warning.fg)))
     if _only_local(state):
         main.append(ft.Text(detail_info.only_local_text(), style=text_style(TYPE.body, color=palette.success.fg)))
+    if model.versions() or model.has_both_subtitles():
+        main.append(HanimeChoices(model, key=f"choices:{model.item_id}"))
     save = None
     if (model.kind == "video" and state.video and not model.is_hanime and not shell.state.hanime
             and model.site == shell.state.site):

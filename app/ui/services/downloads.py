@@ -114,8 +114,9 @@ class DownloadService:
 
     # ── staging (the waiting list on the Downloads page) ─────────────────────
 
-    async def _can_submit_hanime(self, manager) -> bool:
-        """An older NAS interprets unknown links and bare keys as Iwara IDs."""
+    async def _can_submit_hanime(self, manager, keys=()) -> bool:
+        """An older NAS interprets unknown links and bare keys as Iwara IDs, and does not know the versions
+        of a film (``keys``: what is about to go there)."""
         if not hanime1.enabled():
             self._notice("warning", hanime1.disabled_message())
             return False
@@ -134,6 +135,11 @@ class DownloadService:
                 self._notice("warning", tr("Update the NAS and enable Hanime1 there first.",
                                            "请先更新 NAS 端并在该端启用 Hanime1。",
                                            "NAS を更新し、NAS 側でも Hanime1 を有効にしてください。"))
+                return False
+            if any(map(hanime1.version, keys)) and info.get(hanime1.VERSIONS_SUPPORT) is not True:
+                self._notice("warning", tr("Update the NAS first: it only knows the main version of a film.",
+                                           "请先更新 NAS 端：该端目前只认识影片的主版本。",
+                                           "先に NAS を更新してください。動画のメインバージョンしか扱えません。"))
                 return False
         return self.manager is manager
 
@@ -204,7 +210,8 @@ class DownloadService:
         if not payloads:
             return {"staged": 0}
         manager = self.manager
-        if any(hanime1.native_id(item["id"]) for item in payloads) and not await self._can_submit_hanime(manager):
+        keys = [item["id"] for item in payloads if hanime1.native_id(item["id"])]
+        if keys and not await self._can_submit_hanime(manager, keys):
             return {"staged": 0}
         if any(asmr.native_id(item["id"]) for item in payloads) and not await self._can_submit_asmr(manager):
             return {"staged": 0}
@@ -242,7 +249,7 @@ class DownloadService:
         if not ids and not playlists:
             self._notice("warning", no_link_message(errors))
             return {"staged": 0}
-        if any(map(hanime1.native_id, ids)) and not await self._can_submit_hanime(manager):
+        if any(map(hanime1.native_id, ids)) and not await self._can_submit_hanime(manager, ids):
             return {"staged": 0}
         if any(map(asmr.native_id, ids)) and not await self._can_submit_asmr(manager):
             return {"staged": 0}
@@ -273,7 +280,8 @@ class DownloadService:
         if not urls:
             self._notice("warning", submission.no_links_message())
             return False
-        if any(map(hanime1.is_site_url, urls)) and not await self._can_submit_hanime(manager):
+        if any(map(hanime1.is_site_url, urls)) and not await self._can_submit_hanime(
+                manager, map(hanime1.key_from_url, urls)):
             return False
         works = [key for key in map(asmr.key_from_url, urls) if asmr.is_work_key(key)]
         if works:

@@ -27,14 +27,13 @@ from ...presentation.history.library import saved_post
 from ...presentation.media import comments as comment_text
 from ...presentation.media import detail_info
 from ...presentation.media.cards import CardView, video_card
-from ...presentation.media.comments import CommentPage, CommentView, comment_page, comment_view, hanime_comment_view
+from ...presentation.media.comments import CommentPage, CommentView, comment_page, comment_view
+from .detail_hanime import COMMENTS_PAGE_SIZE, COMMENTS_PREVIEW_LIMIT, HanimeDetail
 
 logger = get_logger(__name__)
 
 KEEP_POSTS = 12
 RECENT_LIMIT = 3
-COMMENTS_PREVIEW_LIMIT = 3
-COMMENTS_PAGE_SIZE = 12
 
 
 @ft.observable
@@ -63,14 +62,13 @@ class DetailViewState:
     replies_loading: frozenset[str] = field(default_factory=frozenset)
 
 
-class DetailModel:
+class DetailModel(HanimeDetail):
     def __init__(self, store: "DetailStore", kind: str, item_id: str):
         self.store = store
         self.kind = "image" if kind == "image" else "video"
         self.item_id = str(item_id)
         self.is_hanime = self.kind == "video" and bool(hanime1.native_id(self.item_id))
-        self._hanime_comments: list = []  # hanime1.parsing.Comment, in the site's order
-        self._hanime_next: int | None = 0  # the next offset to ask for; None when all are here
+        self.position = 0  # where its player is, in ms (another version of the film goes on from there)
         self.site = sites.current_site()
         self.info: dict[str, Any] = {}
         self.related: dict[str, SearchVideo] = {}
@@ -184,101 +182,6 @@ class DetailModel:
             self._on_info(None, str(exc))
         self.state.loading = False
         self.state.comments_loading = False
-
-    async def _load_hanime(self) -> None:
-        """One public page supplies the details, site playlist and related cards."""
-        from ...core.hanime1.client import detail
-
-        state = self.state
-        state.loading = True
-        try:
-            result = await asyncio.to_thread(detail, self.item_id)
-        except Exception as exc:
-            self._on_info(None, str(exc))
-            return
-        if self.store.closed or not self._can_read_hanime():
-            self.started = False
-            state.loading = False
-            return
-        state.video = result.video
-        self.info = result.metadata()
-        if result.sources:
-            self.info["file"]["height"] = max(map(int, result.sources))
-        state.author = detail_info.author_of(self.info)
-        videos = result.series
-        state.recent = [video_card(v) for v in videos]
-        self.recent = {card.key: video for card, video in zip(state.recent, videos)}
-        listed = {v.video_id for v in videos}
-        self._on_related([v for v in result.related if v.video_id not in listed])
-        state.loading = False
-        state.error = ""
-        state.comment_total = result.comment_count
-        state.revision += 1
-        await self._load_hanime_comments()
-
-    # Hanime1 sends about 100 comments at once and the rest by offset: they are kept here and shown
-    # a page at a time like Iwara's.
-    async def _load_hanime_comments(self) -> bool:
-        """The next batch; False when it failed (the error is on the state)."""
-        from ...core.hanime1.client import comments
-
-        state = self.state
-        offset = self._hanime_next
-        if offset is None:
-            return True
-        state.comments_loading = not self._hanime_comments
-        try:
-            batch = await asyncio.to_thread(comments, self.item_id, offset)
-        except Exception as exc:
-            message = str(exc)
-            if self._hanime_comments or state.comments_open:
-                state.comment_page_error = message
-            else:
-                state.comment_error = message
-            return False
-        finally:
-            state.comments_loading = False
-        if self._discarded or self.store.closed:
-            return False
-        known = {c.id for c in self._hanime_comments}
-        self._hanime_comments += [c for c in batch.comments if c.id not in known]
-        self._hanime_next = batch.next_offset
-        state.comment_error = ""
-        state.comments = [hanime_comment_view(c) for c in self._hanime_comments[:COMMENTS_PREVIEW_LIMIT]]
-        if batch.next_offset is None:
-            state.comment_total = len(self._hanime_comments)
-        elif state.comment_total is None or state.comment_total < len(self._hanime_comments):
-            state.comment_total = len(self._hanime_comments)
-        return True
-
-    async def _hanime_comment_page(self, page: int) -> None:
-        state = self.state
-        end = (page + 1) * COMMENTS_PAGE_SIZE
-        while len(self._hanime_comments) < end and self._hanime_next is not None:
-            if not await self._load_hanime_comments():
-                return
-        rows = self._hanime_comments[page * COMMENTS_PAGE_SIZE:end]
-        if page and not rows:
-            return
-        has_next = len(self._hanime_comments) > end or self._hanime_next is not None
-        state.comment_page = CommentPage(page, [hanime_comment_view(c) for c in rows], state.comment_total, has_next)
-
-    async def _hanime_replies(self, comment_id: str) -> None:
-        from ...core.hanime1.client import replies
-
-        state = self.state
-        state.replies_loading = state.replies_loading | {comment_id}
-        try:
-            found = await asyncio.to_thread(replies, self.item_id, comment_id)
-        except Exception as exc:
-            from ..services.notify import notice
-
-            notice(self.store.shell.page, "warning", str(exc))
-            return
-        finally:
-            state.replies_loading = state.replies_loading - {comment_id}
-        rows = [hanime_comment_view(c) for c in found]
-        state.replies = {**state.replies, comment_id: CommentPage(0, rows, len(rows), False)}
 
     def _on_info(self, info: dict | None, error: str) -> None:
         state = self.state

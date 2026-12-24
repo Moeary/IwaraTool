@@ -124,7 +124,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(d.metadata()["file"], {"duration": 3723})
 
     def test_choose_an_actual_offered_quality(self):
-        links = parsing.parse_downloads(DOWNLOAD)
+        links = parsing.parse_downloads(DOWNLOAD, KEY)
         self.assertEqual(links, {"1080": FILE, "480": ALT})
         for choice in ("auto", "Source", "1080", "2160"):
             self.assertEqual(h.pick_quality(links, choice), (FILE, "1080"))

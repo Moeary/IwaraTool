@@ -3,6 +3,10 @@
 Only a native Iwara ID ever stays bare. A namespaced key is safe in filenames
 on Windows and travels unchanged through the existing queue, history, cover
 cache and resume-position store. Signed media addresses are never identities.
+
+Some films come in several versions. Their page shows the main one; another has the name the site gives
+it in its address added to the film's key: ``/watch?v=42&var=v1`` is ``hanime1-42-v1``. Each version is
+a video of its own to the queue, the library and the player.
 """
 from __future__ import annotations
 
@@ -16,8 +20,12 @@ from ..source_error import SourceError
 SOURCE = "hanime1"
 ROOT = "https://hanime1.me"
 PREFIX = SOURCE + "-"
+MAIN = "main"  # what the site calls the version a film's page opens with
 _NATIVE_ID = re.compile(r"[1-9][0-9]{0,17}")
-_FILE_KEY = re.compile(rf"(?<![a-zA-Z0-9]){PREFIX}{_NATIVE_ID.pattern}(?![a-zA-Z0-9])", re.ASCII | re.I)
+_VERSION = re.compile(r"v[1-9][0-9]{0,2}")
+_KEY = re.compile(rf"{PREFIX}({_NATIVE_ID.pattern})(?:-({_VERSION.pattern}))?")
+_FILE_KEY = re.compile(rf"(?<![a-zA-Z0-9]){PREFIX}{_NATIVE_ID.pattern}(?:-{_VERSION.pattern})?(?![a-zA-Z0-9])",
+                       re.ASCII | re.I)
 _MEDIA_DOMAINS = ("hembed.com", "hanime1.me")
 SORTS = {
     "date": "最新上傳", "release": "最新上市", "daily": "本日排行", "weekly": "本週排行",
@@ -26,6 +34,8 @@ SORTS = {
 }
 GENRES = ("裏番", "泡麵番", "Motion Anime", "3DCG", "2.5D", "2D動畫", "AI生成", "MMD", "Cosplay", "新番預告")
 QUALITY_CAPS = ("1080", "720", "480")
+VERSIONS_SUPPORT = SOURCE + "_versions"  # what a NAS says of itself (server/api.py) when it knows such keys
+SUBTITLES = ("zht", "zhs")  # the site's names of its two subtitle languages: traditional, simplified
 
 
 class HanimeError(SourceError):
@@ -56,21 +66,52 @@ def preferred_quality(*, streaming: bool = False) -> str:
     return quality if quality in QUALITY_CAPS else "Source"
 
 
+def subtitle_language() -> str:
+    """The Chinese subtitles to ask for ("" leaves it to the site: traditional). Films that have both come
+    as a file of their own for each."""
+    from ...config import app_config
+    from ...i18n import current_language
+
+    chosen = str(app_config.hanime1_subtitles or "")
+    if chosen in SUBTITLES:
+        return chosen
+    return "zhs" if current_language() == "zh" else ""
+
+
 def invalid_link() -> str:
     return tr("Enter a Hanime1 video link.", "请输入有效的 Hanime1 视频链接。",
               "Hanime1 の動画リンクを入力してください。")
 
 
 def native_id(key: str) -> str:
-    value = str(key or "")
-    if value.startswith(PREFIX) and _NATIVE_ID.fullmatch(value[len(PREFIX):]):
-        return value[len(PREFIX):]
-    return ""
+    """The film's number on the site, the same for all its versions."""
+    match = _KEY.fullmatch(str(key or ""))
+    return match[1] if match else ""
+
+
+def version(key: str) -> str:
+    """The version a key names (``v1``); "" for the main one, and for any other key."""
+    match = _KEY.fullmatch(str(key or ""))
+    return match[2] or "" if match else ""
+
+
+def film_key(key: str) -> str:
+    """The key of the film itself, which is its main version's."""
+    value = native_id(key)
+    return PREFIX + value if value else ""
+
+
+def version_key(key: str, name: str) -> str:
+    """The key of a film's version as the site calls it (``main``, ``v1``); "" for a name it does not use."""
+    film = film_key(key)
+    if name == MAIN:
+        return film
+    return f"{film}-{name}" if film and _VERSION.fullmatch(str(name or "")) else ""
 
 
 def watch_url(key: str) -> str:
-    value = native_id(key)
-    return f"{ROOT}/watch?v={value}" if value else ""
+    value, name = native_id(key), version(key)
+    return f"{ROOT}/watch?v={value}" + (f"&var={name}" if name else "") if value else ""
 
 
 def filename_keys(stem: str) -> set[str]:
@@ -113,9 +154,12 @@ def key_from_url(url: str) -> str:
     parsed = urlsplit(url.strip())
     if parsed.path.rstrip("/") not in ("/watch", "/download"):
         return ""
-    ids = parse_qs(parsed.query, keep_blank_values=True).get("v", [])
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    ids = query.get("v", [])
     if len(ids) == 1 and _NATIVE_ID.fullmatch(ids[0]):
-        return PREFIX + ids[0]
+        film = PREFIX + ids[0]
+        # The site shows the main version for a name it does not know.
+        return version_key(film, query.get("var", [MAIN])[-1]) or film
     return ""
 
 
