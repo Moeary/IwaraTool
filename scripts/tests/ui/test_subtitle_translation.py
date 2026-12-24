@@ -65,6 +65,15 @@ class Case(unittest.IsolatedAsyncioTestCase):
         self.asked: list[list[int]] = []
         self.keys: list[str] = []
         self.reasons: list = []  # how the next requests end: a stop reason or an error
+        self.tasks: list[asyncio.Task] = []  # what the page was given to do
+
+    async def asyncTearDown(self):
+        await self.settled()  # Windows deletes no database that is being read
+
+    async def settled(self) -> None:
+        """Until the look-ups of a translation are through."""
+        while self.tasks:
+            await self.tasks.pop()
 
     @contextmanager
     def connected(self, key):
@@ -82,7 +91,8 @@ class Case(unittest.IsolatedAsyncioTestCase):
         return end
 
     def shell(self, host="native", url=""):
-        page = SimpleNamespace(run_task=lambda fn, *args: asyncio.ensure_future(fn(*args)), web=host != "native", url=url)
+        page = SimpleNamespace(run_task=lambda fn, *args: self.tasks.append(asyncio.ensure_future(fn(*args))),
+                               web=host != "native", url=url)
         return SimpleNamespace(page=page, caps=Capabilities("macos", host), loop=asyncio.get_running_loop(),
                                play_history=SimpleNamespace(core=self.history))
 
@@ -167,7 +177,7 @@ class RunTests(Case):
         self.session.state.index = index
         self.session._reset_subtitles()
         await self.session._load_lyrics(self.session.track)
-        await asyncio.sleep(0.05)  # (the look-up of a translation)
+        await self.settled()
         return self.texts()
 
     def texts(self) -> list[str]:
@@ -204,7 +214,7 @@ class RunTests(Case):
         self.translation.set_language("ja")
         self.assertEqual(self.texts()[0], "one 0")  # none in this one yet
         self.translation.set_language("en")
-        await asyncio.sleep(0.05)
+        await self.settled()
         self.assertEqual((self.texts()[0], self.asked), ("en:one 0", []))
         self.assertEqual(await self.translation.kept(), 1)
         await self.translation.drop()
@@ -235,16 +245,17 @@ class RunTests(Case):
             self.assertEqual((await self.go(index))[0], first)
 
     async def test_what_is_answered_for_another_track_does_not_show_with_this_one(self):
-        gate = threading.Event()
+        begun, gate = threading.Event(), threading.Event()
         real = self.translate
 
         def slow(*args):
+            begun.set()
             gate.wait(5)
             return real(*args)
 
         with patch.object(claude, "translate", slow):
             running = asyncio.ensure_future(self.run_it())
-            await asyncio.sleep(0.05)
+            await asyncio.to_thread(begun.wait, 5)
             await self.go(1)
             gate.set()
             await running

@@ -37,9 +37,10 @@ class FindTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.multiple(asmr_find, PAUSE=0, FRAME=0))
         self.scrolled = self.enterContext(patch.object(ft.ListView, "scroll_to", new_callable=AsyncMock))
         self.focused = self.enterContext(patch.object(ft.TextField, "focus", new_callable=AsyncMock))
+        self.tasks: list[asyncio.Task] = []
         page = SimpleNamespace(width=360, height=800, show_dialog=Mock(), pop_dialog=Mock(),
                                theme_mode=ft.ThemeMode.LIGHT, platform_brightness=ft.Brightness.LIGHT,
-                               run_task=lambda fn, *args: asyncio.ensure_future(fn(*args)))
+                               run_task=lambda fn, *args: self.tasks.append(asyncio.ensure_future(fn(*args))))
         audio = SimpleNamespace(manager=None, active=False, now=SimpleNamespace(track_key=""), track=None)
         self.shell = SimpleNamespace(page=page, key_capture=None, audio=audio, caps=SimpleNamespace(desktop=True))
 
@@ -58,8 +59,8 @@ class FindTests(unittest.IsolatedAsyncioTestCase):
         await self.settle()
 
     async def settle(self) -> None:
-        for _ in range(30):
-            await asyncio.sleep(0.002)
+        while self.tasks:  # (one may give the page another)
+            await self.tasks.pop()
 
     def marks(self, viewer) -> list[tuple[int, str, bool]]:
         """Row, words and whether it is the current one, for every match marked in the window."""
