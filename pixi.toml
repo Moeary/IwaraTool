@@ -31,6 +31,7 @@ test-dart = { cmd = "python scripts/tools/dart_test.py", description = "打包�
 build = { cmd = "python scripts/tools/build.py", description = "打包当前系统的桌面版到 dist/" }
 apk = { cmd = "python scripts/tools/build.py --platform apk", description = "打包 Android APK（需要 Android SDK，平时由 CI 构建）" }
 screenshots = { cmd = "python scripts/tools/viewports.py --demo --out tmp/viewports", description = "用演示数据按各种窗口尺寸截图到 tmp/viewports" }
+pages = { cmd = "python scripts/tools/page_check.py", description = "逐一打开演示里的每一页（手机、平板、桌面尺寸），列出画不出来的" }
 theme-gallery = { cmd = "python scripts/tools/theme_gallery.py", description = "设计令牌与组件样张" }
 i18n = { cmd = "python scripts/tools/i18n_extract.py", description = "汇总界面文本，检查中英日翻译" }
 crawl = { cmd = "python scripts/tools/crawl_iwara_tags.py", description = "抓取标签数据（更新 docs/iwara_tags.md）" }

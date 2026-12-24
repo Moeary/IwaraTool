@@ -1,7 +1,7 @@
 // Flutter measures a text twice: to draw it, and ahead of that for whatever takes its size from what it holds
 // (chips in a row, segmented buttons, dropdowns, menus, tables).  Once the browser has fetched the Chinese or
-// Japanese font, only the first measure is taken again (rendering/paragraph.dart, systemFontsDidChange): on a
-// first visit those controls stayed too narrow and showed one character of two.
+// Japanese font, only the first measure is taken again (flutter/flutter#195134): on a first visit those controls
+// stayed too narrow and showed one character of two.
 //
 // Another text size makes Flutter measure everything again, and a hundredth of a pixel is enough.
 // app/server/page.py puts this script into the page.

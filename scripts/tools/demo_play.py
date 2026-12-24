@@ -45,6 +45,11 @@ async def _translation(shell, step: str) -> None:
 async def play(shell, route: str) -> None:
     from app.ui import routes
 
+    if os.environ.get("IWARATOOL_DEMO_PAGES"):
+        import page_check
+
+        await page_check.visit(shell)
+        return
     parsed = routes.parse(route or "/")
     destination = parsed.destination
     if os.environ.get("IWARATOOL_DEMO_LOGIN"):
