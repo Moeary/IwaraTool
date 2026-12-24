@@ -62,6 +62,7 @@ DEFAULTS = {
     "asmr_auto_mark": True,  # playing an unmarked work marks it "Listening" on the signed-in account
     "hanime1_download_quality": "Source",
     "hanime1_preview_quality": "Source",
+    "hanime1_subtitles": "",  # zht / zhs; "" follows the interface language
     # ASMR.one audio works (opt-in like Hanime1). "" picks the fastest working mirror.
     "asmr_enabled": False,
     "asmr_api_base": "",  # "" automatic, one of the mirrors, or "custom" (asmr_custom_server)

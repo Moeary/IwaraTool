@@ -19,7 +19,9 @@ FILES = {"3": "[00:01.00]一\n[00:02.50]二".encode(), "4": "はじめに\r\n本
 
 
 def texts(control) -> list[str]:
-    """Every text in it, in order."""
+    """Every text shown in it, in order."""
+    if control.visible is False:
+        return []
     found = [control.value] if isinstance(control, ft.Text) else []
     for child in [getattr(control, "content", None), *(getattr(control, "controls", None) or [])]:
         if isinstance(child, ft.Control):
@@ -37,7 +39,7 @@ class TextTests(unittest.IsolatedAsyncioTestCase):
                                run_task=lambda fn, *args: asyncio.ensure_future(fn(*args)))
         self.audio = SimpleNamespace(manager=None, active=False, now=SimpleNamespace(track_key=""), track=None,
                                      state=SimpleNamespace(work_key="asmr-7", subtitle_id=""), play_from=AsyncMock(),
-                                     choose_subtitle=AsyncMock(), set_panel=Mock())
+                                     choose_subtitle=AsyncMock(), show_lines=Mock())
         self.shell = SimpleNamespace(page=page, key_capture=None, audio=self.audio,
                                      caps=SimpleNamespace(desktop=True, native=True))
         self.work = SimpleNamespace(work_id=7, key="asmr-7")

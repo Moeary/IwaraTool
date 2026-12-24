@@ -42,6 +42,7 @@ class ImageService:
         self._paths: dict[tuple[str, str], str] = {}
         self._pending: dict[tuple[str, str], asyncio.Future] = {}
         self._local_files: set[str] = set()
+        self.closed = False
 
     def known(self, kind: str, key: str) -> str:
         return self._paths.get((kind, key), "")
@@ -87,6 +88,8 @@ class ImageService:
             return ""
         pending = self._pending.get(ident)
         if pending is None:
+            if self.closed:  # the app quits while covers still load
+                return ""
             loop = asyncio.get_running_loop()
             pending = loop.run_in_executor(self._executor, self._fetch, kind, key, url)
             self._pending[ident] = pending
@@ -99,6 +102,7 @@ class ImageService:
         return path
 
     def close(self) -> None:
+        self.closed = True
         self._executor.shutdown(wait=False, cancel_futures=True)
         close = getattr(self.manager, "close_worker_api_client", None)
         if callable(close):
@@ -133,7 +137,7 @@ def use_cached_image(service: ImageService, kind: str, key: str, url: str, local
         if path or not key or not url and kind not in RESOLVES_WITHOUT_URL:
             return
         found = await service.get(kind, key, url)
-        if (not found and url.startswith(("http://", "https://")) and not app_config.api_proxy_enabled
+        if (not found and not service.closed and url.startswith(("http://", "https://")) and not app_config.api_proxy_enabled
                 and not is_foreign(key) and not source_for_media_url(url)):
             # The core's session could not fetch it (a phone's network may block
             # that route): let the client try the address itself.  Not with a

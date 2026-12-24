@@ -16,6 +16,15 @@ class LyricsTests(unittest.TestCase):
         self.assertEqual(lyrics.line_at(lines, 4700), 1)
         self.assertEqual(lyrics.line_at(lines, 99_000), 2)
 
+    def test_lrc_times_are_written_in_several_ways(self):
+        times = {"[00:12.34]": 12_340, "[00:12,34]": 12_340, "[00:12:34]": 12_340, "[0:12]": 12_000, "[75:00.5]": 4_500_500,
+                 "[1:02:03.50]": 3_723_500, "[01:02:03,5]": 3_723_500, "[00:12.345678]": 12_345, "  [00:12.34]": 12_340}
+        for stamp, start in times.items():
+            with self.subTest(stamp=stamp):
+                self.assertEqual([(l.start, l.text) for l in lyrics.parse(f"{stamp}words", "lrc")], [(start, "words")])
+        both = lyrics.parse("[00:12,34][1:00:01.00]twice\n[ar:who]\n[1:2:3:4.5]no time\n", "lrc")
+        self.assertEqual([(l.start, l.text) for l in both], [(12_340, "twice"), (3_601_000, "twice")])
+
     def test_vtt_and_srt_cues_with_gaps(self):
         vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nOne\nline\n\n00:04.000 --> 00:05.000\n<i>Two</i>\n"
         lines = lyrics.parse(vtt, "vtt")
@@ -219,11 +228,44 @@ class AudioSessionTests(unittest.TestCase):
         asyncio.run(run())
         self.assertIn(("seek", 60_000), video.calls)
 
+    def test_a_track_is_named_without_its_files_extension(self):
+        from app.core.asmr.playback import Track
+
+        names = [Track("k", title).name for title in ("01 Welcome.mp3", "02.雨音.FLAC", "vol. 3", "Ver.2.0 no music", ".mp3", "")]
+        self.assertEqual(names, ["01 Welcome", "02.雨音", "vol. 3", "Ver.2.0 no music", ".mp3", ""])
+
+    def test_lines_change_on_time_at_another_speed(self):
+        import time
+        from unittest.mock import patch
+
+        from app.core.asmr.lyrics import Line
+
+        sleep = asyncio.sleep
+
+        async def changes(rate: float, early: float = 0) -> list[tuple[int, int]]:
+            session, _video = self._session()
+            session.state.lyrics = (Line(100, 0, "one"), Line(300, 0, "two"))
+            session.set_rate(rate)
+            session._sampled = (0, time.monotonic())
+            began, seen = time.monotonic(), []
+            with patch.object(session, "_show_line", lambda at: seen.append((at, round((time.monotonic() - began) * 1000)))), \
+                    patch.object(asyncio, "sleep", lambda seconds: sleep(max(0, seconds - early))):
+                await session._until_poll(session._session)
+            return seen
+
+        for rate, wanted in ((1, (100, 300)), (2, (50, 150)), (0.5, (200, None))):  # (the poll comes after 500 ms)
+            seen = asyncio.run(changes(rate))
+            self.assertEqual([at for at, _when in seen], [100, 300][:sum(when is not None for when in wanted)])
+            for (_at, when), due in zip(seen, wanted):
+                self.assertTrue(due - 20 <= when <= due + 100, (rate, seen))  # (Windows' clock: steps of 15.6 ms)
+        # A timer may go off that much too early there: each line is still shown once.
+        self.assertEqual([at for at, _when in asyncio.run(changes(1, early=0.012))], [100, 300])
+
     def test_end_of_track_stops_when_the_queue_moves_on(self):
         from unittest.mock import patch
 
         session, video = self._session()
-        with patch("app.ui.components.player._sleep_at_end", return_value=True):
+        with patch("app.ui.stores.audio.sleep_at_end", return_value=True):
             asyncio.run(session.track_changed(1))
         self.assertIn(("pause",), video.calls)
 

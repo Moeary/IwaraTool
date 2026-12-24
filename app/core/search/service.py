@@ -23,7 +23,9 @@ from ..oreno3d.search_query import (
 )
 from ..rating import filter_by_rating
 from ...i18n import tr
+from ...logging_setup import get_logger
 from .. import asmr, dlsite, hanime1, mediaserver
+from ..api.endpoints import FULL_PAGE
 from .filtering import filter_videos, sort_videos
 from .models import SearchFilters, SearchPageResult, SearchScope, SearchVideo
 from .normalize import (
@@ -42,10 +44,13 @@ from .query_params import (
     profile_reference,
 )
 
+logger = get_logger(__name__)
+
 # ``/search`` ignores the SFW/NSFW rating, so with a rating chosen the search
 # reads consecutive server pages until enough rows survive the local filter.
 RATING_SCAN_MAX_PAGES = 4
 RATING_SCAN_TARGET = 24
+PLAYLIST_SCREEN_PAGES = 4  # of the site's pages: up to 200 videos of a playlist at once
 
 
 def run_search(
@@ -102,6 +107,8 @@ class _SearchRun:
                 return self._run_native_search("images")
             return self._run_video_search()
         except Exception as exc:
+            if not isinstance(exc, RuntimeError):  # not a site's answer put in words, but a mistake here
+                logger.exception("Searching %s for %s failed", self.source, self.scope)
             return SearchPageResult(
                 scope=self.scope,
                 error=str(exc),
@@ -161,7 +168,8 @@ class _SearchRun:
         ``fetch_page(page)`` returns ``(raw, total, has_more, error)`` and
         ``parse(raw)`` the already normalized and rating-filtered cards.  The
         next page continues after the last server page that was read, so no
-        rows are skipped or repeated when Next is used.
+        rows are skipped or repeated when Next is used.  After some rows, a
+        page that fails is that next page: it is asked for again, not lost.
         """
 
         videos: list[SearchVideo] = []
@@ -173,6 +181,9 @@ class _SearchRun:
             if self.should_stop():
                 break
             raw, _total, has_more, error = fetch_page(page)
+            if error and videos:
+                has_more, error = True, ""
+                break
             fetched = page
             videos.extend(parse(raw))
             if error or not has_more or len(videos) >= RATING_SCAN_TARGET:
@@ -298,17 +309,29 @@ class _SearchRun:
         playlist_id = playlist_reference(self.filters.keyword)
         if not playlist_id:
             return self._run_native_search("playlists")
-        raw_videos = self.client.get_search_playlist_videos(playlist_id)
-        videos = [normalize_video(raw) for raw in raw_videos]
-        normalized = [video for video in videos if video is not None]
+        # One screen is several of the site's pages: it keeps the owner's order, what is asked for is sorted here.
+        first = self.page * PLAYLIST_SCREEN_PAGES
+        rows: list[dict] = []
+        total, has_more = None, True
+        for number in range(first, first + PLAYLIST_SCREEN_PAGES):
+            raw, total, has_more, error = self.client.get_search_playlist_page(playlist_id, page=number)
+            if error:
+                return SearchPageResult(scope="playlists", error=error, current_page=self.page)
+            rows.extend(raw)
+            if not has_more or self.should_stop():
+                break
+        videos = [video for video in map(normalize_video, rows) if video is not None]
         playlist_filters = replace(self.filters, keyword="")
-        filtered = sort_videos(filter_videos(normalized, playlist_filters), playlist_filters.sort)
+        filtered = sort_videos(filter_videos(videos, playlist_filters), playlist_filters.sort)
         return SearchPageResult(
             scope="playlists",
             videos=filtered,
-            total=len(filtered),
-            has_more=False,
-            scanned_pages=1,
+            total=total if len(filtered) == len(rows) else None,
+            has_more=has_more,
+            next_page=self.page + 1 if has_more else None,
+            scanned_pages=number - first + 1,
+            current_page=self.page,
+            last_page=max(0, (total - 1) // (FULL_PAGE * PLAYLIST_SCREEN_PAGES)) if total else None if has_more else self.page,
         )
 
     def _run_video_search(self):

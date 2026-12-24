@@ -73,6 +73,7 @@ pixi run test-dart    # 运行打包时加入的 Dart 控件的测试（需要�
 pixi run build        # 打包当前系统的桌面版到 dist/（macOS 加 --install 装成测试版）
 pixi run apk          # 打包 Android APK（需要 Android SDK）
 pixi run screenshots  # 用演示数据按各种窗口尺寸截图
+pixi run pages        # 逐一打开演示里的每一页（手机、平板、桌面尺寸），列出画不出来的
 pixi run i18n         # 汇总界面文本，检查中英日翻译
 pixi run crawl        # 抓取标签数据（更新 docs/iwara_tags.md）
 pixi task list        # 列出全部任务

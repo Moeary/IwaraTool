@@ -1,4 +1,5 @@
-"""The audio player's subtitle sheet: another file of the work, one of the device, or lines moved in time."""
+"""The audio player's subtitle sheet: another file of the work, one of the device, lines moved in time, and the way
+to their translation."""
 from __future__ import annotations
 
 import flet as ft
@@ -13,6 +14,7 @@ from ..services.pickers import pick_file_data
 from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
+from .translation_sheet import offered, open_translation
 
 STEPS = (-5000, -500, 500, 5000)
 
@@ -48,7 +50,7 @@ async def open_device_subtitle(shell) -> None:
         return  # cancelled, or the queue moved on meanwhile: it was chosen for the track before
     name, data = picked
     if session.use_subtitle_file(name, data):
-        session.set_panel("lyrics")
+        session.show_lines()
         notice(shell.page, "success", tr(f"Showing {name}", f"正在显示 {name}", f"{name} を表示しています"),
                tr("Used for this track until the app closes.", "仅用于这条音轨，关闭应用后失效。",
                   "このトラックだけに、アプリを閉じるまで使います。"))
@@ -70,8 +72,12 @@ def SubtitleSheet():
     quiet = text_style(TYPE.meta, color=palette.on_surface_variant)
 
     async def choose(node) -> None:
-        session.set_panel("lyrics")
+        session.show_lines()
         await session.choose_subtitle(node)
+
+    def translate() -> None:
+        shell.page.pop_dialog()
+        open_translation(shell)
 
     async def step(by: int) -> None:
         await session.shift_subtitle(session.state.shift + by)
@@ -125,6 +131,8 @@ def SubtitleSheet():
                                       "この作品には字幕ファイルがありません。"), style=quiet)]),
         ft.OutlinedButton(content=device_file_label(), icon=AppIcon.FOLDER_OPEN,
                           on_click=lambda _e: run(open_device_subtitle, shell)),
+        *([ft.OutlinedButton(content=tr("Translate with Claude…", "用 Claude 翻译…", "Claude で翻訳…"), icon=AppIcon.TRANSLATE,
+                             on_click=lambda _e: translate())] if offered(shell) else []),
     ])
 
 

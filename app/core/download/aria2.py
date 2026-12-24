@@ -7,10 +7,34 @@ import uuid
 
 from ...config import app_config
 from ...i18n import tr
+from ...logging_setup import get_logger
 from ...signal_bus import signal_bus
+from ..net_errors import unreachable
 from .integrity import BACKEND_ARIA2, BACKEND_NATIVE, partial_file_reusable, write_resume_meta
 from .speed_format import _fmt_bytes, _fmt_speed
 from .media import file_headers
+
+logger = get_logger(__name__)
+
+
+def _answer(resp) -> dict:
+    """The JSON aria2 sent.  It explains a refusal in there too (with HTTP 400)."""
+    try:
+        data = resp.json()
+    except ValueError:
+        data = None
+    if isinstance(data, dict) and ("result" in data or data.get("error")):
+        return data
+    return {"error": {"message": tr(
+        f"this address does not answer like aria2's RPC (HTTP {resp.status_code}); it usually ends in /jsonrpc",
+        f"这个地址的应答不像 aria2 的 RPC（HTTP {resp.status_code}），地址通常以 /jsonrpc 结尾",
+        f"このアドレスは aria2 の RPC として応答していません（HTTP {resp.status_code}）。通常は /jsonrpc で終わります")}}
+
+
+def _refused(error) -> str:
+    said = str(error.get("message") or error) if isinstance(error, dict) else str(error)
+    return tr("aria2 refused the RPC secret; check it in the settings", "aria2 拒绝了 RPC 密钥，请在设置中核对",
+              "aria2 が RPC シークレットを拒否しました。設定を確認してください") if said == "Unauthorized" else said
 
 
 class Aria2DownloadMixin:
@@ -289,10 +313,12 @@ class Aria2DownloadMixin:
                 timeout=15,
                 proxies={"http": None, "https": None},
             )
-            resp.raise_for_status()
-            data = resp.json()
+            data = _answer(resp)
         except Exception as exc:
-            return None, str(exc)
+            logger.warning("aria2 could not be reached: %s", exc)
+            return None, unreachable("aria2", exc, hint=tr(
+                "Check that aria2 runs with its RPC on, and the address.", "请确认 aria2 已启动并开启 RPC，且地址正确。",
+                "aria2 が RPC を有効にして動作しているか、アドレスが正しいかを確認してください。"))
         finally:
             if resp is not None:
                 try:
@@ -301,7 +327,7 @@ class Aria2DownloadMixin:
                     pass
 
         if data.get("error"):
-            return None, str(data.get("error"))
+            return None, _refused(data["error"])
         return data, ""
 
     def _aria2_rpc_add_uri(self, uri: str, options: dict) -> tuple[str | None, str]:

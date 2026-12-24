@@ -99,6 +99,12 @@ def embedded_text() -> str:
     return tr("Embedded from another site — open it in the browser.", "该视频为外站嵌入，请在浏览器中打开。", "外部サイトの埋め込み動画です。ブラウザーで開いてください。")
 
 
+def subtitle_names() -> dict[str, str]:
+    """Hanime1's subtitles: the two Chinese scripts by the site's names for them (``hanime1.SUBTITLES``)."""
+    return {"zht": tr("Traditional Chinese", "繁体中文", "繁体字中国語"),
+            "zhs": tr("Simplified Chinese", "简体中文", "簡体字中国語")}
+
+
 def gallery_hint(count: int) -> str:
     if count > 1:
         return tr(f"{count} images — click one to open the original", f"共 {count} 张图片，点击图片打开原图", f"{count} 枚 — クリックで原寸を開く")

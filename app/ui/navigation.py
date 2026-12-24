@@ -162,10 +162,12 @@ class ShellNavigator:
             self.history.record(self.current, into=target, state=(path, own, target, before))
 
     def show(self, path: str) -> None:
-        """Change the current destination's sub-route without a Back step (a list beside its detail)."""
+        """Change the current destination's sub-route without a Back step (a list beside its detail, another
+        version of the film whose page is open)."""
 
         route = routes.parse(path, fallback=self.current.name)
-        target = self.destinations.get(route.destination)
+        over = route.destination in (routes.DETAIL, routes.AUTHOR)  # these open over the destination in view
+        target = self.current if over else self.destinations.get(route.destination)
         if target is None or target is not self.current or route.path == target.path:
             return
         target.path = route.path

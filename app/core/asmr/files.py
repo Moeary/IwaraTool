@@ -173,7 +173,8 @@ def task_url(key: str) -> str:
     return watch_url(key)
 
 
-def _info(raw_json: str) -> dict[str, Any]:
+def stored_info(raw_json: str) -> dict[str, Any]:
+    """The work and the file's place in it, as a record keeps them (``metadata``)."""
     import json
 
     try:
@@ -186,7 +187,7 @@ def _info(raw_json: str) -> dict[str, Any]:
 
 def work_folder_of(file_path: str, raw_json: str) -> str:
     """The work folder of a downloaded file: its path without the file's place inside the work."""
-    info = _info(raw_json)
+    info = stored_info(raw_json)
     inner = str(info.get("path") or "").strip("/")
     if not file_path or not inner:
         return ""
@@ -209,7 +210,7 @@ def write_work_info(file_path: str, raw_json: str) -> str:
     """Write ``work.json`` (the work's stable fields) into its folder once; returns its path or ``""``."""
     import json
 
-    info = _info(raw_json)
+    info = stored_info(raw_json)
     folder = work_folder_of(file_path, raw_json)
     if not folder or not info.get("work_id") or not os.path.isdir(folder):
         return ""

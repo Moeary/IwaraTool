@@ -106,6 +106,50 @@ class HistoryWordsTests(unittest.TestCase):
         self.assertEqual(words.day_group(at(2026, 11, 1, 9, 0), now), words.EARLIER)
 
 
+class ExportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_items_and_plays_go_into_a_csv_with_their_pages(self):
+        import csv
+        import datetime as dt
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        from app.ui.stores.play_history import HistoryStore
+
+        def at(*args) -> float:
+            return dt.datetime(*args).timestamp()
+
+        store = HistoryStore(SimpleNamespace(page=None), None)
+        history = store.core
+        history.started("abc", "iwara", title="Rain, \"again\"", author="x", now=at(2026, 12, 1, 9))
+        history.progress("abc", 61_000, 600_000, listened_ms=60_500, now=at(2026, 12, 1, 9, 1))
+        history.started("abc", "iwara", now=at(2026, 12, 2, 9))
+        history.started("asmr-900100", "asmr", title="雨", now=at(2026, 12, 3, 9))
+        history.progress("asmr-900100", 5000, 90_000, part=("asmr-900100-2", "二", 1, 4), now=at(2026, 12, 3, 9, 0, 5))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "list.csv"
+
+            async def rows(**wanted) -> list[dict]:
+                count = await store.export(str(path), **wanted)
+                with open(path, encoding="utf-8-sig", newline="") as handle:
+                    found = list(csv.DictReader(handle))
+                self.assertEqual(len(found), count)
+                return found
+
+            work, video = await rows(plays=False)
+            self.assertEqual((work["title"], work["track"], work["track_number"], work["track_count"]), ("雨", "二", "2", "4"))
+            self.assertEqual((video["title"], video["plays"], video["position_seconds"], video["played_seconds"], video["track"]),
+                             ('Rain, "again"', "2", "61", "60", ""))
+            self.assertEqual((video["first_played"], video["finished"]), ("2026-12-01 09:00:00", "0"))
+            self.assertRegex(video["url"], r"^https://www\.iwara\.(tv|ai)/video/abc$")
+            self.assertIn("RJ", work["url"])
+            plays = await rows(plays=True)
+            self.assertEqual([play["started"][:10] for play in plays], ["2026-12-03", "2026-12-02", "2026-12-01"])
+            self.assertEqual((plays[2]["ended"], plays[2]["title"]), ("2026-12-01 09:01:00", 'Rain, "again"'))
+            self.assertEqual(len(await rows(plays=True, site="iwara")), 2)
+            self.assertEqual(len(await rows(plays=False, query="雨")), 1)
+        store.close()
+
+
 class HistoryStoreTests(unittest.TestCase):
     def test_only_time_played_along_counts_and_left_out_sites_are_not_recorded(self):
         from unittest import mock

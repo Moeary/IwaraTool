@@ -18,6 +18,8 @@ FIRST = 900000000000001
 IDS = tuple(str(FIRST + i) for i in range(36))
 CREATORS = ("Nova Studio", "Paper Boats", "Moonlight", "Sky Workshop", "Harbour")
 TAGS = ("音樂", "MMD", "日常", "舞蹈", "動畫")
+VERSIONS = (("main", "通常版"), ("v1", "夜晚版"), ("v2", "無字幕版"))  # every fourth film comes in these
+HEIGHTS = (720, 480)
 OWNER = '<a href="/user/8/edit">Demo</a><meta name="csrf-token" content="demo-form">'
 
 
@@ -47,6 +49,16 @@ def install():
 
 def _author(index):
     return CREATORS[index % len(CREATORS)]
+
+
+def _versions(index):
+    return VERSIONS if index % 4 == 0 else VERSIONS[:1]
+
+
+def _file(key, version, height, language=""):
+    """A file's address, named as the site names them."""
+    part = "" if version == "main" else version + "-"
+    return f"https://demo.hembed.com/{key}-{part}{'sc-' if language == 'zhs' else ''}{height}p.mp4"
 
 
 def _tags(index):
@@ -124,14 +136,15 @@ class DemoSite:
         return (f'<label><input class="playlist-checkbox" type="checkbox" id="{target}" {checked}>'
                 f'<span>{escape(self.lists[target])}</span></label>')
 
-    def _watch(self, key, signed):
+    def _watch(self, key, signed, version, language):
         i = IDS.index(key)
         artist = str(10 + i % len(CREATORS))
         post = demo.video(i)
         tags = "".join(f'<div class="single-video-tag"><a href="/search?tags[]={tag}">{tag}</a></div>'
                        for tag in _tags(i))
-        sources = "".join(f'<source size="{p}" src="https://demo.hembed.com/{p}.mp4">'
-                          for p in (720, 480)) if self.ffmpeg else ""
+        version = version if version in dict(_versions(i)) else "main"
+        sources = "".join(f'<source size="{p}" src="{_file(key, version, p, language)}">'
+                          for p in HEIGHTS) if self.ffmpeg else ""
         html = f"""<meta property="og:url" content="https://hanime1.me/watch?v={key}">
         <meta property="og:video:duration" content="12"><div id="shareBtn-title">{post['title']}</div>
         <a id="video-artist-name">{_author(i)}</a><div class="video-description-panel">
@@ -140,6 +153,12 @@ class DemoSite:
         <video id="player" poster="{_cover(key)}">{sources}</video>
         <div id="playlist-scroll">{''.join(map(_card, IDS[i % 5::5]))}</div>
         <div id="related-tabcontent">{''.join(map(_card, IDS[:10]))}</div>"""
+        if len(_versions(i)) > 1 and self.ffmpeg:
+            rows = [{"key": name, "title": title, "duration": 12,
+                     "qualities": {str(p): _file(key, name, p) for p in HEIGHTS}} for name, title in _versions(i)]
+            html += f'<script>var playbackVersions = {json.dumps(rows)}; var activeKey = "{version}";</script>'
+        elif i % 4 == 1:
+            html += f'<div id="player-switch-lang" data-lang="{language or "zht"}"></div>'
         if signed:
             html += f"""<form id="video-save-form"><input name="playlist-video-id" value="{key}">
                 {''.join(self._option(t, key) for t in self.lists)}</form>
@@ -168,9 +187,10 @@ class DemoSite:
     def respond(self, request):
         url = urlsplit(request.url)
         path, query = url.path, parse_qs(url.query)
-        signed = request.headers.get("Cookie") == "hanime1_session=" + SESSION
+        signed = "hanime1_session=" + SESSION in request.headers.get("Cookie", "")
         page = int(query.get("page", ["1"])[0]) - 1
         key = query.get("v", [""])[0]
+        language = request.headers.get("Cookie", "").partition("user_lang=")[2][:3] if key else ""
         body = OWNER if signed else ""
         if request.method == "POST" and signed and request.headers.get("X-CSRF-TOKEN") == "demo-form":
             data = {k: v[0] for k, v in parse_qs(request.body, keep_blank_values=True).items()}
@@ -178,10 +198,12 @@ class DemoSite:
         if path == "/search":
             body += _search(query, page)
         elif path == "/watch" and key in IDS:
-            body += self._watch(key, signed)
+            body += self._watch(key, signed, query.get("var", ["main"])[0], language)
         elif path == "/download" and key in IDS and self.ffmpeg:
-            body += "".join(f'<tr><td></td><td>{p}p</td><td><a href="https://demo.hembed.com/{p}.mp4"></a></td></tr>'
-                            for p in (720, 480))
+            for name, title in _versions(IDS.index(key)):
+                body += f"<h4>{title}</h4><table>" + "".join(
+                    f'<tr><td></td><td>{p}p</td><td><a href="{_file(key, name, p, language)}"></a></td></tr>'
+                    for p in HEIGHTS) + "</table>"
         elif not signed:
             return 401, {}, b""
         elif path == "/user/8/edit":
@@ -224,8 +246,8 @@ class DemoSite:
             return self._files[height]
 
     def media(self, request):
-        quality = urlsplit(request.url).path.rsplit("/", 1)[-1]
-        height = {"360.mp4": 360, "480.mp4": 480, "540.mp4": 540}.get(quality, 720)
+        height = re.search(r"(360|480|540)p?\.mp4\Z", urlsplit(request.url).path)
+        height = int(height[1]) if height else 720
         body = self.clip(height)
         if not body:
             return 503, {}, b""

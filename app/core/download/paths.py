@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 
 from ...config import DEFAULT_FILENAME_TEMPLATE, app_config
+from ...i18n import tr
 from .. import hanime1
 from .task_metadata import extract_date_text
 
@@ -51,23 +52,27 @@ def validate_filename_template(template: str) -> tuple[bool, str]:
 
     raw = str(template or "").strip().replace("\\", "/")
     if not raw:
-        return False, "Template cannot be empty"
+        return False, tr("The template is empty.", "命名规则是空的。", "テンプレートが空です。")
     if raw.startswith("/") or re.match(r"^[A-Za-z]:", raw):
-        return False, "Template must be a relative path"
+        return False, tr("It must be a path inside the download folder, without a drive or a leading slash.",
+                         "只能写下载目录内的相对路径，开头不能有盘符或斜杠。",
+                         "ダウンロードフォルダー内の相対パスにしてください（ドライブ名や先頭のスラッシュは不可）。")
     if any(segment.strip() in {".", ".."} for segment in raw.split("/")):
-        return False, "Template cannot contain . or .. path segments"
+        return False, tr("A folder cannot be named . or ..", "文件夹名不能是 . 或 ..", "フォルダー名に . や .. は使えません。")
 
     tokens = _TEMPLATE_TOKEN_RE.findall(raw)
     unknown = sorted({token for token in tokens if token not in FILENAME_TEMPLATE_TOKENS})
     if unknown:
-        return False, f"Unknown placeholder: {{{unknown[0]}}}"
+        name = f"{{{unknown[0]}}}"
+        return False, tr(f"Unknown placeholder: {name}", f"没有这个占位符：{name}", f"不明なプレースホルダー: {name}")
     without_tokens = _TEMPLATE_TOKEN_RE.sub("", raw)
     if "{" in without_tokens or "}" in without_tokens:
-        return False, "Template contains an unmatched brace"
+        return False, tr("A brace has no partner.", "花括号没有成对。", "波かっこの対応が取れていません。")
     if any(char in without_tokens for char in '\x00\r\n<>:"|?*'):
-        return False, "Template contains invalid Windows filename characters"
+        return False, tr('Files cannot have these characters in their names: < > : " | ? *',
+                         '文件名里不能有这些字符：< > : " | ? *', 'ファイル名に使えない文字があります: < > : " | ? *')
     if not raw.rstrip("/").split("/")[-1].strip():
-        return False, "Template must include a filename"
+        return False, tr("The file name is missing.", "缺少文件名。", "ファイル名がありません。")
     return True, ""
 
 

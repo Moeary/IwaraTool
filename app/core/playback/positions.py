@@ -122,6 +122,16 @@ def remember(video_id: str, position_ms: int, duration_ms: int) -> None:
         _write(dict(entries))
 
 
+def rename(keys: dict[str, str]) -> None:
+    """Files that go by another key now (old key → new) keep where they stopped."""
+    with _lock:
+        entries = _load()
+        moved = {new: entries.pop(old) for old, new in keys.items() if old != new and old in entries}
+        if moved:
+            entries.update(moved)
+            _write(dict(entries))
+
+
 def clear() -> bool:
     """Discard cached resume points only after the empty file was committed."""
     global _cache

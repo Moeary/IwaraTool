@@ -65,7 +65,7 @@ def MarkRow(mark, title: str, on_seek: Callable[[object], Awaitable[None]]):
 
     name = mark.note or title
     text: ft.Control = ft.TextField(
-        value=mark.note, dense=True, expand=True, autofocus=True, border_radius=Radius.CONTROL,
+        value=mark.note, dense=True, expand=True, autofocus=True,
         hint_text=tr("Note", "备注", "メモ"), on_submit=save, on_blur=save,
     ) if editing else ft.Column(expand=True, spacing=0, controls=[
         ft.Text(name or tr("No note", "无备注", "メモなし"), max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,

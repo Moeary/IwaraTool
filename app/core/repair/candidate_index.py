@@ -51,6 +51,7 @@ class RepairCandidateIndex:
 
     def __init__(self, candidates: list[dict[str, Any]]):
         self._ids: dict[str, str] = {}
+        self._records: dict[str, dict[str, Any]] = {}
         # (candidate, normalized title) in candidate order; titleless ones
         # always score 0 and are left out.
         self._entries: list[tuple[dict[str, Any], str]] = []
@@ -71,6 +72,7 @@ class RepairCandidateIndex:
                 continue
             seen.add(video_id.casefold())
             self._ids[video_id.casefold()] = video_id
+            self._records[video_id.casefold()] = candidate
             self._add_entry(candidate)
         by_length = sorted((len(title), index) for index, (_, title) in enumerate(self._entries))
         self._lengths = [length for length, _ in by_length]
@@ -92,6 +94,11 @@ class RepairCandidateIndex:
     @property
     def known_ids(self) -> set[str]:
         return set(self._ids.values())
+
+    def record(self, video_id: str) -> dict[str, Any] | None:
+        """What the local history or a subscription holds about a video."""
+
+        return self._records.get(str(video_id or "").strip().casefold())
 
     def ids_in_name(self, stem: str) -> list[str]:
         """Known video IDs that appear as standalone tokens in a filename stem."""

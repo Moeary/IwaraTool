@@ -11,12 +11,12 @@ from ....core.asmr.lyrics import ENCODINGS, Line, decode, parse
 from ....core.asmr.models import Node, files
 from ....i18n import tr
 from ....logging_setup import get_logger
-from ....presentation.formatting import _format_duration
 from ...components.audio_lyrics import text_width
 from ...icons import AppIcon
 from ...services.notify import notice
 from ...theme import palette_for, text_style
-from ...tokens import TYPE, Radius, Space
+from ...tokens import TYPE, Space
+from .asmr_find import FindBar, LineRow, TextRow
 from .asmr_preview_frame import Preview, failed_text, fetch, message, too_large_text
 
 logger = get_logger(__name__)
@@ -26,7 +26,6 @@ TEXT_SHOWN = 200_000  # characters: a longer script is cut (the download has it 
 CHUNK = 1500  # characters drawn together: a long script is built as it is scrolled
 SIZES = (12, 14, 16, 18, 21, 24)
 LEADING = 1.7
-TIME_WIDTH = 44
 TOOLS_HEIGHT = 48
 ENCODING_NAMES = {"utf-8": "UTF-8", "shift_jis": "Shift-JIS", "gb18030": "GBK / GB18030", "big5": "Big5",
                   "utf-16": "UTF-16"}
@@ -72,8 +71,15 @@ class TextViewer(Preview):
                                    on_click=lambda _e: self.step(1))
         super().__init__(shell, work_id, shown, index)
         self.stage = ft.Container(expand=True, alignment=ft.Alignment.CENTER)
+        self.rows: list[LineRow | TextRow] = []
+        self.list: ft.ListView | None = None
+        self.find = FindBar(self)
+        self.finding = ft.IconButton(icon=AppIcon.SEARCH, tooltip=tr("Find in this file", "在文件中查找", "ファイル内を検索"),
+                                     on_click=lambda _e: self.find.toggle())
+        self.title.expand = True
+        self.dialog.title = ft.Row(controls=[self.title, self.finding])
         self.body.content = ft.Column(spacing=0, horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                                      controls=[self.tools, self.stage])
+                                      controls=[self.tools, self.find.control, self.stage])
 
     def foot(self) -> list[ft.Control]:
         count, close = super().foot()
@@ -97,7 +103,9 @@ class TextViewer(Preview):
         self.tools.controls = []
         self.use.visible = self.usable()
         self.stage.content = ft.ProgressRing()
-        self.refresh()
+        self.rows, self.list = [], None
+        self.find.place = (0, 0)
+        self._ready()
         self._load_number += 1
         self.page.run_task(self._load, self._load_number, self.node)
 
@@ -123,7 +131,13 @@ class TextViewer(Preview):
         text = decode(self.data, self.encoding).replace("\r\n", "\n").replace("\r", "\n")
         lines = parse(text, self.node.ext) if self.node.is_subtitle and not self.raw else []
         self.tools.controls = self._tools(bool(lines))
+        self.rows, self.list = [], None  # (``_column`` has the new ones)
         self.stage.content = self._timed(lines) if lines else self._text(text)
+        self._ready()
+
+    def _ready(self) -> None:
+        self.finding.disabled = not self.rows
+        self.find.drawn()
         self.refresh()
 
     def _text(self, text: str) -> ft.Control:
@@ -136,9 +150,7 @@ class TextViewer(Preview):
         width = self.width if self.centered else min(self.width, longest * 1.06 + 2 * Space.SM)
         style = ft.TextStyle(size=self.size, height=LEADING, color=palette_for(self.page).on_surface)
         align = ft.TextAlign.CENTER if self.centered else ft.TextAlign.START
-        rows = [ft.Container(alignment=ft.Alignment.TOP_CENTER, content=ft.Container(
-            width=width, padding=ft.Padding.symmetric(horizontal=Space.SM),
-            content=ft.Text(part, style=style, text_align=align))) for part in chunks(text)]
+        rows = [TextRow(index, part, style, align, width) for index, part in enumerate(chunks(text))]
         room = max(1.0, width - 2 * Space.SM)
         height = sum(int(text_width(line, self.size) // room) + 1 for line in text.split("\n")) * self.size * LEADING
         return ft.SelectionArea(content=self._column(rows, height))
@@ -149,21 +161,18 @@ class TextViewer(Preview):
         align = ft.TextAlign.START if self.centered is False else ft.TextAlign.CENTER
         style = ft.TextStyle(size=self.size, height=1.45, color=palette.on_surface)
         when = text_style(TYPE.meta, color=palette.primary if track else palette.on_surface_variant)
-        rows = [ft.Container(
-            border_radius=Radius.CONTROL, padding=ft.Padding.symmetric(horizontal=Space.XS, vertical=Space.SM),
-            on_click=(lambda _e, line=line: self.page.run_task(self.play, line)) if track else None,
-            content=ft.Row(spacing=Space.XS, controls=[
-                ft.Container(width=TIME_WIDTH, content=ft.Text(_format_duration(line.start / 1000), style=when)),
-                ft.Text(line.text, style=style, text_align=align, expand=True),
-                *([] if self.centered is False else [ft.Container(width=TIME_WIDTH)]),  # the middle stays the middle
-            ])) for line in lines]
+        rows = [LineRow(index, line, style, when, align, (
+            lambda _e, line=line: self.page.run_task(self.play, line)) if track else None)
+            for index, line in enumerate(lines)]
         return self._column(rows, len(lines) * 3 * self.size * 1.45)
 
-    def _column(self, rows: list[ft.Control], height: float) -> ft.Control:
+    def _column(self, rows: list[LineRow] | list[TextRow], height: float) -> ft.Control:
         """The rows from the top, scrolling; in the middle when there are few (``height``: about what they take)."""
         above = max(Space.SM, (self.height - TOOLS_HEIGHT - height) / 2 - Space.LG)
-        return ft.ListView(expand=True, controls=rows, build_controls_on_demand=True,
-                           padding=ft.Padding.only(top=above, bottom=Space.SM))
+        self.rows = rows
+        self.list = ft.ListView(expand=True, controls=[row.control for row in rows], build_controls_on_demand=True,
+                                padding=ft.Padding.only(top=above, bottom=Space.SM))
+        return self.list
 
     def _tools(self, timed: bool) -> list[ft.Control]:
         centered = timed if self.centered is None else self.centered
@@ -209,6 +218,10 @@ class TextViewer(Preview):
         await ft.Clipboard().set(decode(self.data, self.encoding))
         notice(self.page, "success", tr("Copied", "已复制", "コピーしました"), duration_ms=1500)
 
+    def key(self, chord: str, key: str = "") -> None:
+        if not self.find.key(chord):
+            super().key(chord, key)
+
     # ── with the player ──────────────────────────────────────────────────────
 
     def track(self) -> Node | None:
@@ -228,8 +241,8 @@ class TextViewer(Preview):
     async def use_it(self) -> None:
         audio, node = self.shell.audio, self.node
         await audio.choose_subtitle(node)
-        audio.set_panel("lyrics")
+        audio.show_lines()
         self.use.visible = False
         self.refresh()
         notice(self.page, "success", tr("Shown with the track playing", "已用作当前音轨的字幕", "再生中のトラックに表示します"),
-               audio.track.title if audio.track else "", duration_ms=2500)
+               audio.track.name if audio.track else "", duration_ms=2500)

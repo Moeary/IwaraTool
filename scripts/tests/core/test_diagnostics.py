@@ -33,6 +33,11 @@ class RedactTests(unittest.TestCase):
             self.assertNotIn(leaked, out)
         self.assertIn("a=1", out)
 
+    def test_keys_of_services_are_replaced(self):
+        out = diagnostics.redact("x-api-key: sk-ant-api03-MADEUPmadeup-0123_456789  ghp_madeupmadeup0123456789", secrets=[])
+        self.assertNotIn("MADEUP", out)
+        self.assertNotIn("ghp_", out)
+
     def test_nas_tokens_and_signed_links_are_replaced(self):
         text = ("Player failed: https://nas.lan:8550/media/f/abcSIGNED123/video.mp4?iwaratool_token=PAIRSECRET "
                 "headers {'X-IwaraTool-Token': 'HEADERSECRET'} /media/s/STREAMSIG")

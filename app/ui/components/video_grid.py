@@ -2,7 +2,8 @@
 
 Columns and tile size come from ``layout.grid_metrics``; the grid builds only
 the visible tiles.  Reaching the last screen calls ``on_end_reached`` once per
-length of the list (the caller loads the next page).
+length of the list (the caller loads the next page).  So does a list shorter than
+the window: it cannot be scrolled.
 """
 from __future__ import annotations
 
@@ -140,6 +141,15 @@ def VideoGrid(
         if e.max_scroll_extent and e.pixels >= e.max_scroll_extent - END_MARGIN:
             set_asked_at(len(cards))
             on_end_reached()
+
+    short = metrics.content_height(len(cards)) < state.height
+
+    def go_on() -> None:
+        if short and on_end_reached is not None and asked_at != len(cards):
+            set_asked_at(len(cards))
+            on_end_reached()
+
+    ft.use_effect(go_on, [short, len(cards), on_end_reached is not None])
 
     grid = ft.GridView(
         expand=True,

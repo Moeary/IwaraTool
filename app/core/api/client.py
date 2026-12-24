@@ -10,6 +10,7 @@ from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
 import cloudscraper
+from requests import RequestException
 
 from ...config import app_config
 from ...i18n import tr
@@ -22,6 +23,7 @@ from .errors import (
     _friendly_http_response,
     _friendly_login_failure,
     _friendly_network_error,
+    _friendly_request_error,
     _try_response_json,
 )
 from .listings import ListingApiMixin
@@ -153,8 +155,11 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
         session = self._auth
         site = None
         for _attempt in range(2):
-            resp = self._request_with_auth(self.scraper.get, url, headers=extra_headers, site=site,
-                                           session=session, **kwargs)
+            try:
+                resp = self._request_with_auth(self.scraper.get, url, headers=extra_headers, site=site,
+                                               session=session, **kwargs)
+            except RequestException as exc:
+                raise RuntimeError(_friendly_request_error(exc)) from exc
             ok, data, parse_error = _try_response_json(
                 resp,
                 action=tr("API request", "API 请求", "API リクエスト"),
@@ -261,10 +266,7 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
                 resp.status_code,
             )
         except Exception as exc:
-            return False, _friendly_network_error(
-                str(exc),
-                action=tr("login", "登录", "ログイン"),
-            )
+            return False, _friendly_network_error(exc, action=tr("login", "登录", "ログイン"))
         finally:
             if resp is not None:
                 resp.close()
@@ -290,7 +292,7 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
                           f"无法续期 Iwara 登录（HTTP {resp.status_code}）。",
                           f"Iwara ログインを更新できませんでした（HTTP {resp.status_code}）。"), False
         except Exception as exc:
-            return "", _friendly_network_error(str(exc), action=action), False
+            return "", _friendly_network_error(exc, action=action), False
         finally:
             if resp is not None:
                 resp.close()

@@ -1,6 +1,8 @@
-"""Short text forms of counts, durations and long strings for cards and tables."""
+"""Short text forms of counts, dates, durations and long strings for cards and tables."""
 
 from __future__ import annotations
+
+import time
 
 
 def _format_duration(seconds: float) -> str:
@@ -19,6 +21,11 @@ def _format_count(value: int) -> str:
     if value >= 1_000:
         return f"{value / 1_000:.1f}K"
     return str(value)
+
+
+def short_date(value: str, *, today: str = "") -> str:
+    """"2026-11-20 …" as "11-20" within that year: one line of a card has no room for all of it."""
+    return str(value or "")[:10].removeprefix((today or time.strftime("%Y-%m-%d"))[:5])
 
 
 def _short_text(value: str, length: int) -> str:

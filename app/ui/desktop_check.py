@@ -13,9 +13,13 @@ Runs inside the packaged app, against its temporary smoke-test data folder:
 - a system notification is accepted by the OS command;
 - audio tracks (``IWARATOOL_SMOKE_TRACKS``: a short file with two of them, made by ``build.py``): the
   patched flet-video lists both, switches to the second and reports it playing;
+- a playlist put in another order (the audio player's shuffled queue): the entry that plays goes on;
 - the audio player's subtitle panel (``lyrics_view.dart``) is in this client and glides to a new line.
   A window that draws nothing (GitHub's macOS machines) cannot show it: one of Flet's own controls,
-  put next to it, tells that apart from a panel that does not work.
+  put next to it, tells that apart from a panel that does not work.  The next two are left out there;
+- the picture behind the audio player (``backdrop_view.dart``) is read from a file and drawn, sharp and blurred;
+- a control Flutter cannot build is reported by this client (``client_errors.dart``), and nothing else failed;
+- the SDK that translates subtitles loads, with its native modules and the certificates (nothing is sent).
 
 Returns a report; ``failures`` lists what did not work.
 """
@@ -32,6 +36,7 @@ import flet as ft
 from ..config import app_config
 from ..core import login_items, system_notify
 from .platform import tray
+from .services import failures
 
 WAIT = 8.0
 STEP = 15.0  # any one client round trip; a step that hangs is reported, not waited for
@@ -159,6 +164,49 @@ async def _audio_tracks(page: ft.Page, report: dict, path: str) -> None:
         page.update()
 
 
+async def _playlist_order(page: ft.Page, report: dict, path: str) -> None:
+    """``arrange_playlist`` (scripts/tools/player_order.dart) on the same short file under three names."""
+    import shutil
+
+    import flet_video as ftv
+
+    from .components.initial_seek import milliseconds
+    from .components.player_controls import PlayerVideo
+
+    with tempfile.TemporaryDirectory() as folder:
+        files = [shutil.copy(path, Path(folder) / f"{name}{Path(path).suffix}") for name in "abc"]
+        places: list[int] = []
+        video = PlayerVideo(playlist=[ftv.VideoMedia(str(file)) for file in files], autoplay=True, volume=0,
+                            playlist_mode=ftv.PlaylistMode.SINGLE, width=160, height=90,
+                            on_track_change=lambda e: places.append(int(e.data)))
+        page.overlay.append(video)
+        page.update()
+
+        async def moment() -> int:
+            return milliseconds(await video.get_current_position())
+
+        try:
+            deadline = asyncio.get_running_loop().time() + WAIT
+            while not places and asyncio.get_running_loop().time() < deadline:  # (open)
+                await asyncio.sleep(0.1)
+            await video.jump_to(2)
+            while not 300 <= await moment() <= 1500 and asyncio.get_running_loop().time() < deadline:
+                await asyncio.sleep(0.05)
+            before, told = await moment(), len(places)
+            place = await video.arrange([2, 0, 1])
+            after = await moment()
+            video.playlist = [video.playlist[at] for at in (2, 0, 1)]
+            video.update()
+            await asyncio.sleep(0.6)
+            later = await moment()
+            report["playlist_order"] = {"place": place, "moments": [before, after, later], "places": places}
+            if place != 0 or not before <= after < later or set(places[told:]) - {0}:
+                report["failures"].append(f"playlist order: {report['playlist_order']}")
+        finally:
+            page.overlay.remove(video)
+            page.update()
+
+
 async def _lyrics_view(page: ft.Page, report: dict) -> None:
     from ..core.asmr.lyrics import Line
     from .components.lyrics_view import LyricsView, encoded
@@ -192,6 +240,70 @@ async def _lyrics_view(page: ft.Page, report: dict) -> None:
         page.update()
 
 
+def _picture(width: int, height: int) -> bytes:
+    """A small PNG, gray from left to right."""
+    import struct
+    import zlib
+
+    def part(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    row = b"\0" + bytes(x * 255 // width for x in range(width))
+    return (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+            + part(b"IDAT", zlib.compress(row * height)) + part(b"IEND", b""))
+
+
+async def _backdrop_view(page: ft.Page, report: dict) -> None:
+    from .components.backdrop_view import BackdropView
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "picture.png"
+        path.write_bytes(_picture(400, 300))
+        tones: list = []
+        view = BackdropView(src=str(path), width=200, height=200, on_tones=lambda e: tones.append(e.data))
+        page.overlay.append(view)
+        page.update()
+        try:
+            sizes = []
+            for blur in (0, 60):
+                view.blur = blur
+                view.update()
+                await asyncio.sleep(1)
+                sizes.append(await view.get_drawn())
+            report["backdrop_view"] = {"sizes": sizes, "tones": tones}
+            sharp, blurred = sizes
+            if sharp != (400, 300) or not 0 < blurred[1] < 300 or len(tones) != 1:
+                report["failures"].append(f"picture behind the player: drawn as {sizes}, tones {tones}")
+        finally:
+            page.overlay.remove(view)
+            page.update()
+
+
+async def _client_errors(page: ft.Page, report: dict) -> None:
+    broken = ft.Row(wrap=True, controls=[ft.Text("self-check", expand=True)])  # a row that wraps has no rest to take
+    page.overlay.append(broken)
+    page.update()
+    try:
+        for _ in range(int(WAIT * 4)):
+            await asyncio.sleep(0.25)
+            if heard := [text for text in failures.client_told if "ParentData" in text]:
+                report["client_errors"] = heard[0]
+                return
+        report["failures"].append("client errors: a control that cannot be built was not reported")
+    finally:
+        page.overlay.remove(broken)
+        page.update()
+
+
+def _translation(report: dict) -> None:
+    from ..core.translation import claude
+
+    with claude.connected("self-check"):
+        import anthropic
+
+        report["translation"] = f"anthropic {anthropic.__version__}"
+
+
 async def run(page: ft.Page) -> dict:
     report: dict = {"failures": []}
     import os
@@ -202,10 +314,27 @@ async def run(page: ft.Page) -> dict:
             await asyncio.wait_for(_audio_tracks(page, report, tracks_file), 2 * STEP)
         except Exception as exc:
             report["failures"].append(f"audio track check: {exc!r}")
+        try:
+            await asyncio.wait_for(_playlist_order(page, report, tracks_file), 2 * STEP)
+        except Exception as exc:
+            report["failures"].append(f"playlist order check: {exc!r}")
     try:
         await asyncio.wait_for(_lyrics_view(page, report), STEP)
     except Exception as exc:
         report["failures"].append(f"subtitle panel check: {exc!r}")
+    if "lyrics_check" not in report:  # this window draws frames: without them no control is built
+        try:
+            await asyncio.wait_for(_backdrop_view(page, report), STEP)
+        except Exception as exc:
+            report["failures"].append(f"backdrop check: {exc!r}")
+        try:
+            await asyncio.wait_for(_client_errors(page, report), STEP)
+        except Exception as exc:
+            report["failures"].append(f"client errors check: {exc!r}")
+    try:
+        await asyncio.wait_for(asyncio.to_thread(_translation, report), 2 * STEP)
+    except Exception as exc:
+        report["failures"].append(f"translation check: {exc!r}")
     if tray.available():
         try:
             await asyncio.wait_for(_window(page, report), 4 * STEP)
@@ -219,4 +348,5 @@ async def run(page: ft.Page) -> dict:
         system_notify.notify, "IwaraTool", "Packaged build self-check")
     if not report["notification"] and sys.platform in ("win32", "darwin"):
         report["failures"].append("the system notification command failed")
+    report["failures"] += [f"a part of the interface failed (see the log): {what}" for what in failures.recent]
     return report

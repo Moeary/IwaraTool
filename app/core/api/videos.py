@@ -185,7 +185,7 @@ class VideoApiMixin:
                     f"応答が空、またはリストではありません: {data!r}",
                 )
             except Exception as exc:
-                last_error = str(exc)
+                last_error = _friendly_request_error(exc)
             finally:
                 if resp is not None:
                     resp.close()

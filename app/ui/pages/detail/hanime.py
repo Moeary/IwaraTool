@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import flet as ft
 
-from ....core.hanime1 import HanimeError
+from ....core.hanime1 import HanimeError, film_key
 from ....core.hanime1.account import Account
 from ....core.hanime1.social import SAVE, Actions, SaveOption, SignInRequired
 from ....core.search.models import SearchVideo
@@ -85,7 +85,7 @@ def HanimeActions(video: SearchVideo, author: str, find, primary: list[ft.Contro
                 # Playlist public URLs and save checkbox IDs differ. Only Watch Later
                 # can be edited in the grid without fetching its contents again.
                 if function == Account.save and args[0] == SAVE:
-                    feeds["saves"].changed(video_id, removed=not args[1])
+                    feeds["saves"].changed(film_key(video_id), removed=not args[1])  # (all its versions are one there)
                 elif function == Account.follow:
                     feeds.follow_changed(author, args[1])
                     shell.hanime_home.clear_private()

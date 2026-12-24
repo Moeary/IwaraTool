@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...i18n import tr
-from .endpoints import BASE_API, IWARA_SEARCH_SORTS
+from .endpoints import BASE_API, FULL_PAGE, IWARA_SEARCH_SORTS
 from .errors import _extract_api_message
 
 
@@ -16,24 +16,21 @@ class ListingApiMixin:
         """The current account's likes, in site order. Never use the public popularity sort."""
         return self._get_video_result_page("/favorites/videos", {}, page=page, limit=limit, require_auth=True)
 
-    def get_playlist_videos(
-        self, playlist_id: str, max_pages: int = 100
-    ) -> list[dict]:
-        """Fetch all video stubs in a playlist (paginated)."""
+    def get_playlist_page(
+        self, playlist_id: str, *, page: int = 0, limit: int = FULL_PAGE,
+    ) -> tuple[list[dict], int | None, bool, str]:
+        """One page of a playlist, in its owner's order."""
+        return self._get_video_result_page(f"/playlist/{playlist_id}", {}, page=page, limit=limit)
+
+    def get_playlist_videos(self, playlist_id: str, max_pages: int = 100) -> tuple[list[dict], str]:
+        """Every video of a playlist.  With an error: those read before it."""
         videos: list[dict] = []
-        for page in range(max_pages + 1):
-            try:
-                data = self._get_json(
-                    f"{BASE_API}/playlist/{playlist_id}",
-                    params={"page": page},
-                )
-                results: list[dict] = data.get("results", [])
-                if not results:
-                    break
-                videos.extend(results)
-            except Exception:
-                break
-        return videos
+        page, has_more, error = 0, True, ""
+        while has_more and page < max_pages:
+            results, _total, has_more, error = self.get_playlist_page(playlist_id, page=page)
+            videos.extend(results)
+            page += 1
+        return videos, error
 
     def get_videos_page(
         self,
@@ -245,6 +242,7 @@ class ListingApiMixin:
         max_pages: int = 100,
         max_results: int = 0,
         stop_after_video_ids: set[str] | None = None,
+        page_size: int = 0,
     ) -> tuple[list[dict], str]:
         """Fetch videos from /videos with arbitrary query parameters.
 
@@ -254,6 +252,7 @@ class ListingApiMixin:
             max_results: hard cap for returned video stubs. 0 means unlimited.
             stop_after_video_ids: stop after the first page containing one of
                 these IDs.  This is used by incremental subscription refresh.
+            page_size: how many to ask for at once, 0 for as many as the site gives by itself.
 
         Returns:
             (videos, error_message). Partial results can be returned with error.
@@ -279,6 +278,8 @@ class ListingApiMixin:
             effective_limit = min(max_results, explicit_limit)
         else:
             effective_limit = max_results or explicit_limit
+        if page_size and "limit" not in base_params:
+            base_params["limit"] = str(page_size)
 
         videos: list[dict] = []
         known_ids = {

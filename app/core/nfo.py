@@ -83,7 +83,8 @@ def _add_identity_fields(root: ET.Element, task: Any, title: str, video_id: str)
     from . import mediaserver
 
     server, item_id = mediaserver.parse_key(video_id)
-    native = hanime1.native_id(video_id) or item_id
+    # (a version of a Hanime1 film is a file of its own: 42-v1)
+    native = video_id.removeprefix(hanime1.PREFIX) if hanime1.native_id(video_id) else item_id
     provider = server or (hanime1.SOURCE if native else "iwara")
     _add(root, "uniqueid", native or video_id, {"type": provider, "default": "true"})
     _add(root, provider + "id", native or video_id)

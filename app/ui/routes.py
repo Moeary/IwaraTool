@@ -155,3 +155,11 @@ def parse(path: str, *, fallback: str = HOME) -> Route:
 
 def route(destination: str, *parts: object) -> str:
     return Route(destination, tuple(str(part) for part in parts if str(part))).path
+
+
+WAITING = "waiting"
+
+
+def waiting(batch_id: str) -> str:
+    """The videos of a batch that waits for confirmation; the Downloads page without one."""
+    return route(DOWNLOADS, WAITING, batch_id) if batch_id else route(DOWNLOADS)

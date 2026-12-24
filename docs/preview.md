@@ -38,9 +38,9 @@ A work page with its own file tree: tick files to download them, or play a track
 
 ![ASMR.one work](./panel_view/iwaratool_asmr_panel.jpg)
 
-The full player: lyrics from the work's subtitles, the queue, repeat and the sleep timer.<br>
-完整播放器：来自作品字幕的歌词、播放队列、循环与定时停止。<br>
-全画面のプレーヤー：作品の字幕から読む歌詞、キュー、リピート、スリープタイマー。
+The full player: lyrics from the work's subtitles over a picture of the work, the queue, bookmarks, the A-B loop, speed and the sleep timer.<br>
+完整播放器：来自作品字幕的歌词，背景是作品里的图片，另有播放队列、书签、A-B 循环、倍速与定时停止。<br>
+全画面のプレーヤー：作品の画像を背景にした歌詞、キュー、ブックマーク、A-B リピート、再生速度、スリープタイマー。
 
 ![ASMR.one player](./panel_view/iwaratool_asmr_player_panel.jpg)
 

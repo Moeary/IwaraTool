@@ -74,6 +74,74 @@ class SystemNoticesTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
+class NoticePlaceTests(unittest.TestCase):
+    """Where a notice floats, and that it goes by itself."""
+
+    def setUp(self):
+        import flet as ft
+
+        from app.ui.services import notify
+
+        self.notify, self.shown = notify, []
+        self.page = SimpleNamespace(theme_mode=ft.ThemeMode.LIGHT, platform_brightness=ft.Brightness.LIGHT,
+                                    width=0, show_dialog=self.shown.append)
+        for table in (notify._FRAMES, notify._PLAYERS):
+            self.addCleanup(table.pop, id(self.page), None)
+
+    def notice(self, *, width: float, nav_bar: float = 0, left: float = 0, bottom: float = 0):
+        self.notify.set_frame(self.page, width=width, bottom_inset=nav_bar)
+        self.notify.set_player(self.page, left=left, bottom=bottom)
+        return self.notify.notice(self.page, "success", "Saved")
+
+    def test_a_notice_with_a_button_goes_by_itself_too(self):
+        """Flutter keeps those until somebody closes them unless told otherwise: "Undo" stayed for good."""
+        self.notify.set_frame(self.page, width=1280, bottom_inset=0)
+        for given, shows in (({}, 3500), ({"action": "Undo"}, 6000), ({"action": "Undo", "duration_ms": 5500}, 5500)):
+            bar = self.notify.notice(self.page, "success", "Removed", **given)
+            self.assertIs(bar.persist, False, given)
+            self.assertEqual(bar.duration.in_milliseconds, shows, given)
+
+    def test_it_is_in_the_middle_of_a_window_and_as_wide_as_a_phone(self):
+        from app.ui.theme import build_theme
+
+        bar = self.notice(width=1280)
+        self.assertEqual((bar.width, bar.margin), (560, None))
+        bar = self.notice(width=411, nav_bar=64)
+        self.assertIsNone(bar.width)
+        self.assertEqual((bar.margin.left, bar.margin.right, bar.margin.bottom), (8, 8, 72))
+        self.assertIsNone(build_theme("light").snackbar_theme.width, "a width in the theme takes the margins away")
+
+    def test_it_leaves_the_audio_player_free(self):
+        bar = self.notice(width=1280, bottom=70)  # the bar at the bottom
+        self.assertIsNone(bar.width)
+        self.assertEqual((bar.margin.left, bar.margin.right, bar.margin.bottom), (360, 360, 78))
+        bar = self.notice(width=411, nav_bar=64, bottom=146)
+        self.assertEqual((bar.margin.left, bar.margin.right, bar.margin.bottom), (8, 8, 154))
+        bar = self.notice(width=1280, left=536)  # the full view: beside its controls
+        self.assertEqual((bar.margin.left, bar.margin.right, bar.margin.bottom), (536 + 92, 92, 8))
+
+    def test_the_player_says_what_it_takes(self):
+        from app.ui import layout
+        from app.ui.components import audio_player
+        from app.ui.components.audio_layout import CONTROLS
+
+        def room(width, height, *, tracks=("a",), expanded=False, secondary=False, platform="macos"):
+            view = layout.LayoutState(width=width, height=height, platform=platform)
+            return audio_player._room(SimpleNamespace(
+                state=SimpleNamespace(layout=view), secondary_page=lambda: secondary,
+                audio=SimpleNamespace(state=SimpleNamespace(tracks=tracks, expanded=expanded))))
+
+        self.assertEqual(room(1280, 800, tracks=()), (0, 0))
+        self.assertEqual(room(1280, 800), (0, 70))
+        self.assertEqual(room(411, 800, platform="android"), (0, 146))
+        self.assertEqual(room(411, 800, platform="android", secondary=True), (0, 70), "no navigation bar there")
+        self.assertEqual(room(411, 800, platform="android", expanded=True), (0, CONTROLS))
+        left, bottom = room(1280, 800, expanded=True)
+        self.assertEqual(bottom, 0)
+        self.assertGreater(left, 500)
+
+
+@unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")
 class ShowWindowTests(unittest.TestCase):
     def test_show_returns_when_the_client_never_raises_the_window(self):
         from app.ui.platform import tray

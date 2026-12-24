@@ -6,7 +6,7 @@ cancels one, the subscription, library and author routes get seeded records,
 the repair route gets a folder of badly named files (``IWARATOOL_DEMO_STEP``:
 ``options`` / ``preview`` scans / ``done`` also repairs), the tools route loads
 ``IWARATOOL_DEMO_VIDEO`` (``IWARATOOL_DEMO_TOOL=covers`` for the cover preview,
-``IWARATOOL_DEMO_STEP=run`` compresses it); the library route takes ``IWARATOOL_DEMO_STEP=viewer|tags|filters|play|choose``; an ASMR.one work with ``IWARATOOL_DEMO_PLAY=1`` takes ``choose|preview|link|download|expanded`` (the full player: ``IWARATOOL_DEMO_PANEL=cover|lyrics|queue|marks|more|subtitles``); ``IWARATOOL_DEMO_LOGIN=1`` shows a signed-in account.  Nothing here is imported outside demo runs.
+``IWARATOOL_DEMO_STEP=run`` compresses it); the library route takes ``IWARATOOL_DEMO_STEP=viewer|tags|filters|play|choose``; an ASMR.one work with ``IWARATOOL_DEMO_PLAY=1`` takes ``choose|preview|link|download|expanded`` (the full player: ``IWARATOOL_DEMO_PANEL=cover|lyrics|queue|marks|more|subtitles|backdrop``, and of its translation ``unset|key|translate|translating|translated|both``); ``IWARATOOL_DEMO_LOGIN=1`` shows a signed-in account.  Nothing here is imported outside demo runs.
 """
 from __future__ import annotations
 
@@ -14,6 +14,83 @@ import asyncio
 import os
 
 import demo_fixture
+
+
+TRANSLATION = ("unset", "key", "translate", "translating", "translated", "both")
+
+
+async def _translation(shell, step: str) -> None:
+    """The subtitle translation (``demo_translation`` answers): not set up, its dialog, ready, at work, done, and
+    both texts in the panel."""
+    from app.ui.components.translation_key import open_key
+    from app.ui.components.translation_sheet import open_translation
+
+    translation = shell.audio.translation
+    if step == "key":
+        open_key(shell)
+        return
+    if step != "unset":
+        await translation.key.enter("demo-key", keep=False)
+    if step in ("translated", "both"):
+        translation.set_view("both" if step == "both" else "translated")
+        await translation.start()
+    if step == "both":
+        return
+    open_translation(shell)
+    if step == "translating":
+        translation.set_whole(True)
+        shell.page.run_task(translation.start)
+
+
+async def fill_library(shell) -> None:
+    """Library records and six author subscriptions filled by a (fake) refresh."""
+    await asyncio.to_thread(demo_fixture.seed, demo_fixture.ROOT)
+    await shell.subscriptions.load()
+    await shell.subscriptions.reload_items()
+
+
+async def fill_downloads() -> None:
+    from app.core.download.manager import download_manager
+
+    for index in range(3, 11):
+        download_manager.add_url(f"https://www.iwara.tv/video/{demo_fixture.video(index)['id']}")
+    await asyncio.sleep(1.0)
+    tasks = download_manager.get_tasks()
+    if len(tasks) > 2:
+        download_manager.cancel_task(tasks[-1].task_id)
+
+
+async def fill_waiting() -> None:
+    """A batch on the waiting list: to download, stopped by its rule, downloaded before, and one not offered."""
+    from app.core.download.manager import download_manager
+    from app.core.rules import rule_store
+
+    rule = rule_store.save("Popular only", {
+        "filter_enabled": True, "filter_min_likes_enabled": True, "filter_min_likes": 3000})
+    posts = [demo_fixture.video(index) for index in (*range(12, 24), 30)]
+    posts[4].update(private=True, fileUrl="")
+    preview = await asyncio.to_thread(download_manager.preview_videos, posts, rule_id=rule["id"], label="Winter dances")
+    download_manager.stage_preview(preview)
+
+
+async def fill_repair(shell, step: str) -> None:
+    folder = demo_fixture.ROOT / "Unsorted"
+    folder.mkdir(parents=True, exist_ok=True)
+    # Repair reads IDs of 8+ characters; the fake API answers any ID by its digits.
+    names = [f"Iwara - {demo_fixture.video(i)['title']} [demo{i:04d}].mp4" for i in range(4)]
+    names += [f"{demo_fixture.video(i)['title']} 1080p (demo{i:04d}).mp4" for i in range(4, 9)]
+    names += ["holiday clip.mp4", "untitled (2).mp4"]
+    for name in names:
+        (folder / name).write_bytes(b"\0" * 1024)
+    store = shell.repair
+    store.load()
+    store.update(folder=str(folder))
+    if step:
+        store.go(1)
+    if step in ("preview", "done"):
+        await store.scan()
+    if step == "done":
+        await store.repair()
 
 
 async def play(shell, route: str) -> None:
@@ -38,6 +115,17 @@ async def play(shell, route: str) -> None:
             import demo_dual
 
             await shell.hanime_account.sign_in(demo_dual.SESSION, False)
+    if os.environ.get("IWARATOOL_DEMO_PAGES"):
+        import page_check
+
+        async def fill() -> None:
+            await fill_library(shell)
+            await fill_downloads()
+            await fill_waiting()
+            await fill_repair(shell, "preview")
+
+        await page_check.visit(shell, fill)
+        return
     if destination == routes.DETAIL and os.environ.get("IWARATOOL_DEMO_PLAY") and len(parsed.parts) > 1:
         from app.core import asmr
 
@@ -98,7 +186,7 @@ async def play(shell, route: str) -> None:
                 await asyncio.sleep(1.5)
                 shell.audio.set_expanded(True)
                 panel = os.environ.get("IWARATOOL_DEMO_PANEL", "")
-                shell.audio.set_panel(panel)
+                shell.audio.set_panel("lyrics" if panel in TRANSLATION else panel)
                 if panel == "more":
                     from app.ui.components.audio_more import open_more
 
@@ -107,6 +195,12 @@ async def play(shell, route: str) -> None:
                     from app.ui.components.audio_subtitle_sheet import open_subtitles
 
                     open_subtitles(shell)
+                elif panel == "backdrop":
+                    from app.ui.components.audio_backdrop_sheet import open_backdrop
+
+                    open_backdrop(shell)
+                elif panel in TRANSLATION:
+                    await _translation(shell, panel)
             return
     if destination == routes.DETAIL and os.environ.get("IWARATOOL_DEMO_PLAY"):
         from app.core.playback import video_player
@@ -141,10 +235,7 @@ async def play(shell, route: str) -> None:
     elif destination == routes.SUBSCRIPTIONS and shell.state.hanime:
         return  # Leave the selected guest or account list alone.
     elif destination in (routes.SUBSCRIPTIONS, routes.LIBRARY, routes.AUTHOR) and demo_fixture.ROOT:
-        # Library records and six author subscriptions filled by a (fake) refresh.
-        await asyncio.to_thread(demo_fixture.seed, demo_fixture.ROOT)
-        await shell.subscriptions.load()
-        await shell.subscriptions.reload_items()
+        await fill_library(shell)
         step = os.environ.get("IWARATOOL_DEMO_STEP", "")
         if destination == routes.LIBRARY:
             # The page may have read an empty library before the demo files were ready.
@@ -173,33 +264,11 @@ async def play(shell, route: str) -> None:
                 video_player.downloaded_copy = lambda *_args, **_kwargs: clip
                 store.play(video_id)
     elif destination == routes.DOWNLOADS:
-        from app.core.download.manager import download_manager
-
-        for index in range(3, 11):
-            download_manager.add_url(f"https://www.iwara.tv/video/{demo_fixture.video(index)['id']}")
-        await asyncio.sleep(1.0)
-        tasks = download_manager.get_tasks()
-        if len(tasks) > 2:
-            download_manager.cancel_task(tasks[-1].task_id)
+        await fill_downloads()
+        if os.environ.get("IWARATOOL_DEMO_STEP") == "waiting":
+            await fill_waiting()
     elif destination == routes.REPAIR and demo_fixture.ROOT:
-        folder = demo_fixture.ROOT / "Unsorted"
-        folder.mkdir(parents=True, exist_ok=True)
-        # Repair reads IDs of 8+ characters; the fake API answers any ID by its digits.
-        names = [f"Iwara - {demo_fixture.video(i)['title']} [demo{i:04d}].mp4" for i in range(4)]
-        names += [f"{demo_fixture.video(i)['title']} 1080p (demo{i:04d}).mp4" for i in range(4, 9)]
-        names += ["holiday clip.mp4", "untitled (2).mp4"]
-        for name in names:
-            (folder / name).write_bytes(b"\0" * 1024)
-        store = shell.repair
-        store.load()
-        store.update(folder=str(folder))
-        step = os.environ.get("IWARATOOL_DEMO_STEP", "")
-        if step:
-            store.go(1)
-        if step in ("preview", "done"):
-            await store.scan()
-        if step == "done":
-            await store.repair()
+        await fill_repair(shell, os.environ.get("IWARATOOL_DEMO_STEP", ""))
     elif destination == routes.TOOLS and os.environ.get("IWARATOOL_DEMO_VIDEO"):
         video = os.path.abspath(os.environ["IWARATOOL_DEMO_VIDEO"])
         if demo_fixture.ROOT:

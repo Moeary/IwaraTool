@@ -21,11 +21,23 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
+from ...i18n import tr
 from ...paths import app_root_dir
 
 
 class FfmpegError(RuntimeError):
     """ffmpeg is missing, failed, or could not read the file."""
+
+
+def over_limit(megabytes: float, limit: float) -> FfmpegError:
+    return FfmpegError(tr(f"The result has {megabytes:.1f} MB, more than the limit of {limit:g} MB.",
+                          f"压缩后仍有 {megabytes:.1f} MB，超过 {limit:g} MB 的上限。",
+                          f"圧縮後も {megabytes:.1f} MB で、上限の {limit:g} MB を超えています。"))
+
+
+def overwrites_source() -> FfmpegError:
+    return FfmpegError(tr("The result would overwrite the original video: choose another name.",
+                          "输出会覆盖原视频，请换个文件名。", "元の動画を上書きしてしまいます。別の名前にしてください。"))
 
 
 def _exe(name: str) -> str:
@@ -174,7 +186,8 @@ def inspect_ffmpeg(path: Path) -> FfmpegInfo:
     first = banner.strip().splitlines()[0] if banner.strip() else ""
     match = re.match(r"ffmpeg version (\S+)", first)
     if not match:
-        raise FfmpegError(f"Not an ffmpeg program: {path}")
+        raise FfmpegError(tr(f"This is not the ffmpeg program: {path}", f"这不是 ffmpeg 程序：{path}",
+                             f"ffmpeg プログラムではありません: {path}"))
     info = FfmpegInfo(
         path=path,
         ffprobe=find_ffprobe(path),
@@ -414,7 +427,7 @@ def probe(ffmpeg: FfmpegInfo, path: str | os.PathLike) -> MediaInfo:
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         raise FfmpegError(str(exc)) from exc
     if not info.video_codec:
-        raise FfmpegError("No video stream")
+        raise FfmpegError(tr("There is no video in this file.", "这个文件里没有视频画面。", "このファイルに映像がありません。"))
     if info.duration <= 0:
-        raise FfmpegError("Unknown duration")
+        raise FfmpegError(tr("The length of this video is unknown.", "读不出这个视频的时长。", "この動画の長さがわかりません。"))
     return info

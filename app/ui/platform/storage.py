@@ -145,8 +145,8 @@ async def android_sdk(page: ft.Page) -> int:
         return 30
 
 
-async def storage_access(page: ft.Page) -> bool:
-    """Full access to shared storage; asks once (the first start), later only checks."""
+async def _open_storage(page: ft.Page, explain) -> bool:
+    """Full access to shared storage: whether it is given, else what the user answers once ``explain()`` agreed."""
     try:
         from flet_permission_handler import Permission, PermissionHandler
     except ImportError:
@@ -159,12 +159,44 @@ async def storage_access(page: ft.Page) -> bool:
     for permission in wanted:
         if await _granted(handler, permission):
             return True
+    if not await explain():
+        return False
+    for permission in wanted:
+        if await _request(handler, permission):
+            return True
+    return False
+
+
+async def storage_access(page: ft.Page) -> bool:
+    """Full access to shared storage; asks once (the first start), later only checks."""
+    return await _open_storage(page, lambda: _explain_downloads(page))
+
+
+async def folder_access(page: ft.Page) -> bool:
+    """Whether the files of any folder can be read, as reading a folder of the user's needs: without full access
+    Android leaves other apps' files out of a folder without a word.  Asks whenever it is missing."""
+    if page.platform != ft.PagePlatform.ANDROID or page.web:
+        return True
+    from ..services.dialogs import confirm
+
+    return await _open_storage(page, lambda: confirm(
+        page,
+        tr("Storage access", "存储权限", "ストレージへのアクセス"),
+        tr("Reading a folder other apps have written to needs access to all files. Allow it on the next screen.",
+           "读取其他应用写入的文件夹需要“所有文件访问权限”。请在接下来的页面中允许。",
+           "ほかのアプリが書き込んだフォルダーを読むには、すべてのファイルへのアクセスが必要です。次の画面で許可してください。"),
+        confirm_label=tr("Continue", "继续", "続ける"),
+        cancel_label=tr("Not now", "暂不", "後で"),
+    ))
+
+
+async def _explain_downloads(page: ft.Page) -> bool:
     if app_config.get_ui_flag(ASKED_KEY, False):
         return False
     app_config.set_ui_value(ASKED_KEY, True)
     from ..services.dialogs import confirm
 
-    if not await confirm(
+    return await confirm(
         page,
         tr("Storage access", "存储权限", "ストレージへのアクセス"),
         tr("IwaraTool saves downloads and its picture cache to Download/IwaraTool. "
@@ -177,12 +209,7 @@ async def storage_access(page: ft.Page) -> bool:
         cancel_label=tr("Not now", "暂不", "後で"),
         informative=tr("You can change this later in the system settings.", "之后可以在系统设置中更改。",
                        "後からシステム設定で変更できます。"),
-    ):
-        return False
-    for permission in wanted:
-        if await _request(handler, permission):
-            return True
-    return False
+    )
 
 
 async def notification_access() -> bool:

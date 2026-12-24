@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | Windows 10 / 11（64 ビット） | `IwaraTool-Windows-amd64-v<バージョン>.zip` | 展開して `IwaraTool.exe` を実行 |
 | macOS · Apple シリコン | `IwaraTool-macOS-arm64-v<バージョン>.zip` | Apple M シリーズ向け |
-| Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-amd64-v<バージョン>.zip` | 依存パッケージをインストールし、展開して `IwaraTool` を実行。v1.6.4 に Linux 版はありません。[v1.6.3](https://github.com/Moeary/IwaraTool/releases/tag/v1.6.3) をお使いください |
+| Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-amd64-v<バージョン>.zip` | 依存パッケージをインストールし、展開して `IwaraTool` を実行。v1.6.4 以降、Linux 版は休止中です。[v1.6.3](https://github.com/Moeary/IwaraTool/releases/tag/v1.6.3) をお使いください |
 | Android | `IwaraTool-Android-arm64-v8a-v<バージョン>.apk`（推奨） | 端末のアーキテクチャで選ぶ（下記参照）。インストール時に「不明なアプリのインストール」を許可 |
 | NAS / サーバー（Docker） | `ghcr.io/moeary/iwaratool` | ブラウザーで使用、またはデスクトップ版 / Android 版のダウンロード先。[NAS と Web 版](./web_ja.md) を参照 |
 | 任意のブラウザー（WebAssembly） | `IwaraTool-Web-v<バージョン>.zip` | デモページ。HTTPS ドメインのある NAS に接続可能。[NAS と Web 版](./web_ja.md) を参照 |
@@ -118,7 +118,7 @@ Iwara への接続には通常プロキシが必要です。IwaraTool の「ロ�
 - Linux：上記の依存パッケージを確認し、書き込み可能なフォルダーから実行してください。
 - それでも起動しない：プログラム横の `data/logs/`（macOS は `~/Library/Application Support/IwaraTool/logs/`）のログを [issue](https://github.com/Moeary/IwaraTool/issues/new/choose) に添付してください。
 
-**問題の報告方法**：「設定 → 情報 → フィードバック → 問題を報告」で、バージョン・プラットフォーム・設定が入力済みの報告が GitHub で開きます。「ログを書き出す」で作った zip はアカウント・トークン・ユーザー名を除いてあるので、そのまま添付できます。
+**問題の報告方法**：「設定 → 情報 → フィードバック → 問題を報告」で、バージョン・プラットフォーム・設定が入力済みの報告が GitHub で開きます。「ログを書き出す」で作った zip はアカウント・トークン・ユーザー名を除いてあるので、そのまま添付できます。画面の一部でエラーが起きると「問題が発生しました」や「この部分を表示できませんでした」と表示され、ほかの部分はそのまま使えます。詳細はこのログにあります。
 
 **データの場所とアンインストール**：macOS の設定とキャッシュは `~/Library/Application Support/IwaraTool/`、動画の既定の保存先は `~/Downloads/IwaraTool/` です。アンインストールは「アプリケーション」の IwaraTool をゴミ箱へ移し、不要ならデータフォルダも削除します。Windows / Linux 版はプログラム横の `data/` フォルダにデータを保存します。[ローカルデータとキャッシュ](./data_ja.md) を参照してください。
 

@@ -17,6 +17,23 @@ _BACKUP_COUNT = 3
 _FORMAT = "%(asctime)s %(levelname)-7s [%(threadName)s] %(name)s: %(message)s"
 
 _configured = False
+
+
+class _FromLibraries(logging.Handler):
+    """Errors that Flet and asyncio only print (a task that failed with nobody waiting for it): a packaged app has no
+    console, so they go to the log file too."""
+
+    def __init__(self, target: logging.Handler):
+        super().__init__(logging.ERROR)
+        self._target = target
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if not record.getMessage().startswith("Unhandled error in 'on_"):  # ui/services/failures.py writes these
+            self._target.handle(record)
+        if not logging.getLogger().handlers and logging.lastResort is not None:
+            logging.lastResort.handle(record)  # server mode: this handler must not take it off the console
+
+
 _qt_message_handler = None  # the installed Qt message handler (kept referenced)
 
 
@@ -50,6 +67,8 @@ def setup_logging(level: int = logging.INFO, directory: str | None = None) -> lo
         )
         file_handler.setFormatter(formatter)
         root.addHandler(file_handler)
+        for library in ("flet", "asyncio"):
+            logging.getLogger(library).addHandler(_FromLibraries(file_handler))
     except OSError:
         pass  # read-only install dir: fall back to stderr only
 

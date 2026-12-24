@@ -73,6 +73,7 @@ pixi run test-dart    # ビルド時に加える Dart コントロールのテ�
 pixi run build        # このシステムのデスクトップ版を dist/ にパッケージ（macOS は --install でテスト版をインストール）
 pixi run apk          # Android APK をビルド（Android SDK が必要）
 pixi run screenshots  # デモデータで各ウィンドウサイズのスクリーンショット
+pixi run pages        # デモの全ページを順に開き（スマホ・タブレット・デスクトップ）、描画できないものを列挙
 pixi run i18n         # UI テキストを集計して翻訳を確認
 pixi run crawl        # タグデータを取得（docs/iwara_tags.md を更新）
 pixi task list        # すべてのタスクを表示

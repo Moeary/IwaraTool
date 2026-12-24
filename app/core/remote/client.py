@@ -5,6 +5,8 @@ import functools
 from typing import Any
 from urllib.parse import urlencode
 
+from ...i18n import current_language, tr
+from .. import net_errors
 from . import protocol
 
 TIMEOUT = 30
@@ -45,15 +47,44 @@ def _session():
     return session
 
 
+def _away(exc: Exception) -> RemoteError:
+    """The server was not reached (what the error itself says is its cause, for the log)."""
+    import sys
+
+    why = net_errors.kind(exc)
+    hint = tr("Check that the NAS is on, that its address is right and that this network can reach it.",
+              "请确认 NAS 已开机、地址正确，且当前网络能访问到它。",
+              "NAS の電源とアドレス、このネットワークから届くかを確認してください。")
+    if why in (net_errors.CERTIFICATE, net_errors.INSECURE):
+        hint = tr("Use an https:// address with a trusted certificate, or an http:// one within your own network.",
+                  "请改用证书受信任的 https:// 地址；在自己的局域网内也可以用 http:// 地址。",
+                  "信頼できる証明書の https:// アドレスか、自宅のネットワーク内なら http:// のアドレスを使ってください。")
+    if why == net_errors.NO_WAY and sys.platform == "darwin":  # what macOS answers an app it keeps off the local network
+        hint += tr(" On this Mac, IwaraTool must also be allowed under System Settings → Privacy & Security → Local Network.",
+                   "这台 Mac 还需在「系统设置 → 隐私与安全性 → 本地网络」中允许 IwaraTool。",
+                   "この Mac では「システム設定 → プライバシーとセキュリティ → ローカルネットワーク」でも IwaraTool を許可してください。")
+    return RemoteError(net_errors.unreachable(tr("the NAS", "NAS", "NAS"), exc, hint=hint))
+
+
+def _pairing_refused(status: int) -> str:
+    """Why ``/pair`` said no, in this device's language (the server answers in English)."""
+    return {
+        401: tr("Wrong password.", "访问口令不正确。", "アクセスパスワードが違います。"),
+        429: tr("Too many wrong passwords. Try again later.", "口令错误次数过多，请稍后再试。",
+                "パスワードの誤りが多すぎます。しばらくしてから再試行してください。"),
+        503: tr("This server does not pair devices.", "这台服务器未开放设备配对。",
+                "このサーバーは端末のペアリングに対応していません。"),
+    }.get(status, "")
+
+
 def _error(response) -> RemoteError:
+    pairing = "/pair" in str(getattr(response, "url", "") or "")
     try:
         body = response.json()
         message = str(body.get("error") or "") if isinstance(body, dict) else ""
     except ValueError:
         message = ""
     if 300 <= response.status_code < 400:
-        from ...i18n import tr
-
         # Never followed: the token would go to wherever the redirect points.  The hint is the
         # server's base address there (the part before /api/v1), which is what the field takes.
         from urllib.parse import urljoin
@@ -63,10 +94,18 @@ def _error(response) -> RemoteError:
         return RemoteError(tr(f"The server redirects to {where}; enter that address instead.",
                               f"服务器重定向到 {where}，请改填这个地址。",
                               f"サーバーは {where} へリダイレクトしています。そのアドレスを入力してください。"))
-    message = message or f"HTTP {response.status_code}"
-    if response.status_code == 401 and "/pair" not in str(getattr(response, "url", "") or ""):
-        from ...i18n import tr
-
+    if pairing and message:  # said by the server itself, not by a proxy in front of it
+        message = _pairing_refused(response.status_code) or message
+    if not message:
+        status = response.status_code
+        # A proxy in front of the server answers for it while it is down or still starting.
+        message = tr(f"IwaraTool on the NAS does not answer; it may still be starting (HTTP {status}).",
+                     f"NAS 上的 IwaraTool 没有响应，可能仍在启动（HTTP {status}）。",
+                     f"NAS の IwaraTool が応答しません。まだ起動中かもしれません（HTTP {status}）。") \
+            if status in (502, 503, 504) else tr(f"The NAS answered with an error (HTTP {status}).",
+                                                 f"NAS 返回错误（HTTP {status}）。",
+                                                 f"NAS がエラーを返しました（HTTP {status}）。")
+    if response.status_code == 401 and not pairing:
         return Unauthorized(tr("The NAS no longer accepts this device (it was removed there, or its password changed). "
                                "Connect again in Settings → Downloads.",
                                "NAS 不再接受本设备（已在 NAS 上移除，或访问口令已更改）。请在「设置 → 下载」中重新连接。",
@@ -86,12 +125,14 @@ def _json_object(response) -> dict[str, Any]:
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        from ...i18n import tr
-
-        raise RemoteError(tr("This address does not answer like an IwaraTool server.",
-                             "这个地址的应答不像 IwaraTool 服务器。",
-                             "このアドレスは IwaraTool サーバーとして応答していません。"))
+        raise _not_a_server()
     return data
+
+
+def _not_a_server() -> RemoteError:
+    return RemoteError(tr("This address does not answer like an IwaraTool server.",
+                          "这个地址的应答不像 IwaraTool 服务器。",
+                          "このアドレスは IwaraTool サーバーとして応答していません。"))
 
 
 def pair(url: str, password: str, device: str, *, session=None) -> dict[str, Any]:
@@ -104,12 +145,12 @@ def pair(url: str, password: str, device: str, *, session=None) -> dict[str, Any
                                 json={"password": password, "device": device}, timeout=PAIR_TIMEOUT,
                                 allow_redirects=False)
     except requests.RequestException as exc:
-        raise RemoteError(str(exc)) from exc
+        raise _away(exc) from exc
     if response.status_code != 200:
         raise _error(response)
     data = _json_object(response)
     if not data.get("token"):
-        raise RemoteError("Not an IwaraTool server")
+        raise _not_a_server()
     return data
 
 
@@ -127,7 +168,7 @@ class RemoteClient:
             response = self.session.post(f"{self.url}{protocol.API_PREFIX}{path}", json=payload, timeout=timeout,
                                          allow_redirects=False)
         except requests.RequestException as exc:
-            raise RemoteError(str(exc)) from exc
+            raise _away(exc) from exc
         if response.status_code != 200:
             raise _error(response)
         return _json_object(response)
@@ -137,8 +178,6 @@ class RemoteClient:
         return self.call_within(CALL_TIMEOUT, method, *args, **kwargs)
 
     def call_within(self, timeout, method: str, *args, **kwargs) -> Any:
-        from ...i18n import current_language
-
         data = self._post("/call", {"method": method, "args": protocol.encode(list(args)),
                                     "kwargs": protocol.encode(kwargs), "language": current_language()},
                           timeout=timeout)
@@ -160,7 +199,7 @@ class RemoteClient:
             response = self.session.get(f"{self.url}{protocol.API_PREFIX}/info", timeout=PAIR_TIMEOUT,
                                         allow_redirects=False)
         except requests.RequestException as exc:
-            raise RemoteError(str(exc)) from exc
+            raise _away(exc) from exc
         if response.status_code != 200:
             raise _error(response)
         return _json_object(response)

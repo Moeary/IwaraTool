@@ -12,7 +12,7 @@ import flet as ft
 from app.core.asmr.lyrics import Line, begun_at, line_at, next_change
 from app.core.asmr.models import IMAGE
 from app.ui.components import audio_lyrics, audio_panels, lyrics_view, player
-from app.ui.components.audio_lyrics import Follower, line_center, line_under, row_layout
+from app.ui.components.audio_lyrics import Follower, line_center, line_under, row_layout, stopping_line
 from app.ui.pages.detail import asmr_pictures
 from app.ui.platform.capabilities import Capabilities
 from app.ui.stores.audio import AudioSession
@@ -28,12 +28,15 @@ class LineTimeTests(unittest.TestCase):
 
     def test_rows_grow_with_the_text_and_the_middle_names_its_line(self):
         rows, heights, tops = row_layout(LINES, 300, 16, 23)
-        self.assertEqual(rows[:2], (1, 1))
-        self.assertGreater(rows[2], 1)
+        self.assertEqual(rows[:2], ((1, 0), (1, 0)))
+        self.assertGreater(rows[2][0], 1)
         self.assertEqual(tops[-1], sum(heights))
         for index in range(len(LINES)):
             self.assertEqual(line_under(tops, line_center(tops, index)), index)
         self.assertEqual((line_under(tops, -50), line_under(tops, 1e6)), (0, 2))
+        rows, taller, _tops = row_layout((Line(1000, 2000, "one", "一"), *LINES[1:]), 300, 16, 23)
+        self.assertEqual(rows[0], (1, 1))  # a translation has its own row under the line
+        self.assertGreater(taller[0], heights[0])
 
 
 class FollowerTests(unittest.IsolatedAsyncioTestCase):
@@ -89,6 +92,9 @@ class FollowerTests(unittest.IsolatedAsyncioTestCase):
         session.state.lyrics = LINES[:2]  # changed, and not drawn yet
         await audio_lyrics.play_from(session, LINES, 1)
         session.play_at.assert_awaited_once()
+        session.state.lyrics = tuple(Line(line.start, line.end, "translated") for line in LINES)  # the same lines
+        await audio_lyrics.play_from(session, LINES, 2)
+        session.play_at.assert_awaited_with(5000)
 
     async def test_late_reports_of_its_own_glide_never_pick_a_line(self):
         await self.follower.follow(0)
@@ -112,6 +118,23 @@ class FollowerTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.1)
             self.assertEqual((self.follower.browse.line, self.follower.play.await_count), (-1, plays))
 
+    async def test_a_flick_stops_with_the_mouse_on_the_next_line_its_way(self):
+        tops = tuple(range(0, 4040, 40))
+        for speed in (500, 3000, 20_000):
+            for pixels in (400, 415, 425, 439):  # line 10, above and below its middle
+                on, back = (line_center(tops, stopping_line(tops, pixels, way * speed)) - pixels for way in (1, -1))
+                self.assertTrue(0 <= on <= 64 and -64 <= back <= 0, (speed, pixels, on, back))
+        self.assertEqual([stopping_line(tops, 415, speed) for speed in (0, 60, -60)], [10, 10, 10])  # it had stopped
+        self.assertEqual((stopping_line(tops, 0, -5000), stopping_line(tops, 4000, 5000)), (0, 99))
+        self.follower.tops = tops
+        await self.follower.follow(0)
+        self.follower.drag_start(SimpleNamespace(global_position=SimpleNamespace(y=700)))
+        await self.follower.drag(SimpleNamespace(global_position=SimpleNamespace(y=300)))
+        await self.follower.drag_end(SimpleNamespace(primary_velocity=-9000))
+        self.assertEqual((self.follower.browse.line, self.scroll.call_args.kwargs["offset"]), (11, 460))
+        await asyncio.sleep(0.1)
+        self.follower.play.assert_awaited_once_with(11)
+
     async def test_a_far_jump_can_be_taken_back_for_a_moment(self):
         self.enterContext(patch.object(audio_lyrics, "UNDO_FOR", 0.05))
         self.follower.tops = tuple(range(0, 440, 40))
@@ -134,7 +157,7 @@ class OwnPanelTests(unittest.IsolatedAsyncioTestCase):
         state = SimpleNamespace(lyrics=LINES, lyric=0, near=0, duration=9000, serial=1, index=0)
         page = SimpleNamespace(theme_mode=ft.ThemeMode.LIGHT, platform_brightness=ft.Brightness.LIGHT)
         return SimpleNamespace(page=page, caps=Capabilities("macos", host), state=SimpleNamespace(language="en"),
-                               audio=SimpleNamespace(state=state, play_at=AsyncMock()))
+                               audio=SimpleNamespace(state=state, track=None, play_at=AsyncMock()))
 
     def test_which_clients_have_it(self):
         with patch.object(lyrics_view, "is_packaged", return_value=True):
@@ -150,6 +173,7 @@ class OwnPanelTests(unittest.IsolatedAsyncioTestCase):
             view = audio_panels._lines(shell, 400, 300)
         self.assertEqual(json.loads(view.lines)[:2], [[1000, "one"], [3000, "two"]])
         self.assertEqual((view.active, view.near, view.blur), (0, 0, True))
+        self.assertEqual(json.loads(lyrics_view.encoded((Line(1000, 0, "one", "一"),))), [[1000, "one", "一"]])
         await view.on_play_from(SimpleNamespace(data=1))
         shell.audio.play_at.assert_awaited_once_with(3000)
         await view.on_play_from(SimpleNamespace(data=99))
@@ -164,12 +188,20 @@ class FullViewTests(unittest.TestCase):
 
     def test_the_panel_shown_first(self):
         choice = audio_panels.panel_choice
-        self.assertEqual(choice(self.shell(), cover=True), "lyrics")
-        self.assertEqual(choice(self.shell(subtitle=False), cover=True), "cover")
+        self.assertEqual(choice(self.shell(), cover=True), "cover")  # upright: the lines are under it
+        self.assertEqual(choice(self.shell(), cover=False), "lyrics")
+        self.assertEqual(choice(self.shell("lyrics"), cover=True), "lyrics")
         self.assertEqual(choice(self.shell(subtitle=False), cover=False), "queue")
         self.assertEqual(choice(self.shell("marks"), cover=False), "marks")
         self.assertEqual(choice(self.shell("cover"), cover=True), "cover")
         self.assertEqual(choice(self.shell("cover"), cover=False), "lyrics")  # the wide view shows it already
+
+    def test_subtitles_chosen_show_where_the_lines_are_not_on_the_page(self):
+        session = AudioSession(SimpleNamespace(page=Mock()), None)
+        for panel, wanted in (("", ""), ("cover", "cover"), ("queue", "lyrics"), ("marks", "lyrics")):
+            session.set_panel(panel)
+            session.show_lines()
+            self.assertEqual(session.state.panel, wanted)
 
 
 class PlayAtTests(unittest.IsolatedAsyncioTestCase):
@@ -210,7 +242,12 @@ class VolumeTests(unittest.TestCase):
         self.session.state.tracks, self.session.state.expanded = ("track",), True
         self.assertTrue(self.session.key_action("player_volume_down"))
         self.assertEqual(self.session.state.volume, 75)
-        self.assertFalse(self.session.key_action("player_speed_up"))
+        rates = []
+        for action in ("up", "up", "up", "up", "down", "down", "down", "down", "down", "down"):
+            self.assertTrue(self.session.key_action(f"player_speed_{action}"))
+            rates.append(self.session.state.rate)
+        self.assertEqual(rates, [1.25, 1.5, 2, 2, 1.5, 1.25, 1, 0.75, 0.5, 0.5])
+        self.assertFalse(self.session.key_action("player_fullscreen"))
         self.assertTrue(self.session.key_action("player_exit_fullscreen"))
         self.assertFalse(self.session.state.expanded)
 
@@ -220,7 +257,8 @@ class PictureTests(unittest.IsolatedAsyncioTestCase):
         shown = tuple(SimpleNamespace(title=f"{n}.jpg", kind=IMAGE, file_id=n) for n in range(3))
         page = SimpleNamespace(width=900, height=700, show_dialog=lambda dialog: setattr(dialog, "open", True),
                                pop_dialog=Mock(), theme_mode=ft.ThemeMode.LIGHT, platform_brightness=ft.Brightness.LIGHT)
-        shell = SimpleNamespace(page=page, key_capture=None, audio=SimpleNamespace(manager=None))
+        shell = SimpleNamespace(page=page, key_capture=None, audio=SimpleNamespace(
+            manager=None, backdrop=SimpleNamespace(available=False)))
         fetched = []
         with patch.object(asmr_pictures, "fetch", side_effect=lambda _w, node, *_a: fetched.append(node.file_id) or b"x"):
             viewer = asmr_pictures.PictureViewer(shell, 1, shown, 0)

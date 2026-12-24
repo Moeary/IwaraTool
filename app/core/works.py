@@ -67,6 +67,20 @@ class WorkSite:
             return playback.file_bytes_at(remote.client.session, copy, limit)
         return playback.file_bytes(node, copy, limit)
 
+    def file_head(self, work_id, node: Node, manager, size: int) -> bytes:
+        """The first ``size`` bytes of a file: enough to tell how large a picture is."""
+        from .asmr import playback
+
+        copy, remote = self._copy(work_id, node, manager)
+        if remote is not None:
+            return playback.file_head_at(remote.client.session, copy, size)
+        return playback.file_head(node, copy, size)
+
+    def local_copy(self, work_id, node: Node, manager) -> str:
+        """The file's downloaded copy on this device; ``""`` without one (or with it on the paired NAS)."""
+        copy, remote = self._copy(work_id, node, manager)
+        return copy if remote is None else ""
+
     def subtitle_lines(self, work_id, node: Node, manager) -> list[Line]:
         from .asmr import playback
 
@@ -133,6 +147,12 @@ class PlaySite(WorkSite):
         from .dlsite import media
 
         return media.file_bytes(node, limit)
+
+    def file_head(self, work_id, node: Node, manager, size: int) -> bytes:
+        return b""  # its pictures are left to its own viewer
+
+    def local_copy(self, work_id, node: Node, manager) -> str:
+        return ""
 
     def subtitle_lines(self, work_id, node: Node, manager) -> list[Line]:
         from .dlsite import media

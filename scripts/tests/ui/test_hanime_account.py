@@ -279,6 +279,18 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         await saved_menu.run(card, remove)
         self.assertEqual(changed.call_count, 3)
 
+    async def test_removing_another_version_takes_the_film_off_the_list(self):
+        from app.ui.components.hanime_account import watch_later
+
+        owner, store = self.shell, self.shell.hanime_feeds["saves"]
+        self.enterContext(patch.object(Account, "save", return_value=Actions()))
+        self.enterContext(patch("app.ui.components.hanime_account.notice"))
+        await self.session.sign_in("test-session", False)
+        epoch = self.session.state.epoch
+        await store.visit((epoch, "saves", ""), AsyncMock(return_value=CollectionPage([video()])))
+        await watch_later(owner, epoch, "hanime1-8-v1", False)  # the site keeps films, not their versions
+        self.assertFalse(store.cards)
+
     async def test_detail_save_playlist_follow_and_decline_unfollow(self):
         import flet as ft
 

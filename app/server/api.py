@@ -23,7 +23,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from ..core import providers
+from ..core import hanime1, providers
 from ..core.remote import protocol
 from ..logging_setup import get_logger
 
@@ -206,6 +206,8 @@ def routes(authenticator, throttle) -> list[Route]:
         for site in available:
             if site.provider != providers.IWARA:
                 data[site.provider] = True
+            if site.provider == hanime1.SOURCE:
+                data[hanime1.VERSIONS_SUPPORT] = True
         return JSONResponse(data)
 
     async def call(request: Request) -> JSONResponse:

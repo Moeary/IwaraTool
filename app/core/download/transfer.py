@@ -24,6 +24,7 @@ from .integrity import (
 )
 from .locations import STORAGE_REMOTE
 from ..media_sources import source_for
+from ..net_errors import plain
 from .media import open_video
 from .segmented import SegmentedTransferMixin, use_segments
 from .speed_format import _fmt_bytes, _fmt_speed
@@ -35,7 +36,6 @@ logger = get_logger(__name__)
 class TransferMixin(SegmentedTransferMixin):
     """Transfer a resolved task's file with the built-in downloader (or hand it to aria2)."""
     _library_files_lock = threading.RLock()  # the manager sets its own (manager.py)
-
 
     def _download_task(self, task_id: str):
         with self._lock:
@@ -165,7 +165,7 @@ class TransferMixin(SegmentedTransferMixin):
                     f"[ダウンロードエラー] 「{task.title}」 -> {exc}",
                 )
             )
-            self._fail_task(task_id, str(exc))
+            self._fail_task(task_id, plain(tr("the file server", "文件服务器", "ファイルサーバー"), exc))
         finally:
             if resp is not None:
                 try:

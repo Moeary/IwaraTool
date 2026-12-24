@@ -24,6 +24,7 @@ from ....presentation.media.cards import CardView
 from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH
 from ... import layout, routes
 from ...components import bookmarks
+from ...components.audio_layout import COVER_ASPECT
 from ...components.back_step import use_back_step
 from ...components.cover import Cover
 from ...components.page_frame import PageFrame
@@ -41,7 +42,6 @@ from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 
 INDENT = 20
-COVER_ASPECT = 4 / 3
 
 
 def _find(shell, site: str, keyword: str, scope: str = "videos") -> None:
@@ -144,9 +144,13 @@ def _actions(shell, model: WorkModel, last: Entry | None = None) -> ft.Control:
             tooltip=tr("You bought this work. Listen to it on DLsite Play.", "你买过这部作品，可以在 DLsite Play 中收听。",
                        "購入済みの作品です。DLsite Play で聴けます。"),
             on_click=lambda _e: shell.open(routes.route(routes.DETAIL, "video", bought.key))))
+    browser = tr("Open in browser", "在浏览器中打开", "ブラウザーで開く")
+    # A phone's row has no room for the words, but on DLsite Play it is the way to what the app does not show.
+    narrow = shell.state.layout.width_class == layout.WIDTH_COMPACT and model.site.downloads
+    to_site = lambda _e: shell.page.run_task(ft.UrlLauncher().launch_url, model.page_url)  # noqa: E731
     controls += [
-        ft.OutlinedButton(content=tr("Open in browser", "在浏览器中打开", "ブラウザーで開く"), icon=AppIcon.BROWSER,
-                          on_click=lambda _e: shell.page.run_task(ft.UrlLauncher().launch_url, model.page_url)),
+        ft.IconButton(icon=AppIcon.BROWSER, tooltip=browser, on_click=to_site) if narrow else
+        ft.OutlinedButton(content=browser, icon=AppIcon.BROWSER, on_click=to_site),
         ft.IconButton(icon=AppIcon.LINK, tooltip=tr("Copy link", "复制链接", "リンクをコピー"),
                       on_click=lambda _e: shell.page.run_task(copy_link)),
     ]
@@ -213,7 +217,8 @@ def _file_icon(node: Node):
     return AppIcon.FILE
 
 
-def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: list[ft.Control]) -> None:
+def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: list[ft.Control], left_at: str = "") -> None:
+    """``left_at``: the key of the track the work was left in."""
     state = model.state
     palette = palette_for(shell.page)
     for node in nodes:
@@ -239,11 +244,16 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
                 ]),
             ))
             if opened:
-                _rows(shell, model, node.children, depth + 1, out)
+                _rows(shell, model, node.children, depth + 1, out, left_at)
             continue
-        done = node.key(model.work_id) in state.downloaded
+        key = node.key(model.work_id)
+        done = key in state.downloaded
         audio = shell.audio
-        playing = audio.now.track_key == node.key(model.work_id)
+        playing = audio.now.track_key == key
+        last = bool(left_at) and key == left_at and audio.now.work_key != model.key
+        heard = text.heard_text(shell.progress.get(key), last) if node.is_audio and not playing else ""
+        title = ft.Text(node.title, style=text_style(TYPE.body, color=palette.primary if playing else None),
+                        max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, tooltip=node.relative_path)
         if node.is_audio and state.work is not None:
             lead: ft.Control = ft.IconButton(
                 icon=AppIcon.NOW_PLAYING if playing else AppIcon.PLAY, icon_size=Size.ICON, selected=playing,
@@ -268,9 +278,9 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
                   if state.choosing else []),
                 lead,
                 ft.Icon(_file_icon(node), size=Size.ICON, color=palette.on_surface_variant),
-                ft.Text(node.title, style=text_style(TYPE.body, color=palette.primary if playing else None), expand=True,
-                        max_lines=2,
-                        overflow=ft.TextOverflow.ELLIPSIS, tooltip=node.relative_path),
+                ft.Column(expand=True, spacing=0, tight=True, controls=[title, *([ft.Text(
+                    heard, style=text_style(TYPE.meta, color=palette.primary if last else palette.on_surface_variant))]
+                    if heard else [])]),
                 *([ft.Icon(AppIcon.WATCHED, size=Size.ICON_SM, color=palette.success.fg,
                            tooltip=tr("Downloaded", "已下载", "ダウンロード済み"))] if done else []),
                 ft.Text(text.node_meta(node), style=text_style(TYPE.meta, color=palette.on_surface_variant)),
@@ -278,7 +288,7 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
         ))
 
 
-def _tracks(shell, model: WorkModel) -> ft.Control:
+def _tracks(shell, model: WorkModel, last: Entry | None = None) -> ft.Control:
     state = model.state
     palette = palette_for(shell.page)
     chosen = model.chosen()
@@ -333,7 +343,7 @@ def _tracks(shell, model: WorkModel) -> ft.Control:
                               on_click=lambda _e: shell.page.run_task(model.start)),
         ]))
     else:
-        _rows(shell, model, state.nodes, 0, rows)
+        _rows(shell, model, state.nodes, 0, rows, last.part_key if last is not None and last.resumable else "")
         if not rows:
             rows.append(ft.Text(tr("This work lists no files.", "这部作品没有可用文件。", "この作品にはファイルがありません。"),
                                 style=text_style(TYPE.body, color=palette.on_surface_variant)))
@@ -432,7 +442,7 @@ def WorkBody(model: WorkModel):
     tags = _tags(shell, model)
     if tags is not None:
         controls.append(tags)
-    controls.append(_tracks(shell, model))
+    controls.append(_tracks(shell, model, last))
     if state.nodes:
         controls.append(WorkMarks(model, key=f"moments:{model.work_id}"))
     similar = _similar(shell, model, width)

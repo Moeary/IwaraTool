@@ -21,10 +21,10 @@ class SubscriptionTextTests(unittest.TestCase):
 
     def test_source_lines(self):
         source = {"title": "Ann", "source_key": "ann", "source_type": "author", "enabled": 0,
-                  "item_count": 5, "undownloaded_count": 2, "last_checked_at": "2026-01-02T03:04:05"}
+                  "item_count": 5, "undownloaded_count": 2, "last_checked_at": "2025-01-02T03:04:05"}
         self.assertTrue(text.source_subtitle(source).startswith("@ann"))
         self.assertIn(text.paused_text(), text.source_subtitle(source))
-        self.assertIn("2026-01-02", text.source_stats_text(source))
+        self.assertIn("2025-01-02", text.source_stats_text(source))
         self.assertIn("5", text.source_stats_text(source))
 
     def test_refresh_progress_and_result(self):

@@ -3,8 +3,8 @@
 Every way of adding downloads puts the videos in the task list as STAGED,
 already pre-checked: ready to download, skipped (already here, or stopped by
 the rule) or not downloadable (private and similar).  Nothing is fetched
-until the user confirms a batch; the rule can be changed before that and the
-batch is re-checked at once, offline.
+until the user confirms a batch, or the videos picked from it; the rule can be
+changed before that and the batch is re-checked at once, offline.
 """
 
 from __future__ import annotations
@@ -21,13 +21,18 @@ from ...signal_bus import signal_bus
 from ..models import DownloadTask, TaskStatus
 from ..rules import rule_store
 from .listing_preview import HAVE_FILE, HAVE_HISTORY, HAVE_QUEUED, HAVE_REMOTE
+from .locations import remote_mode_enabled
 from .. import site as sites
 from ..media_sources import disabled_reason, source_for
+from ..search.normalize import normalize_video
 
 
 STAGE_READY = "ready"
-STAGE_SKIP = "skip"
+STAGE_SKIP = "skip"  # stopped by the rule, or downloaded before and moved away: picking it lets it through
+STAGE_HERE = "here"  # its file is here, or its task in the list: nothing to download
 STAGE_UNAVAILABLE = "unavailable"
+STAGE_PICKED = "picked"  # let through by hand: the rule's filters no longer apply to this task
+_TO_DOWNLOAD = (STAGE_READY, STAGE_PICKED)
 
 
 def _here_already(item: dict[str, Any]) -> str:
@@ -49,6 +54,14 @@ def _here_already(item: dict[str, Any]) -> str:
     return ""
 
 
+def _again(have: str) -> bool:
+    """Picked, it downloads once more: the queue only leaves out a file that is where downloads go now."""
+
+    if have == HAVE_QUEUED:
+        return False
+    return have == HAVE_HISTORY or not app_config.skip_existing_files or have == HAVE_REMOTE and not remote_mode_enabled()
+
+
 def stage_verdict(item: dict[str, Any]) -> tuple[str, str]:
     """``(STAGE_*, reason)`` for one pre-checked video."""
 
@@ -56,7 +69,7 @@ def stage_verdict(item: dict[str, Any]) -> tuple[str, str]:
     if item.get("unavailable"):  # and downloaded before that, maybe: the reason says both (#56)
         return STAGE_UNAVAILABLE, " · ".join(filter(None, (str(item["unavailable"]), here)))
     if here:
-        return STAGE_SKIP, here
+        return STAGE_SKIP if _again(str(item["have"])) else STAGE_HERE, here
     reason = str(item.get("match_reason", "") or "")
     if item.get("matches") is False:
         return STAGE_SKIP, tr(f"Stopped by the rule: {reason}", f"被规则拦住：{reason}", f"ルールで除外: {reason}")
@@ -78,9 +91,10 @@ def _apply_item(task: DownloadTask, item: dict[str, Any], *, batch_id: str, labe
     task.stage_reason = reason
     task.stage_path = str(item.get("relative_path", "") or "")
     task.stage_raw_json = json.dumps(item.get("raw") or {"id": task.video_id}, ensure_ascii=False)
-    source = source_for(task.video_id)
-    if source and not task.thumbnail_url:
-        task.thumbnail_url = source.preview_cover(item.get("raw"))  # the row's cover before it resolves
+    if not task.thumbnail_url:  # the row's cover before it resolves
+        source, raw = source_for(task.video_id), item.get("raw")
+        video = None if source else normalize_video(raw)
+        task.thumbnail_url = source.preview_cover(raw) if source else video.thumbnail_url if video else ""
 
 
 class StagingMixin:
@@ -176,8 +190,8 @@ class StagingMixin:
             tasks = self._staged_locked(batch_id)
         return {
             "total": len(tasks),
-            "ready": sum(1 for t in tasks if t.stage_verdict == STAGE_READY),
-            "skip": sum(1 for t in tasks if t.stage_verdict == STAGE_SKIP),
+            "ready": sum(1 for t in tasks if t.stage_verdict in _TO_DOWNLOAD),
+            "skip": sum(1 for t in tasks if t.stage_verdict in (STAGE_SKIP, STAGE_HERE)),
             "unavailable": sum(1 for t in tasks if t.stage_verdict == STAGE_UNAVAILABLE),
         }
 
@@ -193,7 +207,8 @@ class StagingMixin:
                 "total": 0, "ready": 0, "skip": 0, "unavailable": 0,
             })
             batch["total"] += 1
-            batch[task.stage_verdict if task.stage_verdict in (STAGE_READY, STAGE_SKIP, STAGE_UNAVAILABLE) else STAGE_SKIP] += 1
+            batch["ready" if task.stage_verdict in _TO_DOWNLOAD else
+                  "unavailable" if task.stage_verdict == STAGE_UNAVAILABLE else "skip"] += 1
         return list(batches.values())
 
     def staged_example(self, batch_id: str = "") -> dict[str, str]:
@@ -236,33 +251,34 @@ class StagingMixin:
         signal_bus.staging_changed.emit()
         return len(tasks)
 
-    def force_staged_ready(self, task_ids: list[str]) -> int:
-        """Let skipped videos through anyway (not the ones the site will not give)."""
+    def download_anyway(self, task_id: str) -> bool:
+        """Queue a task that its rule stopped after all: the rule's filters no longer apply to it."""
 
-        changed = []
         with self._lock:
-            for task in self._staged_locked(task_ids=task_ids):
-                if task.stage_verdict == STAGE_SKIP:
-                    task.stage_verdict = STAGE_READY
-                    task.stage_reason = tr("Let through by hand", "已手动放行", "手動で許可")
-                    changed.append(task.task_id)
-        for task_id in changed:
-            signal_bus.task_status_changed.emit(task_id, TaskStatus.STAGED.value)
-        if changed:
-            self._schedule_task_persist()
-            signal_bus.staging_changed.emit()
-        return len(changed)
+            task = self._tasks.get(task_id)
+            if task is None or task.status != TaskStatus.SKIPPED or self._task_worker_alive_locked(task_id):
+                return False
+            task.stage_verdict = STAGE_PICKED
+            self._restore_cancelled_task_locked(task)
+        signal_bus.task_status_changed.emit(task_id, TaskStatus.QUEUED_META.value)
+        self._schedule_task_persist()
+        self._try_activate()
+        return True
 
     def confirm_staged(self, *, batch_id: str = "", task_ids: list[str] | None = None) -> dict[str, int]:
         """Queue the ready videos (or mark them, under a mark-only rule).
 
         Confirming a whole batch (or everything) also clears its skipped and
-        unavailable rows; confirming picked rows leaves the rest waiting.
+        unavailable rows; confirming picked rows (``task_ids``) lets the
+        skipped ones among them through and leaves the rest waiting.
         """
 
         with self._lock:
             scope = self._staged_locked(batch_id, task_ids)
-            ready = [t for t in scope if t.stage_verdict == STAGE_READY]
+            for task in scope if task_ids is not None else ():
+                if task.stage_verdict == STAGE_SKIP:
+                    task.stage_verdict = STAGE_PICKED
+            ready = [t for t in scope if t.stage_verdict in _TO_DOWNLOAD]
         result = {"queued": 0, "marked": 0, "dropped": 0}
         by_rule: dict[str, list[DownloadTask]] = {}
         for task in ready:

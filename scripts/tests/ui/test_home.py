@@ -268,6 +268,23 @@ class HomeStoreTests(unittest.TestCase):
         self.assertEqual(row.state.cards, [])
         self.assertTrue(row.state.login_required)
 
+    def test_the_address_of_a_row_that_was_taken_off_says_so(self):
+        from app.ui.pages.home import media, page
+
+        store = self.make()
+        account = SimpleNamespace(state=SimpleNamespace(epoch=0), signed_in=True)
+        shell = SimpleNamespace(home=store, media_homes={"jellyfin": store}, media_accounts={"jellyfin": account},
+                                state=SimpleNamespace(media_server="jellyfin"))
+        with (mock.patch.object(page, "use_shell", lambda: shell), mock.patch.object(media, "use_shell", lambda: shell),
+              mock.patch.object(media, "subscribe"), mock.patch.object(media.ft, "use_state", lambda _start: (None, None)),
+              mock.patch.object(media.ft, "use_effect"), mock.patch.object(page, "PageFrame") as frame):
+            page.HomeBrowse.__wrapped__("gone", "videos")
+            media.ShelfPage.__wrapped__("jellyfin_library-gone", "items")
+        self.assertEqual(frame.call_count, 2)
+        for call in frame.call_args_list:
+            note = call.kwargs["body"].content.controls[1].value
+            self.assertIn(note, ("This row is no longer on the home page.", "首页已没有这个栏目。",
+                                 "この欄はもうホームにありません。"))
 
 
 class CacheOwnerTests(unittest.TestCase):

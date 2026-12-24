@@ -43,7 +43,7 @@ _SECRETS = (
     (re.compile(r"(?i)((?:access_token|refresh_token|auth_token|password|rpc_token)\s*[:=]\s*)['\"]?[^\s,'\"&]+"),
      r"\1<redacted>"),
     (re.compile(r"(?i)(x-iwaratool-token['\"]?\s*[:=]\s*['\"]?)[^\s,'\"]+"), r"\1<redacted>"),
-    (re.compile(r"\b(?:iwt_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{16,}"), "<token>"),
+    (re.compile(r"\b(?:iwt_|gh[pousr]_|github_pat_|sk-ant-)[A-Za-z0-9_-]{16,}"), "<token>"),
     (re.compile(r"(/media/[fs]/)[^/\s?'\"]+"), r"\1<redacted>"),  # a NAS's signed file and stream links
     (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"), "<email>"),
 )

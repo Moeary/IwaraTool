@@ -21,7 +21,7 @@ from ....presentation.settings.texts import stext
 from ...services import site_switches
 from ...stores.app_state import use_shell
 from .browsing import HomeLayoutCard
-from .common import hanime_quality, is_compact
+from .common import hanime_quality, hanime_subtitles, is_compact
 from .rows import card, dropdown, hint, row, switch_row, text_field, use_refresh
 
 
@@ -111,6 +111,7 @@ def HanimeMediaCard():
     return card(shell.page, downloads_title(), [
         hanime_quality(shell, streaming=False, refresh=refresh),
         hanime_quality(shell, streaming=True, refresh=refresh),
+        hanime_subtitles(shell, refresh=refresh),
         *_folder_rows(shell, hanime1.SOURCE, refresh, tick, follows_switch=True),
     ])
 

@@ -20,8 +20,10 @@ from ...core import site as sites
 from ...core.media_identity import record_site, site_label
 from ...core.search.models import SearchVideo
 from ...core.search.normalize import normalize_video
+from ...core.sqlite_utils import local_time
 from ...i18n import tr
 from ...logging_setup import get_logger
+from ..formatting import short_date
 from ..media.cards import CardView, video_card
 from .record_state import compute_record_state as compute_record_state
 from .record_state import record_search_text
@@ -368,11 +370,11 @@ def record_card(record: dict[str, Any]) -> CardView:
 
 def record_line(record: dict[str, Any], *, show_site: bool = True) -> str:
     """"author · downloaded date · quality" under the title of a list row."""
-    parts = [str(record.get("author", "") or ""), str(record.get("downloaded_at", "") or "")[:10],
+    parts = [str(record.get("author", "") or ""), short_date(local_time(record.get("downloaded_at"))),
              str(record.get("quality", "") or "")]
     if show_site:
         parts.insert(0, site_label(record_site(record)))
-    return "  ·  ".join(part for part in parts if part)
+    return " · ".join(part for part in parts if part)
 
 
 def record_title(record: dict[str, Any], *, show_site: bool = True) -> str:
@@ -419,7 +421,7 @@ def write_history_csv(path: str, records: list[dict[str, Any]]) -> None:
             owner = providers.media_site(key)
             native = owner.media_keys.native_id(key) if owner else key
             values = {**record, "source_site": record_site(record), "native_id": native,
-                      "source_url": record_url(record)}
+                      "source_url": record_url(record), "downloaded_at": local_time(record.get("downloaded_at"))}
             writer.writerow([values.get(field) for field in HISTORY_CSV_FIELDS])
 
 

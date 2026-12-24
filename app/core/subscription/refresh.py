@@ -8,6 +8,8 @@ from typing import Any, Callable
 
 from ...config import app_config
 from ...i18n import tr
+from ...logging_setup import get_logger
+from ...signal_bus import signal_bus
 from ..api.client import IwaraAPI
 from ..net_policy import RequestCancelled, cancellation_requested
 from ..download.task_metadata import (
@@ -18,6 +20,8 @@ from ..download.task_metadata import (
     _subscription_download_block_from_video_info,
     _subscription_item_from_video,
 )
+
+logger = get_logger(__name__)
 
 
 class SubscriptionRefreshMixin:
@@ -147,16 +151,10 @@ class SubscriptionRefreshMixin:
                 except RequestCancelled:
                     continue
                 except Exception as exc:
+                    logger.exception("Refreshing subscription source %s failed", source_id)
                     source = source_by_id[source_id]
-                    summary = {
-                        "source_id": source_id,
-                        "title": str(source.get("title", "") or source.get("source_key", "") or ""),
-                        "new": 0,
-                        "total": self.subscriptions.count_items(source_id),
-                        "downloaded": 0,
-                        "fetched": 0,
-                        "error": str(exc),
-                    }
+                    summary = self._not_refreshed(
+                        source_id, str(source.get("title", "") or source.get("source_key", "") or ""), str(exc))
                 summaries_by_id[source_id] = summary
                 if progress_callback:
                     source = source_by_id[source_id]
@@ -205,22 +203,27 @@ class SubscriptionRefreshMixin:
         videos, err, title = self._fetch_source_videos(source_id, source, title, api_call, stop_after_video_ids)
 
         if cancellation_requested():  # what was read may be cut short: keep the source as it is
-            return {
-                "source_id": source_id, "title": title, "new": 0, "total": self.subscriptions.count_items(source_id),
-                "downloaded": 0, "fetched": 0, "error": tr("Stopped", "已停止", "中止しました"),
-            }
+            return self._not_refreshed(source_id, title, tr("Stopped", "已停止", "中止しました"))
         if err:
-            self.subscriptions.touch_source_checked(source_id)
-            return {
-                "source_id": source_id,
-                "title": title,
-                "new": 0,
-                "total": self.subscriptions.count_items(source_id),
-                "downloaded": 0,
-                "fetched": len(videos),
-                "error": err,
-            }
-        return self._store_refreshed_items(source_id, title, videos, known_video_ids, api_client)
+            signal_bus.log_message.emit(tr(f"[Subscriptions] {title} was not refreshed completely: {err}",
+                                           f"[订阅] {title} 没有完整刷新：{err}",
+                                           f"[購読] {title} を完全には更新できませんでした: {err}"))
+        if err and (incremental or not videos):
+            # Kept, the newest videos would end the next refresh right there: those not read would never come.
+            return self._not_refreshed(source_id, title, err, fetched=len(videos))
+        return self._store_refreshed_items(source_id, title, videos, known_video_ids, api_client, error=err)
+
+    def _not_refreshed(self, source_id: int, title: str, error: str, *, fetched: int = 0) -> dict[str, Any]:
+        """The result for a source whose videos stay as they were."""
+        return {
+            "source_id": source_id,
+            "title": title,
+            "new": 0,
+            "total": self.subscriptions.count_items(source_id),
+            "downloaded": 0,
+            "fetched": fetched,
+            "error": error,
+        }
 
     def _source_api_call(self, api_client: IwaraAPI | None):
         """Call API methods on ``api_client`` when given, else through the manager's dispatcher."""
@@ -236,25 +239,11 @@ class SubscriptionRefreshMixin:
         """The result for a missing or disabled source; None when it can be refreshed."""
 
         if not source:
-            return {
-                "source_id": source_id,
-                "title": "",
-                "new": 0,
-                "total": 0,
-                "downloaded": 0,
-                "fetched": 0,
-                "error": tr("Subscription source does not exist", "订阅源不存在", "購読元が存在しません"),
-            }
+            return self._not_refreshed(
+                source_id, "", tr("Subscription source does not exist", "订阅源不存在", "購読元が存在しません"))
         if not ignore_enabled and not int(source.get("enabled", 1) or 0):
-            return {
-                "source_id": source_id,
-                "title": str(source.get("title", "") or ""),
-                "new": 0,
-                "total": self.subscriptions.count_items(source_id),
-                "downloaded": 0,
-                "fetched": 0,
-                "error": tr("Subscription source is disabled", "订阅源已停用", "購読元は無効です"),
-            }
+            return self._not_refreshed(source_id, str(source.get("title", "") or ""),
+                                       tr("Subscription source is disabled", "订阅源已停用", "購読元は無効です"))
         return None
 
     def _fetch_source_videos(self, source_id: int, source, title: str, api_call, stop_after_video_ids):
@@ -279,7 +268,7 @@ class SubscriptionRefreshMixin:
         elif source_type == "author":
             videos, err, title = self._fetch_author_videos(source_id, source, title, api_call, stop_after_video_ids)
         elif source_type == "playlist":
-            videos = api_call("get_playlist_videos", source_key)
+            videos, err = api_call("get_playlist_videos", source_key)
         else:
             err = tr(
                 f"Unknown subscription type: {source_type}",
@@ -319,22 +308,14 @@ class SubscriptionRefreshMixin:
             if remote_id:
                 self.subscriptions.update_source_remote_id(source_id, remote_id)
         if remote_id:
-            try:
-                videos = api_call(
-                    "get_user_videos",
-                    remote_id,
-                    known_video_ids=stop_after_video_ids,
-                )
-            except TypeError as exc:
-                if "known_video_ids" not in str(exc):
-                    raise
-                videos = api_call("get_user_videos", remote_id)
+            videos, err = api_call("get_user_videos", remote_id, known_video_ids=stop_after_video_ids)
         return videos, err, title
 
     def _store_refreshed_items(
         self, source_id: int, title: str, videos: list[dict], known_video_ids, api_client: IwaraAPI | None,
+        *, error: str = "",
     ) -> dict[str, Any]:
-        """Save fetched items, recheck unavailable ones and summarize the refresh."""
+        """Save fetched items, recheck unavailable ones and summarize the refresh (``error``: it broke off)."""
 
         normalized_items = [_subscription_item_from_video(video) for video in videos]
         known_casefold = {video_id.casefold() for video_id in known_video_ids}
@@ -387,7 +368,7 @@ class SubscriptionRefreshMixin:
             "unavailable_checked": unavailable_checked,
             "fetched": len(videos),
             "new_video_ids": new_video_ids,
-            "error": "",
+            "error": error,
         }
 
     def _validate_subscription_unavailable_items(

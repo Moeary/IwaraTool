@@ -109,7 +109,8 @@ class RepairFileIdentificationMixin:
         ambiguity message, choices)``. With guesses, the id is empty: the guesses are
         checked online first, and the local title match (or its ambiguity)
         only applies when none of them is confirmed. ``choices`` are the likeliest
-        local records when the match is undecided.
+        local records when the match is undecided. An id found in the name brings its
+        local record along, for a video the site no longer shows (made private, removed).
         """
 
         keys = file_video_keys(path)
@@ -120,7 +121,7 @@ class RepairFileIdentificationMixin:
             ), repair_choices([(1.0, {"video_id": key}) for key in sorted(keys)])
         labelled = next(iter(keys), "") or extract_iwara_video_id(stem)
         if labelled and looks_like_video_id(labelled):
-            return labelled, "filename-id", None, [], "", []
+            return labelled, "filename-id", candidate_index.record(labelled), [], "", []
 
         if record:
             video_id = str(record.get("video_id", "") or "").strip()
@@ -129,7 +130,7 @@ class RepairFileIdentificationMixin:
 
         matching_ids = candidate_index.ids_in_name(stem)
         if len(matching_ids) == 1:
-            return matching_ids[0], "known-id", None, [], "", []
+            return matching_ids[0], "known-id", candidate_index.record(matching_ids[0]), [], "", []
         if len(matching_ids) > 1:
             known = [(1.0, {"video_id": video_id}) for video_id in matching_ids]
             return "", "", None, [], tr(
@@ -246,7 +247,11 @@ class RepairFileIdentificationMixin:
     ) -> dict[str, Any]:
         """Complete ``item`` with metadata and the target path, or explain why it cannot be."""
 
-        cached = record or local_candidate or {}
+        # The file's own history row may name another video than its name does: it then describes
+        # the file, not this video.
+        row_id = str((record or {}).get("video_id", "") or "").strip()
+        own = record if not (row_id and video_id) or row_id.casefold() == video_id.casefold() else None
+        cached = own or local_candidate or {}
         if not video_info and not video_id:
             item["message"] = error or tr(
                 "No matching Iwara video was found",
@@ -266,7 +271,7 @@ class RepairFileIdentificationMixin:
             return item
 
         metadata_source = video_info or cached
-        meta = self._history_meta_from_item(metadata_source, record)
+        meta = self._history_meta_from_item(metadata_source, record if video_info else own)
         meta["video_id"] = video_id
         # The API's siteId (or a pasted link's site) names the video's site;
         # the site being browsed is only the fallback.

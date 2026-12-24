@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...core.sqlite_utils import local_time
 from ...i18n import tr
-from .helpers import _date_only, _source_sort_label, _source_type_label
+from ..formatting import short_date
+from .helpers import _source_sort_label, _source_type_label
 
 SOURCE_SORT_OPTIONS = (
     "title",
@@ -99,7 +101,7 @@ def source_stats_text(source: dict[str, Any]) -> str:
         tr(f"{items} videos", f"共 {items} 个视频", f"{items} 本"),
         tr(f"{missing} not downloaded", f"{missing} 个未下载", f"未保存 {missing}"),
     ]
-    checked = _date_only(str(source.get("last_checked_at", "") or ""))
+    checked = short_date(local_time(source.get("last_checked_at")))
     if checked:
         parts.append(tr(f"checked {checked}", f"刷新于 {checked}", f"{checked} 更新"))
     return "  ·  ".join(parts)
@@ -173,7 +175,7 @@ def refresh_finished(summary: dict[str, Any]) -> tuple[str, str, str]:
     """``(kind, title, content)`` of the notice after a refresh."""
     errors = summary.get("errors") or []
     if errors:
-        return "warning", tr("Refresh Finished With Errors", "刷新完成但有错误", "一部更新失敗"), str(errors[0].get("error", ""))[:180]
+        return "warning", tr("Refresh Finished With Errors", "刷新完成但有错误", "一部更新失敗"), _refresh_errors(summary)
     new, downloaded = summary.get("new", 0), summary.get("downloaded", 0)
     unavailable, total = summary.get("unavailable", 0), summary.get("total", 0)
     return "success", tr("Refresh Finished", "刷新完成", "更新完了"), tr(
@@ -181,6 +183,19 @@ def refresh_finished(summary: dict[str, Any]) -> tuple[str, str, str]:
         f"新增 {new}，本地已下载 {downloaded}，不可下载 {unavailable}，累计 {total}",
         f"新規 {new}、保存済み {downloaded}、保存不可 {unavailable}、合計 {total}",
     )
+
+
+def _refresh_errors(summary: dict[str, Any]) -> str:
+    """How many sources failed, one of them with its reason, and what came in all the same."""
+    errors = summary["errors"]
+    name, reason = (str(errors[0].get(key, "") or "") for key in ("title", "error"))
+    told = tr(f"{name}: {reason}", f"{name}：{reason}", f"{name}：{reason}") if name else reason
+    if len(errors) > 1:
+        told = tr(f"{len(errors)} sources failed, among them {told}", f"{len(errors)} 个来源出错，例如 {told}",
+                  f"{len(errors)} 件の購読元でエラー（例: {told}）")
+    if new := int(summary.get("new", 0) or 0):
+        told = tr(f"New {new}. ", f"新增 {new}。", f"新規 {new}。") + told
+    return told
 
 
 def refresh_log_line(summary: dict[str, Any]) -> str:
@@ -234,7 +249,8 @@ def import_finished(result: dict[str, Any]) -> tuple[str, str, str]:
     imported = int(result.get("imported", 0) or 0)
     error = str(result.get("error", "") or "")
     if error:
-        return "warning", tr("Import Finished", "导入完成", "取込完了"), error
+        some = tr(f"Synced {imported} authors. ", f"已同步 {imported} 个作者。", f"{imported} 人の作者を同期しました。") if imported else ""
+        return "warning", tr("Import Finished", "导入完成", "取込完了"), some + error
     return "success", tr("Followed Authors Imported", "关注作者已导入", "フォロー作者を取込"), tr(
         f"Synced {imported} authors", f"已同步 {imported} 个作者", f"{imported} 人の作者を同期しました")
 

@@ -5,10 +5,13 @@ import asyncio
 
 import flet as ft
 
+from ....core import works
 from ....core.asmr.models import Node
+from ....core.image_size import image_kind
 from ....i18n import tr
 from ....logging_setup import get_logger
 from ...icons import AppIcon
+from ...services.notify import notice
 from ...theme import palette_for
 from ...tokens import Size
 from .asmr_preview_frame import Preview, failed_text, fetch, message, too_large_text
@@ -24,7 +27,8 @@ class PictureViewer(Preview):
     """A work's pictures one at a time: arrows at the sides, the arrow keys, or a swipe.
 
     The pictures beside the one shown load ahead; the last few stay in memory.  A picture enlarged
-    is moved by the same swipe, so it only leads on while it fits the window.
+    is moved by the same swipe, so it only leads on while it fits the window.  The one shown can be
+    put behind the audio player of its work.
     """
 
     KEPT = 5
@@ -49,6 +53,26 @@ class PictureViewer(Preview):
             icon=icon, tooltip=tip, icon_size=Size.ICON_LG, icon_color=palette.on_surface,
             bgcolor=ft.Colors.with_opacity(0.72, palette.surface), on_click=lambda _e: self.step(step)))
 
+    def foot(self) -> list[ft.Control]:
+        count, close = super().foot()
+        self.use = ft.TextButton(content=tr("Use behind the player", "设为播放背景", "再生画面の背景にする"),
+                                 icon=AppIcon.IMAGE, disabled=True, visible=self.shell.audio.backdrop.available,
+                                 on_click=lambda _e: self.page.run_task(self.use_it))
+        return [count, self.use, close]
+
+    async def use_it(self) -> None:
+        node, data = self.shown[self.index], self._data.get(self.index, b"")
+        if not image_kind(data):
+            notice(self.page, "warning", tr("This picture cannot be used", "这张图片不能用作背景", "この画像は使えません"), node.title)
+            return
+        audio, key = self.shell.audio, works.site_of(node.key(self.work_id)).work_key(self.work_id)
+        await audio.backdrop.use_work_picture(key, node, data)
+        if audio.state.expanded:
+            self.page.pop_dialog()  # back to the player, which shows it now
+            return
+        notice(self.page, "success", tr("Behind this work's player from now on", "已设为这部作品的播放背景",
+                                        "この作品の再生画面の背景に設定しました"), node.title, duration_ms=2500)
+
     def close(self) -> None:
         super().close()
         for task in self._loading.values():
@@ -63,6 +87,7 @@ class PictureViewer(Preview):
         super().show(index)
         self._scale = 1.0
         self.back.visible, self.ahead.visible = index > 0, index < len(self.shown) - 1
+        self.use.disabled = True
         self.picture.content = ft.ProgressRing()
         if index in self._data:
             self._draw(index, self._data[index])
@@ -94,6 +119,7 @@ class PictureViewer(Preview):
             self.refresh()
 
     def _draw(self, index: int, data: bytes) -> None:
+        self.use.disabled = False
         self.picture.content = ft.InteractiveViewer(
             key=f"picture:{index}", min_scale=1, max_scale=6, interaction_update_interval=30,
             on_interaction_start=self._touch, on_transform_changed=self._zoomed,

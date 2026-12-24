@@ -2,11 +2,10 @@
 
 The bar shows the cover, the track (or the subtitle line now showing), the
 previous / play / next buttons and the progress; tapping it opens the full
-view, one page over the cover's colors.  In portrait the subtitles (or the
-cover, the queue, the bookmarks) take the page between the track's name at the
-top and the controls within reach at the bottom; a wide view puts the track
-and its controls beside them.  The one player (flet-video playing sound only) stays
-mounted in the same place in either view, so neither re-opens the file.
+view (``audio_view.py``): the cover in the middle with the subtitles under it, or
+beside them in a wide window, and the controls within reach at the bottom.  The one
+player (flet-video playing sound only) stays mounted in the same place in either
+view, so neither re-opens the file.
 """
 from __future__ import annotations
 
@@ -18,17 +17,19 @@ from .. import layout
 from ..icons import AppIcon
 from ..platform import privacy
 from ..services.media_urls import browser_src
+from ..services.notify import set_player
 from ..stores.app_state import subscribe, use_shell
 from ..stores.floating_lyrics import view_of
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Space
 from .audio_controls import floating_menu, spoken_line, transport_buttons, volume_controls
-from .audio_view import full_view
+from .audio_view import full_view, room_of_controls
 from .cover import Cover
-from .player import SLEEP_END_OF_VIDEO, sleep_choice
 from .player_controls import PlayerVideo
+from .sleep_timer import SLEEP_END_OF_VIDEO, sleep_choice
 
 BAR_WIDTH = 620
+BAR_HEIGHT = 58  # at most: its buttons on a touch screen, and the line of progress
 MARGIN = Space.MD
 BAR_CLEARANCE = 88  # phones: above the bottom navigation bar
 
@@ -78,15 +79,16 @@ def _player(shell) -> ft.Control:
     video = PlayerVideo(
         key=f"audio:{state.serial}",
         playlist=[ftv.VideoMedia(browser_src(page, url)) for url in state.sources],
-        title=privacy.media_title((track.title if track else "") or state.work_title or "IwaraTool"),
+        title=privacy.media_title((track.name if track else "") or state.work_title or "IwaraTool"),
         media_subtitle=privacy.media_subtitle((spoken_line(shell) if state.lyrics else "") or state.work_title),
         floating_lyrics=shell.lyrics.overlay(view_of(session)),
         has_previous=bool(state.tracks),  # back restarts the track first, like the bar's button
-        has_next=state.index < len(state.tracks) - 1,
+        has_next=session.neighbour(1) >= 0,
         on_media_command=media_command,
         autoplay=False,
         playlist_mode=mode,
-        volume=state.volume,
+        playback_rate=state.rate,
+        volume=state.volume * state.fade,
         on_volume_change=lambda e: session.volume_reported(e.data),
         pause_upon_entering_background_mode=False,  # audio works are listened to with the screen off
         background_playback=pip,
@@ -131,7 +133,7 @@ def _bar(shell, width: float) -> ft.Control:
                 content=ft.Row(spacing=Space.SM, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
                     Cover("video", state.work_key, state.cover, 44, aspect=1, radius=Radius.CHIP, icon=AppIcon.AUDIO),
                     ft.Column(spacing=0, expand=True, controls=[
-                        ft.Text(track.title if track else "", style=text_style(TYPE.label), max_lines=1,
+                        ft.Text(track.name if track else "", style=text_style(TYPE.label), max_lines=1,
                                 overflow=ft.TextOverflow.ELLIPSIS),
                         ft.Text(subtitle, style=text_style(TYPE.meta, color=palette.danger.fg if state.error
                                                            else palette.on_surface_variant),
@@ -147,6 +149,19 @@ def _bar(shell, width: float) -> ft.Control:
     )
 
 
+def _bar_bottom(shell) -> float:
+    view = shell.state.layout
+    return BAR_CLEARANCE if view.nav_mode == layout.NAV_BAR and not shell.secondary_page() else MARGIN
+
+
+def _room(shell) -> tuple[float, float]:
+    """What the player takes at the left and at the bottom of the window (``notify.set_player``)."""
+    state = shell.audio.state
+    if not state.tracks:
+        return 0.0, 0.0
+    return room_of_controls(shell.state.layout) if state.expanded else (0.0, _bar_bottom(shell) + BAR_HEIGHT)
+
+
 @ft.component
 def AudioHost():
     shell = use_shell()
@@ -158,6 +173,8 @@ def AudioHost():
     playing = bool(state.tracks) and not state.loading
     line = view_of(session)
     ft.use_effect(lambda: shell.lyrics.sync(playing, line), [playing, line])
+    left, bottom = _room(shell)
+    ft.use_effect(lambda: set_player(shell.page, left=left, bottom=bottom), [left, bottom])
     if not state.tracks:
         return ft.Container(visible=False)
     view = shell.state.layout
@@ -165,8 +182,8 @@ def AudioHost():
     if state.expanded:
         visible = full_view(shell)
     else:
-        width = min(BAR_WIDTH, view.width - 2 * MARGIN)
-        bottom = BAR_CLEARANCE if view.nav_mode == layout.NAV_BAR and not shell.secondary_page() else MARGIN
-        visible = ft.Container(right=MARGIN, bottom=bottom, content=_bar(shell, width))
+        visible = ft.Container(right=MARGIN, bottom=_bar_bottom(shell),
+                               content=_bar(shell, min(BAR_WIDTH, view.width - 2 * MARGIN)))
     # The player first and always at the same place: switching views keeps it (and the sound) going.
-    return ft.Stack(expand=True, controls=[*[ft.Container(left=0, top=0, content=p) for p in player], visible])
+    return ft.Stack(expand=True, clip_behavior=ft.ClipBehavior.NONE,
+                    controls=[*[ft.Container(left=0, top=0, content=p) for p in player], visible])

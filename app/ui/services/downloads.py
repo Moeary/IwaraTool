@@ -8,6 +8,7 @@ shows the notices.
 from __future__ import annotations
 
 import asyncio
+import copy
 from collections.abc import Callable
 from typing import Any
 
@@ -15,7 +16,8 @@ from ...config import app_config
 from ...core import asmr, hanime1
 from ...core.download.manager import download_manager
 from ...core.download.url_intake import normalized_link
-from ...core.remote.client import RemoteError
+from ...core.models import DownloadTask, TaskStatus
+from ...core.remote.client import NotAvailable, RemoteError
 from ...core.rules import PAGE_RULE_FOLLOW_DEFAULT, active_rule_id, normalize_rule_payload, page_rule_choice, page_rule_id, rule_store
 from ...presentation import preferences, rule_editing
 from ...i18n import tr
@@ -114,8 +116,9 @@ class DownloadService:
 
     # ── staging (the waiting list on the Downloads page) ─────────────────────
 
-    async def _can_submit_hanime(self, manager) -> bool:
-        """An older NAS interprets unknown links and bare keys as Iwara IDs."""
+    async def _can_submit_hanime(self, manager, keys=()) -> bool:
+        """An older NAS interprets unknown links and bare keys as Iwara IDs, and does not know the versions
+        of a film (``keys``: what is about to go there)."""
         if not hanime1.enabled():
             self._notice("warning", hanime1.disabled_message())
             return False
@@ -134,6 +137,11 @@ class DownloadService:
                 self._notice("warning", tr("Update the NAS and enable Hanime1 there first.",
                                            "请先更新 NAS 端并在该端启用 Hanime1。",
                                            "NAS を更新し、NAS 側でも Hanime1 を有効にしてください。"))
+                return False
+            if any(map(hanime1.version, keys)) and info.get(hanime1.VERSIONS_SUPPORT) is not True:
+                self._notice("warning", tr("Update the NAS first: it only knows the main version of a film.",
+                                           "请先更新 NAS 端：该端目前只认识影片的主版本。",
+                                           "先に NAS を更新してください。動画のメインバージョンしか扱えません。"))
                 return False
         return self.manager is manager
 
@@ -193,7 +201,7 @@ class DownloadService:
             result_notice.title,
             result_notice.content,
             action=review_label() if review else "",
-            on_action=(lambda: self.shell.select(routes.DOWNLOADS)) if review else None,
+            on_action=(lambda: self.shell.open(routes.waiting(str(result.get("batch_id") or "")))) if review else None,
             duration_ms=6000 if review else 3500,
         )
         await self.shell.refresh_badges()
@@ -204,7 +212,8 @@ class DownloadService:
         if not payloads:
             return {"staged": 0}
         manager = self.manager
-        if any(hanime1.native_id(item["id"]) for item in payloads) and not await self._can_submit_hanime(manager):
+        keys = [item["id"] for item in payloads if hanime1.native_id(item["id"])]
+        if keys and not await self._can_submit_hanime(manager, keys):
             return {"staged": 0}
         if any(asmr.native_id(item["id"]) for item in payloads) and not await self._can_submit_asmr(manager):
             return {"staged": 0}
@@ -242,7 +251,7 @@ class DownloadService:
         if not ids and not playlists:
             self._notice("warning", no_link_message(errors))
             return {"staged": 0}
-        if any(map(hanime1.native_id, ids)) and not await self._can_submit_hanime(manager):
+        if any(map(hanime1.native_id, ids)) and not await self._can_submit_hanime(manager, ids):
             return {"staged": 0}
         if any(map(asmr.native_id, ids)) and not await self._can_submit_asmr(manager):
             return {"staged": 0}
@@ -273,7 +282,8 @@ class DownloadService:
         if not urls:
             self._notice("warning", submission.no_links_message())
             return False
-        if any(map(hanime1.is_site_url, urls)) and not await self._can_submit_hanime(manager):
+        if any(map(hanime1.is_site_url, urls)) and not await self._can_submit_hanime(
+                manager, map(hanime1.key_from_url, urls)):
             return False
         works = [key for key in map(asmr.key_from_url, urls) if asmr.is_work_key(key)]
         if works:
@@ -311,6 +321,21 @@ class DownloadService:
     async def discard_staged(self, batch_id: str = "") -> int:
         return await asyncio.to_thread(self.manager.discard_staged, batch_id=batch_id)
 
+    async def staged_tasks(self, batch_id: str) -> list[DownloadTask]:
+        """The videos of a waiting batch, with what their check found (``stage_verdict``, ``stage_reason``)."""
+        tasks = await asyncio.to_thread(self.manager.get_tasks)
+        return [copy.copy(task) for task in tasks if task.status == TaskStatus.STAGED and task.batch_id == batch_id]
+
+    async def confirm_picked(self, batch_id: str, task_ids: list[str]) -> dict[str, int]:
+        """Download these videos of a waiting batch, also those its rule stopped; the rest leaves the list."""
+        manager = self.manager
+
+        def run() -> dict[str, int]:
+            result = manager.confirm_staged(task_ids=task_ids)
+            return {**result, "dropped": manager.discard_staged(batch_id=batch_id)}
+
+        return await asyncio.to_thread(run)
+
     async def staged_batches(self) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self.manager.staged_batches)
 
@@ -335,3 +360,11 @@ class DownloadService:
         """Call a manager task control off the loop (``cancel_task``, ``retry_task``…)."""
 
         return await asyncio.to_thread(getattr(self.manager, method), *args, **kwargs)
+
+    async def download_anyway(self, task_id: str) -> None:
+        """A task that its rule stopped, let through by hand."""
+        try:
+            await self.run("download_anyway", task_id)
+        except NotAvailable:
+            self._notice("warning", tr("Update IwaraTool on the NAS first.", "请先更新 NAS 上的 IwaraTool。",
+                                       "先に NAS の IwaraTool を更新してください。"))

@@ -1,6 +1,8 @@
 """Offline HTML fixtures with synthetic URLs and signatures."""
 from __future__ import annotations
 
+import json
+
 KEY = "hanime1-42"
 URL = "https://hanime1.me/watch?v=42"
 COVER = "https://img.hanime1.me/cover.jpg?signature=temporary"
@@ -58,3 +60,35 @@ DOWNLOAD = f"""<table>
 <tr><td>2</td><td>480P</td><td><a href="{ALT}">Save</a></td></tr>
 <tr><td>3</td><td>2160p</td><td><a href="https://elsewhere.invalid/ad.mp4"></a></td></tr>
 </table>"""
+
+# A film with a second version, "v1": its page switches between them by script, its download page has a
+# heading and a table for each.
+OTHER_KEY = KEY + "-v1"
+OTHER_URL = URL + "&var=v1"
+OTHER_FILE = "https://vdownload.hembed.com/42-v1-1080p.mp4?signature=temporary"
+OTHER_ALT = "https://vdownload.hembed.com/42-v1-480p.mp4?signature=temporary"
+MAIN_FILE = "https://vdownload.hembed.com/42-1080p.mp4?signature=temporary"
+_ROWS = [
+    {"key": "main", "title": "通常版", "duration": 3723, "sd": MAIN_FILE, "qualities": {"1080": MAIN_FILE, "480": ALT}},
+    {"key": "v1", "title": "Side  B", "duration": 60, "duration_text": "01:00", "sd": OTHER_FILE,
+     "qualities": {"1080": OTHER_FILE, "480": OTHER_ALT, "2160": "https://ads.invalid/v.mp4", "x": OTHER_ALT}},
+]
+
+
+def switcher(rows=None, active="main") -> str:
+    data = json.dumps(_ROWS if rows is None else rows).replace("/", "\\/")
+    return f"""<script>
+    var playbackVersions = {data};
+    var activeKey = "{active}";</script>
+    <div id="variation-switcher-bar"><button class="variation-pill-btn" data-var-key="v1">Side B</button></div>"""
+
+
+VERSIONED = DETAIL + switcher()
+VERSIONED_OTHER = DETAIL.replace(FILE, OTHER_FILE).replace(ALT, OTHER_ALT) + switcher(active="v1")
+DOWNLOAD_VERSIONS = f"""<h3>A &amp; B</h3><h4>通常版 <span>(01:02:03)</span></h4><table class="download-table">
+<tr><td>1</td><td>1080p</td><td><a data-url="{MAIN_FILE}" download="A &amp; B - 通常版">Save</a></td></tr></table>
+<h4>Side B <span>(01:00)</span></h4><table class="download-table">
+<tr><td>1</td><td>480p</td><td><a data-url="{OTHER_ALT}">Save</a></td></tr>
+<tr><td>2</td><td>1080p</td><td><a data-url="{OTHER_FILE}">Save</a></td></tr></table>"""
+SUBTITLED = DETAIL + """<div id="player-lang-wrapper"><button>繁體字幕</button>
+<div id="player-switch-lang" data-lang="zht" class="dropdown-menu">简体字幕</div></div>"""

@@ -14,12 +14,15 @@ import flet as ft
 
 from ...config import app_config
 from ...i18n import tr
+from ...logging_setup import get_logger
 from ...paths import app_data_dir
 from ...presentation import server_files
 from ..icons import AppIcon
 from ..platform.capabilities import HOST_SERVER, current_host
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Size, Space
+
+logger = get_logger(__name__)
 
 LIST_HEIGHT = 340
 
@@ -52,16 +55,29 @@ async def pick_file(title: str, extensions: list[str] | None = None, initial: st
     return str(files[0].path or "") if files else ""
 
 
-async def pick_file_data(title: str, extensions: list[str], limit: int, *, mobile: bool,
+async def pick_file_data(title: str, extensions: list[str], limit: int, *, mobile: bool, pictures: bool = False,
                          page: ft.Page | None = None) -> tuple[str, bytes] | None:
     """A small file of the device the viewer holds (a browser's too, in server mode): its name and contents,
-    None when cancelled; ``ValueError`` over ``limit`` bytes."""
+    None when cancelled; ``ValueError`` over ``limit`` bytes, or from a browser that did not open its dialog.
+    ``pictures``: a phone shows its photos."""
     page = _page(page)
-    local = not getattr(page, "web", False) and not mobile
+    web = bool(getattr(page, "web", False))
+    local = not web and not mobile
     # Phones know no type for .lrc and would grey those files out: any file can be picked there.
-    kind = ft.FilePickerFileType.ANY if mobile else ft.FilePickerFileType.CUSTOM
-    files = await ft.FilePicker().pick_files(dialog_title=title, file_type=kind, with_data=not local,
-                                             allowed_extensions=None if mobile else extensions)
+    kind = ft.FilePickerFileType.CUSTOM
+    if mobile:
+        kind = ft.FilePickerFileType.IMAGE if pictures else ft.FilePickerFileType.ANY
+    try:
+        files = await ft.FilePicker().pick_files(dialog_title=title, file_type=kind, with_data=not local,
+                                                 allowed_extensions=None if mobile else extensions)
+    except RuntimeError as exc:
+        if not web:
+            raise
+        # Safari opens it only in the moment after a tap, which a slow connection can miss.
+        logger.info("The browser's file dialog did not open: %s", exc)
+        raise ValueError(tr("The browser did not open its file dialog. Try again, or use another browser.",
+                            "浏览器没有打开文件选择窗口。请再试一次，或换一个浏览器。",
+                            "ブラウザーがファイル選択画面を開きませんでした。もう一度試すか、別のブラウザーを使ってください。")) from exc
     if not files:
         return None
     file = files[0]
@@ -70,7 +86,7 @@ async def pick_file_data(title: str, extensions: list[str], limit: int, *, mobil
         raise too_large
     data = file.bytes
     if data is None:
-        if not file.path or getattr(page, "web", False):
+        if not file.path or web:
             raise ValueError(tr("The file could not be read.", "无法读取该文件。", "ファイルを読み取れませんでした。"))
         data = await asyncio.to_thread(_read, file.path, limit + 1)
     if len(data) > limit:

@@ -39,10 +39,3 @@ def file_proxies(url: str, chosen: dict | None) -> dict[str, str]:
     """``chosen`` is the download proxy picked by the caller; empty values mean none was set."""
     explicit = {scheme: value for scheme, value in (chosen or {}).items() if value}
     return explicit or system_proxies(url)
-
-
-def connection_hint() -> str:
-    from ...i18n import tr
-
-    return tr("Check your network or proxy settings.", "请检查网络或代理设置。",
-              "ネットワークまたはプロキシ設定を確認してください。")

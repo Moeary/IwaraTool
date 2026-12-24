@@ -109,11 +109,29 @@ class AndroidWiringTests(unittest.TestCase):
             flet_build.wire_android_login(root)
             self.assertTrue((dart.parent / "site_login.dart").is_file())
             self.assertEqual(dart.read_text().count("SiteLoginExtension(),"), 1)
-            flet_build.wire_lyrics_view(root)  # beside it, in every client
-            flet_build.wire_lyrics_view(root)
+            flet_build.wire_own_controls(root)  # beside it, in every client
+            flet_build.wire_own_controls(root)
             self.assertTrue((dart.parent / "lyrics_view.dart").is_file())
-            for extension in ("SiteLoginExtension(),", "LyricsExtension(),", "import 'lyrics_view.dart';"):
+            self.assertTrue((dart.parent / "backdrop_view.dart").is_file())
+            for extension in ("SiteLoginExtension(),", "LyricsExtension(),", "import 'lyrics_view.dart';",
+                              "BackdropExtension(),", "import 'backdrop_view.dart';"):
                 self.assertEqual(dart.read_text().count(extension), 1)
+
+    def test_flutters_errors_are_passed_on_by_every_flet_app_of_the_client(self):
+        import flet_build
+
+        with tempfile.TemporaryDirectory() as folder:
+            main = Path(folder) / "lib/main.dart"
+            main.parent.mkdir()
+            main.write_text("import 'flet_generated.dart';\nvoid main() {\n  for (var ext in extensions) {\n  }\n}\n"
+                            "Widget dev() {\n  return FletApp(\n  );\n}\nWidget app() {\n  return FletApp(\n  );\n}\n")
+            flet_build.wire_client_errors(Path(folder))
+            flet_build.wire_client_errors(Path(folder))  # a second build with the same project
+            source = main.read_text()
+            self.assertEqual((source.count("errorsHandler: clientErrors,"), source.count("watchClientErrors();"),
+                              source.count("import 'client_errors.dart';")), (2, 1, 1))
+            self.assertLess(source.index("watchClientErrors();"), source.index("for (var ext"))
+            self.assertTrue((main.parent / "client_errors.dart").is_file())
 
     def test_an_unknown_activity_stops_the_build(self):
         import flet_build

@@ -26,6 +26,7 @@ class SubtitleLines:
         """No lines: another track or queue."""
         self._subtitle_load += 1
         self._raw_lyrics = ()
+        self.translation.lines_changed()
         state = self.state
         state.lyrics, state.lyric, state.near, state.lyrics_state = (), -1, -1, ""
         state.subtitle, state.subtitle_from, state.subtitle_id, state.shift = "", "auto", "", 0
@@ -56,12 +57,12 @@ class SubtitleLines:
         history = getattr(self.shell, "play_history", None)
         return SubtitleChoices(history.core) if history is not None else None
 
-    async def _load_lyrics(self, index: int, track: Track) -> None:
+    async def _load_lyrics(self, track: Track) -> None:
         self._subtitle_load += 1
         load = self._subtitle_load
 
         def current() -> bool:
-            return load == self._subtitle_load and self.state.index == index and self.track is track
+            return load == self._subtitle_load and self.track is track
 
         own = self._device_subtitles.get(track.key)
         if own is not None:
@@ -100,13 +101,14 @@ class SubtitleLines:
     def _show_subtitle(self, lines, name: str, source: str, file_id: str, shift: int) -> None:
         state = self.state
         self._raw_lyrics = tuple(lines)
+        self.translation.lines_changed()
         state.subtitle, state.subtitle_from, state.subtitle_id, state.shift = name, source, file_id, shift
         state.lyrics_state = "" if lines else "none"
         self._place_lines()
 
     def _place_lines(self) -> None:
         state = self.state
-        state.lyrics = asmr_lyrics.shifted(self._raw_lyrics, state.shift)
+        state.lyrics = asmr_lyrics.shifted(self.translation.composed(self._raw_lyrics), state.shift)
         state.lyric = state.near = -1
         self._show_line(state.position)
 
@@ -134,7 +136,7 @@ class SubtitleLines:
 
     async def choose_subtitle(self, node: Node | None) -> None:
         """Show another of the work's subtitle files with this track (None: the one matched by name)."""
-        track, index = self.track, self.state.index
+        track = self.track
         if track is None:
             return
         self._device_subtitles.pop(track.key, None)
@@ -142,7 +144,7 @@ class SubtitleLines:
         await self._keep_choice(track, SubtitleChoice("" if automatic else node.file_id))
         if self.track is track:
             self._reset_subtitles()
-            await self._load_lyrics(index, track)
+            await self._load_lyrics(track)
 
     def use_subtitle_file(self, name: str, data: bytes) -> bool:
         """Show a file of the device with this track until the app closes; False when it has no timed lines."""

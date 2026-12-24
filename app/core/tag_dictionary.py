@@ -23,6 +23,7 @@ from typing import Any, Mapping
 from ..config import app_config
 from ..i18n import tr
 from ..logging_setup import get_logger
+from .net_errors import plain
 
 
 LOVEIWARA_TAGS_URL = (
@@ -288,7 +289,7 @@ class TagDictionary:
             payload = response.json()
             parsed = self._parse(payload)
             if len(parsed) < 100:
-                return 0, "The downloaded tag dictionary is too small"
+                return 0, tr("The downloaded dictionary is incomplete.", "下载到的词典不完整。", "取得した辞書が不完全です。")
             os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
             with open(temp_path, "w", encoding="utf-8") as stream:
                 json.dump(payload, stream, ensure_ascii=False, separators=(",", ":"))
@@ -297,7 +298,7 @@ class TagDictionary:
             return count, ""
         except Exception as exc:
             logger.warning("Tag dictionary update failed", exc_info=True)
-            return 0, str(exc)
+            return 0, plain("GitHub", exc)
         finally:
             close = getattr(response, "close", None)
             if callable(close):

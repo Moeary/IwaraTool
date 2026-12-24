@@ -11,9 +11,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from ...core.download.staging import STAGE_READY, STAGE_SKIP, STAGE_UNAVAILABLE
 from ...core.media_sources import source_for
 from ...core.search.models import SearchVideo
 from ...i18n import tr
+from ...logging_setup import get_logger
+
+logger = get_logger(__name__)
 
 NOTICE_INFO = "info"
 NOTICE_SUCCESS = "success"
@@ -55,8 +59,11 @@ def stage(manager: Any, job: Callable[[], dict[str, Any]], *, direct_single: boo
     """Run the pre-check ``job`` and put its preview on the workbench; errors land in ``error``."""
 
     try:
-        return manager.stage_preview(job(), direct_single=direct_single)
+        preview = job()
+        return {**manager.stage_preview(preview, direct_single=direct_single), "incomplete": preview.get("incomplete", "")}
     except Exception as exc:  # a failed lookup must still end the busy state
+        if not isinstance(exc, RuntimeError):
+            logger.exception("Checking videos for the waiting list failed")
         return {"error": str(exc), "staged": 0}
 
 
@@ -100,21 +107,24 @@ def staging_notice(result: dict[str, Any]) -> StagingNotice:
             tr("One video, so it did not wait for confirmation.", "单个可下载视频，未进入待确认。", "1 本のため確認を省略しました。"),
         )
     staged = result.get("staged")
+    cut = str(result.get("incomplete") or "")
+    more = "\n" + tr(f"The list broke off, there may be more: {cut}", f"列表没有读完，可能还有更多：{cut}",
+                     f"一覧を最後まで読み込めませんでした。続きがあるかもしれません: {cut}") if cut else ""
     if not staged:
         return StagingNotice(
             NOTICE_WARNING,
             tr("Nothing new", "没有新内容", "新しい項目なし"),
-            tr("These videos are already in the task list.", "这些作品已在任务列表中。", "既にタスク一覧にあります。"),
+            tr("These videos are already in the task list.", "这些作品已在任务列表中。", "既にタスク一覧にあります。") + more,
         )
     ready, skip, unavailable = result.get("ready", 0), result.get("skip", 0), result.get("unavailable", 0)
     return StagingNotice(
-        NOTICE_SUCCESS,
+        NOTICE_WARNING if cut else NOTICE_SUCCESS,
         tr(f"{staged} waiting for confirmation", f"已加入待确认 {staged} 个", f"確認待ちに {staged} 件"),
         tr(
             f"Ready {ready} · skipped {skip} · cannot download {unavailable}",
             f"可下载 {ready} · 跳过 {skip} · 不能下 {unavailable}",
             f"保存可 {ready}・スキップ {skip}・不可 {unavailable}",
-        ),
+        ) + more,
         review=True,
     )
 
@@ -123,11 +133,37 @@ def confirmed_text(result: dict[str, int]) -> tuple[str, str]:
     """``(title, content)`` after confirming waiting videos."""
 
     queued, marked, dropped = (int(result.get(key, 0) or 0) for key in ("queued", "marked", "dropped"))
-    return tr("Confirmed", "已确认", "確認しました"), tr(
-        f"Queued {queued}, marked {marked}; {dropped} skipped rows cleared",
-        f"已加入队列 {queued} 个，标记 {marked} 个；清除跳过/不能下的 {dropped} 行",
-        f"キュー {queued} 件、記録 {marked} 件。スキップ等 {dropped} 行を削除",
+    parts = [
+        tr(f"{queued} in the queue", f"{queued} 个已加入队列", f"{queued} 件をキューに追加") if queued else "",
+        tr(f"{marked} marked as downloaded", f"{marked} 个已标记为已下载", f"{marked} 件を保存済みに記録") if marked else "",
+        tr(f"{dropped} left the list", f"{dropped} 个已移出列表", f"{dropped} 件を一覧から削除") if dropped else "",
+    ]
+    return tr("Confirmed", "已确认", "確認しました"), " · ".join(filter(None, parts))
+
+
+def picked_notice(result: dict[str, int], wanted: int) -> tuple[str, str, str]:
+    """``(kind, title, content)`` after downloading what was ticked in a batch (``wanted`` videos)."""
+
+    title, content = confirmed_text(result)
+    left_out = wanted - sum(int(result.get(key, 0) or 0) for key in ("queued", "marked"))
+    if left_out <= 0:
+        return NOTICE_SUCCESS, title, content
+    return NOTICE_WARNING, title, content + "\n" + tr(
+        f"{left_out} did not go into the queue: the log says why. A NAS with an older version cannot let videos "
+        "through that its rule stops.",
+        f"{left_out} 个没有加入队列，原因见运行日志。NAS 上的版本较旧时，不能放行被规则拦下的作品。",
+        f"{left_out} 件はキューに入りませんでした。理由はログにあります。NAS のバージョンが古い場合、ルールで止まった作品は通せません。",
     )
+
+
+def group_label(group: str) -> str:
+    """The videos of a waiting batch by what would happen to them."""
+
+    return {
+        STAGE_READY: tr("To download", "将下载", "保存する"),
+        STAGE_SKIP: tr("Skipped", "跳过", "スキップ"),
+        STAGE_UNAVAILABLE: tr("Unavailable", "无法下载", "保存不可"),
+    }[group]
 
 
 def batch_counts_text(batch: dict[str, Any]) -> str:
@@ -138,19 +174,8 @@ def batch_counts_text(batch: dict[str, Any]) -> str:
     return text
 
 
-def example_path(example: dict[str, str]) -> str:
-    """Where the example video of a batch would be saved (``""`` when none would download)."""
-
-    import os
-
-    from ...config import app_config
-
-    relative = str(example.get("relative_path") or "")
-    return os.path.join(app_config.download_dir, relative) if relative else ""
-
-
 def example_text(example: dict[str, str]) -> str:
-    if not example:
-        return tr("Nothing here would download yet.", "这里还没有将要下载的作品。", "保存予定の動画はまだありません。")
-    title, full = example.get("title", ""), example_path(example)
-    return tr(f"e.g. {title} → {full}", f"示例：{title} → {full}", f"例: {title} → {full}")
+    """How the rule names a file, by one video of a batch: its path in the download folder (here, or on the NAS)."""
+
+    path = str(example.get("relative_path") or "")
+    return tr(f"e.g. {path}", f"示例：{path}", f"例: {path}") if path else ""

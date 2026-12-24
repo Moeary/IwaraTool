@@ -1,8 +1,9 @@
 """ASMR.one downloads in the library: one row per work instead of one per file.
 
 The snapshot (where the files are) adds each file's work (``work.json`` beside
-it, see ``core.asmr.files``); the library store then folds the files of a work
-into one record keyed by the work, which lists them under ``files``.
+it, see ``core.asmr.files``, else what the file's own record keeps); the library
+store then folds the files of a work into one record keyed by the work, which
+lists them under ``files``.
 """
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import posixpath
 from typing import Any, Callable
 
 from ...core import asmr
+from ...core.download.locations import STORAGE_LINKED
 from ...i18n import tr
 
 WORK = "asmr_work"  # the work's fields on a file record (from the snapshot)
@@ -36,11 +38,20 @@ def work_folder(path: str, isfile: Callable[[str], bool], accept: Callable[[str]
     return ""
 
 
-def annotate(records: list[dict[str, Any]], isfile: Callable[[str], bool]) -> None:
-    """Add the work's fields (and its folder) to each ASMR.one file record; blocking."""
+ROUNDS = 3  # folders of one work asked about in the history (its files rarely lie in more than one)
+_OF_THE_FILE = frozenset(("path", "kind", "size", "clash", "clash_dirs", "depth"))
+
+
+def annotate(records: list[dict[str, Any]], isfile: Callable[[str], bool],
+             kept: Callable[[list[str]], dict[str, str]] = lambda _keys: {}) -> None:
+    """Add the work's fields (and its folder) to each ASMR.one file record; blocking.
+
+    ``kept`` gives the ``raw_json`` of the records it is asked for: they tell the work where no
+    ``work.json`` does (a folder brought in from elsewhere, which nothing is written to)."""
     from ...core.asmr.files import read_work_info
 
     infos: dict[str, dict[str, Any]] = {}
+    unknown: dict[int, list[dict[str, Any]]] = {}
     for record in records:
         video_id = str(record.get("video_id", "") or "")
         path = str(record.get("file_path", "") or "")
@@ -54,10 +65,39 @@ def annotate(records: list[dict[str, Any]], isfile: Callable[[str], bool]) -> No
             info = infos[folder]
             return str(info.get("work_id", "")) == str(work_id)  # the one written for this work
 
-        folder = work_folder(path, isfile, ours)
-        if not folder:
-            continue
-        record[WORK] = infos[folder]
+        folder = "" if record.get("storage") == STORAGE_LINKED else work_folder(path, isfile, ours)
+        if folder:
+            record[WORK] = infos[folder]
+        else:
+            unknown.setdefault(work_id, []).append(record)
+    for _round in range(ROUNDS):
+        if not unknown:
+            break
+        raws = kept([str(files[0]["video_id"]) for files in unknown.values()])
+        left: dict[int, list[dict[str, Any]]] = {}
+        for work_id, files in unknown.items():
+            info = _kept_work(str(files[0]["file_path"]), raws.get(str(files[0]["video_id"]), ""))
+            folder = _slashed(info.get("folder", ""))
+            for index, record in enumerate(files):
+                if not index or folder and _slashed(record["file_path"]).startswith(folder + "/"):
+                    if info:
+                        record[WORK] = info
+                else:
+                    left.setdefault(work_id, []).append(record)
+        unknown = left
+
+
+def _kept_work(path: str, raw_json: str) -> dict[str, Any]:
+    """The work's fields as the record of its file at ``path`` keeps them, with the work's folder."""
+    from ...core.asmr.files import stored_info, work_folder_of
+
+    info = stored_info(raw_json)
+    if not info.get("work_id"):
+        return {}
+    inside = "/" + str(info.get("path") or "").strip("/")
+    folder = path[:-len(inside)] if len(inside) > 1 and _slashed(path).endswith(inside) else ""
+    work = {name: value for name, value in info.items() if name not in _OF_THE_FILE}
+    return {**work, "folder": folder or work_folder_of(path, raw_json)}
 
 
 def _slashed(path: str) -> str:
@@ -76,7 +116,8 @@ def _place(work: dict[str, Any]) -> None:
         except ValueError:  # mixed absolute and relative paths
             folder = ""
     for record, path in zip(work[FILES], located):
-        inside = path[len(folder) + 1:] if folder and path.startswith(folder + "/") else path.rpartition("/")[2]
+        own = _slashed(info_folder(record)) or folder  # its own work folder: a work may lie in two
+        inside = path[len(own) + 1:] if own and path.startswith(own + "/") else path.rpartition("/")[2]
         record["path"] = inside or str(record.get("title", "") or "")
 
 

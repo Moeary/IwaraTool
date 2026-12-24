@@ -15,6 +15,9 @@ DEFAULT_API_HEADERS = {
 }
 
 
+FULL_PAGE = 50  # the most rows the site gives at once, however many are asked for
+
+
 # Orders accepted by ``/search`` per type (verified against the live API:
 # users/playlists answer ``errors.badRequest`` for views and likes).
 IWARA_SEARCH_SORTS: dict[str, tuple[str, ...]] = {

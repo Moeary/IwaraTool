@@ -13,6 +13,7 @@ from ...stores.app_state import subscribe, use_shell
 from ...stores.home import RowControls
 from ...stores.media_browse import ItemList
 from ...stores.media_home import LATEST, LIBRARIES, is_library_row, load_shelf, section_kind
+from .page import no_such_row
 
 
 def show_more(shell, row: RowControls) -> None:
@@ -51,7 +52,7 @@ def ShelfPage(section_id: str, tab_id: str):
 
     ft.use_effect(start, [section_id, tab_id, epoch])
     if row is None:
-        return PageFrame(title=routes.label(routes.HOME), body=ft.Container())
+        return no_such_row()
     title = row.section.title
     tab = row.section.tab(tab_id)
     if len(row.section.tabs) > 1:

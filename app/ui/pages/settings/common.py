@@ -10,6 +10,7 @@ from ....config import app_config
 from ....core import hanime1, providers
 from ....i18n import tr
 from ....presentation.home import layout as rows_rules
+from ....presentation.media.detail_info import subtitle_names
 from ....presentation.settings.texts import stext
 from ... import layout
 from .rows import dropdown, row
@@ -47,6 +48,18 @@ def emit_setting(name: str, *args) -> None:
 async def open_folder(path: str) -> None:
     if path and os.path.isdir(path):
         await ft.UrlLauncher().launch_url(Path(path).resolve().as_uri())
+
+
+def hanime_subtitles(shell, *, refresh) -> ft.Control:
+    choices = [("", tr("As the interface language", "跟随界面语言", "表示言語に合わせる")), *subtitle_names().items()]
+    chosen = str(app_config.hanime1_subtitles or "")
+    return row(shell.page, tr("Chinese subtitles", "中文字幕", "中国語字幕"),
+               dropdown(chosen if chosen in hanime1.SUBTITLES else "", choices,
+                        lambda v: (setattr(app_config, "hanime1_subtitles", v), refresh()), width=200),
+               help=tr("Some films have a file for either. Simplified with the interface in Chinese, traditional otherwise.",
+                       "部分影片的两种字幕各有一份文件。界面为中文时取简体，否则取繁体。",
+                       "動画によっては字幕ごとにファイルがあります。表示言語が中国語なら簡体字、それ以外は繁体字です。"),
+               compact=is_compact(shell))
 
 
 def hanime_quality(shell, *, streaming: bool, refresh) -> ft.Control:

@@ -19,6 +19,7 @@ from .components.split_handle import SplitHandle
 from .components.swipe_back import SwipeBack
 from .lifecycle import install_back_handler, install_pause_handler
 from .pages import page_for
+from .services import failures
 from .shell import Shell
 from .stores.app_state import ShellContext, register_shell, subscribe
 
@@ -66,21 +67,25 @@ def App(shell: Shell):
                 controls=[build_rail(shell), _rail_edge(shell), current],
             )
         drawer = [NavDrawerHost()] if mode == layout.NAV_BAR else []
-        return ft.SafeArea(expand=True, content=ft.Stack(expand=True, controls=[
+        # Not clipped: the picture behind the audio player reaches under the phone's own bars.
+        return ft.SafeArea(expand=True, content=ft.Stack(expand=True, clip_behavior=ft.ClipBehavior.NONE, controls=[
             content, MiniPlayerHost(key="mini"), AudioHost(key="audio"), *drawer, AccountPanelHost()]))
 
     return ShellContext(shell, body)
 
 
 def mount(page: ft.Page, *, start: str | None = None, theme_override: str = "") -> Shell:
+    failures.install()
     shell = Shell(page, start=start, theme_override=theme_override)
     register_shell(shell)
     page.on_resize = shell.on_resize
     page.on_media_change = shell.on_media_change
     page.on_keyboard_event = shell.on_keyboard
+    page.on_error = failures.client_failed
     shell.connect()
     shell.apply_theme()
     page.render(App, shell)
+    failures.watch(page)  # until here Flet's error screen is the right answer
     install_back_handler(page, shell.back)
     install_pause_handler(page, on_resume=shell.offer_copied_link)
     return shell

@@ -42,26 +42,32 @@ def matches_rule_metadata(
     if not rule["filter_enabled"]:
         return True, ""
     if rule["filter_min_likes_enabled"] and likes < rule["filter_min_likes"]:
-        return False, f"likes {likes} < {rule['filter_min_likes']}"
+        least = rule["filter_min_likes"]
+        return False, tr(f"{likes} likes, fewer than {least}", f"点赞 {likes}，不足 {least}", f"いいね {likes} 件（{least} 件未満）")
     if rule["filter_min_views_enabled"] and views < rule["filter_min_views"]:
-        return False, f"views {views} < {rule['filter_min_views']}"
+        least = rule["filter_min_views"]
+        return False, tr(f"{views} views, fewer than {least}", f"播放 {views}，不足 {least}", f"再生 {views} 回（{least} 回未満）")
     if rule["filter_date_enabled"]:
         date_text = extract_date_text(published_at)
         start = rule["filter_start_date"] or "1970-01-01"
         end = rule["filter_end_date"] or datetime.now().strftime("%Y-%m-%d")
         if not date_text or date_text < start or date_text > end:
-            return False, f"date {date_text or '?'} is out of range {start} ~ {end}"
+            return False, tr(f"published {date_text or 'on an unknown date'}, not between {start} and {end}",
+                             f"发布日期{f' {date_text} ' if date_text else '未知，'}不在 {start} ~ {end} 之间",
+                             f"公開日 {date_text or '不明'}（{start} ~ {end} の範囲外）")
 
     normalized_tags = normalize_video_tags(tags)
     include_tags = split_filter_tags(rule["filter_include_tags"])
     if rule["filter_include_tags_enabled"] and include_tags:
         if not any(term in normalized_tags for term in include_tags):
-            return False, f"no include tags matched ({', '.join(include_tags)})"
+            wanted = ", ".join(include_tags)
+            return False, tr(f"none of the tags {wanted}", f"没有所需的标签：{wanted}", f"指定タグがありません：{wanted}")
     exclude_tags = split_filter_tags(rule["filter_exclude_tags"])
     if rule["filter_exclude_tags_enabled"] and exclude_tags:
         hits = [term for term in exclude_tags if term in normalized_tags]
         if hits:
-            return False, f"matched exclude tags ({', '.join(hits)})"
+            found = ", ".join(hits)
+            return False, tr(f"has excluded tags: {found}", f"含有排除的标签：{found}", f"除外タグがあります：{found}")
     return True, ""
 
 

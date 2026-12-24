@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import flet as ft
 
+from ....core.sqlite_utils import local_time
 from ....presentation.history import library as lib
 from ....i18n import tr
 from ....presentation.history import library_text
 from ...components.cover import Cover
+from ...components.video_card import cover_icon
 from ...icons import AppIcon, StateIcon
 from ...stores.library import LibraryStore
 from ...theme import palette_for, text_style
@@ -65,11 +67,12 @@ def _list_row(shell, store: LibraryStore, record: dict, selecting: bool, selecte
         on_click=tap,
         on_long_press=lambda _e: long_press_record(shell, video_id),
         content=ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-            Cover(card.cover_kind, card.cover_key, card.cover_url, THUMB_W, card.cover_local, icon=AppIcon.VIDEO,
+            Cover(card.cover_kind, card.cover_key, card.cover_url, THUMB_W, card.cover_local, icon=cover_icon(card),
                   progress_id=video_id),
             ft.Column(spacing=0, expand=True, alignment=ft.MainAxisAlignment.CENTER, controls=[
                 ft.Text(card.title, style=text_style(TYPE.label), max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                ft.Text(lib.record_line(record, show_site=store.show_site), style=text_style(TYPE.meta, color=palette.on_surface_variant),
+                ft.Text(lib.record_line(record, show_site=store.show_site),
+                        style=text_style(TYPE.meta, color=palette.on_surface_variant),
                         max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
             ]),
             *trailing,
@@ -123,7 +126,7 @@ def _table_row(shell, store: LibraryStore, record: dict, index: int, columns: tu
         "published": str(record.get("published_at", "") or "")[:10],
         "likes": lib.count_text(record.get("likes")),
         "views": lib.count_text(record.get("views")),
-        "downloaded": str(record.get("downloaded_at", "") or "")[:16],
+        "downloaded": local_time(record.get("downloaded_at"))[:16],
     }
     badge = badge_for(store, record, page)
     return ft.Container(

@@ -12,6 +12,7 @@ from ..rules import rule_store
 from ..subscription.automation import matches_rule_video
 from .. import site as sites
 from ..media_sources import SourceError, source_for, source_for_link
+from ..sqlite_utils import local_time
 from .media import video_metadata
 from .locations import record_is_remote, remote_mode_enabled
 
@@ -112,9 +113,9 @@ class DownloadDiagnosisMixin:
         label = status_label(status)
         if status == TaskStatus.STAGED:
             return [_finding(BLOCK, tr(
-                "It is waiting on the download workbench for you to confirm it (Confirm download).",
-                "它在下载工作台的“待确认”里，等汝点“确认下载”。",
-                "ダウンロード画面で確認待ちです（「保存する」を押してください）。",
+                "It is waiting on the Downloads page for you to confirm it.",
+                "它在下载页的待确认列表里，等待确认后才会下载。",
+                "ダウンロードページの確認待ちにあります。確定すると保存が始まります。",
             ))]
         if status in (TaskStatus.SKIPPED, TaskStatus.FAILED, TaskStatus.CANCELLED):
             return self._ended_task_findings(status, error)
@@ -138,6 +139,14 @@ class DownloadDiagnosisMixin:
             reason = tr(f"The download failed: {error}", f"下载失败：{error}", f"ダウンロード失敗: {error}")
         else:
             reason = tr(f"The task was stopped: {error}", f"任务已中断：{error}", f"タスクは中断されました: {error}")
+        if status == TaskStatus.SKIPPED:
+            return [_finding(BLOCK, reason), _finding(INFO, tr(
+                "The task is still in the task list, so submitting the link again is ignored as a duplicate: use "
+                "\"Download anyway\" on it, or remove it first and choose another rule.",
+                "该任务仍在任务列表中，再次提交同一链接会被当作重复而忽略：请点它右侧的“仍要下载”，或先移除它再改选规则。",
+                "タスクが一覧に残っているため、同じリンクを再送信しても重複として無視されます。タスクの「それでも保存」を使うか、"
+                "削除してから別のルールを選んでください。",
+            ))]
         return [
             _finding(BLOCK, reason),
             _finding(INFO, tr(
@@ -160,7 +169,7 @@ class DownloadDiagnosisMixin:
         if record:
             result["title"] = result["title"] or str(record.get("title", "") or "")
             recorded_path = str(record.get("file_path", "") or "")
-            when = str(record.get("downloaded_at", "") or "")[:16]
+            when = local_time(record.get("downloaded_at"))[:16]
             if record_is_remote(record):
                 remote_path = str(record.get("remote_path", "") or "")
                 findings.append(_finding(BLOCK if remote_mode_enabled() else WARN, tr(

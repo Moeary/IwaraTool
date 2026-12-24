@@ -59,6 +59,16 @@ def node_meta(node: Node) -> str:
     return " · ".join(parts)
 
 
+def heard_text(point, last: bool = False) -> str:
+    """Under a track of the file list: where it stopped (``point``, a resume point); ``last``: the work was left there."""
+    if point is None:
+        return tr("Left off here", "上次听到这里", "前回はここまで") if last else ""
+    stamp = _format_duration(point.position_ms / 1000)
+    if last:
+        return tr(f"Left off at {stamp}", f"上次听到 {stamp}", f"前回は {stamp} まで")
+    return tr(f"Heard to {stamp}", f"听至 {stamp}", f"{stamp} まで再生")
+
+
 def folder_meta(node: Node) -> str:
     from ...core.asmr.models import files
 

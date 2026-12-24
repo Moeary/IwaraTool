@@ -11,14 +11,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 LIMIT = 500
 LONGER = {
-    "app/ui/components/player.py": 962,
+    "app/ui/components/player.py": 886,
     "scripts/tests/core/test_mediaserver.py": 823,
     "app/config.py": 662,
     "app/ui/pages/detail/media_server.py": 736,
     "scripts/tools/demo_media_server.py": 665,
     "scripts/tests/core/test_auto_retry.py": 647,
     "app/core/repair/matching.py": 606,
-    "app/core/history.py": 603,
     "scripts/tools/build.py": 571,
     "app/ui/shell.py": 525,
     "scripts/tests/ui/test_web_server.py": 541,
@@ -30,7 +29,6 @@ LONGER = {
     "app/core/mediaserver/models.py": 515,
     "scripts/tests/core/test_asmr.py": 512,
     "app/ui/pages/subscriptions/page.py": 507,
-    "app/core/subscription/refresh.py": 509,
     "app/core/tools/compress.py": 504,
 }
 

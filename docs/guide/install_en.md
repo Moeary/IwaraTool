@@ -12,7 +12,7 @@ Download the file for your system from [Releases](https://github.com/Moeary/Iwar
 | --- | --- | --- |
 | Windows 10 / 11 (64-bit) | `IwaraTool-Windows-amd64-v<version>.zip` | Extract and run `IwaraTool.exe` |
 | macOS · Apple Silicon | `IwaraTool-macOS-arm64-v<version>.zip` | Apple M-series chips |
-| Linux · x86-64 (Ubuntu 24.04) | `IwaraTool-Linux-amd64-v<version>.zip` | Install dependencies, extract and run `IwaraTool`. v1.6.4 has no Linux package: download [v1.6.3](https://github.com/Moeary/IwaraTool/releases/tag/v1.6.3) |
+| Linux · x86-64 (Ubuntu 24.04) | `IwaraTool-Linux-amd64-v<version>.zip` | Install dependencies, extract and run `IwaraTool`. Since v1.6.4 there is no Linux package for now: download [v1.6.3](https://github.com/Moeary/IwaraTool/releases/tag/v1.6.3) |
 | Android | `IwaraTool-Android-arm64-v8a-v<version>.apk` (recommended) | Pick by processor, see below; allow "install unknown apps" when asked |
 | NAS / server (Docker) | `ghcr.io/moeary/iwaratool` | Use it in a browser, or as the download back end of the desktop and Android apps, see [NAS and Web](./web_en.md) |
 | Any browser (WebAssembly) | `IwaraTool-Web-v<version>.zip` | A demo page that can connect to a NAS with an HTTPS domain, see [NAS and Web](./web_en.md) |
@@ -118,7 +118,7 @@ More in the [Usage Guide](./usage_en.md) and the [Reference](./reference_en.md).
 - Linux: check the dependencies listed above and run it from a writable folder.
 - Still nothing: attach the logs from `data/logs/` beside the program (`~/Library/Application Support/IwaraTool/logs/` on macOS) to an [issue](https://github.com/Moeary/IwaraTool/issues/new/choose).
 
-**How do I report a problem?** Settings → About → Feedback → Report a problem opens a report on GitHub with the version, platform and settings filled in; Export logs makes a zip without your account, tokens or user name to drop into it.
+**How do I report a problem?** Settings → About → Feedback → Report a problem opens a report on GitHub with the version, platform and settings filled in; Export logs makes a zip without your account, tokens or user name to drop into it. When a part of the interface fails, the app says “Something went wrong” or “This part could not be shown” and the rest goes on working; the details are in these logs.
 
 **Where is my data, and how do I uninstall?** On macOS settings and caches live in `~/Library/Application Support/IwaraTool/`, and videos go to `~/Downloads/IwaraTool/` by default. To uninstall, move IwaraTool from Applications to the Trash, and delete the data folder too if you no longer need it. The Windows and Linux builds keep their data in the `data/` folder next to the program. See [Local Data and Cache](./data_en.md).
 

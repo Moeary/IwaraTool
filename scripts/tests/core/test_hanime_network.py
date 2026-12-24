@@ -11,6 +11,7 @@ from app.config import app_config
 from app.core import hanime1 as h
 from app.core.hanime1 import client, network
 from app.core.hanime1.account import Account
+from app.core.net_errors import network_hint
 from scripts.tests.core.hanime_fixtures import KEY
 
 SYSTEM = {"http": "http://127.0.0.1:7890", "https": "http://127.0.0.1:7890", "no": "localhost"}
@@ -58,7 +59,7 @@ class ProxyTests(unittest.TestCase):
         page.get.side_effect = requests.ConnectionError("refused")
         with patch.object(client, "_session", return_value=page), self.assertRaises(h.HanimeError) as error:
             client.detail(KEY)
-        self.assertIn(network.connection_hint(), str(error.exception))
+        self.assertIn(network_hint(), str(error.exception))
 
     def test_account_requests_use_the_proxy(self):
         with patch("app.core.hanime1.account.enabled", return_value=True), \
@@ -69,7 +70,7 @@ class ProxyTests(unittest.TestCase):
             with self.assertRaises(h.HanimeError) as error:
                 user.verify()
         self.assertEqual(user._http.request.call_args.kwargs["proxies"]["https"], SYSTEM["https"])
-        self.assertIn(network.connection_hint(), str(error.exception))
+        self.assertIn(network_hint(), str(error.exception))
 
 
 if __name__ == "__main__":

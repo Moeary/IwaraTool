@@ -8,8 +8,10 @@ from typing import Any
 import cloudscraper
 
 from ..config import app_config
+from ..i18n import tr
 from ..logging_setup import get_logger
 from ..version import __version__
+from .net_errors import plain
 
 logger = get_logger(__name__)
 
@@ -48,6 +50,15 @@ class ReleaseCheckResult:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _reason(exc: Exception) -> str:
+    status = int(getattr(getattr(exc, "response", None), "status_code", 0) or 0)
+    if status in (403, 429):  # 60 questions an hour from one address, which the users of a proxy share
+        return tr("GitHub limits how often one network address may ask. Try again in an hour.",
+                  "GitHub 限制了同一网络地址的查询次数，请过一小时再试。",
+                  "GitHub は同じアドレスからの確認回数を制限しています。1 時間ほどしてから再試行してください。")
+    return f"GitHub HTTP {status}" if status else plain("GitHub", exc)
 
 
 class GitHubReleaseChecker:
@@ -98,11 +109,12 @@ class GitHubReleaseChecker:
                 },
             )
         except Exception as exc:
+            logger.warning("The update check failed: %s", exc)
             return ReleaseCheckResult(
                 ok=False,
                 available=False,
                 current_version=self.current_version,
-                error=str(exc),
+                error=_reason(exc),
             )
         finally:
             if response is not None:

@@ -20,20 +20,23 @@ class Following:
     async def _until_poll(self, session: int) -> None:
         """Sleep to the next poll, changing the line on time when that falls between two polls."""
         end = time.monotonic() + POLL_SECONDS
+        reached = 0  # a timer may go off early (Windows' clock moves on every 15 ms): the same line is not due again
         while (left := end - time.monotonic()) > 0:
-            sampled, lyrics = self._sampled, self.state.lyrics
+            sampled, pace = self._sampled, 1000 * self.state.rate  # ms of the track a second
             change = -1
-            if sampled is not None and lyrics:
-                position = sampled[0] + int((time.monotonic() - sampled[1]) * 1000)
-                change = asmr_lyrics.next_change(lyrics, position)
-            if change < 0 or (change - position) / 1000 >= left:
+            if sampled is not None and self.state.lyrics:
+                position = max(reached, sampled[0] + int((time.monotonic() - sampled[1]) * pace))
+                change = asmr_lyrics.next_change(self.state.lyrics, position)
+            if change < 0 or (change - position) / pace >= left:
                 await asyncio.sleep(left)
                 return
-            await asyncio.sleep((change - position) / 1000)
+            await asyncio.sleep((change - position) / pace)
             if session != self._session:
                 return
-            if self._sampled is sampled and self.state.lyrics is lyrics and not self._starting:
-                self._show_line(change)
+            reached = 0
+            if self._sampled is sampled and not self._starting:
+                reached = change
+                self._show_line(change)  # (of the lines there now: a translation may have come)
 
     async def _follow(self, session: int) -> None:
         from ..components.initial_seek import milliseconds
@@ -68,7 +71,7 @@ class Following:
                 track = self.track
                 if track is not None and duration:
                     history.progress(state.work_key, position, duration, playing=playing,
-                                     part=(track.key, track.title, state.index, len(state.tracks)))
+                                     part=(track.key, track.name, self.place, len(state.tracks)))
             if playing and self._to_mark:  # an unmarked work becomes "Listening" once it plays
                 (work_id, epoch), self._to_mark = self._to_mark, None
                 account = getattr(self.shell, "asmr_account", None)

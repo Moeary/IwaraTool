@@ -365,6 +365,7 @@ class AppConfig:
     asmr_auto_mark = _Setting()
     hanime1_download_quality = _Setting()
     hanime1_preview_quality = _Setting()
+    hanime1_subtitles = _Setting()
 
     asmr_enabled = _Setting()
     asmr_api_base = _Setting()

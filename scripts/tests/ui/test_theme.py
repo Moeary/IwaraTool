@@ -6,6 +6,7 @@ where Flet is installed (``pixi run test``).
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import re
 import unittest
@@ -138,6 +139,14 @@ class SourceGuardTests(unittest.TestCase):
             if path.name == "tokens.py":
                 continue
             self.assertNotRegex(text, r"[\"']#[0-9A-Fa-f]{3,8}[\"']", path.relative_to(ROOT))
+
+    def test_text_fields_take_their_border_from_the_theme(self):
+        # With one of its own properties for it, even the same corners, a field gets Flet's black outline.
+        for path, text in _sources(UI):
+            for node in ast.walk(ast.parse(text)):
+                if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "TextField":
+                    own = [item.arg for item in node.keywords if (item.arg or "").startswith("border")]
+                    self.assertFalse(own, f"{path.relative_to(ROOT)}:{node.lineno}")
 
 
 @unittest.skipUnless(HAS_FLET, "Flet is not installed in this environment")

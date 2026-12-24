@@ -275,10 +275,3 @@ def _parse_iwara_path(text: str) -> list[str] | None:
     except Exception:
         return None
     return [part for part in parsed.path.split("/") if part]
-
-
-def _date_only(value: str) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return ""
-    return text[:10] if len(text) >= 10 else text

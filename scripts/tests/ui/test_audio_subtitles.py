@@ -57,7 +57,7 @@ class SubtitleTests(unittest.IsolatedAsyncioTestCase):
     async def show(self, session, index=0):
         session.state.index = index
         session._reset_subtitles()
-        await session._load_lyrics(index, session.track)
+        await session._load_lyrics(session.track)
         return [line.text for line in session.state.lyrics]
 
     async def test_another_file_of_the_work_and_its_timing_are_kept_for_the_track(self):
@@ -123,6 +123,14 @@ class PickTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone((await self.pick(None))[0])
         with self.assertRaises(ValueError):
             await self.pick(SimpleNamespace(name="a.lrc", size=11, path=None, bytes=b""), web=True)
+
+    async def test_a_browser_that_opens_no_dialog_is_said_so(self):
+        picker = SimpleNamespace(pick_files=AsyncMock(side_effect=RuntimeError("only while handling a click")))
+        with patch.object(pickers.ft, "FilePicker", return_value=picker), patch.object(pickers, "logger"):
+            with self.assertRaises(ValueError):  # shown as a notice
+                await pickers.pick_file_data("t", ["lrc"], 10, mobile=False, page=SimpleNamespace(web=True))
+            with self.assertRaises(RuntimeError):
+                await pickers.pick_file_data("t", ["lrc"], 10, mobile=False, page=SimpleNamespace(web=False))
 
 
 if __name__ == "__main__":

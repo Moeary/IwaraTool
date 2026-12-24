@@ -56,7 +56,7 @@ The server has no "Open folder", external player or window features. To get a fi
 | `IWARATOOL_WEB_ROOTS` | — | extra folders for the folder picker, `:` separated |
 | `IWARATOOL_WEB_NAME` | `IwaraTool-<container ID>` | the server name connected apps show; the host name outside a container |
 | `PUID` / `PGID` / `UMASK` | `1000` / `1000` / `022` | user, group and new-file mode |
-| `TZ` | — | time zone for logs and dates in file names |
+| `TZ` | — | time zone of the dates and times in the interface, the log and file names |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | reverse proxies whose `X-Forwarded-*` headers are trusted |
 | `IWARATOOL_WEB_ALLOWED_ORIGINS` | `https://moeary.github.io` | other sites whose pages (the WebAssembly page) may connect to this server, `,` separated; `*` for any, empty for none |
 | `FLET_SESSION_TIMEOUT` | `600` | seconds a disconnected session is kept |

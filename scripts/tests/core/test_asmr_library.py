@@ -124,6 +124,9 @@ class TargetTests(unittest.TestCase):
         targets._cache.clear()
         with patch.object(targets.socket, "getaddrinfo", resolve(["198.18.0.7"])):
             self.assertTrue(targets.allowed("https://cdn.example.com/a.mp3"))  # a proxy's fake-ip answer
+        with patch.object(targets.socket, "getaddrinfo", resolve(["31.13.80.54", "2001::ae25:f355"])):
+            self.assertTrue(targets.allowed("https://covers.example.com/a.jpg"))  # a false answer: the proxy knows better
+            self.assertFalse(targets.allowed("https://[2001::ae25:f355]/a.jpg"))
         targets._cache.clear()
 
 

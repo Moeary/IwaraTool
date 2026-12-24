@@ -65,17 +65,15 @@ class SubscriptionSourcesMixin:
 
         cap = max(500, self._subscription_fetch_limit() or 500)
         videos, err = self._api_call("get_subscribed_videos", max_results=cap)
-        if err:
-            return {"imported": 0, "method": "feed", "error": err}
         imported = self._add_author_sources_from_videos(videos)
         return {
             "imported": imported,
             "method": "feed",
-            "error": "" if imported else tr(
+            "error": err or ("" if imported else tr(
                 "No authors found in subscribed feed",
                 "订阅视频流里没有提取到作者",
                 "購読フィードから作者を抽出できませんでした",
-            ),
+            )),
         }
 
     def add_author_subscription(

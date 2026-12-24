@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | Windows 10 / 11（64 位） | `IwaraTool-Windows-amd64-v<版本>.zip` | 解压后运行 `IwaraTool.exe` |
 | macOS · Apple Silicon | `IwaraTool-macOS-arm64-v<版本>.zip` | 适用于 M 系列芯片 |
-| Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-amd64-v<版本>.zip` | 安装依赖并解压后运行 `IwaraTool`。v1.6.4 没有 Linux 包，请下载 [v1.6.3](https://github.com/Moeary/IwaraTool/releases/tag/v1.6.3) |
+| Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-amd64-v<版本>.zip` | 安装依赖并解压后运行 `IwaraTool`。v1.6.4 起暂无 Linux 包，请下载 [v1.6.3](https://github.com/Moeary/IwaraTool/releases/tag/v1.6.3) |
 | Android | `IwaraTool-Android-arm64-v8a-v<版本>.apk`（推荐） | 按设备架构选择，见下文；安装时需允许“安装未知应用” |
 | NAS / 服务器（Docker） | `ghcr.io/moeary/iwaratool` | 在浏览器中使用，或作为桌面版 / 安卓版的下载后端，见 [NAS 与网页版](./web.md) |
 | 任意浏览器（WebAssembly） | `IwaraTool-Web-v<版本>.zip` | 演示页，可连接带 HTTPS 域名的 NAS，见 [NAS 与网页版](./web.md) |
@@ -118,7 +118,7 @@ xattr -dr com.apple.quarantine /Applications/IwaraTool.app
 - Linux：确认已安装上文列出的依赖，并在有写权限的目录中运行。
 - 仍然打不开：把程序旁 `data/logs/`（macOS 为 `~/Library/Application Support/IwaraTool/logs/`）中的日志附在 [issue](https://github.com/Moeary/IwaraTool/issues/new/choose) 里。
 
-**如何反馈问题**：在“设置 → 关于 → 问题反馈”中点“报告问题”，会在 GitHub 打开已填好版本、平台和设置的报告；“导出日志包”生成的 zip 已去掉账号、令牌和用户名，可直接拖进报告。
+**如何反馈问题**：在“设置 → 关于 → 问题反馈”中点“报告问题”，会在 GitHub 打开已填好版本、平台和设置的报告；“导出日志包”生成的 zip 已去掉账号、令牌和用户名，可直接拖进报告。界面某处出错时，应用会提示“出了点问题”或“这一部分没能显示”，其余部分照常可用，详情就在这份日志里。
 
 **数据保存在哪里、如何卸载**：macOS 的设置与缓存位于 `~/Library/Application Support/IwaraTool/`，视频默认下载到 `~/Downloads/IwaraTool/`。卸载时把“应用程序”中的 IwaraTool 移到废纸篓；若不再需要数据，再删除上述数据目录。Windows / Linux 版的数据位于程序旁的 `data/` 文件夹。详见 [本地数据与缓存](./data.md)。
 

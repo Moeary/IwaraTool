@@ -63,7 +63,7 @@ def main() -> int:
             if not ok:
                 print(result.stdout[-2000:], result.stderr[-4000:], sep="\n")
             for line in (result.stdout + result.stderr).splitlines():
-                if "Traceback" in line or "Exception" in line or "overflowed" in line:
+                if any(word in line for word in ("Traceback", "Exception", "overflowed", "client reports", "Could not draw")):
                     print("   ", line)
     return 1 if failures else 0
 

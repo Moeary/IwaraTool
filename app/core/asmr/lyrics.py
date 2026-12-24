@@ -18,9 +18,11 @@ class Line:
     start: int
     end: int  # 0: until the next line
     text: str
+    under: str = ""  # its translation, when both are shown
 
 
-_LRC_TIME = re.compile(r"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]")
+# [mm:ss], [mm:ss.ff], [mm:ss,ff] or [mm:ss:ff]; three parts begin with the hours when a fraction follows them.
+_LRC_TIME = re.compile(r"\[(?:(\d{1,2}):(?=\d{1,2}:\d{1,2}[.,]))?(\d{1,3}):(\d{1,2})(?:[.,:](\d{1,6}))?\]")
 _LRC_OFFSET = re.compile(r"^\[offset:\s*([+-]?\d+)\]", re.I | re.M)
 _CUE_TIME = re.compile(
     r"(?:(\d{1,2}):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})")
@@ -46,12 +48,13 @@ def parse_lrc(text: str) -> list[Line]:
     offset = int(offset_match[1]) if offset_match else 0  # positive: lines show earlier
     found: list[Line] = []
     for raw in text.splitlines():
+        raw = raw.lstrip()
         stamps = list(_LRC_TIME.finditer(raw))
         if not stamps or stamps[0].start() != 0:
             continue
         words = _clean(raw[stamps[-1].end():])
         for stamp in stamps:
-            start = _clock(0, stamp[1], stamp[2], stamp[3]) - offset
+            start = _clock(*stamp.groups()) - offset
             found.append(Line(max(0, start), 0, words))
     found.sort(key=lambda line: line.start)
     return [line for line in found if line.text]
@@ -125,7 +128,7 @@ def shifted(lines: Sequence[Line], shift_ms: int) -> tuple[Line, ...]:
     """The lines shown ``shift_ms`` later (below 0: earlier); those that would end before the track begins go."""
     if not shift_ms:
         return tuple(lines)
-    return tuple(Line(max(0, line.start + shift_ms), line.end + shift_ms if line.end else 0, line.text)
+    return tuple(Line(max(0, line.start + shift_ms), line.end + shift_ms if line.end else 0, line.text, line.under)
                  for line in lines if not line.end or line.end + shift_ms > 0)
 
 

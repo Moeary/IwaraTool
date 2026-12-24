@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...core.sqlite_utils import local_time
 from ...core.subscription.batch import refresh_sources
 from ...presentation.subscription.item_queries import downloadable_ids, item_state, item_unavailable
 from ...presentation.subscription.source_actions import add_source_from_text, remove_sources
@@ -39,7 +40,7 @@ def list_subscriptions(limit: int, offset: int) -> dict[str, Any]:
         "id": s["id"], "type": s.get("source_type"), "title": s.get("title") or s.get("source_key"),
         "key": s.get("source_key"), "enabled": bool(int(s.get("enabled", 1) or 0)), "videos": s.get("item_count"),
         "new": s.get("new_count"), "not_downloaded": s.get("undownloaded_count", 0),
-        "unavailable": s.get("unavailable_count", 0), "checked": s.get("last_checked_at"),
+        "unavailable": s.get("unavailable_count", 0), "checked": local_time(s.get("last_checked_at")),
     } for s in host.local_manager().get_subscription_sources()], limit, offset)
 
 

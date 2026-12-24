@@ -73,6 +73,7 @@ pixi run test-dart    # Test the Dart control added by the build (needs Flutter)
 pixi run build        # Package this system's desktop app into dist/ (macOS: --install adds the test copy)
 pixi run apk          # Build the Android APK (needs the Android SDK)
 pixi run screenshots  # Screenshot every window size with demo data
+pixi run pages        # Open every page of the demos (phone, tablet, desktop) and list those that cannot be drawn
 pixi run i18n         # Collect the UI texts and check the translations
 pixi run crawl        # Crawl tag data (updates docs/iwara_tags.md)
 pixi task list        # List every task

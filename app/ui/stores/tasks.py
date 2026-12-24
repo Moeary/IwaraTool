@@ -165,7 +165,7 @@ class TaskStore:
             tasks = await asyncio.to_thread(self._snapshot)
         except RemoteError as exc:
             if self.index.offline != str(exc):
-                logger.warning("The NAS does not answer: %s", exc)
+                logger.warning("The NAS does not answer: %s", exc.__cause__ or exc)
                 self.index.offline = str(exc)
             return
         except Exception:

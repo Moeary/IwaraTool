@@ -12,7 +12,7 @@ from ...i18n import tr
 from ..html_dom import _Node, _all, _attr, _classes, _first, _nodes
 from ..search.models import SearchVideo
 from ..search.personal import CollectionPage
-from . import ROOT, SOURCE, HanimeError, is_site_url, key_from_url, native_id, watch_url
+from . import ROOT, SOURCE, HanimeError, film_key, is_site_url, key_from_url, native_id, watch_url
 from .parsing import _by_id, _cards, _changed, _cover, _duration, _text
 
 _ID = re.compile(r"[1-9][0-9]{0,17}")
@@ -148,7 +148,7 @@ def watch_form(doc: _Node, key: str, user_id: str) -> WatchForm:
         raise SignInRequired()
     token = _meta(doc, "csrf-token")
     canonical = next((_attr(el, "content") for el in _all(doc, tag="meta") if _attr(el, "property") == "og:url"), "")
-    if not native_id(key) or (canonical and key_from_url(canonical) != key):
+    if not native_id(key) or (canonical and film_key(key_from_url(canonical)) != film_key(key)):
         raise HanimeError(tr("The video changed. Refresh first.", "作品已变更，请刷新后重试。", "動画を再読み込みしてください。"))
     save = _by_id(doc, "video-save-form")
     # Some layouts render the checkboxes outside the form. Bind these to a
@@ -240,7 +240,7 @@ def collection(doc: _Node, page: int, *, subscriptions: bool = False, playlist: 
         found[key] = SearchVideo(
             key, title, source_kind=SOURCE, source_url=watch_url(key), download_video_id=key,
             author_name=name, author_username=name, thumbnail_url=_cover(node), rating="ecchi",
-            duration=_duration(_text(_first(node, class_name="duration"))),
+            duration=_duration(_text(_first(node, class_name="duration"))), likes_known=False,
         )
     if not found and (playlist and nodes or not playlist and _first(body, class_name="video-item-container")):
         raise _changed()
