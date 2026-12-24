@@ -245,7 +245,8 @@ class PictureTests(unittest.IsolatedAsyncioTestCase):
         shown = tuple(SimpleNamespace(title=f"{n}.jpg", kind=IMAGE, file_id=n) for n in range(3))
         page = SimpleNamespace(width=900, height=700, show_dialog=lambda dialog: setattr(dialog, "open", True),
                                pop_dialog=Mock(), theme_mode=ft.ThemeMode.LIGHT, platform_brightness=ft.Brightness.LIGHT)
-        shell = SimpleNamespace(page=page, key_capture=None, audio=SimpleNamespace(manager=None))
+        shell = SimpleNamespace(page=page, key_capture=None, audio=SimpleNamespace(
+            manager=None, backdrop=SimpleNamespace(available=False)))
         fetched = []
         with patch.object(asmr_pictures, "fetch", side_effect=lambda _w, node, *_a: fetched.append(node.file_id) or b"x"):
             viewer = asmr_pictures.PictureViewer(shell, 1, shown, 0)

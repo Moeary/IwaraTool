@@ -15,7 +15,8 @@ Runs inside the packaged app, against its temporary smoke-test data folder:
   patched flet-video lists both, switches to the second and reports it playing;
 - the audio player's subtitle panel (``lyrics_view.dart``) is in this client and glides to a new line.
   A window that draws nothing (GitHub's macOS machines) cannot show it: one of Flet's own controls,
-  put next to it, tells that apart from a panel that does not work.
+  put next to it, tells that apart from a panel that does not work;
+- the picture behind the audio player (``backdrop_view.dart``) is read from a file and drawn, sharp and blurred.
 
 Returns a report; ``failures`` lists what did not work.
 """
@@ -192,6 +193,45 @@ async def _lyrics_view(page: ft.Page, report: dict) -> None:
         page.update()
 
 
+def _picture(width: int, height: int) -> bytes:
+    """A small PNG, gray from left to right."""
+    import struct
+    import zlib
+
+    def part(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    row = b"\0" + bytes(x * 255 // width for x in range(width))
+    return (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+            + part(b"IDAT", zlib.compress(row * height)) + part(b"IEND", b""))
+
+
+async def _backdrop_view(page: ft.Page, report: dict) -> None:
+    from .components.backdrop_view import BackdropView
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "picture.png"
+        path.write_bytes(_picture(400, 300))
+        tones: list = []
+        view = BackdropView(src=str(path), width=200, height=200, on_tones=lambda e: tones.append(e.data))
+        page.overlay.append(view)
+        page.update()
+        try:
+            sizes = []
+            for blur in (0, 60):
+                view.blur = blur
+                view.update()
+                await asyncio.sleep(1)
+                sizes.append(await view.get_drawn())
+            report["backdrop_view"] = {"sizes": sizes, "tones": tones}
+            sharp, blurred = sizes
+            if sharp != (400, 300) or not 0 < blurred[1] < 300 or len(tones) != 1:
+                report["failures"].append(f"picture behind the player: drawn as {sizes}, tones {tones}")
+        finally:
+            page.overlay.remove(view)
+            page.update()
+
+
 async def run(page: ft.Page) -> dict:
     report: dict = {"failures": []}
     import os
@@ -206,6 +246,10 @@ async def run(page: ft.Page) -> dict:
         await asyncio.wait_for(_lyrics_view(page, report), STEP)
     except Exception as exc:
         report["failures"].append(f"subtitle panel check: {exc!r}")
+    try:
+        await asyncio.wait_for(_backdrop_view(page, report), STEP)
+    except Exception as exc:
+        report["failures"].append(f"backdrop check: {exc!r}")
     if tray.available():
         try:
             await asyncio.wait_for(_window(page, report), 4 * STEP)

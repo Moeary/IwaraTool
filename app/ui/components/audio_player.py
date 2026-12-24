@@ -168,4 +168,5 @@ def AudioHost():
         bottom = BAR_CLEARANCE if view.nav_mode == layout.NAV_BAR and not shell.secondary_page() else MARGIN
         visible = ft.Container(right=MARGIN, bottom=bottom, content=_bar(shell, width))
     # The player first and always at the same place: switching views keeps it (and the sound) going.
-    return ft.Stack(expand=True, controls=[*[ft.Container(left=0, top=0, content=p) for p in player], visible])
+    return ft.Stack(expand=True, clip_behavior=ft.ClipBehavior.NONE,
+                    controls=[*[ft.Container(left=0, top=0, content=p) for p in player], visible])

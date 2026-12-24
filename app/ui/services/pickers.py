@@ -52,14 +52,16 @@ async def pick_file(title: str, extensions: list[str] | None = None, initial: st
     return str(files[0].path or "") if files else ""
 
 
-async def pick_file_data(title: str, extensions: list[str], limit: int, *, mobile: bool,
+async def pick_file_data(title: str, extensions: list[str], limit: int, *, mobile: bool, pictures: bool = False,
                          page: ft.Page | None = None) -> tuple[str, bytes] | None:
     """A small file of the device the viewer holds (a browser's too, in server mode): its name and contents,
-    None when cancelled; ``ValueError`` over ``limit`` bytes."""
+    None when cancelled; ``ValueError`` over ``limit`` bytes.  ``pictures``: a phone shows its photos."""
     page = _page(page)
     local = not getattr(page, "web", False) and not mobile
     # Phones know no type for .lrc and would grey those files out: any file can be picked there.
-    kind = ft.FilePickerFileType.ANY if mobile else ft.FilePickerFileType.CUSTOM
+    kind = ft.FilePickerFileType.CUSTOM
+    if mobile:
+        kind = ft.FilePickerFileType.IMAGE if pictures else ft.FilePickerFileType.ANY
     files = await ft.FilePicker().pick_files(dialog_title=title, file_type=kind, with_data=not local,
                                              allowed_extensions=None if mobile else extensions)
     if not files:

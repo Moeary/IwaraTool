@@ -20,6 +20,7 @@ from ...core.asmr.playback import Track, queue
 from ...i18n import tr
 from ...logging_setup import get_logger
 from ..components.ab_loop import ABLoop
+from .audio_backdrop import AudioBackdrop
 from .audio_follow import Following
 from .audio_modes import Modes
 from .audio_resume import Resuming
@@ -41,6 +42,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
         self.now = NowPlaying()
         self.ref = PlayerRef()  # the mounted player (the sleep timer pauses it)
         self.loop = ABLoop(shell.page, self.ref)
+        self.backdrop = AudioBackdrop(self)
         self._held: list[str] = []
         self._nodes: tuple[Node, ...] = ()  # the queue's work: its other subtitle files
         self._lyrics: dict[str, list] = {}  # by file
@@ -72,6 +74,11 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
     @property
     def active(self) -> bool:
         return bool(self.state.tracks)
+
+    @property
+    def nodes(self) -> tuple[Node, ...]:
+        """The files of the work playing (from the library: the downloaded ones)."""
+        return self._nodes
 
     @property
     def track(self) -> Track | None:

@@ -109,10 +109,12 @@ class AndroidWiringTests(unittest.TestCase):
             flet_build.wire_android_login(root)
             self.assertTrue((dart.parent / "site_login.dart").is_file())
             self.assertEqual(dart.read_text().count("SiteLoginExtension(),"), 1)
-            flet_build.wire_lyrics_view(root)  # beside it, in every client
-            flet_build.wire_lyrics_view(root)
+            flet_build.wire_own_controls(root)  # beside it, in every client
+            flet_build.wire_own_controls(root)
             self.assertTrue((dart.parent / "lyrics_view.dart").is_file())
-            for extension in ("SiteLoginExtension(),", "LyricsExtension(),", "import 'lyrics_view.dart';"):
+            self.assertTrue((dart.parent / "backdrop_view.dart").is_file())
+            for extension in ("SiteLoginExtension(),", "LyricsExtension(),", "import 'lyrics_view.dart';",
+                              "BackdropExtension(),", "import 'backdrop_view.dart';"):
                 self.assertEqual(dart.read_text().count(extension), 1)
 
     def test_an_unknown_activity_stops_the_build(self):

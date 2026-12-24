@@ -14,6 +14,7 @@ import threading
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import demo_fixture as demo
+import demo_scenes
 
 FIRST = 900100
 CIRCLES = (("Moonlit Room", 7001), ("Quiet Lantern", 7002), ("Soft Static", 7003), ("Velvet Ear", 7004))
@@ -83,8 +84,8 @@ def _tracks(work_id: int) -> list:
         folders.append({"type": "folder", "title": fmt.upper(), "children": children})
     folders.append(_file(work_id, "", "Read me.txt", "text", 90, 0, 1200))
     folders.append({"type": "folder", "title": "Images", "children": [
-        _file(work_id, "Images", name, "image", 91 + number, 0, 240_000)
-        for number, name in enumerate(("Cover.jpg", "Scene 1.jpg", "Scene 2.jpg", "Scene 3.jpg"))]})
+        _file(work_id, "Images", name, "image", 91 + number, 0, width * height // 4)
+        for number, (name, (width, height)) in enumerate(demo_scenes.SIZES.items())]})
     return folders
 
 
@@ -160,7 +161,7 @@ class DemoAsmr:
         if name.endswith(".txt"):
             return 200, {"Content-Type": "text/plain"}, _READ_ME.encode()
         if name.endswith(".jpg"):
-            return 200, {"Content-Type": "image/jpeg"}, demo.artwork(path)
+            return 200, {"Content-Type": "image/jpeg"}, demo_scenes.scene(path)
         body = self.audio()
         headers = {"Content-Type": "audio/mpeg", "Accept-Ranges": "bytes"}
         status = 200

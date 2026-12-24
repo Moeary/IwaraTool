@@ -83,6 +83,15 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM subtitle_choices").fetchone(), (0,))
             self.assertEqual(conn.execute("SELECT sql FROM sqlite_master WHERE name='time_marks'").fetchone(), before)
 
+    def test_v10_adds_the_backdrops_and_keeps_the_subtitle_choices(self):
+        with self.connect() as conn:
+            migrate(conn, STEPS[:9])
+            conn.execute("INSERT INTO subtitle_choices(key, file_id, shift_ms) VALUES ('asmr-7-1', '4', -500)")
+            migrate(conn)
+            self.assert_current(conn)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM work_backdrops").fetchone(), (0,))
+            self.assertEqual(conn.execute("SELECT * FROM subtitle_choices").fetchall(), [("asmr-7-1", "4", -500)])
+
     def test_v2_media_sites_are_backfilled_without_changing_ids_paths_dates_or_tags(self):
         with self.connect() as conn:
             migrate(conn, STEPS[:2])

@@ -68,6 +68,25 @@ def file_bytes_at(session, url: str, limit: int = MAX_BYTES) -> bytes:
     return _bounded(session.get(url, stream=True, timeout=30, allow_redirects=False), limit)
 
 
+def file_head(node: Node, local_path: str = "", size: int = 64 * 1024) -> bytes:
+    """The first ``size`` bytes of a file of the work, from where ``file_bytes`` would take it."""
+    if local_path and os.path.isfile(local_path):
+        with open(local_path, "rb") as handle:
+            return handle.read(size)
+    from ..playback.preview_stream import _download_proxies
+    from .client import open_file
+
+    url = node.download_url or node.stream_url
+    if not url:
+        return b""
+    return _beginning(open_file(url, headers=_range(size), timeout=30, proxies=_download_proxies()), size)
+
+
+def file_head_at(session, url: str, size: int = 64 * 1024) -> bytes:
+    """The first ``size`` bytes of a file the paired NAS serves."""
+    return _beginning(session.get(url, headers=_range(size), stream=True, timeout=30, allow_redirects=False), size)
+
+
 def subtitle_lines(work_id: int, node: Node, local_path: str = "") -> list[Line]:
     """The subtitle's timed lines: from the downloaded copy when there is one, else from the site."""
     data = file_bytes(node, local_path)
@@ -77,6 +96,25 @@ def subtitle_lines(work_id: int, node: Node, local_path: str = "") -> list[Line]
 def subtitle_lines_at(session, url: str, ext: str) -> list[Line]:
     """The lines of a subtitle the paired NAS serves (its signed media address)."""
     return parse(decode(file_bytes_at(session, url)), ext)
+
+
+def _range(size: int) -> dict[str, str]:
+    return {"Range": f"bytes=0-{size - 1}"}
+
+
+def _beginning(response, size: int) -> bytes:
+    """The first ``size`` bytes of the body, also from a server that sends the whole file."""
+    try:
+        if response.status_code >= 400:
+            raise OSError(f"HTTP {response.status_code}")
+        data = b""
+        for chunk in response.iter_content(16 * 1024):
+            data += chunk
+            if len(data) >= size:
+                break
+        return data[:size]
+    finally:
+        response.close()
 
 
 def _bounded(response, limit: int = MAX_BYTES) -> bytes:

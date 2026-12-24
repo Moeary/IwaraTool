@@ -66,7 +66,8 @@ def App(shell: Shell):
                 controls=[build_rail(shell), _rail_edge(shell), current],
             )
         drawer = [NavDrawerHost()] if mode == layout.NAV_BAR else []
-        return ft.SafeArea(expand=True, content=ft.Stack(expand=True, controls=[
+        # Not clipped: the picture behind the audio player reaches under the phone's own bars.
+        return ft.SafeArea(expand=True, content=ft.Stack(expand=True, clip_behavior=ft.ClipBehavior.NONE, controls=[
             content, MiniPlayerHost(key="mini"), AudioHost(key="audio"), *drawer, AccountPanelHost()]))
 
     return ShellContext(shell, body)

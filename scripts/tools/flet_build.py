@@ -3,7 +3,8 @@
 * the mobile gesture callbacks (``player_gestures.dart``);
 * Android picture-in-picture, background playback and portrait fullscreen
   (``player_android.dart`` and the Kotlin files in ``android/``);
-* the audio player's subtitle panel, a control of our own (``lyrics_view.dart``);
+* the audio player's subtitle panel and the picture behind it, controls of our own (``lyrics_view.dart``,
+  ``backdrop_view.dart``);
 * the file's audio tracks: list them and switch (``get_tracks`` / ``set_audio_track``; flet-video
   does not offer them, media_kit does — plan.md has the upstream proposal).
 """
@@ -21,6 +22,7 @@ _DART = Path(__file__).with_name("player_gestures.dart")
 _ANDROID_DART = Path(__file__).with_name("player_android.dart")
 _LOGIN_DART = Path(__file__).with_name("site_login.dart")
 _LYRICS_DART = Path(__file__).with_name("lyrics_view.dart")
+_BACKDROP_DART = Path(__file__).with_name("backdrop_view.dart")
 _KOTLIN = Path(__file__).with_name("android")
 _FLET_ACTIVITY = "class MainActivity : FlutterFragmentActivity()"
 _PIP_ATTRIBUTE = 'android:supportsPictureInPicture="true"'
@@ -231,9 +233,11 @@ def wire_android_login(flutter: Path) -> None:
     _register(flutter, _LOGIN_DART, "SiteLoginExtension")
 
 
-def wire_lyrics_view(flutter: Path) -> None:
-    """The subtitle panel (every client; ``app/ui/components/lyrics_view.py``)."""
+def wire_own_controls(flutter: Path) -> None:
+    """The subtitle panel and the picture behind the audio player (every client; ``app/ui/components``:
+    ``lyrics_view.py``, ``backdrop_view.py``)."""
     _register(flutter, _LYRICS_DART, "LyricsExtension")
+    _register(flutter, _BACKDROP_DART, "BackdropExtension")
 
 
 def clear_macos_lyrics_window(macos: Path) -> None:
@@ -263,7 +267,7 @@ class IwaraBuild(Command):
 
     def copy_android_resources(self) -> None:
         super().copy_android_resources()
-        wire_lyrics_view(self.flutter_dir)
+        wire_own_controls(self.flutter_dir)
         if self.package_platform == "Android":
             install_android_playback(self.flutter_dir / "android")
             wire_android_login(self.flutter_dir)

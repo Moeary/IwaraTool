@@ -5,12 +5,11 @@ import flet as ft
 
 from ...i18n import tr
 from ..icons import AppIcon, StateIcon
-from ..services.images import use_cached_image
-from ..services.media_urls import browser_src
-from ..stores.app_state import use_shell
 from ..theme import palette_for, text_style
-from ..tokens import DARK, TYPE, Radius, Space
+from ..tokens import TYPE, Radius, Space
 from . import audio_layout as at
+from .audio_backdrop import PageBackdrop
+from .audio_backdrop_sheet import background_name, open_backdrop
 from .audio_controls import SeekBar, floating_menu, open_work, transport_row
 from .audio_more import open_more
 from .audio_panels import big_cover, lines_under_cover, panel_body, panel_choice, panel_tabs
@@ -18,28 +17,6 @@ from .audio_tools import ToolRow
 from .cover import Cover
 
 THUMBNAIL = 48
-BACKDROP_PIXELS = 16  # the cover is decoded this small: stretched over the page only its colors are left
-
-
-@ft.component
-def Backdrop(key: str, url: str):
-    """The cover's colors behind the full view, faint enough for text and fading into the page at its
-    edges.  A blur would be worked out again with every frame the subtitles move; this is a tiny picture."""
-    shell = use_shell()
-    palette = palette_for(shell.page)
-    path = browser_src(shell.page, use_cached_image(shell.images, "video", key, url))
-    if not path:
-        return ft.Container(expand=True)
-    veil = 0.74 if palette is DARK else 0.8
-    return ft.Stack(expand=True, controls=[
-        ft.Image(src=path, left=0, right=0, top=0, bottom=0, fit=ft.BoxFit.COVER, cache_width=BACKDROP_PIXELS,
-                 filter_quality=ft.FilterQuality.HIGH, gapless_playback=True, exclude_from_semantics=True,
-                 error_content=ft.Container()),
-        ft.Container(left=0, right=0, top=0, bottom=0, gradient=ft.LinearGradient(
-            begin=ft.Alignment.TOP_CENTER, end=ft.Alignment.BOTTOM_CENTER, stops=[0.0, 0.3, 0.7, 1.0],
-            colors=[palette.surface, ft.Colors.with_opacity(veil, palette.surface),
-                    ft.Colors.with_opacity(veil, palette.surface), palette.surface])),
-    ])
 
 
 def _collapse_button(shell) -> ft.Control:
@@ -117,6 +94,8 @@ def _landscape(shell, width: float, height: float) -> ft.Control:
         _collapse_button(shell),
         ft.Text(state.work_title, style=text_style(TYPE.label), expand=True, max_lines=1,
                 overflow=ft.TextOverflow.ELLIPSIS),
+        *([ft.IconButton(icon=AppIcon.IMAGE, tooltip=background_name(), icon_color=palette.on_surface_variant,
+                         on_click=lambda _e: open_backdrop(shell))] if session.backdrop.available else []),
         *floating_menu(shell),
         ft.IconButton(icon=AppIcon.OPEN_IN_NEW, tooltip=tr("Work page", "作品页", "作品ページ"),
                       icon_color=palette.on_surface_variant, on_click=lambda _e: open_work(shell)),
@@ -144,15 +123,16 @@ def _landscape(shell, width: float, height: float) -> ft.Control:
 
 
 def full_view(shell) -> ft.Control:
-    """The full view over the cover's colors."""
+    """The full view over its picture, which also lies behind the phone's own bars."""
     view = shell.state.layout
     state = shell.audio.state
     wide = view.width >= 700 and view.width > view.height
-    page = (_landscape if wide else _portrait)(shell, view.width, view.usable_height)
+    page = (_landscape if wide else _portrait)(shell, view.usable_width, view.usable_height)
+    bars = view.safe_insets
     return ft.Container(
         left=0, right=0, top=0, bottom=0, bgcolor=palette_for(shell.page).surface,
-        content=ft.Stack(expand=True, controls=[
-            ft.Container(left=0, right=0, top=0, bottom=0,
-                         content=Backdrop(state.work_key, state.cover, key=f"backdrop:{state.work_key}")),
+        content=ft.Stack(expand=True, clip_behavior=ft.ClipBehavior.NONE, controls=[
+            ft.Container(left=-bars.left, right=-bars.right, top=-bars.top, bottom=-bars.bottom,
+                         content=PageBackdrop(state.work_key, state.cover)),
             ft.Container(left=0, right=0, top=0, bottom=0, content=page),
         ]))

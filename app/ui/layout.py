@@ -111,6 +111,10 @@ class LayoutState:
         return max(1.0, self.height - self.safe_insets.top - self.safe_insets.bottom)
 
     @property
+    def usable_width(self) -> float:
+        return max(1.0, self.width - self.safe_insets.left - self.safe_insets.right)
+
+    @property
     def orientation(self) -> str:
         return "landscape" if self.width > self.height else "portrait"
 
@@ -176,7 +180,7 @@ class LayoutState:
     @property
     def content_width(self) -> float:
         divider = self.rail_handle
-        return max(0.0, self.width - self.nav_width - divider - self.safe_insets.left - self.safe_insets.right)
+        return max(0.0, self.usable_width - self.nav_width - divider)
 
     @property
     def two_pane(self) -> bool:
