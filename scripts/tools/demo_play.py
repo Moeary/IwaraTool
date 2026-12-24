@@ -42,14 +42,47 @@ async def _translation(shell, step: str) -> None:
         shell.page.run_task(translation.start)
 
 
+async def fill_library(shell) -> None:
+    """Library records and six author subscriptions filled by a (fake) refresh."""
+    await asyncio.to_thread(demo_fixture.seed, demo_fixture.ROOT)
+    await shell.subscriptions.load()
+    await shell.subscriptions.reload_items()
+
+
+async def fill_downloads() -> None:
+    from app.core.download.manager import download_manager
+
+    for index in range(3, 11):
+        download_manager.add_url(f"https://www.iwara.tv/video/{demo_fixture.video(index)['id']}")
+    await asyncio.sleep(1.0)
+    tasks = download_manager.get_tasks()
+    if len(tasks) > 2:
+        download_manager.cancel_task(tasks[-1].task_id)
+
+
+async def fill_repair(shell, step: str) -> None:
+    folder = demo_fixture.ROOT / "Unsorted"
+    folder.mkdir(parents=True, exist_ok=True)
+    # Repair reads IDs of 8+ characters; the fake API answers any ID by its digits.
+    names = [f"Iwara - {demo_fixture.video(i)['title']} [demo{i:04d}].mp4" for i in range(4)]
+    names += [f"{demo_fixture.video(i)['title']} 1080p (demo{i:04d}).mp4" for i in range(4, 9)]
+    names += ["holiday clip.mp4", "untitled (2).mp4"]
+    for name in names:
+        (folder / name).write_bytes(b"\0" * 1024)
+    store = shell.repair
+    store.load()
+    store.update(folder=str(folder))
+    if step:
+        store.go(1)
+    if step in ("preview", "done"):
+        await store.scan()
+    if step == "done":
+        await store.repair()
+
+
 async def play(shell, route: str) -> None:
     from app.ui import routes
 
-    if os.environ.get("IWARATOOL_DEMO_PAGES"):
-        import page_check
-
-        await page_check.visit(shell)
-        return
     parsed = routes.parse(route or "/")
     destination = parsed.destination
     if os.environ.get("IWARATOOL_DEMO_LOGIN"):
@@ -69,6 +102,16 @@ async def play(shell, route: str) -> None:
             import demo_dual
 
             await shell.hanime_account.sign_in(demo_dual.SESSION, False)
+    if os.environ.get("IWARATOOL_DEMO_PAGES"):
+        import page_check
+
+        async def fill() -> None:
+            await fill_library(shell)
+            await fill_downloads()
+            await fill_repair(shell, "preview")
+
+        await page_check.visit(shell, fill)
+        return
     if destination == routes.DETAIL and os.environ.get("IWARATOOL_DEMO_PLAY") and len(parsed.parts) > 1:
         from app.core import asmr
 
@@ -178,10 +221,7 @@ async def play(shell, route: str) -> None:
     elif destination == routes.SUBSCRIPTIONS and shell.state.hanime:
         return  # Leave the selected guest or account list alone.
     elif destination in (routes.SUBSCRIPTIONS, routes.LIBRARY, routes.AUTHOR) and demo_fixture.ROOT:
-        # Library records and six author subscriptions filled by a (fake) refresh.
-        await asyncio.to_thread(demo_fixture.seed, demo_fixture.ROOT)
-        await shell.subscriptions.load()
-        await shell.subscriptions.reload_items()
+        await fill_library(shell)
         step = os.environ.get("IWARATOOL_DEMO_STEP", "")
         if destination == routes.LIBRARY:
             # The page may have read an empty library before the demo files were ready.
@@ -210,33 +250,9 @@ async def play(shell, route: str) -> None:
                 video_player.downloaded_copy = lambda *_args, **_kwargs: clip
                 store.play(video_id)
     elif destination == routes.DOWNLOADS:
-        from app.core.download.manager import download_manager
-
-        for index in range(3, 11):
-            download_manager.add_url(f"https://www.iwara.tv/video/{demo_fixture.video(index)['id']}")
-        await asyncio.sleep(1.0)
-        tasks = download_manager.get_tasks()
-        if len(tasks) > 2:
-            download_manager.cancel_task(tasks[-1].task_id)
+        await fill_downloads()
     elif destination == routes.REPAIR and demo_fixture.ROOT:
-        folder = demo_fixture.ROOT / "Unsorted"
-        folder.mkdir(parents=True, exist_ok=True)
-        # Repair reads IDs of 8+ characters; the fake API answers any ID by its digits.
-        names = [f"Iwara - {demo_fixture.video(i)['title']} [demo{i:04d}].mp4" for i in range(4)]
-        names += [f"{demo_fixture.video(i)['title']} 1080p (demo{i:04d}).mp4" for i in range(4, 9)]
-        names += ["holiday clip.mp4", "untitled (2).mp4"]
-        for name in names:
-            (folder / name).write_bytes(b"\0" * 1024)
-        store = shell.repair
-        store.load()
-        store.update(folder=str(folder))
-        step = os.environ.get("IWARATOOL_DEMO_STEP", "")
-        if step:
-            store.go(1)
-        if step in ("preview", "done"):
-            await store.scan()
-        if step == "done":
-            await store.repair()
+        await fill_repair(shell, os.environ.get("IWARATOOL_DEMO_STEP", ""))
     elif destination == routes.TOOLS and os.environ.get("IWARATOOL_DEMO_VIDEO"):
         video = os.path.abspath(os.environ["IWARATOOL_DEMO_VIDEO"])
         if demo_fixture.ROOT:

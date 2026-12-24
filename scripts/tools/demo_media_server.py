@@ -13,11 +13,13 @@ tracks). Favorite, watched and progress reports change only this process's memor
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
 import random
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -602,18 +604,14 @@ def _start_app(address: str, args: list[str]) -> None:
         homevideos, music = _id("lib", "homevideos"), _id("lib", "music")
         hl.save("jellyfin", hl.HomeLayout(rows=(hl.library_row(homevideos, "家庭视频", "Random"), *hl.default_rows()),
                                           order=(homevideos,), hidden=(music,)))
-    step = os.environ.get("IWARATOOL_DEMO_STEP", "")
-    if step:
+    if step := os.environ.get("IWARATOOL_DEMO_STEP", ""):
         _after_mount(step)
-    import runpy
-
     runpy.run_path(str(ROOT / "main.py"), run_name="__main__")
 
 
 def _after_mount(step: str) -> None:
-    """IWARATOOL_DEMO_STEP: something to do once the window is up, before --shot takes it
-    (``libraries``: the Search page's library dialog; ``filters``: its filter form; ``season``: a
-    series' download)."""
+    """IWARATOOL_DEMO_STEP, once the window is up: ``libraries`` (the Search page's library dialog), ``filters``
+    (its filter form), ``season`` (a series' download), ``pages`` (``page_check``)."""
     from app.ui.stores import app_state
 
     mounted = app_state.register_shell
@@ -622,10 +620,12 @@ def _after_mount(step: str) -> None:
         mounted(shell)
 
         async def later() -> None:
-            import asyncio
-
             await asyncio.sleep(2.0)
-            if step == "libraries":
+            if step == "pages":
+                import page_check
+
+                await page_check.visit(shell)
+            elif step == "libraries":
                 from app.ui.components.media_library_picker import open_library_picker
 
                 store = shell.search

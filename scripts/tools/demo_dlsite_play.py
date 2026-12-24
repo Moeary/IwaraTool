@@ -133,12 +133,17 @@ class DemoSite(fx.Site):
 
 def _after_mount(shell) -> None:
     """Sign in, then ``IWARATOOL_DEMO_STEP``: ``login`` (the sign-in dialog), ``play`` (the open work's
-    queue), ``expanded`` (and the full view), ``played`` (a few works in the history first)."""
+    queue), ``expanded`` (and the full view), ``played`` (a few works in the history first), ``pages``
+    (``page_check``)."""
     step = os.environ.get("IWARATOOL_DEMO_STEP", "")
 
     async def later() -> None:
         if not os.environ.get("IWARATOOL_DEMO_GUEST"):
             await shell.dlsite_account.sign_in(fx.SID, False)
+        if step == "pages":
+            import page_check
+
+            await page_check.visit(shell)
         if step == "login":
             from app.ui.components.dlsite_account import open_login
 
