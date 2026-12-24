@@ -13,8 +13,9 @@ void main() {
   LyricsViewState view() => panel.currentState!;
 
   Future<void> show(WidgetTester tester, int near,
-      {double width = 420, List<String>? lines}) async {
+      {double width = 420, List<String>? lines, ThemeData? theme}) async {
     await tester.pumpWidget(MaterialApp(
+      theme: theme,
       home: Center(
         child: SizedBox(
           width: width,
@@ -47,6 +48,19 @@ void main() {
   double off(WidgetTester tester, int line) =>
       tester.getCenter(find.text(texts[line])).dy -
       tester.getCenter(find.byType(LyricsView)).dy;
+
+  testWidgets('its lines are as bold in a variable font, whatever the theme says', (tester) async {
+    TextStyle style(String text) => tester
+        .widget<RichText>(find.descendant(of: find.text(text), matching: find.byType(RichText)))
+        .text
+        .style!;
+    const plain = TextStyle(fontWeight: FontWeight.w400, fontVariations: [FontVariation('wght', 400)]);
+    await show(tester, 10, theme: ThemeData(textTheme: const TextTheme(bodyMedium: plain)));
+    for (final line in ['line 10', 'line 12']) {
+      expect(style(line).fontWeight, FontWeight.w600);
+      expect(style(line).fontVariations, [const FontVariation('wght', 600)]);
+    }
+  });
 
   testWidgets('starts on the line spoken and springs to the next, later lines later', (tester) async {
     await show(tester, 10);

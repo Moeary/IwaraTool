@@ -121,6 +121,10 @@ const _widest = 720.0; // the lines and their gutters on a wide panel
 const _rowPadding = 8.0;
 const _maxRows = 4; // rows of text one line may take
 const _quietScale = 0.9; // lines not spoken, against the one that is
+// With the weight axis: the theme's styles carry one of their own, which won over the weight in variable
+// fonts, and some letters then came out broken.
+const _bold = TextStyle(
+    fontWeight: FontWeight.w600, fontVariations: [FontVariation('wght', 600)]);
 const _stagger = 0.032; // seconds each following line leaves after the one before it
 const _mostStagger = 9; // lines further on leave together
 
@@ -327,8 +331,7 @@ class LyricsViewState extends State<LyricsView>
 
   TextStyle _style(BuildContext context) => DefaultTextStyle.of(context)
       .style
-      .merge(TextStyle(
-          fontSize: widget.size, height: 1.45, fontWeight: FontWeight.w700));
+      .merge(_bold.copyWith(fontSize: widget.size, height: 1.45));
 
   /// Every line's height at this width, so any line's place is known without building it.
   bool _measure(BuildContext context, double width, double height) {
@@ -744,10 +747,9 @@ class LyricsViewState extends State<LyricsView>
             fit: BoxFit.scaleDown,
             child: Text(
               clock(widget.starts[_line.clamp(0, widget.starts.length - 1)]),
-              style: TextStyle(
+              style: _bold.copyWith(
                   color: widget.accent,
                   fontSize: 12,
-                  fontWeight: FontWeight.w600,
                   fontFeatures: const [FontFeature.tabularFigures()]),
             ),
           ),
