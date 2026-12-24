@@ -16,7 +16,7 @@ Runs inside the packaged app, against its temporary smoke-test data folder:
 - a playlist put in another order (the audio player's shuffled queue): the entry that plays goes on;
 - the audio player's subtitle panel (``lyrics_view.dart``) is in this client and glides to a new line.
   A window that draws nothing (GitHub's macOS machines) cannot show it: one of Flet's own controls,
-  put next to it, tells that apart from a panel that does not work;
+  put next to it, tells that apart from a panel that does not work.  The next two are left out there;
 - the picture behind the audio player (``backdrop_view.dart``) is read from a file and drawn, sharp and blurred;
 - a control Flutter cannot build is reported by this client (``client_errors.dart``), and nothing else failed;
 - the SDK that translates subtitles loads, with its native modules and the certificates (nothing is sent).
@@ -322,11 +322,11 @@ async def run(page: ft.Page) -> dict:
         await asyncio.wait_for(_lyrics_view(page, report), STEP)
     except Exception as exc:
         report["failures"].append(f"subtitle panel check: {exc!r}")
-    try:
-        await asyncio.wait_for(_backdrop_view(page, report), STEP)
-    except Exception as exc:
-        report["failures"].append(f"backdrop check: {exc!r}")
-    if "lyrics_check" not in report:  # (this window draws frames)
+    if "lyrics_check" not in report:  # this window draws frames: without them no control is built
+        try:
+            await asyncio.wait_for(_backdrop_view(page, report), STEP)
+        except Exception as exc:
+            report["failures"].append(f"backdrop check: {exc!r}")
         try:
             await asyncio.wait_for(_client_errors(page, report), STEP)
         except Exception as exc:
