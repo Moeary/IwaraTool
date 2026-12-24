@@ -89,7 +89,7 @@ dependencies = [
   "flet-permission-handler==1.1.3",
   "flet-secure-storage==1.1.3",
   "requests>=2.32.5,<3",
-  "cloudscraper>=1.2.71",
+  "cloudscraper>=1.2.71", "anthropic>=2.25,<3; platform_system != 'Emscripten'",
 ]
 
 [tool.flet]

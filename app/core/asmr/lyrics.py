@@ -18,6 +18,7 @@ class Line:
     start: int
     end: int  # 0: until the next line
     text: str
+    under: str = ""  # its translation, when both are shown
 
 
 # [mm:ss], [mm:ss.ff], [mm:ss,ff] or [mm:ss:ff]; three parts begin with the hours when a fraction follows them.
@@ -127,7 +128,7 @@ def shifted(lines: Sequence[Line], shift_ms: int) -> tuple[Line, ...]:
     """The lines shown ``shift_ms`` later (below 0: earlier); those that would end before the track begins go."""
     if not shift_ms:
         return tuple(lines)
-    return tuple(Line(max(0, line.start + shift_ms), line.end + shift_ms if line.end else 0, line.text)
+    return tuple(Line(max(0, line.start + shift_ms), line.end + shift_ms if line.end else 0, line.text, line.under)
                  for line in lines if not line.end or line.end + shift_ms > 0)
 
 
