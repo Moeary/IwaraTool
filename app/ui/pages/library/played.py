@@ -113,11 +113,12 @@ def _row(shell, entry: Entry, now: float, thumb: float) -> ft.Control:
     )
 
 
-def _session_row(shell, session: Session, thumb: float) -> ft.Control:
-    """One play in the timeline: when, what, how long, and the way to it."""
+def _session_row(shell, session: Session, thumb: float, compact: bool) -> ft.Control:
+    """One play in the timeline: when (in a column of its own where there is room), what, how long, and the way to it."""
     palette = palette_for(shell.page)
+    when = words.span_text(session.started, session.ended)
     meta = "  ·  ".join(part for part in (
-        session.author, site_label(session.site),
+        when if compact else "", session.author, site_label(session.site),
         tr(f"played {words.amount_text(session.listened_ms)}", f"看了 {words.amount_text(session.listened_ms)}",
            f"{words.amount_text(session.listened_ms)} 再生") if session.listened_ms else "") if part)
     return ft.Container(
@@ -126,9 +127,8 @@ def _session_row(shell, session: Session, thumb: float) -> ft.Control:
         border_radius=Radius.CONTROL,
         on_click=lambda _e: shell.open(routes.route(routes.DETAIL, "video", session.key)),
         content=ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.START, controls=[
-            ft.Container(width=104, padding=ft.Padding.only(top=2), content=ft.Text(
-                words.span_text(session.started, session.ended),
-                style=text_style(TYPE.label, color=palette.on_surface_variant))),
+            *([] if compact else [ft.Container(width=104, padding=ft.Padding.only(top=2), content=ft.Text(
+                when, style=text_style(TYPE.label, color=palette.on_surface_variant)))]),
             ft.Container(border_radius=Radius.CHIP, clip_behavior=ft.ClipBehavior.ANTI_ALIAS, content=Cover(
                 "video", session.key, session.cover, thumb, icon=AppIcon.VIDEO)),
             ft.Column(spacing=2, expand=True, controls=[
@@ -230,8 +230,11 @@ def PlayedPage(start: str = ""):
         ft.Chip(label=text, selected=mode == key, show_checkmark=False, on_select=lambda _e, key=key: set_mode(key))
         for key, text in ((ITEMS, tr("By item", "按内容", "項目ごと")), (TIMELINE, tr("Timeline", "时间线", "タイムライン")),
                           (STATS, tr("Statistics", "统计", "統計")))])
-    top: list[ft.Control] = [ft.Row(spacing=Space.SM, wrap=compact, run_spacing=Space.SM, controls=[
-        modes, *_site_menu(shell, found["sites"], site, set_site), *([field] if mode != STATS else [])])]
+    picks, search = [modes, *_site_menu(shell, found["sites"], site, set_site)], [field] if mode != STATS else []
+    # A row that wraps cannot hold a field that takes the rest of it: on a phone the field has its own.
+    top: list[ft.Control] = [
+        ft.Row(spacing=Space.SM, wrap=True, run_spacing=Space.SM, controls=picks), *([ft.Row(controls=search)] if search else []),
+    ] if compact else [ft.Row(spacing=Space.SM, controls=[*picks, *search])]
     if not app_config.play_history_enabled:
         top.append(ft.Text(tr("Recording is paused in Settings: new plays are not added.",
                               "已在设置中暂停记录：新的播放不会加入历史。",
@@ -263,7 +266,7 @@ def PlayedPage(start: str = ""):
             days.setdefault(words.day_key(entry.started), []).append(entry)
         for day in days.values():
             body.append(_day_header(shell, words.date_title(day[0].started, now), day))
-            body += [_session_row(shell, entry, thumb) for entry in day]
+            body += [_session_row(shell, entry, thumb, compact) for entry in day]
         if len(entries) > limit:
             body.append(ft.Container(alignment=ft.Alignment.CENTER, padding=Space.MD, content=ft.OutlinedButton(
                 content=tr("Show more", "显示更多", "さらに表示"), on_click=lambda _e: set_limit(limit + PAGE))))
