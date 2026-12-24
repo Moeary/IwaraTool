@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from app.core.asmr.lyrics import Line
 from app.core.asmr.models import AUDIO, TEXT, Node
 from app.core.asmr.playback import queue
-from app.core.openai_api import KEY, OPENAI, Service, ServiceError
+from app.core.openai_api import OPENAI, Service, ServiceError
 from app.core.play_history import PlayHistory
 from app.core.translation import language, lines, run
 from app.core.translation.store import SubtitleTranslations
@@ -130,9 +130,9 @@ class ServiceTests(Case):
             self.assertEqual(await ai.models("https://other.example/v1", ""), [""])
         self.values[ADDRESS] = "https://other.example/v1"  # a settings file from somewhere else
         later = AiService(self.shell())
-        with self.assertRaises(ServiceError) as raised:
+        with self.assertRaises(ServiceError):
             await later.service()
-        self.assertEqual((raised.exception.kind, later.ready), (KEY, False))
+        self.assertFalse(later.ready)
 
     async def test_a_service_at_home_needs_no_key(self):
         ai = AiService(self.shell())
@@ -141,7 +141,7 @@ class ServiceTests(Case):
         self.assertEqual((ai.keyless, self.vault.kept), (True, {}))
         later = AiService(self.shell())
         self.assertEqual((later.ready, later.keyless, await later.service()), (True, True, Service(HOME)))
-        await later.forget("it wants one now")
+        await later.remove()
         self.assertEqual((later.ready, AiService(self.shell()).ready), (False, False))
 
     async def test_a_dialog_closed_during_the_check_changes_nothing(self):
@@ -155,9 +155,9 @@ class ServiceTests(Case):
         await AiService(self.shell()).use(OPENAI, "sk-1", "small", keep=True)
         self.vault.kept.clear()
         later = AiService(self.shell())
-        with self.assertRaises(ServiceError) as raised:
+        with self.assertRaises(ServiceError):
             await later.service()
-        self.assertEqual((raised.exception.kind, later.ready, self.values[KEPT]), (KEY, False, False))
+        self.assertEqual((later.ready, self.values[KEPT], later.state.error), (False, False, "Enter the API key first."))
         self.assertEqual(later.state.address, OPENAI)  # only the key has to be entered
 
     async def test_without_a_storage_the_key_lasts_until_the_window_closes(self):
@@ -165,10 +165,9 @@ class ServiceTests(Case):
         ai = AiService(self.shell())
         self.assertTrue(await ai.use(OPENAI, "sk-1", "small", keep=True))
         self.assertEqual((ai.ready, ai.state.kept, self.notices), (True, False, ["warning"]))
-        await ai.forget("refused")
-        self.assertEqual((ai.ready, ai.state.error, ai.state.address), (False, "refused", OPENAI))
+        self.assertFalse(AiService(self.shell()).ready)
         await ai.remove()
-        self.assertEqual((ai.state.error, ai.state.address, ai.state.model, self.values[ADDRESS]), ("", "", "", ""))
+        self.assertEqual((ai.ready, ai.state.address, ai.state.model, self.values[ADDRESS]), (False, "", "", ""))
 
     async def test_a_browser_window_needs_a_safe_way_and_keeps_no_key(self):
         for host, url, offered in (("server", "ws://192.168.1.2:8550", False), ("server", "wss://nas.example", True),
@@ -271,6 +270,17 @@ class RunTests(Case):
         for index, first in enumerate(("en:one 0", "en:two", "en:three", "en:two")):
             self.assertEqual((await self.go(index))[0], first)
 
+    async def test_a_subtitle_opened_from_the_device_goes_first_here_too(self):
+        await self.go(1)
+        own = self.session.track.key
+        self.session._device_subtitles[own] = ("mine.srt", tuple(FILES["10"][:3]), 0)
+        await self.go(3)
+        self.translation.set_whole(True)
+        await self.translation.count()
+        self.assertEqual((self.translation.state.subtitles, self.translation.state.ahead), (4, 35))
+        await self.run_it()
+        self.assertEqual((await self.go(1)), ["en:one 0", "en:one 1", "en:one 2"])
+
     async def test_what_is_answered_for_another_track_does_not_show_with_this_one(self):
         begun, gate = threading.Event(), threading.Event()
 
@@ -323,13 +333,27 @@ class RunTests(Case):
         await self.run_it()
         self.assertEqual((state.failed, "No." in state.report), (True, True))
 
-    async def test_a_key_no_longer_taken_is_forgotten_and_the_reason_shown(self):
-        self.replies = [ServiceError("no longer valid", KEY)]
+    async def test_a_key_that_is_refused_stays_and_the_reason_is_shown(self):
+        self.replies = [ServiceError("not this key")]  # (OpenAI says so now and then of a key that is fine)
         await self.run_it()
-        ai, state = self.translation.ai, self.translation.state
-        self.assertEqual((ai.ready, ai.state.error, state.report, state.failed), (False, "no longer valid", "no longer valid", True))
-        await self.run_it()  # without one: nothing is sent
-        self.assertEqual(self.services, [Service(OPENAI, "sk-1")])
+        state = self.translation.state
+        self.assertEqual((self.translation.ai.ready, state.report, state.failed), (True, "not this key", True))
+        await self.run_it()
+        self.assertEqual((state.found, state.failed), (30, False))
+
+    async def test_nothing_is_sent_after_a_stop_while_the_subtitles_are_read(self):
+        self.translation.set_whole(True)
+        real, read = self.translation._piece_of, []
+
+        async def stopped_meanwhile(track):
+            read.append(track)
+            self.translation.stop()
+            return await real(track)
+
+        with patch.object(self.translation, "_piece_of", stopped_meanwhile):
+            await self.run_it()
+        self.assertEqual((len(read), self.asked, self.translation.state.running), (1, [], False))
+        self.assertIn("Stopped", self.translation.state.report)
 
     async def test_a_window_that_closes_says_nothing_more(self):
         def closing(*_args):

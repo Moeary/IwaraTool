@@ -14,7 +14,7 @@ from unittest.mock import patch
 from app.core import openai_api
 from app.core.asmr.lyrics import Line, shifted
 from app.core.cancellation import CancelToken
-from app.core.openai_api import AGAIN, KEY, Service, ServiceError
+from app.core.openai_api import AGAIN, Service, ServiceError
 from app.core.play_history import PlayHistory
 from app.core.translation import LANGUAGES, language, lines, run
 from app.core.translation.store import SubtitleTranslations, key_of
@@ -47,7 +47,8 @@ class LineTests(unittest.TestCase):
 
     def test_what_the_tool_got_counts_line_by_line(self):
         calls = [{"lines": [{"number": 1, "text": " 早\n上好 "}, {"number": "2", "text": "晚安"}, {"number": 9, "text": "not asked for"},
-                            {"number": 1, "text": "again"}, {"number": 3, "text": ""}, {"number": "x", "text": "?"}, {"text": "?"}, "odd"]},
+                            {"number": 1, "text": "again"}, {"number": 3, "text": ""}, {"number": "x", "text": "?"}, {"text": "?"}, "odd",
+                            {"number": 3.2, "text": "?"}, {"number": True, "text": "?"}, {"number": 3, "text": ["?"]}, {"number": "²", "text": "?"}]},
                  {"lines": [{"number": 4, "text": "later"}]}, {"lines": "1|text"}, {}]
         self.assertEqual(lines.translated(calls, [0, 1, 2, 3]), {0: "早 上好", 1: "晚安", 3: "later"})
 
@@ -147,6 +148,21 @@ class RunTests(unittest.TestCase):
         self.assertEqual([batch[0] for batch in self.asked], [0, 20, 60, 100])
         self.assertEqual((outcome.missing, outcome.gave_up, outcome.said), (400 - 40, True, "No again."))
 
+    def test_every_request_counts_also_across_subtitles(self):
+        self.replies = [[3], "No.", "No."]  # one line left out, and nothing for it nor for the next ones
+        self.assertTrue(self.go(400).gave_up)
+        self.assertEqual([len(batch) for batch in self.asked], [20, 1, 40])
+        self.asked.clear()
+        self.replies = ["No.", "No."]
+        outcome = self.go(1)
+        self.assertEqual((outcome.gave_up, outcome.missing), (False, 1))
+        outcome = run.translate_all(SERVICE, "small", CHINESE, ["another", "one"], {}, 0, self.token, self.told.append, outcome)
+        self.assertEqual((outcome.gave_up, outcome.missing, len(self.asked)), (True, 3, 2))
+
+    def test_nothing_is_asked_after_a_stop(self):
+        self.token.cancel()
+        self.assertEqual((self.go().missing, self.asked), (100, []))
+
     def test_what_may_pass_is_tried_once_more(self):
         self.replies = [ServiceError("gone", AGAIN)]
         self.assertEqual(self.go(20).missing, 0)
@@ -158,7 +174,7 @@ class RunTests(unittest.TestCase):
         self.assertEqual([len(found) for found in self.told], [20])  # what came before it is kept
 
     def test_other_errors_end_the_run_at_once(self):
-        self.replies = [ServiceError("no", KEY)]
+        self.replies = [ServiceError("no")]
         with self.assertRaises(ServiceError):
             self.go()
         self.assertEqual(len(self.asked), 1)

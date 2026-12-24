@@ -17,6 +17,7 @@ import requests
 
 from ..i18n import tr
 from ..logging_setup import get_logger
+from .cancellation import token_cancelled
 from .mediaserver.client import proxies_for
 from .net_errors import server_hint, unreachable
 
@@ -25,7 +26,7 @@ logger = get_logger(__name__)
 OPENAI = "https://api.openai.com/v1"
 CONNECT, LISTED, ANSWERED = 15, 30, 180  # seconds to wait; a model on a machine at home takes its time
 
-KEY, AGAIN = "key", "again"  # what is wrong (``ServiceError.kind``): the key itself; what may pass by itself
+AGAIN, REFUSED = "again", "refused"  # what is wrong (``ServiceError.kind``): it may pass by itself; the key may not do this
 
 _ENDPOINT = re.compile(r"/(?:responses|models|chat/completions)$")
 # Models by their names that do something else than answer in text, and those pinned to a date.
@@ -66,10 +67,19 @@ def address_of(text: object) -> str:
     if not parts.hostname or "@" in parts.netloc:
         return ""
     host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
-    return f"{parts.scheme}://{host}{f':{port}' if port else ''}" + (_ENDPOINT.sub("", parts.path.rstrip("/")) or "/v1")
+    if port and port != {"http": 80, "https": 443}[parts.scheme]:
+        host += f":{port}"
+    return f"{parts.scheme}://{host}" + (_ENDPOINT.sub("", parts.path.rstrip("/")) or "/v1")
+
+
+def server_of(text: object) -> str:
+    """``https://host[:port]`` of an address, or ``""``."""
+    return "/".join(address_of(text).split("/")[:3])
 
 
 def _send(service: Service, method: str, path: str, timeout: float, body: dict | None = None) -> requests.Response:
+    if token_cancelled():
+        raise ServiceError("stopped")  # (nobody waits for the answer)
     headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
     if service.key:
         headers["Authorization"] = f"Bearer {service.key}"
@@ -114,13 +124,13 @@ def quoted(said: str) -> str:
 def _refused(service: Service, status: int, data: Any) -> ServiceError:
     name, kind = service.name, ""
     said, code = _words(service, data)
-    if status == 401:
-        kind = KEY
+    if status == 403 or "missing scope" in said.lower():  # (OpenAI answers 401 to a key limited to other things)
+        kind = REFUSED
+        text = tr(f"{name} refused access.", f"{name} 拒绝了访问。", f"{name} にアクセスを拒否されました。")
+    elif status == 401:
         text = tr(f"{name} does not accept this API key.", f"{name} 不接受这个 API 密钥。",
                   f"この API キーは {name} に受け付けられませんでした。") if service.key else tr(
             f"{name} asks for an API key.", f"{name} 需要 API 密钥。", f"{name} には API キーが必要です。")
-    elif status == 403:
-        text = tr(f"{name} refused access.", f"{name} 拒绝了访问。", f"{name} にアクセスを拒否されました。")
     elif status == 404 and "model" in f"{code} {said}".lower():
         text = tr(f"{name} does not have this model.", f"{name} 没有这个模型。", f"{name} にこのモデルはありません。")
     elif status == 404:
@@ -179,6 +189,7 @@ def ask(service: Service, model: str, instructions: str, text: str, tool: Mappin
     Returns the arguments of its calls, and what it said beside them.  Raises ``ServiceError``.
     """
     target = (service.address, model)
+    openai = f".{urlsplit(service.address).hostname}".endswith(".api.openai.com")
 
     def send(plain: bool) -> requests.Response:
         function = {"type": "function", **tool, **({} if plain else {"strict": True})}
@@ -187,7 +198,7 @@ def ask(service: Service, model: str, instructions: str, text: str, tool: Mappin
             "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}],
             **({} if plain else {"tool_choice": "required"}),
             # OpenAI would keep the text for a while otherwise.
-            **({} if plain and service.address != OPENAI else {"store": False})})
+            **({} if plain and not openai else {"store": False})})
 
     response = send(target in _plain)
     if response.status_code in (400, 422) and target not in _plain:

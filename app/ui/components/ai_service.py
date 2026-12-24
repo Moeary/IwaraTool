@@ -5,7 +5,7 @@ from collections.abc import Callable
 
 import flet as ft
 
-from ...core.openai_api import OPENAI, ServiceError
+from ...core.openai_api import OPENAI, REFUSED, ServiceError, server_of
 from ...i18n import tr
 from ..icons import AppIcon
 from ..services.dialogs import confirm
@@ -74,8 +74,8 @@ def open_service(shell, then: Callable[[], None] | None = None) -> None:
     load = ft.OutlinedButton(content=tr("List the models", "读取模型列表", "モデル一覧を取得"), icon=AppIcon.REFRESH)
     listed = ft.Dropdown(label=tr("Model", "模型", "モデル"), expand=True, menu_height=MENU_HEIGHT)
     listed_row = ft.Row(visible=False, controls=[listed])  # (over the whole width)
-    typed = ft.TextField(label=tr("Name of the model", "模型名称", "モデル名"), visible=False, enable_suggestions=False,
-                         autocorrect=False)
+    typed = ft.TextField(label=tr("Name of the model", "模型名称", "モデル名"), value=ai.state.model, visible=False,
+                         enable_suggestions=False, autocorrect=False)
     # Kept from the start; when changing only the model, as it is.
     keep = ft.Checkbox(value=ai.state.kept or not ai.has_key, visible=ai.can_keep, label=tr(
         "Keep the key on this device, in the system's secure storage", "把密钥保存在本机的系统安全存储中",
@@ -86,6 +86,7 @@ def open_service(shell, then: Callable[[], None] | None = None) -> None:
     progress = ft.ProgressBar(visible=False)
     submit = ft.FilledButton(content=tr("Try and use", "验证并启用", "確認して使う"), disabled=True)
     cancel = ft.TextButton(content=tr("Cancel", "取消", "キャンセル"))
+    key_at = ""  # the server the key in the field was sent to
 
     def chosen() -> str:
         if typed.visible:
@@ -106,14 +107,27 @@ def open_service(shell, then: Callable[[], None] | None = None) -> None:
         dialog.open = False
         dialog.update()
 
-    def changed(_e) -> None:
-        """Another address or key: the list was the other one's."""
+    def key_changed(_e) -> None:
+        """The list was the other one's."""
+        nonlocal key_at
+        key_at = ""
         listed_row.visible = typed.visible = False
         show(busy=False)
 
+    def address_changed(_e) -> None:
+        """The same; and a key that went to one server goes to no other."""
+        elsewhere = bool(key_at and server_of(address.value) != key_at)
+        if elsewhere:
+            key.value = ""
+        listed_row.visible = typed.visible = False
+        show(busy=False, problem=tr("This is another server: enter the key for it.", "服务器已更换，请填写它的密钥。",
+                                    "別のサーバーになりました。そのキーを入力してください。") if elsewhere else "")
+
     async def list_models(_e=None) -> None:
+        nonlocal key_at
         if progress.visible or not dialog.open:
             return
+        key_at = server_of(address.value) if key.value else ""
         before = chosen() or ai.state.model
         listed_row.visible = typed.visible = False
         show(busy=True)
@@ -121,7 +135,11 @@ def open_service(shell, then: Callable[[], None] | None = None) -> None:
             names = await ai.models(address.value or "", key.value or "")
         except ServiceError as error:
             if dialog.open:
-                show(busy=False, problem=str(error))
+                typed.visible = error.kind == REFUSED
+                show(busy=False, problem=str(error) + (tr(
+                    " If the key only lacks the right to list the models, enter the name of one.",
+                    "如果只是这个密钥无权读取列表，可以手动填写模型名称。",
+                    "キーに一覧を取得する権限がないだけなら、モデル名を入力してください。") if typed.visible else ""))
             return
         if not dialog.open:
             return
@@ -130,7 +148,6 @@ def open_service(shell, then: Callable[[], None] | None = None) -> None:
         listed.text = listed.value or ""  # (what it showed is kept apart from its value)
         listed.editable = listed.enable_filter = len(names) > MANY
         listed_row.visible, typed.visible = bool(names), not names
-        typed.value = typed.value or ai.state.model
         show(busy=False, problem="" if names else tr(
             "This service lists no models. If its address is right (it usually ends in /v1), enter the model's name.",
             "这个服务没有提供模型列表。如果地址无误（通常以 /v1 结尾），请手动填写模型名称。",
@@ -163,7 +180,7 @@ def open_service(shell, then: Callable[[], None] | None = None) -> None:
         if status.visible:
             show(busy=False)
 
-    address.on_change = key.on_change = changed
+    address.on_change, key.on_change = address_changed, key_changed
     listed.on_select = typed.on_change = answered
     load.on_click = address.on_submit = key.on_submit = list_models
     submit.on_click = typed.on_submit = use

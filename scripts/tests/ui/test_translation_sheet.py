@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import flet as ft
 
 from app.core.asmr.lyrics import Line
-from app.core.openai_api import OPENAI, ServiceError
+from app.core.openai_api import OPENAI, REFUSED, ServiceError
 from app.core.translation import language, lines
 from app.i18n import pinned_language
 from app.ui.components import ai_service, audio_more, audio_subtitle_sheet, translation_sheet
@@ -245,6 +245,37 @@ class SetUpTests(Case):
         self.assertTrue(parts.use.disabled and not parts.typed.visible)
         self.assertIn("not this key", said(parts.dialog))
 
+    async def test_a_key_that_went_to_one_server_goes_to_no_other(self):
+        parts = self.open()
+        parts.key.value = "sk-1"
+        parts.address.value = "https://ai.example"
+        parts.address.on_change(None)  # nothing was sent yet: it is meant for this one
+        self.assertEqual(parts.key.value, "sk-1")
+        await parts.load.on_click(None)
+        parts.address.value = "https://ai.example/api/v1"  # still the same server
+        parts.address.on_change(None)
+        self.assertEqual(parts.key.value, "sk-1")
+        parts.address.value = "https://other.example/v1"
+        parts.address.on_change(None)
+        self.assertEqual(parts.key.value, "")
+        self.assertIn("enter the key for it", said(parts.dialog))
+        parts.key.value = "sk-2"
+        parts.key.on_change(None)
+        self.assertNotIn("enter the key for it", said(parts.dialog))
+        await parts.load.on_click(None)
+        self.assertEqual([call.args for call in self.ai.models.await_args_list],
+                         [("https://ai.example", "sk-1"), ("https://other.example/v1", "sk-2")])
+
+    async def test_a_key_that_may_not_list_the_models_can_still_be_used(self):
+        parts = self.open()
+        self.ai.models.side_effect = ServiceError("refused access.", REFUSED)
+        await parts.load.on_click(None)
+        self.assertIn("refused access. If the key only lacks", said(parts.dialog))
+        self.assertTrue(parts.typed.visible and not parts.use.disabled)
+        parts.typed.value = "small"
+        await parts.use.on_click(None)
+        self.assertEqual(self.ai.use.await_args.args[2], "small")
+
     async def test_without_a_list_the_name_is_typed_and_a_long_list_is_searched(self):
         parts = self.open()
         self.ai.models.return_value = []
@@ -319,6 +350,10 @@ class CardTests(Case):
             pressed(shown, "Delete all…").on_click(None)
             await asyncio.sleep(0.01)
         self.translation.clear.assert_awaited_once()
+        self.state.running = True  # the run goes on with the service it began with
+        shown = self.card()
+        self.assertTrue(pressed(shown, "Change…").disabled and pressed(shown, "Remove…").disabled)
+        self.state.running = False
         self.ai.state.kept = False
         self.assertIn("until this window closes", said(self.card()))
         self.ai.keyless = True  # there is nothing to forget

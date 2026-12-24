@@ -13,7 +13,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.core import openai_api
-from app.core.openai_api import AGAIN, KEY, OPENAI, Service, ServiceError, address_of
+from app.core.cancellation import CancelToken, cancel_scope
+from app.core.openai_api import AGAIN, OPENAI, REFUSED, Service, ServiceError, address_of, server_of
 from app.i18n import pinned_language
 
 SECRET = "made-up-key"
@@ -39,9 +40,11 @@ class AddressTests(unittest.TestCase):
                 ("https://ai.example/v1/chat/completions", "https://ai.example/v1"),
                 ("http://192.168.1.10:11434", "http://192.168.1.10:11434/v1"),
                 ("http://[fd00::1]:8000/v1/", "http://[fd00::1]:8000/v1"),
+                ("https://API.openai.com:443/v1", OPENAI), ("http://home:80", "http://home/v1"),
                 ("api.openai.com", ""), ("", ""), ("ftp://ai.example", ""), ("https://", ""), ("https://a b.example", ""),
                 ("https://me:secret@ai.example/v1", ""), ("https://ai.example:port/v1", "")):
             self.assertEqual(address_of(text), address, text)
+        self.assertEqual((server_of("http://home:1234/api/v3"), server_of("home")), ("http://home:1234", ""))
 
     def test_a_service_is_named_by_its_host_and_never_shows_its_key(self):
         service = Service("http://home:1234/v1", SECRET)
@@ -127,9 +130,26 @@ class ServiceTests(unittest.TestCase):
             return SimpleNamespace(status_code=400 if len(sent) == 1 else 200, ok=len(sent) > 1, url=OPENAI,
                                    json=lambda: {"output": [call({"a": 1})]})
 
-        with patch.object(openai_api, "_send", answer):
-            openai_api.ask(Service(OPENAI, SECRET), "old", "Do it.", "text", TOOL)
-        self.assertEqual([(body.get("tool_choice"), body["store"]) for body in sent], [("required", False), (None, False)])
+        for address in (OPENAI, "https://eu.api.openai.com/v1"):
+            sent.clear()
+            with patch.object(openai_api, "_send", answer):
+                openai_api.ask(Service(address, SECRET), "old", "Do it.", "text", TOOL)
+            self.assertEqual([(body.get("tool_choice"), body["store"]) for body in sent], [("required", False), (None, False)])
+
+    def test_after_a_stop_nothing_more_is_sent(self):
+        token = CancelToken()
+        self.answers = [(400, {"error": {"message": "Unknown parameter"}}), (200, {"output": []})]
+        real = openai_api._send
+
+        def stopped_meanwhile(*args, **more):
+            try:
+                return real(*args, **more)
+            finally:
+                token.cancel()
+
+        with cancel_scope(token), patch.object(openai_api, "_send", stopped_meanwhile), self.assertRaises(ServiceError):
+            openai_api.ask(self.service, "small", "Do it.", "text", TOOL)
+        self.assertEqual(len(self.requests), 1)
 
     def test_what_is_no_call_counts_for_nothing(self):
         cut_off = {"status": "incomplete", "output": [call('{"a": [1, 2'), call('"text"'), said("I  cannot\ndo that."),
@@ -143,8 +163,9 @@ class ServiceTests(unittest.TestCase):
             return {"error": {"message": message, "code": code}}
 
         for status, body, kind, words in (
-                (401, error(f"bad {SECRET} sk-proj-****abcd"), KEY, "does not accept this API key. It says: bad … sk-…"),
-                (403, error("not here"), "", "not here"),
+                (401, error(f"bad {SECRET} sk-proj-****abcd"), "", "does not accept this API key. It says: bad … sk-…"),
+                (403, error("not here"), REFUSED, "not here"),
+                (401, error("You have insufficient permissions. Missing scopes: x"), REFUSED, "refused access"),
                 (404, error("The model `x` does not exist", "model_not_found"), "", "does not have this model"),
                 (404, b"", "", "usually ends in /v1"),
                 (429, error("no credit", "insufficient_quota"), "", "no credit left"),
@@ -156,7 +177,7 @@ class ServiceTests(unittest.TestCase):
             raised = self.refused((status, body))
             self.assertEqual(raised.kind, kind, status)
             self.assertIn(words, str(raised))
-        self.assertEqual(len(self.requests), 10)  # nothing was sent twice, nor to the redirect's address
+        self.assertEqual(len(self.requests), 11)  # nothing was sent twice, nor to the redirect's address
         self.service = Service(self.service.address)
         self.assertIn("asks for an API key", str(self.refused((401, b""))))
         self.assertNotIn("authorization", self.requests[-1].headers)
@@ -184,7 +205,7 @@ class ServiceTests(unittest.TestCase):
         self.answers = [(401, b"")]
         with self.assertRaises(ServiceError) as raised:
             openai_api.models(self.service)
-        self.assertEqual(raised.exception.kind, KEY)
+        self.assertEqual((raised.exception.kind, "API key" in str(raised.exception)), ("", True))
 
     def test_no_connection_may_pass_by_itself(self):
         with self.assertRaises(ServiceError) as raised:

@@ -16,7 +16,7 @@ import flet as ft
 
 from ...config import app_config
 from ...core import openai_api
-from ...core.openai_api import KEY, Service, ServiceError
+from ...core.openai_api import Service, ServiceError
 from ...core.translation import run
 from ...i18n import tr
 from ...logging_setup import get_logger
@@ -36,7 +36,7 @@ class ServiceState:
     model: str = ""
     kept: bool = False  # its key is in the secure storage
     entered: bool = False  # it is at hand in this window, or none is needed
-    error: str = ""  # why the key is no longer used
+    error: str = ""  # why it cannot be used although it was set up
 
 
 def _storage_key() -> str:
@@ -102,7 +102,8 @@ class AiService:
                 else:
                     self._set_kept(False)
             if self._service is None:
-                raise ServiceError(tr("Enter the API key first.", "请先填写 API 密钥。", "先に API キーを入力してください。"), KEY)
+                self.state.error = tr("Enter the API key first.", "请先填写 API 密钥。", "先に API キーを入力してください。")
+                raise ServiceError(self.state.error)
             return self._service
 
     def _set_kept(self, kept: bool) -> None:
@@ -117,7 +118,7 @@ class AiService:
                                   "请填写 https://主机/v1 或 http://主机:端口/v1 形式的地址。",
                                   "https://ホスト/v1 または http://ホスト:ポート/v1 の形で入力してください。"))
         if key and not (key.isascii() and key.isprintable() and " " not in key):  # no header can hold it
-            raise ServiceError(tr("This is not an API key.", "这不是 API 密钥。", "API キーではありません。"), KEY)
+            raise ServiceError(tr("This is not an API key.", "这不是 API 密钥。", "API キーではありません。"))
         return await self.service() if not key and base == self.state.address and self.has_key else Service(base, key)
 
     async def models(self, address: str, key: str) -> list[str]:
@@ -168,17 +169,13 @@ class AiService:
                 "密钥已停用，但未能从系统安全存储中删除。",
                 "キーの使用を停止しましたが、安全なストレージから削除できませんでした。"))
 
-    async def forget(self, error: str = "") -> None:
-        """Let go of the key.  ``error``: the service no longer takes it."""
-        async with self._lock:
-            self._service, self.state.entered, self.state.error = None, False, error
-            app_config.set_ui_value(KEYLESS, False)
-            if self.state.kept and self.can_keep:
-                await self._discard()
-
     async def remove(self) -> None:
-        """Forget the service altogether."""
-        await self.forget()
-        self.state.address = self.state.model = ""
-        app_config.set_ui_value(ADDRESS, "")
-        app_config.set_ui_value(MODEL, "")
+        """Forget the service: its address, its model and its key."""
+        async with self._lock:
+            state = self.state
+            self._service, state.entered = None, False
+            state.address = state.model = state.error = ""
+            for name, value in ((ADDRESS, ""), (MODEL, ""), (KEYLESS, False)):
+                app_config.set_ui_value(name, value)
+            if state.kept and self.can_keep:
+                await self._discard()

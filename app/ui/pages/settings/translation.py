@@ -42,13 +42,14 @@ def TranslationCard():
 
     def set_up(label: str, *, first: bool) -> ft.Control:
         kind = ft.FilledButton if first else ft.OutlinedButton
-        return kind(content=label, icon=AppIcon.KEY, disabled=not ai.offered, on_click=lambda _e: open_service(shell))
+        return kind(content=label, icon=AppIcon.KEY, disabled=not ai.offered or state.running,
+                    on_click=lambda _e: open_service(shell))
 
     if ai.ready:
         status = service_text(ai) + ("" if ai.keyless or ai.state.kept and ai.can_keep else tr(
             " · until this window closes", " · 关闭窗口后需要重新填写密钥", " · ウィンドウを閉じるまで"))
         actions = [set_up(tr("Change…", "更换…", "変更…"), first=False),
-                   ft.TextButton(content=tr("Remove…", "移除…", "削除…"), icon=AppIcon.DELETE,
+                   ft.TextButton(content=tr("Remove…", "移除…", "削除…"), icon=AppIcon.DELETE, disabled=state.running,
                                  on_click=lambda _e: page.run_task(remove_service, shell))]
     else:
         status = tr("Not set up: nothing is sent", "未设置，不会发送任何内容", "未設定（何も送信しません）")

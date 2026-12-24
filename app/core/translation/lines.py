@@ -91,12 +91,14 @@ def translated(calls: Iterable[Mapping], batch: Iterable[int]) -> dict[int, str]
     for call in calls:
         rows = call.get("lines")
         for row in rows if isinstance(rows, list) else ():
-            try:
-                index, text = int(row["number"]) - 1, " ".join(str(row["text"] or "").split())
-            except (KeyError, TypeError, ValueError):
+            number, text = (row.get("number"), row.get("text")) if isinstance(row, Mapping) else (None, None)
+            if isinstance(number, str) and number.strip().isdecimal():
+                number = int(number)
+            if type(number) is not int or not isinstance(text, str):  # (not every service holds a model to the form)
                 continue
-            if index in asked and text:
-                found.setdefault(index, text)
+            text = " ".join(text.split())
+            if number - 1 in asked and text:
+                found.setdefault(number - 1, text)
     return found
 
 

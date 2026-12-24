@@ -17,7 +17,7 @@ from ...core.asmr import tree as asmr_tree
 from ...core.asmr.lyrics import Line
 from ...core.asmr.playback import Track
 from ...core.cancellation import CancelToken
-from ...core.openai_api import KEY, Service, ServiceError, quoted
+from ...core.openai_api import Service, ServiceError, quoted
 from ...core.translation import Language, language, lines, run
 from ...core.translation.store import SubtitleTranslations, key_of
 from ...i18n import tr
@@ -181,23 +181,30 @@ class AudioTranslation:
             piece.known.update(await self._known(piece.key))  # (the look-up for the panel may still be on its way)
             found.append(piece)
         for other in (*tracks[index + 1:], *tracks[:index]) if self.state.whole else ():
+            if self._token is not None and self._token.cancelled:
+                break
             piece = await self._piece_of(other)
             if piece is not None and all(piece.key != known.key for known in found):
                 found.append(piece)
         return found
 
     async def _piece_of(self, track: Track) -> Piece | None:
-        session = self.session
-        choice = await session._choice(track)
-        node = (asmr_tree.find(session._nodes, choice.file_id) if choice.file_id else None) or track.subtitle
-        if node is None:
-            return None
         try:
-            texts = tuple(line.text for line in await session._lines_of(track, node))
+            texts = tuple(line.text for line in await self._lines_with(track))
             return Piece(track.name, key_of(texts), texts, await self._known(key_of(texts))) if texts else None
         except Exception:
-            logger.debug("Reading %s failed", node.title, exc_info=True)
+            logger.debug("Reading the subtitles of %s failed", track.name, exc_info=True)
             return None
+
+    async def _lines_with(self, track: Track) -> Sequence[Line]:
+        """The subtitle the player shows when it comes to the track."""
+        session = self.session
+        own = session._device_subtitles.get(track.key)
+        if own is not None:
+            return own[1]
+        choice = await session._choice(track)
+        node = (asmr_tree.find(session._nodes, choice.file_id) if choice.file_id else None) or track.subtitle
+        return await session._lines_of(track, node) if node is not None else ()
 
     async def _known(self, key: str) -> dict[int, str]:
         """The lines of a subtitle translated before."""
@@ -237,8 +244,6 @@ class AudioTranslation:
             outcome = await asyncio.to_thread(self._work, service, model, wanted, pieces, token)
         except ServiceError as raised:
             error = str(raised)
-            if raised.kind == KEY:
-                await self.ai.forget(error)
         except Exception:
             logger.warning("Translating failed", exc_info=True)
             error = tr("Something went wrong while translating.", "翻译时出现错误。", "翻訳中に問題が発生しました。")
@@ -258,10 +263,8 @@ class AudioTranslation:
                 self._on_loop(self._take, piece, wanted.key, model, found)
 
             self._on_loop(self._begin, piece)
-            part = run.translate_all(service, model, wanted, piece.texts, piece.known, piece.start, token, tell)
-            total.missing += part.missing
-            total.gave_up, total.said = part.gave_up, part.said
-            if token.cancelled or part.gave_up:
+            run.translate_all(service, model, wanted, piece.texts, piece.known, piece.start, token, tell, total)
+            if token.cancelled or total.gave_up:
                 break
         return total
 
