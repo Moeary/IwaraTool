@@ -42,7 +42,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
         self.state = AudioState()
         self.now = NowPlaying()
         self.ref = PlayerRef()  # the mounted player (the sleep timer pauses it)
-        self.loop = ABLoop(shell.page, self.ref)
+        self.loop = ABLoop(shell.page, self.ref, lambda: self.state.rate)
         self.backdrop = AudioBackdrop(self)
         self._held: list[str] = []
         self._nodes: tuple[Node, ...] = ()  # the queue's work: its other subtitle files

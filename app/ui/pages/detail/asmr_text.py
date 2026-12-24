@@ -232,4 +232,4 @@ class TextViewer(Preview):
         self.use.visible = False
         self.refresh()
         notice(self.page, "success", tr("Shown with the track playing", "已用作当前音轨的字幕", "再生中のトラックに表示します"),
-               audio.track.title if audio.track else "", duration_ms=2500)
+               audio.track.name if audio.track else "", duration_ms=2500)

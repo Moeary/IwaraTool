@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from . import AUDIO_EXTENSIONS
 from . import tree as asmr_tree
 from .lyrics import MAX_BYTES, Line, decode, parse
 from .models import Node
@@ -16,6 +17,12 @@ class Track:
     duration: float = 0.0
     subtitle: Node | None = None
     folder: str = ""
+
+    @property
+    def name(self) -> str:
+        """The title without the file's extension, which says nothing about what is heard."""
+        base, _dot, extension = self.title.rpartition(".")
+        return base if base.strip() and extension.lower() in AUDIO_EXTENSIONS else self.title
 
 
 def queue(work_id: int, nodes: tuple[Node, ...], start: Node | None = None) -> tuple[list[Track], int]:

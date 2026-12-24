@@ -47,7 +47,7 @@ def view_of(audio) -> LyricView:
     """The line spoken and the next one; a track without subtitles shows its title."""
     state, track = audio.state, audio.track
     if not state.lyrics:
-        return LyricView(track.title if track else state.work_title, "", state.playing)
+        return LyricView(track.name if track else state.work_title, "", state.playing)
     following = state.near + 1
     return LyricView(state.lyrics[state.lyric].text if state.lyric >= 0 else "",
                      state.lyrics[following].text if following < len(state.lyrics) else "", state.playing)

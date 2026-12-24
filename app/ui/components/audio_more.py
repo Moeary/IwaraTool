@@ -1,4 +1,4 @@
-"""The audio player's "More" sheet in portrait: floating lyrics, subtitles, the background, the work, stop."""
+"""The audio player's "More" sheet in portrait: floating lyrics, speed, subtitles, the background, the work, stop."""
 from __future__ import annotations
 
 import flet as ft
@@ -7,10 +7,11 @@ from ...i18n import tr
 from ..icons import AppIcon
 from ..services.dialogs import component_content
 from ..stores.app_state import subscribe, use_shell
+from ..stores.audio_modes import PLAYBACK_RATES
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Space
 from .audio_backdrop_sheet import background_name, open_backdrop
-from .audio_controls import floating_name, floating_options, open_work
+from .audio_controls import floating_name, floating_options, open_work, speed_name
 from .audio_subtitle_sheet import open_subtitles
 
 
@@ -47,7 +48,14 @@ def MoreSheet():
                         on_select=lambda _e, run=run: lyrics.run(run)) if checked is not None else
                 ft.Chip(label=label, on_click=lambda _e, run=run: lyrics.run(run))
                 for label, run, checked in floating_options(shell)]))
+    rate = session.state.rate
     sections += [
+        ft.Column(spacing=Space.XS, tight=True, controls=[
+            heading(speed_name()),
+            ft.Row(wrap=True, spacing=Space.XS, run_spacing=Space.SM, controls=[  # (in one row on most phones)
+                ft.Chip(label=f"{value:g}×", selected=value == rate, show_checkmark=False,
+                        label_padding=ft.Padding.symmetric(horizontal=Space.XS),
+                        on_select=lambda _e, value=value: session.set_rate(value)) for value in PLAYBACK_RATES])]),
         ft.Column(spacing=0, tight=True, controls=[
             row(AppIcon.SUBTITLES, tr("Subtitle file and timing", "更换字幕与调整时间", "字幕ファイルとタイミング"),
                 lambda: open_subtitles(shell)),

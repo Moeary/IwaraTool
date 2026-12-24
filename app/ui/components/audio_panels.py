@@ -101,7 +101,7 @@ def _queue_rows(shell) -> list[ft.Control]:
             content=ft.Row(spacing=Space.SM, controls=[
                 ft.Icon(AppIcon.NOW_PLAYING if active else AppIcon.AUDIO, size=Size.ICON_SM,
                         color=palette.primary if active else palette.on_surface_variant),
-                ft.Text(track.title, style=text_style(TYPE.body), expand=True, max_lines=1,
+                ft.Text(track.name, style=text_style(TYPE.body), expand=True, max_lines=1,
                         overflow=ft.TextOverflow.ELLIPSIS),
                 *([ft.Icon(AppIcon.SUBTITLES, size=Size.ICON_SM, color=palette.on_surface_variant)]
                   if track.subtitle else []),

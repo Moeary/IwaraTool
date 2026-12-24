@@ -228,6 +228,34 @@ class AudioSessionTests(unittest.TestCase):
         asyncio.run(run())
         self.assertIn(("seek", 60_000), video.calls)
 
+    def test_a_track_is_named_without_its_files_extension(self):
+        from app.core.asmr.playback import Track
+
+        names = [Track("k", title).name for title in ("01 Welcome.mp3", "02.雨音.FLAC", "vol. 3", "Ver.2.0 no music", ".mp3", "")]
+        self.assertEqual(names, ["01 Welcome", "02.雨音", "vol. 3", "Ver.2.0 no music", ".mp3", ""])
+
+    def test_lines_change_on_time_at_another_speed(self):
+        import time
+        from unittest.mock import patch
+
+        from app.core.asmr.lyrics import Line
+
+        async def changes(rate: float) -> list[tuple[int, int]]:
+            session, _video = self._session()
+            session.state.lyrics = (Line(100, 0, "one"), Line(300, 0, "two"))
+            session.set_rate(rate)
+            session._sampled = (0, time.monotonic())
+            began, seen = time.monotonic(), []
+            with patch.object(session, "_show_line", lambda at: seen.append((at, round((time.monotonic() - began) * 1000)))):
+                await session._until_poll(session._session)
+            return seen
+
+        for rate, wanted in ((1, (100, 300)), (2, (50, 150)), (0.5, (200, None))):  # (the poll comes after 500 ms)
+            seen = asyncio.run(changes(rate))
+            self.assertEqual([at for at, _when in seen], [100, 300][:sum(when is not None for when in wanted)])
+            for (_at, when), due in zip(seen, wanted):
+                self.assertTrue(due - 5 <= when <= due + 60, (rate, seen))
+
     def test_end_of_track_stops_when_the_queue_moves_on(self):
         from unittest.mock import patch
 

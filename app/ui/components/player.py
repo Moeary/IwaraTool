@@ -47,6 +47,7 @@ from ..services.media_urls import browser_src
 from ..services.notify import notice
 from ..services.per_page import for_page
 from ..stores.app_state import subscribe, use_shell
+from ..stores.audio_modes import PLAYBACK_RATES
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
 from .ab_loop import ABLoop, loop_label, loop_text
@@ -57,7 +58,6 @@ from .sleep_timer import (SLEEP_END_OF_VIDEO, SLEEP_MINUTES, set_sleep_timer, sl
 from .time_marks import add_mark, marks_title, open_marks
 
 logger = get_logger(__name__)
-PLAYBACK_RATES = (0.5, 0.75, 1, 1.25, 1.5, 2)
 POSITION_POLL_SECONDS = 1  # also how stale "playing" and a handed-over position can be
 RELEASE_DELAY_SECONDS = 10  # the old stream stays served while the player switches quality
 

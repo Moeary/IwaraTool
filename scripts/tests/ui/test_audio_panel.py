@@ -235,7 +235,12 @@ class VolumeTests(unittest.TestCase):
         self.session.state.tracks, self.session.state.expanded = ("track",), True
         self.assertTrue(self.session.key_action("player_volume_down"))
         self.assertEqual(self.session.state.volume, 75)
-        self.assertFalse(self.session.key_action("player_speed_up"))
+        rates = []
+        for action in ("up", "up", "up", "up", "down", "down", "down", "down", "down", "down"):
+            self.assertTrue(self.session.key_action(f"player_speed_{action}"))
+            rates.append(self.session.state.rate)
+        self.assertEqual(rates, [1.25, 1.5, 2, 2, 1.5, 1.25, 1, 0.75, 0.5, 0.5])
+        self.assertFalse(self.session.key_action("player_fullscreen"))
         self.assertTrue(self.session.key_action("player_exit_fullscreen"))
         self.assertFalse(self.session.state.expanded)
 

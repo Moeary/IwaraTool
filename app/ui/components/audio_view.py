@@ -58,7 +58,7 @@ def _portrait(shell, width: float, height: float) -> ft.Control:
             ft.Container(expand=True, padding=ft.Padding.symmetric(horizontal=Space.SM), border_radius=Radius.CONTROL,
                          on_click=lambda _e: open_work(shell), content=ft.Column(
                 spacing=0, alignment=ft.MainAxisAlignment.CENTER, controls=[
-                    ft.Text(track.title if track else "", style=text_style(TYPE.subtitle), max_lines=1,
+                    ft.Text(track.name if track else "", style=text_style(TYPE.subtitle), max_lines=1,
                             overflow=ft.TextOverflow.ELLIPSIS),
                     ft.Text(state.error or state.work_title, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
                             style=text_style(TYPE.meta, color=palette.danger.fg if state.error
@@ -102,7 +102,7 @@ def _landscape(shell, width: float, height: float) -> ft.Control:
         ft.IconButton(icon=AppIcon.CLOSE, tooltip=tr("Stop playing", "停止播放", "再生を停止"),
                       icon_color=palette.on_surface_variant, on_click=lambda _e: session.stop()),
     ])
-    name = ft.Text(state.error or (track.title if track else ""), max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
+    name = ft.Text(state.error or (track.name if track else ""), max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
                    text_align=ft.TextAlign.START if plan.beside else ft.TextAlign.CENTER,
                    style=text_style(TYPE.section_title_compact, color=palette.danger.fg if state.error else None))
     cover = big_cover(shell, plan.cover)

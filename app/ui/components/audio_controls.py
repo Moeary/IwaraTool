@@ -11,6 +11,7 @@ from ...presentation.formatting import _format_duration
 from .. import routes
 from ..icons import AppIcon, volume_icon
 from ..stores.app_state import subscribe, use_shell
+from ..stores.audio_modes import PLAYBACK_RATES
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Size, Space
 from .ab_loop import loop_label, loop_text
@@ -27,7 +28,7 @@ def spoken_line(shell) -> str:
     if 0 <= state.lyric < len(state.lyrics):
         return state.lyrics[state.lyric].text
     track = shell.audio.track
-    return track.title if track else ""
+    return track.name if track else ""
 
 
 def open_work(shell) -> None:
@@ -113,6 +114,24 @@ def moment_buttons(shell) -> list[ft.Control]:
                       tooltip=tr("Bookmark this moment", "在此处加书签", "この場面をブックマーク"),
                       on_click=lambda _e: shell.page.run_task(session.add_mark)),
     ]
+
+
+def speed_name() -> str:
+    return tr("Speed", "播放速度", "再生速度")
+
+
+def speed_button(shell) -> ft.Control:
+    """How fast it plays, as the button's own text."""
+    session = shell.audio
+    rate = session.state.rate
+    palette = palette_for(shell.page)
+    return ft.PopupMenuButton(
+        tooltip=speed_name(), content=ft.Container(
+            height=40, padding=ft.Padding.symmetric(horizontal=Space.SM), alignment=ft.Alignment.CENTER,
+            content=ft.Text(f"{rate:g}×", style=text_style(
+                TYPE.label, color=palette.on_surface_variant if rate == 1 else palette.primary))),
+        items=[ft.PopupMenuItem(content=f"{value:g}×", checked=value == rate,
+                                on_click=lambda _e, value=value: session.set_rate(value)) for value in PLAYBACK_RATES])
 
 
 def floating_name(shell) -> str:

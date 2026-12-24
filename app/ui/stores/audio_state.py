@@ -37,6 +37,7 @@ class AudioState:
     expanded: bool = False
     start_index: int = 0
     loop: str = "off"  # off / one / all
+    rate: float = 1  # how fast it plays, until the app closes
     panel: str = ""  # what the full view shows: "cover" / "lyrics" / "queue" / "marks", "" = by its shape and the track
     revision: int = field(default=0)
 

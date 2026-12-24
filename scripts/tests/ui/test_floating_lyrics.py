@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from app.core.asmr.lyrics import Line
+from app.core.asmr.playback import Track
 from app.ui.services import lyrics_window
 from app.ui.stores import floating_lyrics
 from app.ui.stores.floating_lyrics import FloatingLyrics, LyricView, view_of
@@ -54,7 +55,7 @@ class FloatingTests(unittest.IsolatedAsyncioTestCase):
 
     def test_it_shows_the_line_spoken_and_the_next_or_the_title(self):
         state = SimpleNamespace(lyrics=LINES, lyric=0, near=0, playing=True, work_title="work")
-        audio = SimpleNamespace(state=state, track=SimpleNamespace(title="track"))
+        audio = SimpleNamespace(state=state, track=Track("k", "track.mp3"))
         self.assertEqual(view_of(audio), LyricView("one", "two", True))
         state.lyric, state.near = -1, 1
         self.assertEqual(view_of(audio), LyricView("", "", True))

@@ -21,15 +21,15 @@ class Following:
         """Sleep to the next poll, changing the line on time when that falls between two polls."""
         end = time.monotonic() + POLL_SECONDS
         while (left := end - time.monotonic()) > 0:
-            sampled, lyrics = self._sampled, self.state.lyrics
+            sampled, lyrics, pace = self._sampled, self.state.lyrics, 1000 * self.state.rate  # ms of the track a second
             change = -1
             if sampled is not None and lyrics:
-                position = sampled[0] + int((time.monotonic() - sampled[1]) * 1000)
+                position = sampled[0] + int((time.monotonic() - sampled[1]) * pace)
                 change = asmr_lyrics.next_change(lyrics, position)
-            if change < 0 or (change - position) / 1000 >= left:
+            if change < 0 or (change - position) / pace >= left:
                 await asyncio.sleep(left)
                 return
-            await asyncio.sleep((change - position) / 1000)
+            await asyncio.sleep((change - position) / pace)
             if session != self._session:
                 return
             if self._sampled is sampled and self.state.lyrics is lyrics and not self._starting:
@@ -68,7 +68,7 @@ class Following:
                 track = self.track
                 if track is not None and duration:
                     history.progress(state.work_key, position, duration, playing=playing,
-                                     part=(track.key, track.title, state.index, len(state.tracks)))
+                                     part=(track.key, track.name, state.index, len(state.tracks)))
             if playing and self._to_mark:  # an unmarked work becomes "Listening" once it plays
                 (work_id, epoch), self._to_mark = self._to_mark, None
                 account = getattr(self.shell, "asmr_account", None)
