@@ -16,6 +16,15 @@ class LyricsTests(unittest.TestCase):
         self.assertEqual(lyrics.line_at(lines, 4700), 1)
         self.assertEqual(lyrics.line_at(lines, 99_000), 2)
 
+    def test_lrc_times_are_written_in_several_ways(self):
+        times = {"[00:12.34]": 12_340, "[00:12,34]": 12_340, "[00:12:34]": 12_340, "[0:12]": 12_000, "[75:00.5]": 4_500_500,
+                 "[1:02:03.50]": 3_723_500, "[01:02:03,5]": 3_723_500, "[00:12.345678]": 12_345, "  [00:12.34]": 12_340}
+        for stamp, start in times.items():
+            with self.subTest(stamp=stamp):
+                self.assertEqual([(l.start, l.text) for l in lyrics.parse(f"{stamp}words", "lrc")], [(start, "words")])
+        both = lyrics.parse("[00:12,34][1:00:01.00]twice\n[ar:who]\n[1:2:3:4.5]no time\n", "lrc")
+        self.assertEqual([(l.start, l.text) for l in both], [(12_340, "twice"), (3_601_000, "twice")])
+
     def test_vtt_and_srt_cues_with_gaps(self):
         vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nOne\nline\n\n00:04.000 --> 00:05.000\n<i>Two</i>\n"
         lines = lyrics.parse(vtt, "vtt")
