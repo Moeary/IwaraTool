@@ -81,7 +81,7 @@ def _player(shell) -> ft.Control:
         media_subtitle=privacy.media_subtitle((spoken_line(shell) if state.lyrics else "") or state.work_title),
         floating_lyrics=shell.lyrics.overlay(view_of(session)),
         has_previous=bool(state.tracks),  # back restarts the track first, like the bar's button
-        has_next=state.index < len(state.tracks) - 1,
+        has_next=session.neighbour(1) >= 0,
         on_media_command=media_command,
         autoplay=False,
         playlist_mode=mode,

@@ -53,7 +53,7 @@ def transport_buttons(shell, *, large: bool = False) -> list[ft.Control]:
     previous = ft.IconButton(icon=AppIcon.SKIP_PREVIOUS, tooltip=tr("Previous", "上一首", "前のトラック"),
                              disabled=state.loading, on_click=lambda _e: page.run_task(session.step, -1))
     following = ft.IconButton(icon=AppIcon.SKIP_NEXT, tooltip=tr("Next", "下一首", "次のトラック"),
-                              disabled=state.loading or state.index >= len(state.tracks) - 1,
+                              disabled=state.loading or session.neighbour(1) < 0,
                               on_click=lambda _e: page.run_task(session.step, 1))
     if not large:
         return [previous, play, following]
@@ -69,9 +69,9 @@ BUTTONS_WIDEST = 440
 
 
 def transport_row(shell, width: float) -> ft.Control:
-    """The full view's buttons: repeating first and the sleep timer last, with playing in the middle."""
+    """The full view's buttons: the order first and the sleep timer last, with playing in the middle."""
     width = min(width, BUTTONS_WIDEST)
-    buttons = [repeat_button(shell), *transport_buttons(shell, large=True), sleep_menu(shell)]
+    buttons = [order_menu(shell), *transport_buttons(shell, large=True), sleep_menu(shell)]
     for index, button in enumerate(buttons):
         if index != len(buttons) // 2:
             button.width = min(48.0, (width - PLAY_ROOM) / (len(buttons) - 1))
@@ -202,16 +202,25 @@ def sleep_menu(shell) -> ft.Control:
                for minutes, label in sleep_choices()])
 
 
-def repeat_button(shell) -> ft.Control:
+def order_choices() -> list[tuple[str, str]]:
+    return [("off", tr("In order", "顺序播放", "順番に再生")),
+            ("all", tr("Repeat the queue", "列表循环", "キューをリピート")),
+            ("one", tr("Repeat this track", "单曲循环", "このトラックをリピート")),
+            ("shuffle", tr("Shuffle", "随机播放", "シャッフル"))]
+
+
+def order_menu(shell) -> ft.Control:
+    """How the queue goes on: a menu, as stepping through the four would shuffle the queue on the way."""
     session = shell.audio
-    loop = session.state.loop
-    label = {"off": tr("Repeat: off", "循环：关", "リピート：オフ"),
-             "all": tr("Repeat: queue", "循环：列表", "リピート：キュー"),
-             "one": tr("Repeat: this track", "循环：单曲", "リピート：このトラック")}[loop]
+    chosen = session.order
     palette = palette_for(shell.page)
-    return ft.IconButton(icon=AppIcon.REPEAT_ONE if loop == "one" else AppIcon.REPEAT, tooltip=label,
-                         icon_color=palette.on_surface_variant if loop == "off" else palette.primary,
-                         on_click=lambda _e: session.set_loop({"off": "all", "all": "one", "one": "off"}[loop]))
+    return ft.PopupMenuButton(
+        icon={"one": AppIcon.REPEAT_ONE, "shuffle": AppIcon.SHUFFLE}.get(chosen, AppIcon.REPEAT),
+        icon_color=palette.on_surface_variant if chosen == "off" else palette.primary,
+        tooltip=tr("Play order", "播放顺序", "再生順") + " · " + dict(order_choices())[chosen],
+        items=[ft.PopupMenuItem(content=label, checked=value == chosen,
+                                on_click=lambda _e, value=value: shell.page.run_task(session.set_order, value))
+               for value, label in order_choices()])
 
 
 SLIDER_INSET = 12  # the line begins under the edge of the icon above it

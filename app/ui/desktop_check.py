@@ -13,6 +13,7 @@ Runs inside the packaged app, against its temporary smoke-test data folder:
 - a system notification is accepted by the OS command;
 - audio tracks (``IWARATOOL_SMOKE_TRACKS``: a short file with two of them, made by ``build.py``): the
   patched flet-video lists both, switches to the second and reports it playing;
+- a playlist put in another order (the audio player's shuffled queue): the entry that plays goes on;
 - the audio player's subtitle panel (``lyrics_view.dart``) is in this client and glides to a new line.
   A window that draws nothing (GitHub's macOS machines) cannot show it: one of Flet's own controls,
   put next to it, tells that apart from a panel that does not work;
@@ -160,6 +161,49 @@ async def _audio_tracks(page: ft.Page, report: dict, path: str) -> None:
         page.update()
 
 
+async def _playlist_order(page: ft.Page, report: dict, path: str) -> None:
+    """``arrange_playlist`` (scripts/tools/player_order.dart) on the same short file under three names."""
+    import shutil
+
+    import flet_video as ftv
+
+    from .components.initial_seek import milliseconds
+    from .components.player_controls import PlayerVideo
+
+    with tempfile.TemporaryDirectory() as folder:
+        files = [shutil.copy(path, Path(folder) / f"{name}{Path(path).suffix}") for name in "abc"]
+        places: list[int] = []
+        video = PlayerVideo(playlist=[ftv.VideoMedia(str(file)) for file in files], autoplay=True, volume=0,
+                            playlist_mode=ftv.PlaylistMode.SINGLE, width=160, height=90,
+                            on_track_change=lambda e: places.append(int(e.data)))
+        page.overlay.append(video)
+        page.update()
+
+        async def moment() -> int:
+            return milliseconds(await video.get_current_position())
+
+        try:
+            deadline = asyncio.get_running_loop().time() + WAIT
+            while not places and asyncio.get_running_loop().time() < deadline:  # (open)
+                await asyncio.sleep(0.1)
+            await video.jump_to(2)
+            while not 300 <= await moment() <= 1500 and asyncio.get_running_loop().time() < deadline:
+                await asyncio.sleep(0.05)
+            before, told = await moment(), len(places)
+            place = await video.arrange([2, 0, 1])
+            after = await moment()
+            video.playlist = [video.playlist[at] for at in (2, 0, 1)]
+            video.update()
+            await asyncio.sleep(0.6)
+            later = await moment()
+            report["playlist_order"] = {"place": place, "moments": [before, after, later], "places": places}
+            if place != 0 or not before <= after < later or set(places[told:]) - {0}:
+                report["failures"].append(f"playlist order: {report['playlist_order']}")
+        finally:
+            page.overlay.remove(video)
+            page.update()
+
+
 async def _lyrics_view(page: ft.Page, report: dict) -> None:
     from ..core.asmr.lyrics import Line
     from .components.lyrics_view import LyricsView, encoded
@@ -242,6 +286,10 @@ async def run(page: ft.Page) -> dict:
             await asyncio.wait_for(_audio_tracks(page, report, tracks_file), 2 * STEP)
         except Exception as exc:
             report["failures"].append(f"audio track check: {exc!r}")
+        try:
+            await asyncio.wait_for(_playlist_order(page, report, tracks_file), 2 * STEP)
+        except Exception as exc:
+            report["failures"].append(f"playlist order check: {exc!r}")
     try:
         await asyncio.wait_for(_lyrics_view(page, report), STEP)
     except Exception as exc:

@@ -24,6 +24,7 @@ from ..components.sleep_timer import on_sleep, sleep_at_end
 from .audio_backdrop import AudioBackdrop
 from .audio_follow import Following
 from .audio_modes import Modes
+from .audio_order import PlayOrder
 from .audio_resume import Resuming
 from .audio_sources import resolve
 from .audio_state import AudioState, NowPlaying, PlayerRef
@@ -35,7 +36,7 @@ logger = get_logger(__name__)
 RESUME_MIN_MS = 5000
 
 
-class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
+class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes, PlayOrder):
     def __init__(self, shell, manager):
         self.shell = shell
         self.manager = manager
@@ -46,6 +47,9 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
         self.backdrop = AudioBackdrop(self)
         self._held: list[str] = []
         self._nodes: tuple[Node, ...] = ()  # the queue's work: its other subtitle files
+        self._places: dict[str, int] = {}  # the tracks' places in the work's own order
+        self._arranging = False  # the player is putting its queue in another order
+        self._loaded = -1  # the queue (``serial``) whose player is ready
         self._lyrics: dict[str, list] = {}  # by file
         self._raw_lyrics: tuple = ()  # the lines as their file has them
         self._device_subtitles: dict[str, tuple] = {}  # track: (name, lines, shift) of a file of the device
@@ -111,18 +115,19 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
             return
         current = self.track
         self.requests += 1  # a newer play request: an older one still loading must not start
-        same = current and self.state.work_key == work.key and [t.key for t in tracks] == [t.key for t in self.state.tracks]
+        same = current and self.state.work_key == work.key and [t.key for t in tracks] == list(self._places)
         if same and offline == self._offline:  # (an online queue is rebuilt from the downloads, and back)
+            wanted = tracks[index].key
+            index = next(i for i, track in enumerate(self.state.tracks) if track.key == wanted)  # as the queue plays
             if self.ref.current is None:
                 # Not playing yet (being prepared, or the player not mounted): it starts at the newer choice.
-                self._wanted = tracks[index].key
+                self._wanted = wanted
                 self._moment = (self._wanted, moment) if moment is not None else None
                 self._autoplay = self._autoplay or not quiet
                 if moment is not None and index == self.state.index:
                     self._pending_seek = (index, max(1, moment))  # prepared already, for its resume point
                 if not self.state.loading:
-                    self.state.start_index = next((i for i, t in enumerate(self.state.tracks) if t.key == self._wanted),
-                                                  self.state.start_index)
+                    self.state.start_index = index
                 return
             await self.jump(index, moment)  # the same queue: move within it
             return
@@ -143,6 +148,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
         state = self.state
         state.work_key, state.work_title, state.cover = work.key, work.title, work.cover or work.thumbnail
         state.tracks, state.index, state.start_index = tuple(tracks), index, index
+        self._places = {track.key: at for at, track in enumerate(tracks)}
         state.loading, state.error, state.sources = True, "", ()
         state.position = state.duration = 0
         self._nodes = nodes
@@ -199,13 +205,12 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
         tracks = [track for track, _url in found]
         index = next((i for i, track in enumerate(tracks) if track.key == self._wanted),
                      next((i for i, track in enumerate(tracks) if track.key == chosen.key), 0) if tracks else 0)
-        self._starting = index != 0  # the player opens at the first track, then jumps to this one
-        state.tracks, state.index, state.start_index = tuple(tracks), index, index
-        state.sources = tuple(url for _track, url in found)
+        self._queue_ready(tracks, [url for _track, url in found], index)
+        self._starting = state.index != 0  # the player opens at the first track, then jumps to this one
         state.loading = False
         state.serial += 1
         self._register()
-        await self._prepare_track(index)
+        await self._prepare_track(state.index)
         self.shell.page.run_task(self._follow, session)
 
     def rating_changed(self, rating: str) -> None:
@@ -292,7 +297,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
     async def jump(self, index: int, moment: int | None = None) -> None:
         """Move to a track of the queue; ``moment``: and start it there (ms)."""
         video = self.ref.current
-        if video is None or not 0 <= index < len(self.state.tracks):
+        if video is None or self._arranging or not 0 <= index < len(self.state.tracks):
             return
         self._remember()
         self._autoplay = True
@@ -303,7 +308,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
             self._pending_seek = (index, max(1, moment))  # its length is not known yet: the seek waits for it
         if index == self.state.index and track and self.state.lyrics_state == "failed":
             self.state.lyrics_state = ""
-            self.shell.page.run_task(self._load_lyrics, index, track)  # the same track again: retry
+            self.shell.page.run_task(self._load_lyrics, track)  # the same track again: retry
         try:
             await self._quiet_others()
             await video.jump_to(index)
@@ -313,12 +318,10 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
             logger.debug("Jumping in the queue failed", exc_info=True)
 
     async def step(self, offset: int) -> None:
-        index = self.state.index + offset
         if offset < 0 and self.state.position > 3000:
             await self.seek_to(0)  # like any player: back first restarts the track
-            return
-        if 0 <= index < len(self.state.tracks):
-            await self.jump(index)
+        else:
+            await self.jump(self.neighbour(offset))
 
     async def seek_by(self, offset_ms: int) -> None:
         await self.seek_to(max(0, self.state.position + offset_ms))
@@ -364,10 +367,11 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
         start = self.state.start_index
         if video is None:
             return
+        self._loaded = self.state.serial
         try:
             if start:
                 await video.jump_to(start)  # media_kit starts playing on a jump
-                self.shell.page.run_task(self._settle, self._session)
+                self.shell.page.run_task(self._settle, self.state.serial)
             if self._autoplay:
                 await video.play()
             else:
@@ -375,23 +379,27 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
         except Exception:
             logger.debug("Starting the queue failed", exc_info=True)
 
-    async def _settle(self, session: int) -> None:
+    async def _settle(self, serial: int) -> None:
         """A player that never reports the start jump must not keep ignoring track changes."""
         await asyncio.sleep(2)
-        if session == self._session:
+        if serial == self.state.serial:
             self._starting = False
 
     async def track_changed(self, index: int) -> None:
-        if not 0 <= index < len(self.state.tracks) or index == self.state.index and self.state.position:
+        if (self._arranging or not 0 <= index < len(self.state.tracks)
+                or index == self.state.index and self.state.position):
             return
         if self._starting:
             if index != self.state.start_index:
                 return  # the player's opening track, before it jumps to the chosen one
             self._starting = False  # the chosen track is on: changes from here on are the queue's
         moved_on = index != self._jump_target and index != self.state.index
+        began_again = self.state.shuffle and index == 0 and self.state.index == len(self.state.tracks) - 1
         self._jump_target = -1
         self._remember()
         await self._prepare_track(index)
+        if began_again:
+            self.shell.page.run_task(self._shuffle_again)
         # mpv moves to the next track itself: "end of this track" stops there.
         if moved_on and sleep_at_end(self.shell.page):
             await self.pause()
@@ -447,8 +455,9 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
         if self._moment is not None and self._moment[0] != track.key:
             self._moment = None
         resume = await self.shell.progress.resume_position(track.key)
-        if self.state.index != index or self.track is not track:
+        if self.track is not track:
             return  # moved on while the resume point was read: that track sets its own
+        index = self.state.index  # (the queue may be in another order since)
         if self._moment is not None:
             self._pending_seek = (index, max(1, self._moment[1]))  # (1: a track at 0 counts as not begun)
             await self._apply_pending_seek()
@@ -457,7 +466,7 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
             await self._apply_pending_seek()  # the duration may have come while this was read
         else:
             self._pending_seek = None
-        self.shell.page.run_task(self._load_lyrics, index, track)
+        self.shell.page.run_task(self._load_lyrics, track)
 
     def player_error(self, message: str) -> None:
         if message.lower().startswith(("can not open external file", "cannot open external file")):

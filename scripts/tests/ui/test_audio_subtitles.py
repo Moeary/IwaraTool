@@ -57,7 +57,7 @@ class SubtitleTests(unittest.IsolatedAsyncioTestCase):
     async def show(self, session, index=0):
         session.state.index = index
         session._reset_subtitles()
-        await session._load_lyrics(index, session.track)
+        await session._load_lyrics(session.track)
         return [line.text for line in session.state.lyrics]
 
     async def test_another_file_of_the_work_and_its_timing_are_kept_for_the_track(self):

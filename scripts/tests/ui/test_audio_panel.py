@@ -151,7 +151,7 @@ class OwnPanelTests(unittest.IsolatedAsyncioTestCase):
         state = SimpleNamespace(lyrics=LINES, lyric=0, near=0, duration=9000, serial=1, index=0)
         page = SimpleNamespace(theme_mode=ft.ThemeMode.LIGHT, platform_brightness=ft.Brightness.LIGHT)
         return SimpleNamespace(page=page, caps=Capabilities("macos", host), state=SimpleNamespace(language="en"),
-                               audio=SimpleNamespace(state=state, play_at=AsyncMock()))
+                               audio=SimpleNamespace(state=state, track=None, play_at=AsyncMock()))
 
     def test_which_clients_have_it(self):
         with patch.object(lyrics_view, "is_packaged", return_value=True):

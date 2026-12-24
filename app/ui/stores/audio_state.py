@@ -15,7 +15,7 @@ class AudioState:
     work_key: str = ""
     work_title: str = ""
     cover: str = ""
-    tracks: tuple[Track, ...] = ()
+    tracks: tuple[Track, ...] = ()  # in the order they play
     sources: tuple[str, ...] = ()  # one playable address per track
     index: int = 0
     serial: int = 0  # a new queue: the host mounts a new player
@@ -37,6 +37,7 @@ class AudioState:
     expanded: bool = False
     start_index: int = 0
     loop: str = "off"  # off / one / all
+    shuffle: bool = False
     rate: float = 1  # how fast it plays, until the app closes
     panel: str = ""  # what the full view shows: "cover" / "lyrics" / "queue" / "marks", "" = by its shape and the track
     revision: int = field(default=0)

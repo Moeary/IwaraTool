@@ -6,7 +6,9 @@
 * the audio player's subtitle panel and the picture behind it, controls of our own (``lyrics_view.dart``,
   ``backdrop_view.dart``);
 * the file's audio tracks: list them and switch (``get_tracks`` / ``set_audio_track``; flet-video
-  does not offer them, media_kit does — plan.md has the upstream proposal).
+  does not offer them, media_kit does — plan.md has the upstream proposal);
+* another order for a playlist that plays (``arrange_playlist``, ``player_order.dart``), without the gap
+  of opening it anew: the audio player's shuffled queue.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from flet_cli.commands.build import Command
 
 _DART = Path(__file__).with_name("player_gestures.dart")
 _ANDROID_DART = Path(__file__).with_name("player_android.dart")
+_ORDER_DART = Path(__file__).with_name("player_order.dart")
 _LOGIN_DART = Path(__file__).with_name("site_login.dart")
 _LYRICS_DART = Path(__file__).with_name("lyrics_view.dart")
 _BACKDROP_DART = Path(__file__).with_name("backdrop_view.dart")
@@ -183,6 +186,74 @@ def wire_player_tracks(extension: Path) -> None:
     source_path.write_text(source, encoding="utf-8")
 
 
+_ARRANGE = """  /// The playlist is being put in another order: the places it reports on the way mean nothing.
+  bool _arranging = false;
+
+  /// Puts the playlist's entries in another order while the one that plays goes on; where that one is then,
+  /// or -1 when nothing plays.  The "playlist" property follows (see [_updatePlaylist]).
+  Future<int> _arrangePlaylist(List<int> order) async {
+    await _openFuture;
+    final player = _player.platform;
+    if (!_initialized ||
+        player is! NativePlayer ||
+        !isArrangement(order, _player.state.playlist.medias.length)) {
+      return -1;
+    }
+    _arranging = true;
+    try {
+      await arrangePlaylist(order, _player.move);
+      // media_kit hears from mpv where the entry that plays went, a little later.
+      var place = -1;
+      for (var tries = 0; tries < 100; tries++) {
+        place = int.tryParse(await player.getProperty("playlist-playing-pos")) ?? -1;
+        if (place < 0 || place == _player.state.playlist.index) break;
+        await Future.delayed(const Duration(milliseconds: 10));
+      }
+      await Future.delayed(Duration.zero); // what the stream still has to tell of it
+      return place;
+    } finally {
+      _arranging = false;
+    }
+  }
+
+"""
+
+
+def wire_player_order(extension: Path) -> None:
+    """``arrange_playlist`` on flet-video's ``Video`` (after the other player wiring)."""
+    source_path = extension / "lib" / "src" / "video.dart"
+    source = source_path.read_text(encoding="utf-8")
+    if 'case "arrange_playlist":' in source:
+        return
+    update = "  /// Applies an updated [playlist] by issuing a single `add` or `remove` when\n"
+    for old, new in (
+        ("import 'player_gestures.dart';", "import 'player_gestures.dart';\nimport 'player_order.dart';"),
+        (update, _ARRANGE + update),
+        ("""    if (previousPlaylist is List && playlist is List) {
+      // add
+""", """    if (previousPlaylist is List && playlist is List) {
+      // The same entries in another order: "arrange_playlist" has put them so.
+      if (const UnorderedIterableEquality(_playlistEquality)
+          .equals(previousPlaylist, playlist)) {
+        return;
+      }
+
+      // add
+"""),
+        ('        control.triggerEvent("track_change", playlist.index);',
+         '        if (!_arranging) control.triggerEvent("track_change", playlist.index);'),
+        ("""      default:
+        throw Exception("Unknown Video method: $name");""", """      case "arrange_playlist":
+        return await _arrangePlaylist(
+            [for (final place in args["order"]) parseInt(place, -1)!]);
+      default:
+        throw Exception("Unknown Video method: $name");"""),
+    ):
+        source = _replace_once(source, old, new, "flet-video source")
+    shutil.copyfile(_ORDER_DART, source_path.with_name(_ORDER_DART.name))
+    source_path.write_text(source, encoding="utf-8")
+
+
 def install_android_playback(android: Path) -> None:
     """The player's MainActivity, bridge and service, and picture-in-picture on the activity."""
     activities = sorted((android / "app" / "src" / "main" / "kotlin").rglob("MainActivity.kt"))
@@ -264,6 +335,7 @@ class IwaraBuild(Command):
         wire_player_gestures(self.flutter_packages_dir / "flet_video")
         wire_player_android(self.flutter_packages_dir / "flet_video")
         wire_player_tracks(self.flutter_packages_dir / "flet_video")
+        wire_player_order(self.flutter_packages_dir / "flet_video")
 
     def copy_android_resources(self) -> None:
         super().copy_android_resources()

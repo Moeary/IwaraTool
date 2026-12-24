@@ -68,7 +68,7 @@ class Following:
                 track = self.track
                 if track is not None and duration:
                     history.progress(state.work_key, position, duration, playing=playing,
-                                     part=(track.key, track.name, state.index, len(state.tracks)))
+                                     part=(track.key, track.name, self.place, len(state.tracks)))
             if playing and self._to_mark:  # an unmarked work becomes "Listening" once it plays
                 (work_id, epoch), self._to_mark = self._to_mark, None
                 account = getattr(self.shell, "asmr_account", None)

@@ -51,6 +51,12 @@ class PlayerVideo(ftv.Video):
         """Switch to one of ``get_tracks``' audio tracks (packaged clients; others raise)."""
         return bool(await self._invoke_method("set_audio_track", {"id": str(track_id)}))
 
+    async def arrange(self, order: list[int]) -> int:
+        """Put the playlist in another order (``order``: the present places of its entries) while the one that
+        plays goes on; where that one is then, -1 when nothing plays (packaged clients; others raise).
+        ``playlist`` has to follow."""
+        return int(await self._invoke_method("arrange_playlist", {"order": order}))
+
     async def floating_lyrics_allowed(self, *, ask: bool = False) -> bool:
         """Android lets the app draw over others; ``ask`` opens the system's switch when it does not."""
         return bool(await self._invoke_method("floating_lyrics_allowed", {"ask": ask}))
