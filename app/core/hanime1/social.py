@@ -240,7 +240,7 @@ def collection(doc: _Node, page: int, *, subscriptions: bool = False, playlist: 
         found[key] = SearchVideo(
             key, title, source_kind=SOURCE, source_url=watch_url(key), download_video_id=key,
             author_name=name, author_username=name, thumbnail_url=_cover(node), rating="ecchi",
-            duration=_duration(_text(_first(node, class_name="duration"))),
+            duration=_duration(_text(_first(node, class_name="duration"))), likes_known=False,
         )
     if not found and (playlist and nodes or not playlist and _first(body, class_name="video-item-container")):
         raise _changed()

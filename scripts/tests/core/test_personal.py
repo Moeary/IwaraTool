@@ -151,6 +151,7 @@ class FormTests(unittest.TestCase):
         self.assertEqual(parse_search(items, 0).videos, result.videos)
         other = social.collection(_parse_tree(LIST + SMALL), 0, playlist=True)
         self.assertEqual([(v.video_id, v.title) for v in other.videos], [(KEY, "Sky")])
+        self.assertIsNone(other.videos[0].like_count, "a playlist does not tell the likes: not \"0 likes\"")
         self.assertIsNone(other.next_page)
 
     def test_playlist_destinations_are_checked(self):
