@@ -77,14 +77,16 @@ def CreatorList(choices, selected: str, select, remove=None):
             ]),
         ))
     all_option = int(any(not name for name, _ in choices))
+    works = bool(shell.state.works)  # there they are circles and voice actors
     if term and len(rows) == all_option:
-        rows.append(ft.Text(tr("No matching creators", "没有匹配的作者", "該当する作者がいません")))
+        rows.append(ft.Text(tr("No match", "没有匹配项", "該当なし")))
     count = len(choices) - all_option
-    title = tr("Following", "我关注的作者", "フォロー中の作者")
+    title = (tr("Following", "我关注的社团与声优", "フォロー中のサークル・声優") if works else
+             tr("Following", "我关注的作者", "フォロー中の作者"))
     controls = [ft.Text(f"{title} · {count}", style=text_style(TYPE.subtitle))]
     if many:
         controls.append(ft.TextField(value=query, dense=True, prefix_icon=AppIcon.SEARCH,
-                                     hint_text=tr("Find a creator", "查找作者", "作者を検索"),
+                                     hint_text=tr("Find by name", "按名称查找", "名前で検索"),
                                      on_change=lambda e: set_query(e.control.value or "")))
     controls.append(ft.ListView(expand=True, spacing=2, controls=rows))
     return ft.Column(expand=True, spacing=Space.MD, controls=controls)

@@ -72,19 +72,19 @@ def CollectionVideos(store, scope: str, empty: str, caption: str = "", width: fl
         if store.next_page is None:
             return centered(AppIcon.EMPTY, empty)
 
-    count = len(store.cards)
+    count: int | str = len(store.cards)
+    if store.paged_filter and store.next_page is not None:
+        count = f"{count}+"
     summary = (tr(f"{count} works", f"{count} 部作品", f"{count} 作品") if getattr(shell.state, "works", "")
                else tr(f"{count} videos", f"{count} 个视频", f"{count} 件"))
     if store.paged_filter:
-        hint = (tr("Search saves", "搜索收藏", "保存動画を検索") if compact else
-                tr("Search saved titles, creators or IDs", "搜索全部收藏的标题、作者或编号", "保存したすべての動画のタイトル・作者・IDを検索"))
-        if store.next_page is not None:
-            summary = tr(f"{count}+ videos", f"{count}+ 个视频", f"{count} 件以上")
+        hint = (tr("Search saves", "搜索收藏", "保存済みを検索") if compact else
+                tr("Search saved titles, creators or IDs", "搜索全部收藏的标题、作者或编号", "保存したすべてのタイトル・作者・IDを検索"))
     else:
-        hint = (tr("Filter loaded videos", "筛选已加载的视频", "読込済みを絞り込む") if compact else
+        hint = (tr("Filter what is loaded", "筛选已加载的内容", "読込済みを絞り込む") if compact else
                 tr("Filter loaded titles or creators", "筛选已加载的标题或作者", "読み込んだタイトル・作者を絞り込む"))
         if state.query:
-            summary = f"{count} / {len(store.videos)}"
+            summary = f"{len(store.cards)} / {len(store.videos)}"
     controls = [
         ft.Row(spacing=Space.SM, controls=[
             ft.TextField(value=state.query, dense=True, prefix_icon=AppIcon.SEARCH, expand=True,
@@ -118,9 +118,9 @@ def CollectionVideos(store, scope: str, empty: str, caption: str = "", width: fl
                                                    on_click=lambda _e: store.filter(""))))
     elif store.next_page is not None:
         controls.append(centered(AppIcon.SEARCH, empty if store.key[1:2] == ("creators",) else tr(
-            "No videos match the current site and rating on these pages. Try loading more.",
-            "已加载的页面中没有符合当前站点与分级的视频，可继续加载。",
-            "このページには現在のサイトと区分に合う動画がありません。続きを読み込んでください。")))
+            "Nothing on these pages matches the current site and rating. Try loading more.",
+            "已加载的页面中没有符合当前站点与分级的内容，可继续加载。",
+            "このページには現在のサイトと区分に合うものがありません。続きを読み込んでください。")))
     if store.next_page is not None:
         controls.append(ft.Container(alignment=ft.Alignment.CENTER, content=ft.TextButton(
             content=tr("Load more", "加载更多", "もっと見る"), disabled=state.loading, on_click=more)))
