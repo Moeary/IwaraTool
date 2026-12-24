@@ -1,6 +1,8 @@
 """The audio player's buttons, menus and seek bar, used by the bar and the full view."""
 from __future__ import annotations
 
+import asyncio
+
 import flet as ft
 
 from ...core.asmr.lyrics import begun_at
@@ -10,9 +12,9 @@ from .. import routes
 from ..icons import AppIcon, volume_icon
 from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
-from ..tokens import TYPE, Space
+from ..tokens import TYPE, Size, Space
 from .ab_loop import loop_label, loop_text
-from .player import SLEEP_END_OF_VIDEO, SLEEP_MINUTES, set_sleep_timer, sleep_choice
+from .player import SLEEP_END_OF_VIDEO, SLEEP_MINUTES, set_sleep_timer, sleep_choice, sleep_minutes_left
 from .time_marks import use_marks
 
 
@@ -61,6 +63,21 @@ def transport_buttons(shell, *, large: bool = False) -> list[ft.Control]:
     return [back, previous, play, following, ahead]
 
 
+PLAY_ROOM = 72  # the round button and its margins
+BUTTONS_WIDEST = 440
+
+
+def transport_row(shell, width: float) -> ft.Control:
+    """The full view's buttons: repeating first and the sleep timer last, with playing in the middle."""
+    width = min(width, BUTTONS_WIDEST)
+    buttons = [repeat_button(shell), *transport_buttons(shell, large=True), sleep_menu(shell)]
+    for index, button in enumerate(buttons):
+        if index != len(buttons) // 2:
+            button.width = min(48.0, (width - PLAY_ROOM) / (len(buttons) - 1))
+    return ft.Container(width=width, content=ft.Row(alignment=ft.MainAxisAlignment.SPACE_BETWEEN, spacing=0,
+                                                    controls=buttons))
+
+
 def volume_controls(shell, slider: float) -> list[ft.Control]:
     """Mute and the volume, shared with the video players."""
     session = shell.audio
@@ -68,13 +85,16 @@ def volume_controls(shell, slider: float) -> list[ft.Control]:
     palette = palette_for(shell.page)
     muted = level <= 0
     return [
-        ft.IconButton(icon=volume_icon(level), icon_color=palette.on_surface_variant,
+        ft.IconButton(icon=volume_icon(level), icon_color=palette.on_surface_variant, width=Size.TOUCH_TARGET,
                       tooltip=tr("Unmute", "取消静音", "ミュート解除") if muted else tr("Mute", "静音", "ミュート"),
                       on_click=lambda _e: session.toggle_mute()),
-        ft.Slider(min=0, max=100, value=level, width=slider, padding=ft.Padding.symmetric(horizontal=Space.SM),
-                  tooltip=tr(f"Volume {level:.0f}%", f"音量 {level:.0f}%", f"音量 {level:.0f}%"),
-                  on_change=lambda e: session.set_volume(float(e.control.value or 0), keep=False),
-                  on_change_end=lambda e: session.set_volume(float(e.control.value or 0))),
+        # As tall as the buttons, for a finger: with a padding of its own a slider is only as tall as its thumb.
+        ft.Container(width=slider, height=40, content=ft.Slider(
+            min=0, max=100, value=level, padding=ft.Padding.symmetric(horizontal=Space.SM + 2),
+            inactive_color=ft.Colors.with_opacity(0.2, palette.on_surface),
+            tooltip=tr(f"Volume {level:.0f}%", f"音量 {level:.0f}%", f"音量 {level:.0f}%"),
+            on_change=lambda e: session.set_volume(float(e.control.value or 0), keep=False),
+            on_change_end=lambda e: session.set_volume(float(e.control.value or 0)))),
     ]
 
 
@@ -150,9 +170,14 @@ def sleep_name() -> str:
 
 
 def sleep_menu(shell) -> ft.Control:
+    """The sleep timer, with the minutes left while it runs."""
     chosen = sleep_choice(shell.page)
+    palette = palette_for(shell.page)
+    left = sleep_minutes_left(shell.page, asyncio.get_running_loop().time()) if chosen > 0 else 0
     return ft.PopupMenuButton(
-        icon=AppIcon.SLEEP_TIMER, tooltip=sleep_name(), icon_color=palette_for(shell.page).primary if chosen else None,
+        icon=AppIcon.SLEEP_TIMER, icon_color=palette.primary if chosen else palette.on_surface_variant,
+        tooltip=f"{sleep_name()} · " + tr(f"{left} min left", f"还剩 {left} 分钟", f"残り {left} 分") if left else sleep_name(),
+        badge=ft.Badge(label=str(left), bgcolor=palette.primary, text_color=palette.on_primary) if left else None,
         items=[ft.PopupMenuItem(content=label, checked=chosen == minutes,
                                 on_click=lambda _e, minutes=minutes: choose_sleep(shell, minutes))
                for minutes, label in sleep_choices()])
@@ -170,7 +195,8 @@ def repeat_button(shell) -> ft.Control:
                          on_click=lambda _e: session.set_loop({"off": "all", "all": "one", "one": "off"}[loop]))
 
 
-SLIDER_INSET = 24  # Flutter's slider keeps this much on each side of its line
+SLIDER_INSET = 12  # the line begins under the edge of the icon above it
+SLIDER_HEIGHT = 40  # the slider answers a finger all over it
 
 
 @ft.component
@@ -211,22 +237,23 @@ def SeekBar(width: float):
     signs: list[ft.Control] = []  # the repeated part and the marked moments, along the slider
     if loop.start >= 0 and state.duration:
         end = loop.end if loop.on else min(duration, loop.start + duration // 100)
-        signs.append(ft.Container(left=at(loop.start), top=31, width=max(3.0, at(end) - at(loop.start)), height=4,
+        signs.append(ft.Container(left=at(loop.start), top=27, width=max(3.0, at(end) - at(loop.start)), height=4,
                                   border_radius=2, bgcolor=palette.warning.fg))
     if state.duration:
-        signs += [ft.Container(left=at(mark.position_ms) - 3, top=30, width=6, height=6, border_radius=3,
+        signs += [ft.Container(left=at(mark.position_ms) - 3, top=26, width=6, height=6, border_radius=3,
                                bgcolor=palette.primary) for mark in marks]
     return ft.Column(spacing=0, controls=[
-        ft.Stack(height=48, controls=[
-            ft.Slider(min=0, max=duration, value=value, disabled=not state.duration, left=0, right=0, top=0,
+        ft.Stack(height=SLIDER_HEIGHT, controls=[
+            ft.Slider(min=0, max=duration, value=value, disabled=not state.duration, left=0, right=0, top=0, bottom=0,
+                      padding=ft.Padding.symmetric(horizontal=SLIDER_INSET),
                       inactive_color=ft.Colors.with_opacity(0.2, palette.on_surface),
                       on_change=lambda e: set_dragging(float(e.control.value or 0)), on_change_end=done),
             *signs,
         ]),
-        ft.Row(spacing=Space.SM, controls=[
+        ft.Container(padding=ft.Padding.symmetric(horizontal=SLIDER_INSET), content=ft.Row(spacing=Space.SM, controls=[
             ft.Text(clock(int(value)), style=quiet),
             ft.Text(middle, style=text_style(TYPE.meta, color=palette.primary), expand=True, max_lines=1,
                     text_align=ft.TextAlign.CENTER, overflow=ft.TextOverflow.ELLIPSIS),
             ft.Text(clock(state.duration), style=quiet),
-        ]),
+        ])),
     ])

@@ -24,6 +24,7 @@ from ....presentation.media.cards import CardView
 from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH
 from ... import layout, routes
 from ...components import bookmarks
+from ...components.audio_layout import COVER_ASPECT
 from ...components.back_step import use_back_step
 from ...components.cover import Cover
 from ...components.page_frame import PageFrame
@@ -41,7 +42,6 @@ from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 
 INDENT = 20
-COVER_ASPECT = 4 / 3
 
 
 def _find(shell, site: str, keyword: str, scope: str = "videos") -> None:

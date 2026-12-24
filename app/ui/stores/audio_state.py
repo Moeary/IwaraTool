@@ -36,7 +36,7 @@ class AudioState:
     expanded: bool = False
     start_index: int = 0
     loop: str = "off"  # off / one / all
-    panel: str = ""  # the expanded view's side: "cover" / "lyrics" / "queue" / "marks", "" = by the track (subtitles first)
+    panel: str = ""  # what the full view shows: "cover" / "lyrics" / "queue" / "marks", "" = by its shape and the track
     revision: int = field(default=0)
 
 

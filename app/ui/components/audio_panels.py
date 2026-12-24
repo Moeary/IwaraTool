@@ -9,12 +9,13 @@ from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
 from . import lyrics_view
 from .audio_controls import clock
+from .audio_layout import COVER_ASPECT
 from .audio_lyrics import LINE_SIZE, MemoLyricList, play_from, way_back_label
 from .audio_subtitle_sheet import device_file_label, open_device_subtitle, open_subtitles
 from .cover import Cover
 from .time_marks import MarkList
 
-LYRIC_ROW = 34  # the least a line of the subtitle panel takes
+MESSAGE_HEIGHT = 150  # why there are no lines, with the buttons under it
 
 
 def lyrics_panel(shell, width: float, height: float) -> ft.Control:
@@ -28,6 +29,15 @@ def lyrics_panel(shell, width: float, height: float) -> ft.Control:
             tooltip=tr("Subtitle file and timing", "更换字幕与调整时间", "字幕ファイルとタイミング"),
             on_click=lambda _e: open_subtitles(shell))),
     ])
+
+
+def lines_under_cover(shell, width: float, height: float) -> ft.Control:
+    """Upright: the same lines under the cover; their place is kept while they load."""
+    if shell.audio.state.lyrics:
+        return _lines(shell, width, height)
+    if shell.audio.state.lyrics_state and height >= MESSAGE_HEIGHT:
+        return _no_lyrics(shell, height)
+    return ft.Container(height=height)
 
 
 def _lines(shell, width: float, height: float) -> ft.Control:
@@ -103,12 +113,12 @@ def _queue_rows(shell) -> list[ft.Control]:
 
 
 def panel_choice(shell, *, cover: bool) -> str:
-    """What the full view shows: the panel chosen, else subtitles when the track has them, else the
-    cover (``cover``: this view has a panel for it; the wide one shows it beside the panel) or the queue."""
+    """What the full view shows: the panel chosen, else the cover with the lines under it (``cover``: an
+    upright view; the wide one shows it beside the panel), else subtitles when the track has them or the queue."""
     chosen = shell.audio.state.panel
     if chosen and (chosen != "cover" or cover):
         return chosen
-    return "lyrics" if shell.audio.has_subtitle else "cover" if cover else "queue"
+    return "cover" if cover else "lyrics" if shell.audio.has_subtitle else "queue"
 
 
 def panel_choices(shell) -> list[tuple[str, object, str]]:
@@ -126,20 +136,21 @@ def panel_tabs(shell, chosen: str) -> ft.Control:
     )
 
 
+def big_cover(shell, width: float, on_click=None) -> ft.Control:
+    """The work's cover, whole, over the page behind it."""
+    state = shell.audio.state
+    return ft.Container(
+        border_radius=Radius.CARD, on_click=on_click,
+        shadow=ft.BoxShadow(blur_radius=32, color=ft.Colors.with_opacity(0.35, ft.Colors.BLACK), offset=ft.Offset(0, 8)),
+        content=Cover("video", state.work_key, state.cover, width, aspect=COVER_ASPECT, radius=Radius.CARD,
+                      icon=AppIcon.AUDIO))
+
+
 def panel_body(shell, chosen: str, width: float, height: float) -> ft.Control:
-    """Subtitles, the queue, the bookmarks or the cover, ``height`` tall."""
+    """Subtitles, the queue or the bookmarks, ``height`` tall."""
     session = shell.audio
     if chosen == "lyrics":
         return lyrics_panel(shell, width, height)
-    if chosen == "cover":
-        other = "lyrics" if session.has_subtitle else "queue"
-        side = max(80.0, min(420.0, width - 2 * Space.XXL, height - 2 * Space.LG))
-        return ft.Container(height=height, alignment=ft.Alignment.CENTER, content=ft.Container(
-            border_radius=Radius.CARD, on_click=lambda _e: session.set_panel(other),
-            shadow=ft.BoxShadow(blur_radius=32, color=ft.Colors.with_opacity(0.3, ft.Colors.BLACK),
-                                offset=ft.Offset(0, 8)),
-            content=Cover("video", session.state.work_key, session.state.cover, side, aspect=1, radius=Radius.CARD,
-                          icon=AppIcon.AUDIO)))
     inner = min(width - 2 * Space.LG, Size.FORM_MAX_WIDTH)
     if chosen == "marks":
         track = session.track

@@ -21,6 +21,7 @@ from ...i18n import tr
 from ...logging_setup import get_logger
 from ..components.ab_loop import ABLoop
 from .audio_follow import Following
+from .audio_modes import Modes
 from .audio_resume import Resuming
 from .audio_sources import resolve
 from .audio_state import AudioState, NowPlaying, PlayerRef
@@ -32,7 +33,7 @@ logger = get_logger(__name__)
 RESUME_MIN_MS = 5000
 
 
-class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
+class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes):
     def __init__(self, shell, manager):
         self.shell = shell
         self.manager = manager
@@ -347,36 +348,6 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following):
         if track is not None:
             spoken = state.lyrics[state.near].text if 0 <= state.near < len(state.lyrics) else ""
             await add_mark(self.shell, track.key, state.position, spoken)
-
-    # ── keys and modes ───────────────────────────────────────────────────────
-
-    def key_action(self, action: str) -> bool:
-        """A player shortcut while the full view is open."""
-        page = self.shell.page
-        if not self.state.expanded or not self.active:
-            return False
-        if action == "player_play_pause":
-            page.run_task(self.toggle)
-        elif action in ("player_seek_back", "player_seek_forward"):
-            page.run_task(self.seek_by, -5000 if action == "player_seek_back" else 5000)
-        elif action in ("player_volume_up", "player_volume_down"):
-            self.set_volume(min(100, max(0, self.state.volume + (5 if action == "player_volume_up" else -5))))
-        elif action == "player_mute":
-            self.toggle_mute()
-        elif action == "player_exit_fullscreen":
-            self.set_expanded(False)
-        else:
-            return False
-        return True
-
-    def set_loop(self, mode: str) -> None:
-        self.state.loop = mode if mode in ("off", "one", "all") else "off"
-
-    def set_panel(self, panel: str) -> None:
-        self.state.panel = panel if panel in ("cover", "lyrics", "queue", "marks") else ""
-
-    def set_expanded(self, expanded: bool) -> None:
-        self.state.expanded = bool(expanded) and self.active
 
     # ── events from the host ─────────────────────────────────────────────────
 

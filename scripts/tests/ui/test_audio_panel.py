@@ -181,12 +181,20 @@ class FullViewTests(unittest.TestCase):
 
     def test_the_panel_shown_first(self):
         choice = audio_panels.panel_choice
-        self.assertEqual(choice(self.shell(), cover=True), "lyrics")
-        self.assertEqual(choice(self.shell(subtitle=False), cover=True), "cover")
+        self.assertEqual(choice(self.shell(), cover=True), "cover")  # upright: the lines are under it
+        self.assertEqual(choice(self.shell(), cover=False), "lyrics")
+        self.assertEqual(choice(self.shell("lyrics"), cover=True), "lyrics")
         self.assertEqual(choice(self.shell(subtitle=False), cover=False), "queue")
         self.assertEqual(choice(self.shell("marks"), cover=False), "marks")
         self.assertEqual(choice(self.shell("cover"), cover=True), "cover")
         self.assertEqual(choice(self.shell("cover"), cover=False), "lyrics")  # the wide view shows it already
+
+    def test_subtitles_chosen_show_where_the_lines_are_not_on_the_page(self):
+        session = AudioSession(SimpleNamespace(page=Mock()), None)
+        for panel, wanted in (("", ""), ("cover", "cover"), ("queue", "lyrics"), ("marks", "lyrics")):
+            session.set_panel(panel)
+            session.show_lines()
+            self.assertEqual(session.state.panel, wanted)
 
 
 class PlayAtTests(unittest.IsolatedAsyncioTestCase):

@@ -2,11 +2,10 @@
 
 The bar shows the cover, the track (or the subtitle line now showing), the
 previous / play / next buttons and the progress; tapping it opens the full
-view, one page over the cover's colors.  In portrait the subtitles (or the
-cover, the queue, the bookmarks) take the page between the track's name at the
-top and the controls within reach at the bottom; a wide view puts the track
-and its controls beside them.  The one player (flet-video playing sound only) stays
-mounted in the same place in either view, so neither re-opens the file.
+view (``audio_view.py``): the cover in the middle with the subtitles under it, or
+beside them in a wide window, and the controls within reach at the bottom.  The one
+player (flet-video playing sound only) stays mounted in the same place in either
+view, so neither re-opens the file.
 """
 from __future__ import annotations
 

@@ -228,7 +228,7 @@ class TextViewer(Preview):
     async def use_it(self) -> None:
         audio, node = self.shell.audio, self.node
         await audio.choose_subtitle(node)
-        audio.set_panel("lyrics")
+        audio.show_lines()
         self.use.visible = False
         self.refresh()
         notice(self.page, "success", tr("Shown with the track playing", "已用作当前音轨的字幕", "再生中のトラックに表示します"),

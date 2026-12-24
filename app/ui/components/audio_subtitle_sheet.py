@@ -48,7 +48,7 @@ async def open_device_subtitle(shell) -> None:
         return  # cancelled, or the queue moved on meanwhile: it was chosen for the track before
     name, data = picked
     if session.use_subtitle_file(name, data):
-        session.set_panel("lyrics")
+        session.show_lines()
         notice(shell.page, "success", tr(f"Showing {name}", f"正在显示 {name}", f"{name} を表示しています"),
                tr("Used for this track until the app closes.", "仅用于这条音轨，关闭应用后失效。",
                   "このトラックだけに、アプリを閉じるまで使います。"))
@@ -70,7 +70,7 @@ def SubtitleSheet():
     quiet = text_style(TYPE.meta, color=palette.on_surface_variant)
 
     async def choose(node) -> None:
-        session.set_panel("lyrics")
+        session.show_lines()
         await session.choose_subtitle(node)
 
     async def step(by: int) -> None:

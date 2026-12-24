@@ -1,4 +1,4 @@
-"""The audio player's "More" sheet in portrait: volume, sleep timer, floating lyrics, subtitles, the work, stop."""
+"""The audio player's "More" sheet in portrait: floating lyrics, subtitles, the work, stop."""
 from __future__ import annotations
 
 import flet as ft
@@ -9,10 +9,8 @@ from ..services.dialogs import component_content
 from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Space
-from .audio_controls import (choose_sleep, floating_name, floating_options, open_work, sleep_choices, sleep_name,
-                             volume_controls)
+from .audio_controls import floating_name, floating_options, open_work
 from .audio_subtitle_sheet import open_subtitles
-from .player import sleep_choice
 
 
 @ft.component
@@ -36,17 +34,7 @@ def MoreSheet():
         return ft.ListTile(leading=ft.Icon(icon), title=ft.Text(label, style=text_style(TYPE.body)),
                            content_padding=ft.Padding.all(0), on_click=lambda _e: leave(action))
 
-    chosen = sleep_choice(shell.page)
-    mute, slider = volume_controls(shell, 200)
-    slider.width, slider.expand = None, True
-    sections: list[ft.Control] = [
-        ft.Row(spacing=0, controls=[mute, slider]),
-        heading(sleep_name()),
-        ft.Row(wrap=True, spacing=Space.SM, run_spacing=Space.SM, controls=[
-            ft.Chip(label=label, selected=chosen == minutes, show_checkmark=False,
-                    on_select=lambda _e, minutes=minutes: choose_sleep(shell, minutes))
-            for minutes, label in sleep_choices()]),
-    ]
+    sections: list[ft.Control] = []
     if lyrics.available:
         on = lyrics.state.on
         sections.append(ft.Row(alignment=ft.MainAxisAlignment.SPACE_BETWEEN, controls=[
