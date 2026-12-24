@@ -56,7 +56,7 @@ docker run -d --name iwaratool --restart unless-stopped -p 8550:8550 \
 | `IWARATOOL_WEB_ROOTS` | — | フォルダー選択に追加するフォルダー（`:` 区切り） |
 | `IWARATOOL_WEB_NAME` | `IwaraTool-<コンテナ ID>` | 接続したアプリに表示されるサーバー名。コンテナ外ではホスト名 |
 | `PUID` / `PGID` / `UMASK` | `1000` / `1000` / `022` | 実行ユーザー・グループと新規ファイルの権限 |
-| `TZ` | — | タイムゾーン（ログやファイル名の日付） |
+| `TZ` | — | タイムゾーン（画面・ログ・ファイル名の日付と時刻） |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | `X-Forwarded-*` を信頼するリバースプロキシ |
 | `IWARATOOL_WEB_ALLOWED_ORIGINS` | `https://moeary.github.io` | このサーバーに接続できる他サイトのページ（WebAssembly ページ）。`,` 区切り、`*` で制限なし、空ならすべて拒否 |
 | `FLET_SESSION_TIMEOUT` | `600` | 切断後にセッションを保持する秒数 |

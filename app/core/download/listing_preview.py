@@ -20,6 +20,7 @@ from .task_metadata import (
 )
 from .. import site as sites
 from ..media_sources import SourceError, disabled_reason, expand_items, source_for
+from ..sqlite_utils import local_time
 
 
 HAVE_FILE = "file"  # the video file is on disk
@@ -266,7 +267,7 @@ class ListingPreviewMixin:
             elif key in queued:
                 states[key] = (HAVE_QUEUED, "")
             elif record:
-                states[key] = (HAVE_HISTORY, str(record.get("downloaded_at", "") or "")[:16])
+                states[key] = (HAVE_HISTORY, local_time(record.get("downloaded_at"))[:16])
         return states
 
     @staticmethod

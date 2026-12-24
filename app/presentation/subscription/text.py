@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...core.sqlite_utils import local_time
 from ...i18n import tr
-from .helpers import _date_only, _source_sort_label, _source_type_label
+from ..formatting import short_date
+from .helpers import _source_sort_label, _source_type_label
 
 SOURCE_SORT_OPTIONS = (
     "title",
@@ -99,7 +101,7 @@ def source_stats_text(source: dict[str, Any]) -> str:
         tr(f"{items} videos", f"共 {items} 个视频", f"{items} 本"),
         tr(f"{missing} not downloaded", f"{missing} 个未下载", f"未保存 {missing}"),
     ]
-    checked = _date_only(str(source.get("last_checked_at", "") or ""))
+    checked = short_date(local_time(source.get("last_checked_at")))
     if checked:
         parts.append(tr(f"checked {checked}", f"刷新于 {checked}", f"{checked} 更新"))
     return "  ·  ".join(parts)

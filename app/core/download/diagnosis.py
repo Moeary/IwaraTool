@@ -12,6 +12,7 @@ from ..rules import rule_store
 from ..subscription.automation import matches_rule_video
 from .. import site as sites
 from ..media_sources import SourceError, source_for, source_for_link
+from ..sqlite_utils import local_time
 from .media import video_metadata
 from .locations import record_is_remote, remote_mode_enabled
 
@@ -160,7 +161,7 @@ class DownloadDiagnosisMixin:
         if record:
             result["title"] = result["title"] or str(record.get("title", "") or "")
             recorded_path = str(record.get("file_path", "") or "")
-            when = str(record.get("downloaded_at", "") or "")[:16]
+            when = local_time(record.get("downloaded_at"))[:16]
             if record_is_remote(record):
                 remote_path = str(record.get("remote_path", "") or "")
                 findings.append(_finding(BLOCK if remote_mode_enabled() else WARN, tr(

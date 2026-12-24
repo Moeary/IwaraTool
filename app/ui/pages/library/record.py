@@ -18,6 +18,7 @@ from dataclasses import replace
 import flet as ft
 
 from ....core.media_identity import record_site, site_label
+from ....core.sqlite_utils import local_time
 from ....i18n import tr
 from ....presentation.history import library as lib
 from ....presentation.history import library_text
@@ -361,7 +362,7 @@ def FileRecordPanel(video_id: str, *, wide: bool = True):
             info(labels["quality"], str(record.get("quality", "") or "")),
             info(labels["published"], str(record.get("published_at", "") or "")[:10]),
             info(f"{labels['views']} / {labels['likes']}", f"{lib.count_text(record.get('views'))} / {lib.count_text(record.get('likes'))}"),
-            info(labels["downloaded"], str(record.get("downloaded_at", "") or "")),
+            info(labels["downloaded"], local_time(record.get("downloaded_at"))),
             info(labels["path"], str(record.get("file_path", "") or record.get("remote_path", "") or "")),
             info("ID", str(record.get("native_id") or video_id)),
             info(library_text.plot_label(), nfo.plot if nfo else "")]

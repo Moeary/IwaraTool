@@ -56,7 +56,7 @@ docker run -d --name iwaratool --restart unless-stopped -p 8550:8550 \
 | `IWARATOOL_WEB_ROOTS` | — | 文件夹选择器额外列出的目录，`:` 分隔 |
 | `IWARATOOL_WEB_NAME` | `IwaraTool-<容器 ID>` | 客户端连上 NAS 后显示的服务器名称；不在容器里时默认为主机名 |
 | `PUID` / `PGID` / `UMASK` | `1000` / `1000` / `022` | 运行身份与新文件权限 |
-| `TZ` | — | 时区，影响日志与文件名中的日期 |
+| `TZ` | — | 时区，影响界面、日志与文件名中的日期和时间 |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | 信任哪些反向代理的 `X-Forwarded-*` 头 |
 | `IWARATOOL_WEB_ALLOWED_ORIGINS` | `https://moeary.github.io` | 允许哪些其他网站的页面（WebAssembly 页）连接此服务器，`,` 分隔；`*` 为不限，留空为都不允许 |
 | `FLET_SESSION_TIMEOUT` | `600` | 断线后保留会话的秒数 |

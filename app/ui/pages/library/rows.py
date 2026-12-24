@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import flet as ft
 
+from ....core.sqlite_utils import local_time
 from ....presentation.history import library as lib
 from ....i18n import tr
 from ....presentation.history import library_text
@@ -125,7 +126,7 @@ def _table_row(shell, store: LibraryStore, record: dict, index: int, columns: tu
         "published": str(record.get("published_at", "") or "")[:10],
         "likes": lib.count_text(record.get("likes")),
         "views": lib.count_text(record.get("views")),
-        "downloaded": str(record.get("downloaded_at", "") or "")[:16],
+        "downloaded": local_time(record.get("downloaded_at"))[:16],
     }
     badge = badge_for(store, record, page)
     return ft.Container(

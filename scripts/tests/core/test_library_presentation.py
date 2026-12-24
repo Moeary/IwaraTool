@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import os
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -99,6 +100,37 @@ class LibraryRulesTests(unittest.TestCase):
         prompt = library_text.remove_prompt([f"t{i}" for i in range(7)])
         self.assertIn("t4", prompt)
         self.assertNotIn("t5", prompt)
+
+
+@unittest.skipUnless(hasattr(time, "tzset"), "the time zone of this process cannot be changed here")
+class LocalTimeTests(unittest.TestCase):
+    """SQLite writes UTC; what people read is the time of their own clock."""
+
+    def setUp(self):
+        self.addCleanup(time.tzset)
+        self.enterContext(patch.dict(os.environ, {"TZ": "Asia/Shanghai"}))
+        time.tzset()
+
+    def test_only_what_sqlite_wrote_is_moved(self):
+        from app.core.sqlite_utils import local_time
+
+        self.assertEqual(local_time("2026-12-23 20:30:05"), "2026-12-24 04:30:05")
+        for other in ("2026-12-23", "2026-12-23 20:30", "2026-12-23T20:30:05", "2026-13-41 20:30:05", "", None):
+            self.assertEqual(local_time(other), other or "", other)
+
+    def test_the_library_shows_when_a_file_was_saved_by_the_clock_here(self):
+        record = {"video_id": "abc", "author": "ann", "downloaded_at": "2026-12-23 20:30:05"}
+        self.assertIn("12-24", lib.record_line(record))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "library.csv")
+            lib.write_history_csv(path, [record])
+            with open(path, encoding="utf-8-sig") as handle:
+                self.assertEqual(next(csv.DictReader(handle))["downloaded_at"], "2026-12-24 04:30:05")
+
+    def test_subscriptions_tell_the_day_of_the_last_check_here(self):
+        from app.presentation.subscription.text import source_stats_text
+
+        self.assertIn("12-24", source_stats_text({"last_checked_at": "2026-12-23 20:30:05"}))
 
 
 if __name__ == "__main__":

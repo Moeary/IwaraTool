@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...core.sqlite_utils import local_time
 from ...presentation.history import library as lib
 from ...presentation.history import snapshot
 from .. import host
@@ -39,6 +40,6 @@ def search_library(query: str | None, state: str, limit: int, offset: int) -> di
         tags_of=lambda r: tags.get(str(r.get("video_id", "") or ""), ()))
     return {"library": {"records": len(records), **counts}, **page([{
         "video_id": r.get("video_id"), "title": r.get("title"), "author": r.get("author"),
-        "published": str(r.get("published_at", "") or "")[:10], "downloaded": str(r.get("downloaded_at", "") or "")[:10],
+        "published": str(r.get("published_at", "") or "")[:10], "downloaded": local_time(r.get("downloaded_at"))[:10],
         "quality": r.get("quality"), "watched": bool(r.get("watched_at")), "file": r.get("file_path"), "state": where(r),
     } for r in visible if state in ("all", where(r))], limit, offset)}

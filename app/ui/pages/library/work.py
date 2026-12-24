@@ -5,6 +5,7 @@ import flet as ft
 
 from ....core import asmr
 from ....core.media_identity import site_label
+from ....core.sqlite_utils import local_time
 from ....i18n import tr
 from ....presentation.history import asmr_works
 from ....presentation.history import library_text
@@ -88,7 +89,7 @@ def WorkRecordPanel(video_id: str, *, wide: bool = True):
             line(tr("Circle", "社团", "サークル"), str(record.get("author", "") or "")),
             line(tr("Voice actors", "声优", "声優"), vas),
             line(labels["published"], str(record.get("published_at", "") or "")[:10]),
-            line(labels["downloaded"], str(record.get("downloaded_at", "") or "")),
+            line(labels["downloaded"], local_time(record.get("downloaded_at"))),
             line(labels["path"], folder or str(record.get("file_path", "") or "")),
             line("RJ", str(info.get("code", "") or asmr.rj_code(record.get("native_id"))))]
 
