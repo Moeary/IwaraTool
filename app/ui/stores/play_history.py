@@ -16,6 +16,7 @@ import flet as ft
 from ...config import app_config
 from ...core.play_history import Entry, PlayHistory, Session
 from ...logging_setup import get_logger
+from ...presentation.play_history import write_csv
 
 logger = get_logger(__name__)
 
@@ -148,6 +149,12 @@ class HistoryStore:
 
     async def sites(self) -> dict[str, int]:
         return await asyncio.to_thread(self.core.sites)
+
+    async def export(self, path: str, *, plays: bool, site: str = "", query: str = "") -> int:
+        """Write what the page finds, all of it, as CSV: a row for each item, or for each play."""
+        found = await (self.sessions if plays else self.recent)(site=site, query=query, limit=-1)
+        await asyncio.to_thread(write_csv, path, found, plays=plays)
+        return len(found)
 
     async def delete(self, keys) -> None:
         await asyncio.to_thread(self.core.delete, list(keys))

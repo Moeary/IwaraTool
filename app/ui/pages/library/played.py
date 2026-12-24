@@ -13,12 +13,14 @@ import flet as ft
 from ....core.play_history import Entry, Session
 from ....i18n import tr
 from ....presentation import play_history as words
+from ....presentation.history import library_text
 from ... import layout, routes
 from ...components.cover import Cover
 from ...components.page_frame import PageFrame
 from ...icons import AppIcon, StateIcon
 from ...services.dialogs import confirm
 from ...services.notify import notice
+from ...services.save_file import export_csv
 from ...stores.app_state import subscribe, use_shell
 from ...stores.play_history import site_label
 from ...stores.provenance import open_step
@@ -216,12 +218,24 @@ def PlayedPage(start: str = ""):
     from ....config import app_config
 
     entries = found["entries"]
-    actions: list[ft.Control] = [
-        ft.IconButton(icon=AppIcon.TUNE, tooltip=tr("History settings", "历史设置", "履歴の設定"),
-                      on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "play_history"))),
-        ft.IconButton(icon=AppIcon.DELETE, tooltip=tr("Clear", "清空", "消去"), disabled=not entries,
-                      on_click=lambda _e: shell.page.run_task(_clear, shell, site)),
-    ]
+
+    def export() -> None:
+        """What is listed, all of it (the statistics: the plays they add up, which no search narrows)."""
+        plays, words_wanted = mode != ITEMS, "" if mode == STATS else query
+        shell.page.run_task(export_csv, shell, lambda path: store.export(path, plays=plays, site=site, query=words_wanted),
+                            "play_history.csv")
+
+    whole = [
+        (library_text.export_csv_text(), AppIcon.EXPORT, not (found["sites"] if mode == STATS else entries), export),
+        (tr("Clear", "清空", "消去"), AppIcon.DELETE, not entries, lambda: shell.page.run_task(_clear, shell, site))]
+    settings = ft.IconButton(icon=AppIcon.TUNE, tooltip=tr("History settings", "历史设置", "履歴の設定"),
+                             on_click=lambda _e: shell.open(routes.route(routes.SETTINGS, "play_history")))
+    actions: list[ft.Control] = [settings, ft.PopupMenuButton(
+        icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=[
+            ft.PopupMenuItem(content=text, icon=icon, disabled=off, on_click=lambda _e, run=run: run())
+            for text, icon, off, run in whole])] if compact else [settings, *[
+                ft.IconButton(icon=icon, tooltip=text, disabled=off, on_click=lambda _e, run=run: run())
+                for text, icon, off, run in whole]]
     field = ft.TextField(
         value=query, dense=True, expand=True, prefix_icon=AppIcon.SEARCH, border_radius=Radius.CONTROL,
         hint_text=tr("Search titles, authors, tracks", "搜索标题、作者、音轨", "タイトル・作者・トラックを検索"),

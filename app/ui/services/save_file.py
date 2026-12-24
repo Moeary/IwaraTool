@@ -17,6 +17,10 @@ from typing import Any, TypeVar
 
 import flet as ft
 
+from ...config import app_config
+from ...presentation.history import library_text
+from .notify import notice
+
 T = TypeVar("T")
 
 
@@ -42,3 +46,16 @@ async def save_made_file(shell, write: Callable[[str], Awaitable[T]], *, dialog_
     if not path:
         return None
     return path, result
+
+
+async def export_csv(shell, write: Callable[[str], Awaitable[int]], file_name: str) -> None:
+    """``save_made_file`` for a list as CSV, and a notice of how it went; ``write`` returns the number of rows."""
+    try:
+        saved = await save_made_file(shell, write, dialog_title=library_text.export_title(), file_name=file_name,
+                                     extensions=["csv"], initial_directory=app_config.app_data_dir)
+    except (OSError, ValueError) as exc:
+        notice(shell.page, "error", library_text.export_failed_title(), str(exc))
+        return
+    if saved:
+        path, count = saved
+        notice(shell.page, "success", *library_text.exported_notice(count, path))

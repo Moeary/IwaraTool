@@ -1,9 +1,12 @@
-"""Words for the local play history: where an item stopped, and the day groups of the history page."""
+"""Words for the local play history: where an item stopped, and the day groups of the history page; and its export."""
 from __future__ import annotations
 
+import csv
 import datetime as dt
+from collections.abc import Sequence
 
-from ..core.play_history import Entry
+from ..core import site as sites
+from ..core.play_history import Entry, Session
 from ..i18n import tr
 
 TODAY, YESTERDAY, WEEK, EARLIER = "today", "yesterday", "week", "earlier"
@@ -112,3 +115,34 @@ def amount_text(ms: int) -> str:
     hours, minutes = divmod(minutes, 60)
     return (tr(f"{hours} h {minutes} min", f"{hours} 小时 {minutes} 分", f"{hours} 時間 {minutes} 分") if minutes
             else tr(f"{hours} h", f"{hours} 小时", f"{hours} 時間"))
+
+
+# ── export ───────────────────────────────────────────────────────────────────
+
+ITEM_FIELDS = ("title", "author", "site", "first_played", "last_played", "plays", "played_seconds", "position_seconds",
+               "duration_seconds", "finished", "track", "track_number", "track_count", "url", "id")
+PLAY_FIELDS = ("started", "ended", "played_seconds", "title", "author", "site", "track", "url", "id")
+
+
+def _moment(timestamp: float) -> str:
+    return dt.datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M:%S") if timestamp else ""
+
+
+def _item_values(entry: Entry) -> tuple:
+    track = (entry.part_title, entry.part_index + 1, entry.part_count) if entry.part_count else ("", "", "")
+    return (entry.title, entry.author, entry.site, _moment(entry.first_played), _moment(entry.last_played), entry.plays,
+            entry.listened_ms // 1000, entry.position_ms // 1000, entry.duration_ms // 1000, int(entry.finished), *track,
+            sites.video_url(entry.key), entry.key)
+
+
+def _play_values(play: Session) -> tuple:
+    return (_moment(play.started), _moment(play.ended), play.listened_ms // 1000, play.title, play.author, play.site,
+            play.part_title, sites.video_url(play.key), play.key)
+
+
+def write_csv(path: str, found: Sequence[Entry] | Sequence[Session], *, plays: bool) -> None:
+    """A row for each item, or for each play; UTF-8 with a BOM so Excel opens CJK text."""
+    with open(path, "w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(PLAY_FIELDS if plays else ITEM_FIELDS)
+        writer.writerows(map(_play_values if plays else _item_values, found))
