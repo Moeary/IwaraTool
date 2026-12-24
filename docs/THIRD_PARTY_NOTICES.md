@@ -6,12 +6,6 @@ The native clients use [flet-secure-storage 1.1.3](https://github.com/flet-dev/f
 for optional on-device Hanime1 sign-in. This package is distributed under the
 [Apache License 2.0](https://github.com/flet-dev/flet/blob/main/sdk/python/packages/flet-secure-storage/LICENSE).
 
-## Anthropic Python SDK
-
-The optional subtitle translation uses [anthropic](https://github.com/anthropics/anthropic-sdk-python), Anthropic's
-client library for the Claude API. It is distributed under the
-[Apache License 2.0](https://github.com/anthropics/anthropic-sdk-python/blob/main/LICENSE).
-
 ## LoveIwara localized Iwara tag dictionary
 
 IwaraTool bundles the localized tag dictionary used by LoveIwara for search

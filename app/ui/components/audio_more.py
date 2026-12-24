@@ -10,11 +10,11 @@ from ..stores.app_state import subscribe, use_shell
 from ..stores.audio_modes import PLAYBACK_RATES
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Space
+from .ai_service import translation_name
 from .audio_backdrop_sheet import background_name, open_backdrop
 from .audio_controls import floating_name, floating_options, open_work, speed_name
 from .audio_subtitle_sheet import open_subtitles
 from .lyric_search import find_line_name, open_line_search
-from .translation_key import translation_name
 from .translation_sheet import in_use, open_translation
 
 

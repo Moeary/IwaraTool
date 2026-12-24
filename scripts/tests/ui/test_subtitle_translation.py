@@ -1,11 +1,10 @@
-"""Translating the subtitles that play: the API key, the run and what it leaves behind.  Nothing here is sent anywhere."""
+"""Translating the subtitles that play: the service, the run and what it leaves behind.  Nothing here is sent anywhere."""
 from __future__ import annotations
 
 import asyncio
 import tempfile
 import threading
 import unittest
-from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -13,19 +12,21 @@ from unittest.mock import AsyncMock, Mock, patch
 from app.core.asmr.lyrics import Line
 from app.core.asmr.models import AUDIO, TEXT, Node
 from app.core.asmr.playback import queue
+from app.core.openai_api import OPENAI, Service, ServiceError
 from app.core.play_history import PlayHistory
-from app.core.translation import MODELS, TranslationError, claude, lines
+from app.core.translation import language, lines, run
 from app.core.translation.store import SubtitleTranslations
 from app.i18n import pinned_language
 from app.ui.platform.capabilities import Capabilities
-from app.ui.stores import audio_translation, claude_key
+from app.ui.stores import ai_service, audio_translation
+from app.ui.stores.ai_service import ADDRESS, KEPT, KEYLESS, MODEL, AiService
 from app.ui.stores.audio import AudioSession
-from app.ui.stores.claude_key import ClaudeKey
 
 NODES = tuple(node for n in (1, 2, 3, 4) for node in (
     Node(AUDIO, f"0{n}.mp3", (), str(n), stream_url="x"), Node(TEXT, f"0{n}.lrc", (), f"{n}0", download_url="x")))
 FILES = {"10": [Line(1000 * i, 0, f"one {i}") for i in range(30)], "20": [Line(1000, 0, "two"), Line(2000, 0, "♪")],
          "30": [Line(1000, 0, "three")], "40": [Line(9000, 0, "two"), Line(9500, 0, "♪")]}  # (the same words as 20)
+HOME = "http://home:1234/v1"
 
 
 class Vault:
@@ -54,17 +55,17 @@ class Case(unittest.IsolatedAsyncioTestCase):
             get_ui_flag=lambda key: bool(self.values.get(key)))
         self.vault, self.notices = Vault(), []
         self.history = PlayHistory(str(Path(folder.name) / "history.db"))
-        for patched in (patch.object(claude_key, "app_config", config), patch.object(audio_translation, "app_config", config),
-                        patch.object(claude_key, "_storage", lambda: self.vault),
-                        patch.object(claude_key, "notice", lambda _page, kind, *_text: self.notices.append(kind)),
+        self.check = Mock()
+        for patched in (patch.object(ai_service, "app_config", config), patch.object(audio_translation, "app_config", config),
+                        patch.object(ai_service, "_storage", lambda: self.vault),
+                        patch.object(ai_service, "notice", lambda _page, kind, *_text: self.notices.append(kind)),
                         patch("app.ui.services.notify.notice", lambda _page, kind, title, *_more: self.notices.append(title)),
-                        patch.object(claude, "check_key"), patch.object(claude, "connected", self.connected),
-                        patch.object(claude, "translate", self.translate)):
+                        patch.object(run, "check", self.check), patch.object(run.openai_api, "ask", self.answer)):
             patched.start()
             self.addCleanup(patched.stop)
         self.asked: list[list[int]] = []
-        self.keys: list[str] = []
-        self.reasons: list = []  # how the next requests end: a stop reason or an error
+        self.services: list[Service] = []
+        self.replies: list = []  # to the next requests: an error, or what the model says instead of translating
         self.tasks: list[asyncio.Task] = []  # what the page was given to do
 
     async def asyncTearDown(self):
@@ -75,20 +76,17 @@ class Case(unittest.IsolatedAsyncioTestCase):
         while self.tasks:
             await self.tasks.pop()
 
-    @contextmanager
-    def connected(self, key):
-        self.keys.append(key)
-        yield None
-
-    def translate(self, _client, model, language, texts, batch, _done, answer, usage, _token) -> str:
-        self.asked.append(list(batch))
-        end = self.reasons.pop(0) if self.reasons else "end_turn"
-        if isinstance(end, Exception):
-            raise end
-        if end == "end_turn":
-            answer.found.update({index: f"{language.key}:{texts[index]}" for index in batch})
-            usage.add(model, 1000, 1000)
-        return end
+    def answer(self, service, _model, instructions, text, _tool) -> tuple[list[dict], str]:
+        rows = [row.split("|", 1) for row in text.partition("<lines>\n")[2].partition("\n</lines>")[0].split("\n")]
+        self.asked.append([int(number) - 1 for number, _text in rows])
+        self.services.append(service)
+        reply = self.replies.pop(0) if self.replies else None
+        if isinstance(reply, Exception):
+            raise reply
+        if reply is not None:
+            return [], reply
+        into = next(key for key in ("en", "ja") if f"into {language(key).english}." in instructions)
+        return [{"lines": [{"number": number, "text": f"{into}:{said}"} for number, said in rows]}], ""
 
     def shell(self, host="native", url=""):
         page = SimpleNamespace(run_task=lambda fn, *args: self.tasks.append(asyncio.ensure_future(fn(*args))),
@@ -97,60 +95,89 @@ class Case(unittest.IsolatedAsyncioTestCase):
                                play_history=SimpleNamespace(core=self.history))
 
 
-class KeyTests(Case):
-    async def test_a_key_counts_once_anthropic_takes_it(self):
-        key = ClaudeKey(self.shell())
-        claude.check_key.side_effect = TranslationError("no", claude.KEY)
-        for text in ("", "two words", "schlüssel"):
-            self.assertFalse(await key.enter(text, keep=True))
-        claude.check_key.assert_not_called()
-        self.assertFalse(await key.enter("sk-1", keep=True))
-        self.assertEqual((key.state.error, key.ready, self.vault.kept, self.values), ("no", False, {}, {}))
-        with self.assertRaises(TranslationError):
-            await key.value()
-        claude.check_key.side_effect = None
-        self.assertTrue(await key.enter("  sk-2 ", keep=True))
-        self.assertEqual((await key.value(), key.state.error, list(self.vault.kept.values())), ("sk-2", "", ["sk-2"]))
-        self.assertEqual(self.values, {claude_key.KEPT: True})  # only that there is one
+class ServiceTests(Case):
+    async def test_a_service_counts_once_its_model_translates(self):
+        ai = AiService(self.shell())
+        self.assertFalse(ai.ready or ai.has_key)
+        for address, key in (("api.openai.com", "sk-1"), (OPENAI, "two words"), (OPENAI, "schlüssel")):
+            with self.assertRaises(ServiceError):
+                await ai.use(address, key, "small", keep=True)
+        self.check.assert_not_called()
+        self.check.side_effect = ServiceError("no")
+        with self.assertRaises(ServiceError):
+            await ai.use(OPENAI, "sk-1", "small", keep=True)
+        self.assertEqual((ai.ready, self.vault.kept, self.values), (False, {}, {}))
+        with self.assertRaises(ServiceError):
+            await ai.service()
+        self.check.side_effect = None
+        self.assertTrue(await ai.use("https://api.openai.com", "  sk-2 ", "small", keep=True))
+        self.assertEqual((await ai.service(), list(self.vault.kept.values())), (Service(OPENAI, "sk-2"), [f"{OPENAI}\nsk-2"]))
+        self.assertEqual(self.values, {ADDRESS: OPENAI, MODEL: "small", KEYLESS: False, KEPT: True})  # (and no key)
 
-        later = ClaudeKey(self.shell())  # the next start: read when it is needed
+        later = AiService(self.shell())  # the next start: the key is read when it is needed
         self.assertTrue(later.ready and not later.state.entered)
-        self.assertEqual(await later.value(), "sk-2")
-        self.assertTrue(await later.enter("sk-3", keep=False))  # another, for now: the one kept goes
-        self.assertEqual((self.vault.kept, self.values[claude_key.KEPT], later.ready), ({}, False, True))
-        self.assertFalse(ClaudeKey(self.shell()).ready)
+        self.assertTrue(await later.use(OPENAI, "", "large", keep=True))  # another model: with the key there is
+        self.assertEqual((self.check.call_args.args, later.state.model), ((Service(OPENAI, "sk-2"), "large"), "large"))
+        self.assertTrue(await later.use(OPENAI, "sk-3", "large", keep=False))  # another key, for now: the one kept goes
+        self.assertEqual((self.vault.kept, self.values[KEPT], later.ready), ({}, False, True))
+        self.assertFalse(AiService(self.shell()).ready)
+
+    async def test_the_key_goes_to_no_other_address(self):
+        ai = AiService(self.shell())
+        await ai.use(OPENAI, "sk-1", "small", keep=True)
+        with patch.object(ai_service.openai_api, "models", side_effect=lambda service: [service.key]):
+            self.assertEqual(await ai.models(OPENAI, ""), ["sk-1"])
+            self.assertEqual(await ai.models("https://other.example/v1", ""), [""])
+        self.values[ADDRESS] = "https://other.example/v1"  # a settings file from somewhere else
+        later = AiService(self.shell())
+        with self.assertRaises(ServiceError):
+            await later.service()
+        self.assertFalse(later.ready)
+
+    async def test_a_service_at_home_needs_no_key(self):
+        ai = AiService(self.shell())
+        await ai.use(OPENAI, "sk-1", "small", keep=True)
+        self.assertTrue(await ai.use(HOME, "", "local", keep=True))
+        self.assertEqual((ai.keyless, self.vault.kept), (True, {}))
+        later = AiService(self.shell())
+        self.assertEqual((later.ready, later.keyless, await later.service()), (True, True, Service(HOME)))
+        await later.remove()
+        self.assertEqual((later.ready, AiService(self.shell()).ready), (False, False))
 
     async def test_a_dialog_closed_during_the_check_changes_nothing(self):
-        key = ClaudeKey(self.shell())
-        await key.enter("sk-1", keep=True)
-        self.assertFalse(await key.enter("sk-2", keep=True, still=lambda: False))
-        self.assertEqual((await key.value(), list(self.vault.kept.values())), ("sk-1", ["sk-1"]))
+        ai = AiService(self.shell())
+        await ai.use(OPENAI, "sk-1", "small", keep=True)
+        self.assertFalse(await ai.use(HOME, "sk-2", "local", keep=True, still=lambda: False))
+        self.assertEqual((await ai.service(), ai.state.model), (Service(OPENAI, "sk-1"), "small"))
+        self.assertEqual(list(self.vault.kept.values()), [f"{OPENAI}\nsk-1"])
 
-    async def test_one_that_is_gone_from_the_storage_is_asked_for_again(self):
-        key = ClaudeKey(self.shell())
-        await key.enter("sk-1", keep=True)
+    async def test_a_key_that_is_gone_from_the_storage_is_asked_for_again(self):
+        await AiService(self.shell()).use(OPENAI, "sk-1", "small", keep=True)
         self.vault.kept.clear()
-        later = ClaudeKey(self.shell())
-        with self.assertRaises(TranslationError) as raised:
-            await later.value()
-        self.assertEqual((raised.exception.kind, later.ready, self.values[claude_key.KEPT]), (claude.KEY, False, False))
+        later = AiService(self.shell())
+        with self.assertRaises(ServiceError):
+            await later.service()
+        self.assertEqual((later.ready, self.values[KEPT], later.state.error), (False, False, "Enter the API key first."))
+        self.assertEqual(later.state.address, OPENAI)  # only the key has to be entered
 
-    async def test_without_a_storage_it_lasts_until_the_window_closes(self):
+    async def test_without_a_storage_the_key_lasts_until_the_window_closes(self):
         self.vault.set = AsyncMock(side_effect=OSError)
-        key = ClaudeKey(self.shell())
-        self.assertTrue(await key.enter("sk-1", keep=True))
-        self.assertEqual((key.ready, key.state.kept, self.notices), (True, False, ["warning"]))
-        await key.forget("refused")
-        self.assertEqual((key.ready, key.state.error), (False, "refused"))
+        ai = AiService(self.shell())
+        self.assertTrue(await ai.use(OPENAI, "sk-1", "small", keep=True))
+        self.assertEqual((ai.ready, ai.state.kept, self.notices), (True, False, ["warning"]))
+        self.assertFalse(AiService(self.shell()).ready)
+        await ai.remove()
+        self.assertEqual((ai.ready, ai.state.address, ai.state.model, self.values[ADDRESS]), (False, "", "", ""))
 
-    async def test_a_browser_window_needs_a_safe_way_and_keeps_none(self):
-        for host, url, offered in (("server", "http://192.168.1.2:8550/", False), ("server", "https://nas.example/", True),
-                                   ("server", "http://localhost:8550/", True), ("browser", "https://page.example/", False)):
-            self.assertEqual(ClaudeKey(self.shell(host, url)).offered, offered, (host, url))
-        key = ClaudeKey(self.shell("server", "https://nas.example/"))
-        self.assertTrue(await key.enter("sk-1", keep=True))
-        self.assertEqual((key.ready, self.vault.kept, self.values), (True, {}, {}))
-        self.assertFalse(ClaudeKey(self.shell("server", "https://nas.example/")).ready)  # another window has none
+    async def test_a_browser_window_needs_a_safe_way_and_keeps_no_key(self):
+        for host, url, offered in (("server", "ws://192.168.1.2:8550", False), ("server", "wss://nas.example", True),
+                                   ("server", "ws://localhost:8550", True), ("browser", "https://page.example/", False)):
+            self.assertEqual(AiService(self.shell(host, url)).offered, offered, (host, url))
+        ai = AiService(self.shell("server", "wss://nas.example"))
+        self.assertTrue(await ai.use(OPENAI, "sk-1", "small", keep=True))
+        self.assertEqual((ai.ready, self.vault.kept, self.values.get(KEPT)), (True, {}, None))
+        self.assertNotIn("sk-1", str(self.values))
+        self.assertFalse(AiService(self.shell("server", "wss://nas.example")).ready)  # another window has none
 
 
 class RunTests(Case):
@@ -162,10 +189,10 @@ class RunTests(Case):
             self.addCleanup(patched.stop)
         self.session = await self.start()
         self.translation.set_language("en")
-        await self.translation.key.enter("sk-1", keep=False)
+        await self.translation.ai.use(OPENAI, "sk-1", "small", keep=False)
 
     async def start(self, host="native", index=0) -> AudioSession:
-        self.session = session = AudioSession(self.shell(host, "https://nas.example/"), None)
+        self.session = session = AudioSession(self.shell(host, "wss://nas.example"), None)
         session._nodes = NODES
         session.state.tracks = tuple(queue(7, NODES)[0])
         self.translation = session.translation
@@ -193,11 +220,10 @@ class RunTests(Case):
         await self.translation.count()
         self.assertEqual((state.ahead, state.subtitles, state.words), (30, 1, 30))
         await self.run_it()
-        self.assertEqual(self.asked, [list(range(5, 29)), [29], list(range(5))])  # from the line spoken on
+        self.assertEqual(self.asked, [list(range(5, 25)), list(range(25, 30)), list(range(5))])  # from the line spoken on
         self.assertEqual(self.texts()[0], "en:one 0")
         self.assertEqual((state.done, state.total, state.found, state.failed, state.made_by),
-                         (30, 30, 30, False, MODELS[0].id))
-        self.assertAlmostEqual(state.dollars, 3 * 0.024)
+                         (30, 30, 30, False, "small"))
         self.assertEqual(self.notices, [state.report])
         self.translation.set_view(lines.BOTH)
         self.assertEqual((self.session.state.lyrics[0].text, self.session.state.lyrics[0].under), ("one 0", "en:one 0"))
@@ -209,7 +235,7 @@ class RunTests(Case):
         self.translation.set_view(lines.TRANSLATED)
         self.assertEqual(self.texts()[0], "en:one 0")
         await self.translation.count()
-        self.assertEqual((self.translation.state.ahead, self.translation.state.dollars_ahead), (0, 0))
+        self.assertEqual(self.translation.state.ahead, 0)
         self.asked.clear()
         self.translation.set_language("ja")
         self.assertEqual(self.texts()[0], "one 0")  # none in this one yet
@@ -244,16 +270,26 @@ class RunTests(Case):
         for index, first in enumerate(("en:one 0", "en:two", "en:three", "en:two")):
             self.assertEqual((await self.go(index))[0], first)
 
+    async def test_a_subtitle_opened_from_the_device_goes_first_here_too(self):
+        await self.go(1)
+        own = self.session.track.key
+        self.session._device_subtitles[own] = ("mine.srt", tuple(FILES["10"][:3]), 0)
+        await self.go(3)
+        self.translation.set_whole(True)
+        await self.translation.count()
+        self.assertEqual((self.translation.state.subtitles, self.translation.state.ahead), (4, 35))
+        await self.run_it()
+        self.assertEqual((await self.go(1)), ["en:one 0", "en:one 1", "en:one 2"])
+
     async def test_what_is_answered_for_another_track_does_not_show_with_this_one(self):
         begun, gate = threading.Event(), threading.Event()
-        real = self.translate
 
         def slow(*args):
             begun.set()
             gate.wait(5)
-            return real(*args)
+            return self.answer(*args)
 
-        with patch.object(claude, "translate", slow):
+        with patch.object(run.openai_api, "ask", slow):
             running = asyncio.ensure_future(self.run_it())
             await asyncio.to_thread(begun.wait, 5)
             await self.go(1)
@@ -263,55 +299,74 @@ class RunTests(Case):
         self.assertEqual((await self.go(0))[0], "en:one 0")
 
     async def test_a_stop_keeps_what_came_and_the_rest_can_follow(self):
-        token = {}
+        seen = {}
 
         def stopping(*args):
             if len(self.asked) == 1:
                 self.translation.stop()
-                token["stopping"] = self.translation.state.stopping
-                return claude.STOPPED
-            return self.translate(*args)
+                seen["stopping"] = self.translation.state.stopping
+                return [], ""
+            return self.answer(*args)
 
-        with patch.object(claude, "translate", stopping):
+        with patch.object(run.openai_api, "ask", stopping):
             await self.run_it()
         state = self.translation.state
-        self.assertTrue(token["stopping"])
-        self.assertEqual((state.running, state.stopping, state.failed, state.done), (False, False, False, 24))
+        self.assertTrue(seen["stopping"])
+        self.assertEqual((state.running, state.stopping, state.failed, state.done), (False, False, False, 20))
         self.assertIn("Stopped", state.report)
         self.assertEqual((self.texts()[0], self.texts()[29]), ("en:one 0", "one 29"))
         await self.run_it()
-        self.assertEqual((self.asked[-1], self.texts()[29]), (list(range(24, 30)), "en:one 29"))
+        self.assertEqual((self.asked[-1], self.texts()[29]), (list(range(20, 30)), "en:one 29"))
         await self.go(1)
         self.assertEqual(state.report, "")  # it was about the other lines
 
-    async def test_after_two_refusals_nothing_more_is_sent(self):
-        self.reasons = [claude.REFUSED, claude.REFUSED]
+    async def test_a_model_that_translates_nothing_ends_the_run_with_its_words(self):
+        self.replies = ["I cannot help with that."] * 2
         self.translation.set_whole(True)
         await self.run_it()
-        self.assertEqual((len(self.asked), self.translation.state.failed, self.texts()[0]), (2, True, "one 0"))
-        self.assertIn("declined", self.translation.state.report)
-
-    async def test_a_key_no_longer_taken_is_forgotten_and_the_reason_shown(self):
-        self.reasons = [TranslationError("no longer valid", claude.KEY)]
+        state = self.translation.state
+        self.assertEqual((len(self.asked), state.failed, self.texts()[0]), (2, True, "one 0"))
+        self.assertIn("It says: I cannot help with that.", state.report)
+        self.translation.set_whole(False)
+        await self.go(2)  # one line only, and nothing for it
+        self.replies = ["No."]
         await self.run_it()
-        key, state = self.translation.key, self.translation.state
-        self.assertEqual((key.ready, key.state.error, state.report, state.failed), (False, "no longer valid",
-                                                                                    "no longer valid", True))
-        await self.run_it()  # without one: nothing is sent
-        self.assertEqual((len(self.asked), self.keys), (1, ["sk-1"]))
+        self.assertEqual((state.failed, "No." in state.report), (True, True))
+
+    async def test_a_key_that_is_refused_stays_and_the_reason_is_shown(self):
+        self.replies = [ServiceError("not this key")]  # (OpenAI says so now and then of a key that is fine)
+        await self.run_it()
+        state = self.translation.state
+        self.assertEqual((self.translation.ai.ready, state.report, state.failed), (True, "not this key", True))
+        await self.run_it()
+        self.assertEqual((state.found, state.failed), (30, False))
+
+    async def test_nothing_is_sent_after_a_stop_while_the_subtitles_are_read(self):
+        self.translation.set_whole(True)
+        real, read = self.translation._piece_of, []
+
+        async def stopped_meanwhile(track):
+            read.append(track)
+            self.translation.stop()
+            return await real(track)
+
+        with patch.object(self.translation, "_piece_of", stopped_meanwhile):
+            await self.run_it()
+        self.assertEqual((len(read), self.asked, self.translation.state.running), (1, [], False))
+        self.assertIn("Stopped", self.translation.state.report)
 
     async def test_a_window_that_closes_says_nothing_more(self):
         def closing(*_args):
             self.translation.close()
-            return claude.STOPPED
+            return [], ""
 
-        with patch.object(claude, "translate", closing):
+        with patch.object(run.openai_api, "ask", closing):
             await self.run_it()
         self.assertEqual((self.notices, self.translation.state.report), ([], ""))
 
     async def test_a_browser_window_leaves_its_translations_on_the_server(self):
         await self.start("server")
-        await self.translation.key.enter("sk-1", keep=False)
+        await self.translation.ai.use(OPENAI, "sk-1", "small", keep=False)
         await self.run_it()
         self.assertEqual(SubtitleTranslations(self.history).count(), 0)  # (the window's own history ends with it)
         await self.start("server")  # another window

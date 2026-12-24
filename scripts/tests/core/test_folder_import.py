@@ -11,6 +11,7 @@ from unittest.mock import patch
 from app.config import app_config
 from app.core import asmr
 from app.core.asmr import client, folder_import, local_works, models
+from app.core.asmr import files as asmr_files
 from app.core.asmr.local_works import Known, LocalFile, LocalWork
 from app.core.cancellation import CancelToken, cancel_scope
 from app.core.history import DownloadHistory
@@ -311,6 +312,25 @@ class ImportTests(Folder):
         candidate = folder_import.review(self.history, [again])[0]
         self.assertEqual((candidate.state, candidate.fresh, candidate.title), (folder_import.MORE, 1, "Rain_At the window"))
         self.assertEqual(folder_import.bring_in(self.history, again, ask_site=False).added, 1)
+
+    def test_new_files_added_without_the_site_go_by_what_it_said_before(self):
+        work = self.own_folder()
+        folder_import.bring_in(self.history, work, ask_site=True)
+        self.put(os.path.basename(work.folder), "Work", "A Extra.mp3")
+        self.put("RJ01234567 WAV", "02 Other disk.wav")
+        self.asked.reset_mock()
+        for again in self.scan():
+            self.assertEqual(folder_import.bring_in(self.history, again, ask_site=False).added, 1)
+        self.asked.assert_not_called()
+        rows = self.history.get_records(self.history.all_ids(), include_raw=True).values()
+        new = [row for row in rows if row["title"] in ("A Extra.mp3", "02 Other disk.wav")]
+        self.assertEqual([(row["author"], row["rating"], row["published_at"]) for row in new],
+                         [("Moonlit Room", "general", "2026-05-05")] * 2)
+        self.assertEqual({tuple(self.history.tags_by_id()[row["video_id"]]) for row in new}, {("Rain",)})
+        self.assertEqual({asmr_files.stored_info(row["raw_json"])["work_title"] for row in rows}, {"Rain at the Window"})
+        # What the site says of these files themselves can still follow.
+        outcome = folder_import.bring_in(self.history, self.scan(os.path.basename(work.folder))[0], ask_site=True)
+        self.assertEqual((outcome.added, outcome.completed), (0, 1))
 
     def test_a_reinstalled_app_takes_its_own_downloads_back(self):
         from app.core.asmr import files

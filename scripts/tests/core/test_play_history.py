@@ -182,6 +182,29 @@ class HistoryStoreTests(unittest.TestCase):
         self.assertIsNone(store.core.get("hanime1-5"))
 
 
+    def test_a_play_goes_on_in_another_player_but_another_version_is_a_play_of_its_own(self):
+        import asyncio
+        from types import SimpleNamespace
+
+        from app.ui.stores.play_history import HistoryStore
+
+        store = HistoryStore(SimpleNamespace(page=SimpleNamespace(run_task=lambda fn: asyncio.run(fn()))), None)
+        store.started("abc", title="A", trail=())
+        store.stopped("abc")
+        self.assertTrue(store.continued("abc"))  # in the corner
+        store.progress("abc", 90_000, 600_000)
+        store.stopped("abc")
+        store.anew("abd")
+        self.assertEqual((store.continued("abd"), store.core.get("abd")), (False, None))  # nothing before it plays
+        store.started("abd", title="B", trail=())
+        self.assertTrue(store.continued("abd"))
+        store.progress("abd", 95_000, 600_000)
+        store.stopped("abd")
+        self.assertEqual([(entry.key, entry.plays, entry.position_ms) for entry in store.core.recent()],
+                         [("abd", 1, 95_000), ("abc", 1, 90_000)])
+        store.close()
+
+
 class SessionLogTests(unittest.TestCase):
     def test_each_play_is_logged_with_its_trail(self):
         h = PlayHistory(None)

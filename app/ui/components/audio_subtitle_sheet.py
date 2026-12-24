@@ -14,6 +14,7 @@ from ..services.pickers import pick_file_data
 from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
+from .ai_service import translation_name
 from .translation_sheet import offered, open_translation
 
 STEPS = (-5000, -500, 500, 5000)
@@ -131,7 +132,7 @@ def SubtitleSheet():
                                       "この作品には字幕ファイルがありません。"), style=quiet)]),
         ft.OutlinedButton(content=device_file_label(), icon=AppIcon.FOLDER_OPEN,
                           on_click=lambda _e: run(open_device_subtitle, shell)),
-        *([ft.OutlinedButton(content=tr("Translate with Claude…", "用 Claude 翻译…", "Claude で翻訳…"), icon=AppIcon.TRANSLATE,
+        *([ft.OutlinedButton(content=f"{translation_name()}…", icon=AppIcon.TRANSLATE,
                              on_click=lambda _e: translate())] if offered(shell) else []),
     ])
 

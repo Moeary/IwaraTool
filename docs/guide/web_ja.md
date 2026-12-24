@@ -66,7 +66,7 @@ docker run -d --name iwaratool --restart unless-stopped -p 8550:8550 \
 
 ### リバースプロキシ（HTTPS）
 
-画面は WebSocket で通信するため、プロキシは `Upgrade` ヘッダーを転送する必要があります。プロキシが同じホストにある場合は `FORWARDED_ALLOW_IPS="*"`（またはプロキシのアドレス）を設定してください。IwaraTool が HTTPS を認識し、Cookie に `Secure` を付けます。
+画面は WebSocket で通信するため、プロキシは `Upgrade` ヘッダーを転送する必要があります。プロキシが同じホストにある場合は `FORWARDED_ALLOW_IPS="*"`（またはプロキシのアドレス）を設定してください。IwaraTool が HTTPS を認識して Cookie に `Secure` を付け、ページ上で Hanime1 などへのログインや翻訳用キーの入力ができるようになります。
 
 Caddy：
 

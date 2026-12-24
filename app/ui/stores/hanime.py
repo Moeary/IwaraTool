@@ -52,10 +52,12 @@ def _storage_key() -> str:
 
 
 def trusted_transport(url: str) -> bool:
+    """What is typed into a page at ``url`` travels encrypted, or not at all.  (Flet gives the address of the
+    browser's WebSocket: ``wss://host`` for a page opened over HTTPS.)"""
     try:
         parsed = urlsplit(url)
-        return bool(parsed.hostname and (parsed.scheme == "https" or (
-            parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "::1", "localhost"))))
+        return bool(parsed.hostname and (parsed.scheme in ("https", "wss") or (
+            parsed.scheme in ("http", "ws") and parsed.hostname in ("127.0.0.1", "::1", "localhost"))))
     except ValueError:
         return False
 

@@ -102,7 +102,7 @@ class StoreTests(Case):
         self.assertEqual(self.manager.calls, [])
         self.store.toggle("t-stopped")
         self.assertEqual(await self.store.confirm(), {"queued": 1, "marked": 0, "dropped": 2})
-        self.assertEqual(self.manager.calls, [("confirm", "", ["t-stopped"]), ("discard", "b1")])
+        self.assertEqual(self.manager.calls, [("confirm", "b1", ["t-stopped"]), ("discard", "b1")])
 
     async def test_another_rule_ticks_what_it_lets_through(self):
         await self.store.load()
@@ -161,7 +161,7 @@ class PageTests(Case):
         self.assertEqual((confirm.content, confirm.disabled), ("Confirm 1", False))
         confirm.on_click(None)
         await self.jobs.pop()
-        self.assertEqual(self.manager.calls, [("confirm", "", ["t-ready"]), ("discard", "b1")])
+        self.assertEqual(self.manager.calls, [("confirm", "b1", ["t-ready"]), ("discard", "b1")])
         self.assertEqual(self.notice.call_args.args[1], "success")
         self.shell.navigator.go_root.assert_called_once_with("downloads")
         self.shell.refresh_badges.assert_awaited_once()

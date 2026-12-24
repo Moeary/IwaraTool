@@ -66,7 +66,7 @@ docker run -d --name iwaratool --restart unless-stopped -p 8550:8550 \
 
 ### 反向代理（HTTPS）
 
-界面通过 WebSocket 通信，代理必须转发 `Upgrade` 头。代理与容器在同一台机器时，设置 `FORWARDED_ALLOW_IPS="*"`（或代理的地址），让 IwaraTool 识别 HTTPS 并给 Cookie 加上 `Secure`。
+界面通过 WebSocket 通信，代理必须转发 `Upgrade` 头。代理与容器在同一台机器时，设置 `FORWARDED_ALLOW_IPS="*"`（或代理的地址），让 IwaraTool 识别 HTTPS、给 Cookie 加上 `Secure`，并允许在页面里登录 Hanime1 等站点和填写翻译密钥。
 
 Caddy：
 

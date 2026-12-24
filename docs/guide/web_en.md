@@ -66,7 +66,7 @@ Sign-in is kept in a cookie for 30 days. Changing the password signs every brows
 
 ### Reverse proxy (HTTPS)
 
-The interface talks over a WebSocket, so the proxy must pass the `Upgrade` header. When the proxy runs on the same host, set `FORWARDED_ALLOW_IPS="*"` (or the proxy's address). IwaraTool then sees HTTPS and marks the cookie `Secure`.
+The interface talks over a WebSocket, so the proxy must pass the `Upgrade` header. When the proxy runs on the same host, set `FORWARDED_ALLOW_IPS="*"` (or the proxy's address). IwaraTool then sees HTTPS, marks the cookie `Secure`, and lets you sign in to sites such as Hanime1 and enter the translation key in the page.
 
 Caddy:
 

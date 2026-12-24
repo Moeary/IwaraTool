@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from app.config import app_config
 from app.core import backdrop_pictures as files
 from app.core import backdrops
 from app.core.asmr import playback
@@ -239,6 +240,17 @@ class PictureTests(unittest.TestCase):
         files.forget_device_pictures({first, ""})
         self.assertTrue(files.device_picture(first))
         self.assertEqual((files.device_picture(second), files.device_picture(""), files.device_picture("../x")), ("", "", ""))
+
+
+    def test_a_server_starts_without_what_browsers_left(self):
+        history = str(self.folder / "history.db")
+        names = [files.keep_device_picture(png(size, 9)) for size in (9, 10, 11)]
+        WorkBackdrops(PlayHistory(history)).save("asmr-7", Backdrop(DEVICE, names[0]))
+        self.addCleanup(backdrops.save_everywhere, Backdrop())
+        backdrops.save_everywhere(Backdrop(DEVICE, names[1]))
+        with patch.object(type(app_config), "history_db_path", history):
+            files.forget_left_over()
+        self.assertEqual([bool(files.device_picture(name)) for name in names], [True, True, False])
 
 
 class HeadTests(unittest.TestCase):

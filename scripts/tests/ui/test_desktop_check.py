@@ -25,7 +25,7 @@ class DesktopCheckTests(unittest.TestCase):
         with (mock.patch.object(desktop_check, "_lyrics_view", lyrics_view),
               mock.patch.object(desktop_check, "_backdrop_view", step("backdrop")),
               mock.patch.object(desktop_check, "_client_errors", step("client errors")),
-              mock.patch.object(desktop_check, "_translation"), mock.patch.object(desktop_check, "_login_item"),
+              mock.patch.object(desktop_check, "_login_item"),
               mock.patch.object(desktop_check.tray, "available", lambda: False),
               mock.patch.object(desktop_check.system_notify, "notify", lambda *_args: True),
               mock.patch.object(desktop_check.failures, "recent", []),

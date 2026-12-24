@@ -382,13 +382,11 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             # Expanding while the mini player buffers must keep the previous checkpoint.
             handed = (shell.handoff_positions.get if mini else shell.handoff_positions.pop)(video_id, None)
             history = getattr(shell, "play_history", None)
+            if history is not None and (handed is None or not history.continued(video_id)):
+                history.started(video_id, title=title, author=author, cover=cover)
             if handed is not None:  # from the other player: on from the same second, no "continuing" notice
                 initial.schedule(handed)
-                if history is not None:
-                    history.continued(video_id)
             else:
-                if history is not None:
-                    history.started(video_id, title=title, author=author, cover=cover)
                 start = await shell.progress.resume_position(video_id)
                 if alive.current is not session:
                     return

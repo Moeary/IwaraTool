@@ -189,7 +189,7 @@ class AudioBackdrop:
         """Copies of the device's pictures that no work shows any more go."""
         works = self._works()
         if works is None or not works.persistent:
-            return  # (another browser's session may show them)
+            return  # (another browser's session may show them: the server clears them when it starts)
 
         def tidy() -> None:
             backdrop_pictures.forget_device_pictures(works.device_pictures() | {backdrops.everywhere().picture})

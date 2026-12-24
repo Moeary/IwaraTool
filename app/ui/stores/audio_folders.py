@@ -203,6 +203,8 @@ class AudioFolders:
         state.results = {**state.results, **results}
         state.works = await asyncio.to_thread(self._reviewed, state.works)
         outcomes = {folder: result for folder, result in results.items() if isinstance(result, Outcome)}
+        if any(outcome.completed or outcome.relinked for outcome in outcomes.values()):
+            self.shell.progress.read_again()
         state.chosen = frozenset(c.work.folder for c in state.works if self.choosable(c)
                                  and c.work.folder in state.chosen and c.work.folder not in outcomes)
         self._end()

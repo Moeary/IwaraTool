@@ -6,7 +6,7 @@ cancels one, the subscription, library and author routes get seeded records,
 the repair route gets a folder of badly named files (``IWARATOOL_DEMO_STEP``:
 ``options`` / ``preview`` scans / ``done`` also repairs), the tools route loads
 ``IWARATOOL_DEMO_VIDEO`` (``IWARATOOL_DEMO_TOOL=covers`` for the cover preview,
-``IWARATOOL_DEMO_STEP=run`` compresses it); the library route takes ``IWARATOOL_DEMO_STEP=viewer|tags|filters|play|choose``; an ASMR.one work with ``IWARATOOL_DEMO_PLAY=1`` takes ``choose|preview|link|download|expanded`` (the full player: ``IWARATOOL_DEMO_PANEL=cover|lyrics|queue|marks|more|subtitles|backdrop``, and of its translation ``unset|key|translate|translating|translated|both``); ``IWARATOOL_DEMO_LOGIN=1`` shows a signed-in account.  Nothing here is imported outside demo runs.
+``IWARATOOL_DEMO_STEP=run`` compresses it); the library route takes ``IWARATOOL_DEMO_STEP=viewer|tags|filters|play|choose``; an ASMR.one work with ``IWARATOOL_DEMO_PLAY=1`` takes ``choose|preview|link|download|expanded`` (the full player: ``IWARATOOL_DEMO_PANEL=cover|lyrics|queue|marks|more|subtitles|backdrop``, and of its translation ``unset|service|models|translate|translating|translated|both``); ``IWARATOOL_DEMO_LOGIN=1`` shows a signed-in account.  Nothing here is imported outside demo runs.
 """
 from __future__ import annotations
 
@@ -16,21 +16,22 @@ import os
 import demo_fixture
 
 
-TRANSLATION = ("unset", "key", "translate", "translating", "translated", "both")
+TRANSLATION = ("unset", "service", "models", "translate", "translating", "translated", "both")
 
 
 async def _translation(shell, step: str) -> None:
-    """The subtitle translation (``demo_translation`` answers): not set up, its dialog, ready, at work, done, and
-    both texts in the panel."""
-    from app.ui.components.translation_key import open_key
+    """The subtitle translation (``demo_translation`` answers): not set up, its dialog (at first, and with the models
+    listed), ready, at work, done, and both texts in the panel."""
+    import demo_translation
+    from app.ui.components.ai_service import open_service
     from app.ui.components.translation_sheet import open_translation
 
     translation = shell.audio.translation
-    if step == "key":
-        open_key(shell)
+    if step not in ("unset", "service"):
+        await translation.ai.use(demo_translation.ADDRESS, "demo-key", demo_translation.MODEL, keep=False)
+    if step in ("service", "models"):
+        open_service(shell)
         return
-    if step != "unset":
-        await translation.key.enter("demo-key", keep=False)
     if step in ("translated", "both"):
         translation.set_view("both" if step == "both" else "translated")
         await translation.start()
