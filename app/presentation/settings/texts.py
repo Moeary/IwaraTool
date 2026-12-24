@@ -214,7 +214,7 @@ TEXTS: dict[str, tuple[str, str, str]] = {
     'when_a_video_is_played_in': ('When a video is played in the player window, downloaded files open in the player below; videos that are not on disk (or were moved) stream in the built-in player window. The detail page plays videos on the page itself.', '在播放窗口中播放视频时，已下载的文件用下方选择的播放器打开；未下载或已被移走的视频会在内置播放窗口中在线播放。详情页里的视频直接在页面内播放。', 'プレーヤーで再生するとき、ダウンロード済みは下で選んだプレイヤーで開き、未保存・移動済みの動画は内蔵プレイヤーでストリーミングします。詳細ページではページ内で再生します。'),
     'player_for_downloaded_videos': ('Player for downloaded videos', '已下载视频使用的播放器', 'ダウンロード済み動画のプレイヤー'),
     'streaming_quality': ('Streaming quality', '在线播放画质', 'ストリーミング画質'),
-    'streaming_quality_auto': ('Auto (Source when signed in, else 540p)', '自动（登录时原画，否则 540p）', '自動（ログイン時はソース、それ以外は 540p）'),
+    'streaming_quality_auto': ('Auto (Source when signed in)', '自动（登录时原画）', '自動（ログイン時はソース）'),
     'source_needs_login': ('Source (sign in first)', '原画（需先登录）', 'ソース（要ログイン）'),
     'source_quality_needs_an_account': ('Iwara serves the original file only to signed-in accounts; without one, streaming uses 540p at most. The player can switch quality while it plays.', 'Iwara 只向已登录账号提供原画；未登录时在线播放最高 540p。播放时也可在播放器里切换画质。', 'Iwara は元ファイルをログイン済みアカウントにのみ提供します。未ログインではストリーミングは最大 540p です。再生中もプレイヤーで画質を切り替えられます。'),
     'resume_where_playback_stopped': ('Continue videos where playback stopped', '从上次停止的位置继续播放', '前回停止した位置から再生を続ける'),

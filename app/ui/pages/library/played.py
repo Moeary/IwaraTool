@@ -237,7 +237,7 @@ def PlayedPage(start: str = ""):
                 ft.IconButton(icon=icon, tooltip=text, disabled=off, on_click=lambda _e, run=run: run())
                 for text, icon, off, run in whole]]
     field = ft.TextField(
-        value=query, dense=True, expand=True, prefix_icon=AppIcon.SEARCH, border_radius=Radius.CONTROL,
+        value=query, dense=True, expand=True, prefix_icon=AppIcon.SEARCH,
         hint_text=tr("Search titles, authors, tracks", "搜索标题、作者、音轨", "タイトル・作者・トラックを検索"),
         on_change=lambda e: set_query(e.control.value or ""))
     modes = ft.Row(tight=True, spacing=Space.XS, controls=[

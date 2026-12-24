@@ -7,6 +7,7 @@ normalized).
 """
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Callable
 from typing import Any
 
@@ -16,6 +17,8 @@ from ...components.button_row import fill_row
 
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Space
+
+WIDEST = 320  # of a dropdown: the name of the setting needs room too
 
 
 def card(page: ft.Page, title: str, rows: list[ft.Control | None], *, description: str = "") -> ft.Control:
@@ -61,10 +64,17 @@ def switch_row(page: ft.Page, label: str, value: bool, on_change: Callable[[bool
     ])
 
 
+def _room_for(text: str) -> float:
+    """About how wide a dropdown is that shows ``text`` whole: with its padding and the arrow."""
+    return 76 + sum(14 if unicodedata.east_asian_width(char) in "WF" else 7.4 for char in text)
+
+
 def dropdown(value: str, options: list[tuple[str, str]], on_select: Callable[[str], None], *, width: float = 240,
              disabled: bool = False) -> ft.Control:
+    """``width``, or what its longest entry needs (up to ``WIDEST``)."""
+    needed = max((_room_for(text) for _key, text in options), default=0)
     return ft.Dropdown(
-        value=value, dense=True, width=width, disabled=disabled,
+        value=value, dense=True, width=max(width, min(needed, WIDEST)), disabled=disabled,
         options=[ft.DropdownOption(key=key, text=text) for key, text in options],
         on_select=lambda e: on_select(str(e.control.value or "")),
     )
