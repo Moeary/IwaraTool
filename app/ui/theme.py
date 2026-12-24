@@ -325,8 +325,7 @@ def build_theme(
             close_icon_color=p.on_inverse_surface,
             behavior=ft.SnackBarBehavior.FLOATING,
             shape=_rounded(Radius.CONTROL),
-            elevation=2,
-            width=480 if desktop else None,
+            elevation=2,  # (no width here: with one, a notice loses its margins)
         ),
         tooltip_theme=ft.TooltipTheme(
             text_style=text_style(TYPE.meta, color=p.on_inverse_surface, fallback=fallback, family=family),

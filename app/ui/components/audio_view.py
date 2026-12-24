@@ -123,12 +123,23 @@ def _landscape(shell, width: float, height: float) -> ft.Control:
         ])]))
 
 
+def _is_wide(view) -> bool:
+    return view.width >= 700 and view.width > view.height
+
+
+def room_of_controls(view) -> tuple[float, float]:
+    """What the controls take at the left (wide) or at the bottom (upright) of the full view."""
+    if _is_wide(view):
+        return at.MARGIN + at.wide(view.usable_width, view.usable_height).side, 0.0
+    tools = at.upright(view.usable_width, view.usable_height, lines=False).tools
+    return 0.0, at.CONTROLS - (0 if tools else at.TOOLS)
+
+
 def full_view(shell) -> ft.Control:
     """The full view over its picture, which also lies behind the phone's own bars."""
     view = shell.state.layout
     state = shell.audio.state
-    wide = view.width >= 700 and view.width > view.height
-    page = (_landscape if wide else _portrait)(shell, view.usable_width, view.usable_height)
+    page = (_landscape if _is_wide(view) else _portrait)(shell, view.usable_width, view.usable_height)
     bars = view.safe_insets
     return ft.Container(
         left=0, right=0, top=0, bottom=0, bgcolor=palette_for(shell.page).surface,

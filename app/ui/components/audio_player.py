@@ -17,17 +17,19 @@ from .. import layout
 from ..icons import AppIcon
 from ..platform import privacy
 from ..services.media_urls import browser_src
+from ..services.notify import set_player
 from ..stores.app_state import subscribe, use_shell
 from ..stores.floating_lyrics import view_of
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Space
 from .audio_controls import floating_menu, spoken_line, transport_buttons, volume_controls
-from .audio_view import full_view
+from .audio_view import full_view, room_of_controls
 from .cover import Cover
 from .player_controls import PlayerVideo
 from .sleep_timer import SLEEP_END_OF_VIDEO, sleep_choice
 
 BAR_WIDTH = 620
+BAR_HEIGHT = 58  # at most: its buttons on a touch screen, and the line of progress
 MARGIN = Space.MD
 BAR_CLEARANCE = 88  # phones: above the bottom navigation bar
 
@@ -147,6 +149,19 @@ def _bar(shell, width: float) -> ft.Control:
     )
 
 
+def _bar_bottom(shell) -> float:
+    view = shell.state.layout
+    return BAR_CLEARANCE if view.nav_mode == layout.NAV_BAR and not shell.secondary_page() else MARGIN
+
+
+def _room(shell) -> tuple[float, float]:
+    """What the player takes at the left and at the bottom of the window (``notify.set_player``)."""
+    state = shell.audio.state
+    if not state.tracks:
+        return 0.0, 0.0
+    return room_of_controls(shell.state.layout) if state.expanded else (0.0, _bar_bottom(shell) + BAR_HEIGHT)
+
+
 @ft.component
 def AudioHost():
     shell = use_shell()
@@ -158,6 +173,8 @@ def AudioHost():
     playing = bool(state.tracks) and not state.loading
     line = view_of(session)
     ft.use_effect(lambda: shell.lyrics.sync(playing, line), [playing, line])
+    left, bottom = _room(shell)
+    ft.use_effect(lambda: set_player(shell.page, left=left, bottom=bottom), [left, bottom])
     if not state.tracks:
         return ft.Container(visible=False)
     view = shell.state.layout
@@ -165,9 +182,8 @@ def AudioHost():
     if state.expanded:
         visible = full_view(shell)
     else:
-        width = min(BAR_WIDTH, view.width - 2 * MARGIN)
-        bottom = BAR_CLEARANCE if view.nav_mode == layout.NAV_BAR and not shell.secondary_page() else MARGIN
-        visible = ft.Container(right=MARGIN, bottom=bottom, content=_bar(shell, width))
+        visible = ft.Container(right=MARGIN, bottom=_bar_bottom(shell),
+                               content=_bar(shell, min(BAR_WIDTH, view.width - 2 * MARGIN)))
     # The player first and always at the same place: switching views keeps it (and the sound) going.
     return ft.Stack(expand=True, clip_behavior=ft.ClipBehavior.NONE,
                     controls=[*[ft.Container(left=0, top=0, content=p) for p in player], visible])

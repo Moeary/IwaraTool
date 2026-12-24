@@ -173,7 +173,7 @@ class WindowActions:
         from .services.notify import set_frame
 
         state = self.state.layout
-        set_frame(self.page, width=state.width, bottom_inset=Size.NAV_BAR if state.nav_mode == layout.NAV_BAR else 0)
+        set_frame(self.page, width=state.usable_width, bottom_inset=Size.NAV_BAR if state.nav_mode == layout.NAV_BAR else 0)
 
     def drag_rail(self, dx: float) -> None:
         """The rail's edge moved: wider shows the wide rail at that width, narrow the labelled rail."""
