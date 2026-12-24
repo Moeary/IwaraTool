@@ -13,7 +13,7 @@ from ...core import dlsite, hanime1
 from ...core.search.models import IWARA_IMAGE_SOURCE_KIND, SearchAuthor, SearchPlaylist, SearchVideo
 from ...core.search.normalize import small_cover_url
 from ...i18n import tr
-from ..formatting import _format_count, _format_duration
+from ..formatting import _format_count, _format_duration, short_date
 from ..search.download_status import iwara_history_id
 from ..search.queueing import is_queueable
 
@@ -45,13 +45,13 @@ class CardView:
 
 def stats_text(views: int, likes: int, date: str = "") -> str:
     if not views and not likes:
-        return date[:10]  # records without counts (stored subscription items): "0 views" would mislead
+        return short_date(date)  # records without counts (stored subscription items): "0 views" would mislead
     stats = tr(
         f"{_format_count(views)} views · {_format_count(likes)} likes",
         f"{_format_count(views)} 播放 · {_format_count(likes)} 点赞",
         f"{_format_count(views)} 再生 · {_format_count(likes)} いいね",
     )
-    return f"{stats} · {date[:10]}" if date else stats
+    return f"{stats} · {short_date(date)}" if date else stats
 
 
 def author_line(username: str, name: str = "") -> str:
@@ -75,13 +75,13 @@ def not_played_online(video: SearchVideo) -> bool:
 def _purchase_stats(video: SearchVideo) -> str:
     """DLsite Play: music or not, when it was bought (a saved card: released) and the product code."""
     info = _purchase(video)
-    bought = str(info.get("bought") or "")[:10]
+    bought = short_date(info.get("bought"))
     parts = []
     if info.get("kind") == "MUS":
         parts.append(tr("Music", "音乐", "音楽"))
     if not_played_online(video):
         parts.append(tr("Not playable online", "不支持在线收听", "オンライン再生不可"))
-    parts.append(tr(f"Bought {bought}", f"{bought} 购入", f"{bought} 購入") if bought else video.published_at[:10])
+    parts.append(tr(f"Bought {bought}", f"{bought} 购入", f"{bought} 購入") if bought else short_date(video.published_at))
     parts.append(video.slug or dlsite.parse_key(video.video_id)[0])
     return " · ".join(part for part in parts if part)
 
@@ -97,7 +97,7 @@ def _work_stats(video: SearchVideo) -> str:
         parts.append(f"★{float(info['rating']):.2f}")
     if info.get("has_subtitle"):
         parts.append(tr("Subtitles", "字幕", "字幕"))
-    parts.append(video.published_at[:10])
+    parts.append(short_date(video.published_at))
     return " · ".join(part for part in parts if part)
 
 
@@ -112,7 +112,7 @@ def _media_server_stats(video: SearchVideo) -> str:
     if info.get("year"):
         parts.append(str(info["year"]))
     elif video.published_at and kind not in ("Folder", "CollectionFolder", "Person", "Genre", "Studio"):
-        parts.append(video.published_at[:10])
+        parts.append(short_date(video.published_at))
     count = int(info.get("count") or 0)
     if info.get("folder") and count:
         parts.append(tr(f"{count} items", f"{count} 项", f"{count} 件"))
@@ -146,7 +146,7 @@ def _video_stats(video: SearchVideo) -> str:
     elif video.likes_known:
         likes = _format_count(video.likes)
         parts.append(tr(f"{likes} likes", f"{likes} 点赞", f"{likes} いいね"))
-    when = video.published_at[:10] or video.published_ago
+    when = short_date(video.published_at) or video.published_ago
     if when:
         parts.append(when)
     return " · ".join(parts)

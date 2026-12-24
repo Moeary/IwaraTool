@@ -35,6 +35,15 @@ class SubscriptionCoverTests(unittest.TestCase):
             service.close()
         self.assertEqual(manager.calls, [("subscription", "abc", "")])
 
+    def test_a_cover_asked_for_while_the_app_quits_is_left_out(self):
+        from app.ui.services.images import ImageService
+
+        manager = _Manager()
+        service = ImageService(manager, workers=1)
+        service.close()
+        self.assertEqual(asyncio.run(service.get("video", "xyz", "https://example.invalid/x.jpg")), "")
+        self.assertFalse(manager.calls)
+
     def test_subscription_cards_use_the_subscription_cache(self):
         from app.core.search.models import SearchVideo
         from app.ui.services.images import SUBSCRIPTION

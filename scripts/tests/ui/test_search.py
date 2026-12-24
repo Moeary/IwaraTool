@@ -25,7 +25,7 @@ class CardTests(unittest.TestCase):
         self.assertEqual(card.key, "video:v1")
         self.assertEqual(card.duration, "2:05")
         self.assertIn("1.5K", card.meta)
-        self.assertIn("2026-01-02", card.meta)
+        self.assertIn("01-02", card.meta)
         self.assertEqual(card.subtitle, "Ann @ann")
         self.assertEqual(card.history_id, "v1")
         self.assertTrue(card.selectable)

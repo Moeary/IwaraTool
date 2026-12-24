@@ -212,8 +212,7 @@ def VideoCard(
     text = ft.Column(
         spacing=0,
         controls=[
-            ft.Text(card.title, style=text_style(TYPE.card_title), max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
-                    height=TYPE.card_title.size * TYPE.card_title.line_height * 2),
+            ft.Text(card.title, style=text_style(TYPE.card_title), max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
             ft.Text(card.subtitle, style=text_style(TYPE.meta, color=palette.on_surface_variant), max_lines=1,
                     overflow=ft.TextOverflow.ELLIPSIS),
             ft.Text(card.meta, style=text_style(TYPE.meta, color=palette.on_surface_variant), max_lines=1,

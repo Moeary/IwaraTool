@@ -22,6 +22,7 @@ from ...core.search.models import SearchVideo
 from ...core.search.normalize import normalize_video
 from ...i18n import tr
 from ...logging_setup import get_logger
+from ..formatting import short_date
 from ..media.cards import CardView, video_card
 from .record_state import compute_record_state as compute_record_state
 from .record_state import record_search_text
@@ -368,11 +369,11 @@ def record_card(record: dict[str, Any]) -> CardView:
 
 def record_line(record: dict[str, Any], *, show_site: bool = True) -> str:
     """"author · downloaded date · quality" under the title of a list row."""
-    parts = [str(record.get("author", "") or ""), str(record.get("downloaded_at", "") or "")[:10],
+    parts = [str(record.get("author", "") or ""), short_date(record.get("downloaded_at")),
              str(record.get("quality", "") or "")]
     if show_site:
         parts.insert(0, site_label(record_site(record)))
-    return "  ·  ".join(part for part in parts if part)
+    return " · ".join(part for part in parts if part)
 
 
 def record_title(record: dict[str, Any], *, show_site: bool = True) -> str:

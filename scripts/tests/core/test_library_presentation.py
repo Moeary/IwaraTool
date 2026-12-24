@@ -6,6 +6,7 @@ import csv
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from app.presentation.history import library as lib
 from app.presentation.history import library_text
@@ -84,7 +85,15 @@ class LibraryRulesTests(unittest.TestCase):
     def test_record_card_prefers_the_local_thumbnail(self):
         card = lib.record_card({"video_id": "abc", "title": "T", "thumbnail_path": "/t.jpg"})
         self.assertEqual((card.key, card.history_id, card.cover_local), ("record:abc", "abc", "/t.jpg"))
-        self.assertIn("2026-11-20", lib.record_line(RECORDS[0]))
+
+    def test_a_line_has_no_room_for_this_years_number(self):
+        from app.presentation.formatting import short_date
+
+        self.assertEqual([short_date(day, today="2026-12-24") for day in ("2026-11-20 10:00:00", "2025-11-20", "", None)],
+                         ["11-20", "2025-11-20", "", ""])
+        with patch("app.presentation.formatting.time.strftime", return_value="2026-12-24"):
+            self.assertEqual(lib.record_line({**RECORDS[0], "quality": "Source"}, show_site=False), "ann · 11-20 · Source")
+            self.assertEqual(lib.record_line({"author": "ann"}, show_site=False), "ann")
 
     def test_remove_prompt_lists_at_most_five(self):
         prompt = library_text.remove_prompt([f"t{i}" for i in range(7)])
