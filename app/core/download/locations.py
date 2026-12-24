@@ -19,7 +19,8 @@ from urllib.parse import quote
 
 STORAGE_LOCAL = "local"
 STORAGE_REMOTE = "remote"
-STORAGES = (STORAGE_LOCAL, STORAGE_REMOTE)
+STORAGE_LINKED = "linked"  # on this machine too, but in a folder of its owner's, outside the download folder
+STORAGES = (STORAGE_LOCAL, STORAGE_REMOTE, STORAGE_LINKED)
 
 _WINDOWS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
 
@@ -201,6 +202,7 @@ def record_is_remote(record: Mapping[str, Any] | None) -> bool:
 
 __all__ = [
     "FileLocation",
+    "STORAGE_LINKED",
     "STORAGE_LOCAL",
     "STORAGE_REMOTE",
     "join_remote_path",

@@ -9,7 +9,7 @@ from ...config import app_config
 from ...i18n import tr
 from ...core import site as sites
 from ...core.media_identity import record_site, site_label
-from ...core.download.locations import record_is_remote, resolve_record_location
+from ...core.download.locations import STORAGE_LINKED, normalize_storage, record_is_remote, resolve_record_location
 
 
 def _date_only(value: str) -> str:
@@ -62,6 +62,14 @@ def compute_record_state(record: dict[str, Any], isfile: Callable[[str], bool] =
             "moved",
             tr("The stored file path no longer exists", "数据库中的文件路径已不存在", "保存されたファイルパスが存在しません"),
             False,
+        )
+
+    if normalize_storage(record.get("storage")) == STORAGE_LINKED:
+        return (
+            tr("OK", "正常", "正常"),
+            "ok",
+            tr("File exists in the folder it was added from", "文件位于导入时的文件夹内", "取り込み元のフォルダーにファイルがあります"),
+            True,
         )
 
     try:
