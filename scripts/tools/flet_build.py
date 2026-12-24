@@ -9,7 +9,8 @@
   does not offer them, media_kit does — plan.md has the upstream proposal);
 * another order for a playlist that plays (``arrange_playlist``, ``player_order.dart``), without the gap
   of opening it anew: the audio player's shuffled queue;
-* Flutter's own errors reach ``page.on_error``, as with Flet's stock client (``client_errors.dart``).
+* Flutter's own errors reach ``page.on_error``, as with Flet's stock client (``client_errors.dart``);
+* the WebAssembly page measures its texts again when a font arrives (``app/server/page.py``).
 """
 
 from __future__ import annotations
@@ -17,9 +18,13 @@ from __future__ import annotations
 import argparse
 import re
 import shutil
+import sys
 from pathlib import Path
 
 from flet_cli.commands.build import Command
+
+sys.path.append(str(Path(__file__).resolve().parents[2]))
+from app.server import page as web_page  # noqa: E402
 
 _DART = Path(__file__).with_name("player_gestures.dart")
 _ANDROID_DART = Path(__file__).with_name("player_android.dart")
@@ -365,6 +370,11 @@ class IwaraBuild(Command):
             wire_android_login(self.flutter_dir)
         elif self.package_platform == "Darwin":  # (here: the template's second pass is over)
             clear_macos_lyrics_window(self.flutter_dir / "macos")
+
+    def copy_build_output(self) -> None:
+        super().copy_build_output()
+        if self.target_platform == "web":
+            web_page.add_script(Path(self.out_dir))
 
 
 if __name__ == "__main__":

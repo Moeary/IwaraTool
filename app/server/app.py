@@ -25,12 +25,11 @@ from starlette.routing import Route
 from .. import bootstrap
 from ..logging_setup import get_logger
 from . import api as api_routes
-from . import auth, devices, mcp, media
+from . import auth, devices, mcp, media, page
 from .settings import ServerSettings
 
 logger = get_logger(__name__)
 
-WEB_ASSETS = Path(__file__).with_name("web")  # icon, favicon and manifest over Flet's own client files
 SESSION_TIMEOUT = 600  # seconds a closed tab's session is kept for it to reconnect
 HEALTH_PATH = "/healthz"  # Docker's health check (no password)
 
@@ -67,6 +66,7 @@ async def _stop_services() -> None:
 
 def build(main: Callable[[Any], Any], settings: ServerSettings) -> Any:
     """The ASGI app serving ``main`` (one call per browser tab)."""
+    import flet_web
     import flet_web.fastapi as flet_fastapi
 
     from ..core.playback import preview_stream, web_media
@@ -90,7 +90,7 @@ def build(main: Callable[[Any], Any], settings: ServerSettings) -> Any:
         api.router.routes.append(route)
     api.mount("/", flet_fastapi.app(
         main,
-        assets_dir=str(WEB_ASSETS),
+        assets_dir=str(page.assets(Path(flet_web.get_package_web_dir()))),
         session_timeout_seconds=int(os.environ.get("FLET_SESSION_TIMEOUT", "") or SESSION_TIMEOUT),
     ))
     from ..core.remote.protocol import API_PREFIX
