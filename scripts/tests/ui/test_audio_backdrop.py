@@ -21,6 +21,7 @@ from app.ui.pages.detail import asmr_pictures
 from app.ui.platform.capabilities import Capabilities
 from app.ui.stores import audio_backdrop as audio_store
 from app.ui.stores.audio import AudioSession
+from app.ui.tokens import LIGHT
 
 PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x09\0\0\0\x05"
 SCENE = Node(IMAGE, "Scene.png", (), "93", size=9, download_url="x")
@@ -267,6 +268,25 @@ class StockClientTests(unittest.TestCase):
         widths = [audio_backdrop.small_enough(blur) for blur in (0, 1, 35, 70, 100, 200)]
         self.assertEqual(widths, sorted(widths, reverse=True))
         self.assertEqual((widths[0], widths[-1]), (audio_backdrop.SHARP, 16))
+
+    def drawn(self, own_client: bool, blur: int) -> tuple[ft.Control, ft.Control]:
+        """The picture and what lies over it."""
+        state = SimpleNamespace(work_key="w", picture=Picture(AUTO, "/a.png", "a.png", 2400, 1600), blur=blur)
+        shell = SimpleNamespace(page=None, images=None, caps=None, audio=SimpleNamespace(backdrop=SimpleNamespace(
+            state=state, dim=lambda dark: 50)), state=SimpleNamespace(layout=SimpleNamespace(width=411, height=900)))
+        with patch.multiple(audio_backdrop, use_shell=lambda: shell, subscribe=Mock(), palette_for=lambda _page: LIGHT,
+                            use_cached_image=lambda *_args: "", browser_src=lambda _page, path: path), \
+                patch.object(audio_backdrop.ft, "use_effect"), \
+                patch.object(audio_backdrop.lyrics_view, "available", return_value=own_client):
+            return tuple(audio_backdrop.PageBackdrop.__wrapped__("w", "").controls)
+
+    def test_a_light_blur_takes_out_the_specks_browsers_leave(self):
+        picture, veil = self.drawn(False, 35)
+        one = 900 * 2400 / 1600 / picture.cache_width  # what a pixel of the small picture takes on the page
+        self.assertTrue(one / 2 < veil.blur < one)
+        self.assertIsNone(self.drawn(False, 0)[1].blur)
+        self.assertEqual(self.drawn(False, 100)[1].blur, audio_backdrop.MOST_SMOOTHING)
+        self.assertIsNone(self.drawn(True, 35)[1].blur)  # our own client blurs the picture itself, once
 
 
 if __name__ == "__main__":
