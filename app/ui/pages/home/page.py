@@ -30,6 +30,7 @@ from ...stores.home import RowControls
 from ...stores.works_home import UNPLAYED
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from ..collection import centered
 from .continue_row import continue_row, use_continue
 
 SCOPE = "home"
@@ -327,6 +328,12 @@ def HomeFeed(provider: str):
     return PageFrame(title=routes.label(routes.HOME), body=body, actions=actions)
 
 
+def no_such_row() -> ft.Control:
+    """An address kept from before the row was taken off the home page (a bookmark of the NAS page, a restart)."""
+    return PageFrame(title=routes.label(routes.HOME), body=centered(AppIcon.EMPTY, tr(
+        "This row is no longer on the home page.", "首页已没有这个栏目。", "この欄はもうホームにありません。")))
+
+
 @ft.component
 def HomeBrowse(section_id: str, tab_id: str):
     """A row in full (the account feed has no Search equivalent): the grid, page after page."""
@@ -334,7 +341,7 @@ def HomeBrowse(section_id: str, tab_id: str):
     shell = use_shell()
     row = shell.home.row(section_id)
     if row is None:
-        return PageFrame(title=routes.label(routes.HOME), body=ft.Container())
+        return no_such_row()
     return PageFrame(title=row.section.title, body=FeedGrid(row.section, tab_id, row.feed.rating, SCOPE),
                      actions=[CoverSizeSlider()])
 
