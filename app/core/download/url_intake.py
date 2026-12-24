@@ -189,29 +189,23 @@ class UrlIntakeMixin:
                         )
                     )
                     return
-                items = self._api_call("get_user_videos", user_id)
+                items, err = self._api_call("get_user_videos", user_id)
+                self._log_broken_off(err)
             elif kind == "playlist":
-                items = self._api_call("get_playlist_videos", str(value))
+                items, err = self._api_call("get_playlist_videos", str(value))
+                self._log_broken_off(err)
             elif kind == "search":
                 configured_cap = (
                     max(0, int(app_config.search_limit_count))
                     if app_config.search_limit_enabled
                     else 0
                 )
-                videos, err = self._api_call(
+                items, err = self._api_call(
                     "get_videos_by_query",
                     value,
                     max_results=configured_cap,
                 )
-                if err:
-                    signal_bus.log_message.emit(
-                        tr(
-                            f"[Mark downloaded] search returned partial result: {err}",
-                            f"[标记已下载] 搜索返回部分结果：{err}",
-                            f"[保存済みマーク] 検索は部分結果を返しました: {err}",
-                        )
-                    )
-                items = videos
+                self._log_broken_off(err)
         else:
             video_info, err = self._api_call("get_video_info", url)
             items = [video_info] if video_info else [{"video_id": url, "source_url": url}]
@@ -224,6 +218,14 @@ class UrlIntakeMixin:
                     )
                 )
         return items
+
+    @staticmethod
+    def _log_broken_off(error: str) -> None:
+        """The videos of a link are used as far as they were read."""
+        if error:
+            signal_bus.log_message.emit(tr(f"[Warning] The list broke off, there may be more: {error}",
+                                           f"[警告] 列表没有读完，可能还有更多：{error}",
+                                           f"[警告] 一覧を最後まで読み込めませんでした。続きがあるかもしれません: {error}"))
 
     def _parse_iwara_url(
         self, raw_url: str

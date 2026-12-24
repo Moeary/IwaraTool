@@ -15,6 +15,9 @@ from ...core.download.staging import STAGE_READY, STAGE_SKIP, STAGE_UNAVAILABLE
 from ...core.media_sources import source_for
 from ...core.search.models import SearchVideo
 from ...i18n import tr
+from ...logging_setup import get_logger
+
+logger = get_logger(__name__)
 
 NOTICE_INFO = "info"
 NOTICE_SUCCESS = "success"
@@ -56,8 +59,11 @@ def stage(manager: Any, job: Callable[[], dict[str, Any]], *, direct_single: boo
     """Run the pre-check ``job`` and put its preview on the workbench; errors land in ``error``."""
 
     try:
-        return manager.stage_preview(job(), direct_single=direct_single)
+        preview = job()
+        return {**manager.stage_preview(preview, direct_single=direct_single), "incomplete": preview.get("incomplete", "")}
     except Exception as exc:  # a failed lookup must still end the busy state
+        if not isinstance(exc, RuntimeError):
+            logger.exception("Checking videos for the waiting list failed")
         return {"error": str(exc), "staged": 0}
 
 
@@ -101,21 +107,24 @@ def staging_notice(result: dict[str, Any]) -> StagingNotice:
             tr("One video, so it did not wait for confirmation.", "单个可下载视频，未进入待确认。", "1 本のため確認を省略しました。"),
         )
     staged = result.get("staged")
+    cut = str(result.get("incomplete") or "")
+    more = "\n" + tr(f"The list broke off, there may be more: {cut}", f"列表没有读完，可能还有更多：{cut}",
+                     f"一覧を最後まで読み込めませんでした。続きがあるかもしれません: {cut}") if cut else ""
     if not staged:
         return StagingNotice(
             NOTICE_WARNING,
             tr("Nothing new", "没有新内容", "新しい項目なし"),
-            tr("These videos are already in the task list.", "这些作品已在任务列表中。", "既にタスク一覧にあります。"),
+            tr("These videos are already in the task list.", "这些作品已在任务列表中。", "既にタスク一覧にあります。") + more,
         )
     ready, skip, unavailable = result.get("ready", 0), result.get("skip", 0), result.get("unavailable", 0)
     return StagingNotice(
-        NOTICE_SUCCESS,
+        NOTICE_WARNING if cut else NOTICE_SUCCESS,
         tr(f"{staged} waiting for confirmation", f"已加入待确认 {staged} 个", f"確認待ちに {staged} 件"),
         tr(
             f"Ready {ready} · skipped {skip} · cannot download {unavailable}",
             f"可下载 {ready} · 跳过 {skip} · 不能下 {unavailable}",
             f"保存可 {ready}・スキップ {skip}・不可 {unavailable}",
-        ),
+        ) + more,
         review=True,
     )
 

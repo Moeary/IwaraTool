@@ -52,15 +52,16 @@ class ListingPreviewMixin:
     def preview_listing(self, url: str, *, rule_id: str = "") -> dict[str, Any]:
         """Every video behind an author / playlist link, with what is already here and what the rule keeps.
 
+        ``incomplete`` says why there may be more than the ``items``: the list broke off.
         Runs network requests: call it from a worker thread.
         """
 
         result, payload = self._preview_result(rule_id, url=url)
         videos, error = self._listing_videos(url, result)
-        if error:
-            result["error"] = error
-            return result
-        result["items"] = self._preview_items(videos, payload)
+        if videos:
+            self._log_broken_off(error)
+        result["items"] = self._preview_items(videos, payload) if videos else []
+        result["incomplete" if videos else "error"] = error
         return result
 
     def preview_videos(self, videos: list[dict[str, Any]], *, rule_id: str = "", label: str = "") -> dict[str, Any]:
@@ -104,15 +105,17 @@ class ListingPreviewMixin:
         seen = {str(item["video_id"]).lower() for item in result["items"]}
         for url in playlist_urls:
             listing = self.preview_listing(url, rule_id=rule_id)
-            if listing["error"]:
-                errors.append(listing["error"])
+            if listing["error"] or listing["incomplete"]:
+                errors.append(listing["error"] or listing["incomplete"])
             for item in listing["items"]:
                 if str(item["video_id"]).lower() not in seen:
                     seen.add(str(item["video_id"]).lower())
                     result["items"].append(item)
-        result["error"] = "" if result["items"] else (errors[0] if errors else tr(
-            "Nothing to download in the selection.", "所选内容中没有可下载的作品。", "選択に保存できる動画がありません。",
-        ))
+        if result["items"]:
+            result["error"], result["incomplete"] = "", errors[0] if errors else ""
+        else:
+            result["error"] = errors[0] if errors else tr(
+                "Nothing to download in the selection.", "所选内容中没有可下载的作品。", "選択に保存できる動画がありません。")
         return result
 
     def preview_subscription_items(self, video_ids: list[str], *, rule_id: str = "", label: str = "") -> dict[str, Any]:
@@ -158,6 +161,7 @@ class ListingPreviewMixin:
             "kind": kind,
             "label": label,
             "error": "",
+            "incomplete": "",
             "items": [],
             "rule_id": rule_id,
             "rule_name": str(rule.get("name", "") or rule_id),
@@ -168,6 +172,7 @@ class ListingPreviewMixin:
         return result, payload
 
     def _listing_videos(self, url: str, result: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
+        """With an error, the videos read before it."""
         parsed = self._parse_iwara_url(str(url or "").strip())
         if not parsed or parsed[0] not in PREVIEW_KINDS:
             return [], tr("Not an author or playlist link.", "不是作者或播放列表链接。", "作者またはプレイリストのリンクではありません。")
@@ -178,17 +183,12 @@ class ListingPreviewMixin:
             user_id, err = self._api_call("get_user_id", str(value))
             if not user_id:
                 return [], tr(f"Could not find the author: {err}", f"找不到该作者：{err}", f"作者が見つかりません: {err}")
-            videos = self._api_call("get_user_videos", user_id)
+            videos, err = self._api_call("get_user_videos", user_id)
         else:
-            videos = self._api_call("get_playlist_videos", str(value))
+            videos, err = self._api_call("get_playlist_videos", str(value))
         videos = [v for v in (videos or []) if isinstance(v, dict) and str(v.get("id", "") or "").strip()]
-        if not videos:
-            return [], tr(
-                "No videos were found behind this link (or the site did not answer).",
-                "这个链接下没有找到作品（或站点没有响应）。",
-                "このリンクに動画が見つかりませんでした（またはサイトが応答しません）。",
-            )
-        return videos, ""
+        return videos, err if videos or err else tr(
+            "No videos were found behind this link.", "这个链接下没有找到作品。", "このリンクに動画が見つかりませんでした。")
 
     def _preview_items(self, videos: list[dict[str, Any]], payload: dict[str, Any]) -> list[dict[str, Any]]:
         seen: set[str] = set()

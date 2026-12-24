@@ -1,6 +1,7 @@
 """The pager of the search results, and more of them as one scrolls.
 
 A page that does not come changes nothing: what is shown stays, and that very page can be asked for again.
+Where a filter leaves nothing of a page, the next ones are looked through, some at a time.
 """
 from __future__ import annotations
 
@@ -9,11 +10,14 @@ from functools import partial
 
 from ...presentation.search import options
 
+MORE_PAGES = 5  # looked through at once for something the filter lets through
+
 
 class SearchPages:
     """Mixed into ``SearchStore``, whose ``_run_page`` asks for the pages."""
 
     _missed: Callable[[], Awaitable[None]] | None = None  # asks again for the page that did not come
+    nothing_new = False  # the pages looked through last had nothing to show, and there are more
 
     async def go_page(self, page: int, starts: list[int] | None = None) -> None:
         """``starts``: where the screens before that one start, for "previous" (as they are, unless given)."""
@@ -46,6 +50,13 @@ class SearchPages:
         if self.state.has_next:
             await self.go_page(self._following(), [*self._page_starts, self.results.current_page])
 
+    async def next_with_results(self) -> None:
+        """Pager: the next page of which a filter leaves something, some pages on at most."""
+        for _ in range(MORE_PAGES):
+            await self.next_page()
+            if self.cards or self.missed or not self.state.has_next:
+                return
+
     async def previous_page(self) -> None:
         if self._page_starts:
             await self.go_page(self._page_starts[-1], self._page_starts[:-1])
@@ -53,11 +64,18 @@ class SearchPages:
             await self.go_page(self.results.current_page - 1)
 
     async def load_more(self) -> None:
-        if self._request is None or self.state.loading or not self.state.has_next:
-            return
-        self._missed = None
-        if await self._run_page(self._following(), replace=False) is False:
-            self._missed = self.load_more
+        """Results below those shown, looked for on some pages when a filter leaves nothing of the next one."""
+        shown = len(self.cards)
+        for _ in range(MORE_PAGES):
+            if self._request is None or self.state.loading or not self.state.has_next:
+                return
+            self._missed, self.nothing_new = None, False
+            came = await self._run_page(self._following(), replace=False)
+            if came is False:
+                self._missed = self.load_more
+            if not came or len(self.cards) > shown:
+                return
+        self.nothing_new = self.state.has_next
 
     # ── a page that does not come ────────────────────────────────────────────
 

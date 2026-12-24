@@ -348,6 +348,7 @@ class SearchStore(SearchContext, SearchPages, MediaSearch, OrenoLinks, VideoList
         self._token = CancelToken()
         self._generation += 1
         self._awaiting = self._missed = None
+        self.nothing_new = False
 
     @property
     def scroll_key(self) -> str:
@@ -376,7 +377,7 @@ class SearchStore(SearchContext, SearchPages, MediaSearch, OrenoLinks, VideoList
             result = SearchPageResult(scope=scope, error=str(exc))
         if generation != self._generation:
             return None
-        if result.error and self.cards:
+        if result.error and (self.cards or page):
             self._page_missed(result.error)
             return False
         if replace:
@@ -437,6 +438,7 @@ class SearchStore(SearchContext, SearchPages, MediaSearch, OrenoLinks, VideoList
         if post_filter == self.state.post_filter:
             return
         self.state.post_filter = post_filter
+        self.nothing_new = False
         self._rebuild_cards()
         self.state.selected = frozenset(key for key in self.state.selected if key in self.items)
         self.state.selecting = bool(self.state.selected)

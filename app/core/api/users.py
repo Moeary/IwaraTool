@@ -7,7 +7,7 @@ from typing import Optional
 
 from ...i18n import tr
 from .. import site as sites
-from .endpoints import ALT_BASE_API, BASE_API
+from .endpoints import ALT_BASE_API, BASE_API, FULL_PAGE
 from .errors import (
     _extract_api_message,
     _friendly_http_response,
@@ -123,39 +123,15 @@ class UserApiMixin:
         max_pages: int = 100,
         *,
         known_video_ids: set[str] | None = None,
-    ) -> list[dict]:
-        """Fetch video stubs for a user, optionally stopping at a known item.
+    ) -> tuple[list[dict], str]:
+        """A user's videos, newest first.  With an error: those read before it.
 
-        The user video endpoint is date-sorted.  When a caller already has
-        recent IDs, returning the page containing the first known ID is enough
-        to discover new items without walking the entire historical archive.
+        When a caller already has recent IDs, the pages up to the first known
+        one are enough to discover new items without walking the entire
+        historical archive.
         """
-        videos: list[dict] = []
-        known_ids = {
-            str(video_id or "").strip().casefold()
-            for video_id in (known_video_ids or set())
-            if str(video_id or "").strip()
-        }
-        for page in range(max_pages + 1):
-            try:
-                data = self._get_json(
-                    f"{BASE_API}/videos",
-                    params={"page": page, "sort": "date", "user": user_id},
-                )
-                results: list[dict] = data.get("results", [])
-                if not results:
-                    break
-                videos.extend(results)
-                if known_ids and any(
-                    str(item.get("id", "") or item.get("video_id", "")).strip().casefold()
-                    in known_ids
-                    for item in results
-                    if isinstance(item, dict)
-                ):
-                    break
-            except Exception:
-                break
-        return videos
+        return self.get_videos_by_query({"user": user_id, "sort": "date"}, max_pages=max_pages,
+                                        stop_after_video_ids=known_video_ids, page_size=FULL_PAGE)
 
     def get_user_following(
         self, user_id: str, max_pages: int = 100
@@ -166,26 +142,21 @@ class UserApiMixin:
         last_error = ""
         for root in (BASE_API, ALT_BASE_API):
             users: list[dict] = []
-            had_response = False
-            for page in range(max_pages + 1):
-                try:
+            try:
+                for page in range(max_pages + 1):
                     data = self._get_json(
                         f"{root}/user/{user_id}/following",
-                        params={"page": page, "limit": 50},
+                        params={"page": page, "limit": FULL_PAGE},
                     )
-                    had_response = True
-                except Exception as exc:
-                    last_error = str(exc)
-                    users = []
-                    break
-
-                results = data.get("results", [])
-                if not isinstance(results, list) or not results:
-                    break
-                users.extend(results)
-                if len(results) < 50:
-                    break
-            if had_response:
+                    results = data.get("results", [])
+                    if not isinstance(results, list) or not results:
+                        break
+                    users.extend(results)
+                    if len(results) < FULL_PAGE:
+                        break
+            except Exception as exc:  # also after some pages: half a list is not whom the user follows
+                last_error = str(exc)
+            else:
                 return users, ""
         return [], last_error or tr(
             "Failed to fetch following users",
@@ -212,4 +183,5 @@ class UserApiMixin:
             max_pages=max_pages,
             max_results=max_results,
             stop_after_video_ids=known_video_ids,
+            page_size=FULL_PAGE,
         )

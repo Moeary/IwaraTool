@@ -1,4 +1,5 @@
-"""Why a search failed is told once, where one looks: in the empty page, by the pager or below the last result."""
+"""Why a search failed is told once, where one looks: in the empty page, by the pager or below the last result.
+What a filter leaves nothing of is no dead end either: one can look further."""
 from __future__ import annotations
 
 import asyncio
@@ -8,8 +9,10 @@ from unittest.mock import patch
 import flet as ft
 
 from app.core.search.models import SearchPageResult, SearchVideo
+from app.core.search.post_filter import PostFilter
 from app.ui.layout import LayoutState
 from app.ui.pages.search import results
+from app.ui.stores.search_pages import MORE_PAGES
 from scripts.tests.ui.search_fixtures import SearchDialogCase
 
 REASON = "Could not reach Iwara."
@@ -31,6 +34,7 @@ class SearchFailureTests(SearchDialogCase):
         self.enterContext(patch.object(type(self.store), "refresh_statuses", new=self.nothing))
         self.shell.page.run_task = lambda fn, *args, **kwargs: self.tasks.append(asyncio.create_task(fn(*args, **kwargs)))
         self.offline = False
+        self.liked = range(99)  # the pages whose video passes a filter by likes
         self.enterContext(patch.multiple(results, use_shell=lambda: self.shell, subscribe=lambda _state: None,
                                          VideoGrid=lambda *_a, **_k: ft.Container(), card_badges=lambda *_a: {}))
 
@@ -42,8 +46,8 @@ class SearchFailureTests(SearchDialogCase):
         self.asked.append(page)
         if self.offline:
             return SearchPageResult(scope, error=REASON, current_page=page, last_page=page)
-        return SearchPageResult(scope, videos=[SearchVideo(video_id=f"v{page}", title=f"Sea {page}")], current_page=page,
-                                next_page=page + 1, last_page=9)
+        video = SearchVideo(video_id=f"v{page}", title=f"Sea {page}", likes=50 if page in self.liked else 0)
+        return SearchPageResult(scope, videos=[video], current_page=page, next_page=page + 1, last_page=9)
 
     async def ask(self) -> None:
         self.asked = []
@@ -118,6 +122,56 @@ class SearchFailureTests(SearchDialogCase):
         self.store.restore_place(place)
         await self.drain()
         self.assertEqual((self.shown(), self.store.notice_text(), self.asked), (["Sea 0"], "", [0, 1, 0]))
+
+
+class FilteredAwayTests(SearchFailureTests):
+    """The cases above hold with a filter that lets everything through, and these with one that does not."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.store.state.post_filter = PostFilter(min_likes=5)
+
+    async def go_on(self, place: ft.Control) -> None:
+        place.controls[-1].on_click(None)
+        await self.drain()
+
+    async def test_scrolling_on_looks_through_some_pages_and_then_asks(self):
+        self.shell.state.layout = LayoutState(411, 760, "android")
+        self.liked = (0, 8)
+        await self.ask()
+        await self.store.load_more()
+        self.assertEqual((self.shown(), self.asked), (["Sea 0"], [0, *range(1, MORE_PAGES + 1)]))
+        await self.go_on(results.Results.__wrapped__().controls[-1])
+        self.assertEqual((self.shown(), self.asked[-1]), (["Sea 0", "Sea 8"], 8))
+        self.assertIsInstance(results.Results.__wrapped__(), ft.Container)  # the grid alone
+        await self.store.load_more()  # to the last page: nothing is left to ask for
+        self.assertEqual((self.asked[-1], self.store.nothing_new, self.store.state.has_next), (9, False, False))
+
+    async def test_a_page_with_nothing_to_show_leads_on(self):
+        for width, further, page in ((1280, ["Sea 6"], 6), (411, ["Sea 6"], 6)):
+            with self.subTest(width):
+                self.shell.state.layout = LayoutState(width, 800, "android")
+                self.liked = (6,)
+                await self.ask()
+                self.assertEqual(self.shown(), [])
+                await self.go_on(results.Results.__wrapped__().content)
+                self.assertEqual((self.shown(), self.asked), ([], list(range(MORE_PAGES + 1))))
+                self.offline = True
+                await self.go_on(results.Results.__wrapped__().content)
+                (page_itself,) = self.told()  # nothing is shown, and that page did not come
+                self.assertEqual(self.store.state.current_page, MORE_PAGES)
+                self.offline = False
+                await self.go_on(page_itself.content)
+                self.assertEqual((self.shown(), self.store.state.current_page), (further, page))
+
+    async def test_another_filter_starts_afresh(self):
+        self.shell.state.layout = LayoutState(411, 760, "android")
+        self.liked = (0,)
+        await self.ask()
+        await self.store.load_more()
+        self.assertTrue(self.store.nothing_new)
+        self.store.set_post_filter(PostFilter(min_likes=1))
+        self.assertFalse(self.store.nothing_new)
 
 
 if __name__ == "__main__":

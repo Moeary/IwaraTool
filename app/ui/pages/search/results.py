@@ -1,6 +1,8 @@
 """Search result cards, their actions and status messages."""
 from __future__ import annotations
 
+from functools import partial
+
 import flet as ft
 
 from ....core import dlsite, mediaserver, providers
@@ -66,6 +68,22 @@ def _missed(shell) -> ft.Row:
     ])
 
 
+def _nothing_new(shell) -> ft.Row:
+    return ft.Row(controls=[
+        _status(shell, tr("Nothing on the next pages fits.", "后面几页没有符合条件的结果。", "次の数ページに条件に合う結果はありません。"),
+                expand=True),
+        ft.TextButton(content=_go_on_text(), icon=AppIcon.SEARCH, on_click=lambda _e: _go_on(shell)),
+    ])
+
+
+def _go_on_text() -> str:
+    return tr("Look further", "继续找", "さらに探す")
+
+
+def _go_on(shell) -> None:
+    shell.page.run_task(shell.search.load_more if _compact(shell) else shell.search.next_with_results)
+
+
 def _empty(icon, text: str, action: ft.Control | None = None) -> ft.Control:
     return ft.Container(
         expand=True,
@@ -102,9 +120,13 @@ def Results(on_scroll=None):
                                          "Iwara または Oreno3D を検索します。空欄なら最新の動画を表示します。"))
     if not store.cards:
         if store.notice_text():
+            again = store.retry if store.missed else partial(store.search, record=False)
             return _empty(AppIcon.REFRESH, store.notice_text(),
-                          ft.OutlinedButton(content=tr("Retry", "重试", "再試行"),
-                                            on_click=lambda _e: shell.page.run_task(store.search, record=False)))
+                          ft.OutlinedButton(content=tr("Retry", "重试", "再試行"), on_click=lambda _e: shell.page.run_task(again)))
+        if state.has_next:  # a filter or the rating left nothing of what was read so far
+            return _empty(AppIcon.SEARCH, tr("Nothing on the pages looked at so far fits.", "看过的几页里没有符合条件的结果。",
+                                             "これまでのページに条件に合う結果はありません。"),
+                          ft.OutlinedButton(content=_go_on_text(), on_click=lambda _e: _go_on(shell)))
         return _empty(AppIcon.EMPTY, tr("Nothing found", "没有找到结果", "見つかりませんでした"), elsewhere(shell))
 
     def open_card(card: CardView) -> None:
@@ -162,7 +184,8 @@ def Results(on_scroll=None):
         on_scroll=on_scroll,
         scroll_key=store.scroll_key,  # back from a video's page: where it was, not the top
     )
-    if compact and (state.loading or store.missed):  # below the last result, where one waits for more
+    if compact and (state.loading or store.missed or store.nothing_new):  # below the last result, where one waits for more
         ring = ft.Row([ft.ProgressRing(width=Size.ICON_LG, height=Size.ICON_LG)], alignment=ft.MainAxisAlignment.CENTER)
-        return ft.Column(expand=True, spacing=Space.SM, controls=[grid, ring if state.loading else _missed(shell)])
+        return ft.Column(expand=True, spacing=Space.SM, controls=[
+            grid, ring if state.loading else _missed(shell) if store.missed else _nothing_new(shell)])
     return grid

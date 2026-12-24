@@ -168,14 +168,10 @@ class IwaraSearchMixin:
                 return source
         return None
 
-    def get_search_playlist_videos(self, playlist_id: str, *, max_pages: int = 4) -> list[dict]:
-        """Fetch a bounded playlist result set for the search interface."""
+    def get_search_playlist_page(self, playlist_id: str, *, page: int = 0) -> tuple[list[dict], int | None, bool, str]:
+        """Read one page of a playlist for the search interface."""
 
-        return self._api_call(
-            "get_playlist_videos",
-            str(playlist_id or "").strip(),
-            max_pages=max(0, min(20, int(max_pages))),
-        )
+        return self._api_call("get_playlist_page", str(playlist_id or "").strip(), page=page)
 
     def get_iwara_video_info(self, video_id: str) -> tuple[dict | None, str]:
         """Fetch one Iwara video's metadata for online search result hydration."""

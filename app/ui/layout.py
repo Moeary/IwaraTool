@@ -220,6 +220,11 @@ class GridMetrics:
     tile_width: float
     child_aspect_ratio: float  # tile width ÷ tile height, for GridView
 
+    def content_height(self, count: int) -> float:
+        """How tall the grid is with ``count`` tiles."""
+        rows = math.ceil(count / self.columns)
+        return max(0.0, rows * (self.tile_width / self.child_aspect_ratio + self.gap) - self.gap)
+
 
 def grid_metrics(
     available_width: float,

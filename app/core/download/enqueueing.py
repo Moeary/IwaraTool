@@ -220,7 +220,8 @@ class EnqueueingMixin:
                 )
             )
             return
-        videos = self._api_call("get_user_videos", user_id)
+        videos, err = self._api_call("get_user_videos", user_id)
+        self._log_broken_off(err)
         signal_bus.log_message.emit(
             tr(
                 f"Found {len(videos)} videos for user [{username}]",
@@ -246,7 +247,8 @@ class EnqueueingMixin:
                 f"プレイリスト [{playlist_id}] の動画を取得中...",
             )
         )
-        videos = self._api_call("get_playlist_videos", playlist_id)
+        videos, err = self._api_call("get_playlist_videos", playlist_id)
+        self._log_broken_off(err)
         signal_bus.log_message.emit(
             tr(
                 f"Found {len(videos)} videos in playlist",
@@ -303,14 +305,7 @@ class EnqueueingMixin:
             query_params,
             max_results=configured_cap,
         )
-        if err:
-            signal_bus.log_message.emit(
-                tr(
-                    f"[Warning] Search API returned partial result: {err}",
-                    f"[警告] 搜索 API 返回部分结果: {err}",
-                    f"[警告] 検索 API は部分結果を返しました: {err}",
-                )
-            )
+        self._log_broken_off(err)
         if not videos:
             signal_bus.log_message.emit(
                 tr(
