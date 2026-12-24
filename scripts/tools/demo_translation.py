@@ -1,12 +1,16 @@
-"""A stand-in for Claude in demo runs: any key is taken, and the demo's lines come back from a small table.
+"""A stand-in for the AI service in demo runs: any address and key are taken, and the demo's lines come back from a
+small table.
 
-``main.py --demo`` puts it in place of the requests (``app/core/translation/claude.py``), so that a demo never talks
-to Anthropic.
+``main.py --demo`` puts it in place of the requests (``app/core/openai_api.py``), so that a demo never talks to a
+service.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+import re
+import time
 
+ADDRESS, MODEL = "https://ai.example.com/v1", "demo-small"
+MODELS = ["demo-large", "demo-small", "demo-tiny"]
 SECONDS = 0.04  # for a line
 
 SAID = {
@@ -33,19 +37,14 @@ def _translated(text: str, language: str) -> str:
 
 
 def install() -> None:
-    from app.core.translation import claude
+    from app.core import openai_api
+    from app.core.translation import LANGUAGES as OFFERED
 
-    @contextmanager
-    def connected(_key):
-        yield None
+    def ask(_service, _model, instructions, text, _tool) -> tuple[list[dict], str]:
+        language = next(item.key for item in OFFERED if f"into {item.english}." in instructions)
+        rows = re.findall(r"^(\d+)\|(.*)$", text.partition("<lines>")[2].partition("</lines>")[0], re.M)
+        time.sleep(SECONDS * len(rows))
+        return [{"lines": [{"number": int(number), "text": _translated(said, language)} for number, said in rows]}], ""
 
-    def translate(_client, model, language, texts, batch, _done, answer, usage, token) -> str:
-        for index in batch:
-            if token.wait(SECONDS):
-                return claude.STOPPED
-            answer.found[index] = _translated(texts[index], language.key)
-        usage.add(model, 700 + 25 * len(batch), 200 + 30 * len(batch))
-        return "end_turn"
-
-    claude.check_key = lambda _key: None
-    claude.connected, claude.translate = connected, translate
+    openai_api.models = lambda _service: list(MODELS)
+    openai_api.ask = ask

@@ -49,7 +49,7 @@ class CredentialHandlingTests(unittest.TestCase):
         self.assertIn("mcp_port=9000", text)
 
     def test_a_backup_does_not_say_that_an_api_key_is_kept(self):
-        text = backup.strip_sensitive("[ui]\nclaude_key_kept=true\ntranslation_language=ja\n")
+        text = backup.strip_sensitive("[ui]\nai_key_kept=true\ntranslation_language=ja\n")
         self.assertEqual(text.split(), ["[ui]", "translation_language=ja"])
 
     def test_strip_sensitive_removes_only_credentials(self):

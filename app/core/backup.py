@@ -42,7 +42,7 @@ SENSITIVE_KEYS = (
     "emby_remembered",
     "mediaserver_device_id",  # nor make two installations one device on the server
     "dlsite_remembered",
-    "claude_key_kept",
+    "ai_key_kept",
     "aria2_rpc_token",
     "mcp_enabled",  # what this device lets agents do is decided on this device
     "mcp_issue_reports",

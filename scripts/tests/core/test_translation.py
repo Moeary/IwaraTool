@@ -1,28 +1,26 @@
-"""Subtitle lines translated by Claude: what is sent, what is made of the answer, and what is kept.
+"""Subtitle lines translated by an AI service: what is asked, what is made of the answer, and what is kept.
 
-Nothing leaves this machine: the API is a small server of the test's own, or a stand-in object.
+Nothing leaves this machine: the service is a stand-in (``test_openai_api.py`` has the requests).
 """
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 import threading
+import time
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
+from app.core import openai_api
 from app.core.asmr.lyrics import Line, shifted
 from app.core.cancellation import CancelToken
+from app.core.openai_api import AGAIN, KEY, Service, ServiceError
 from app.core.play_history import PlayHistory
-from app.core.translation import LANGUAGES, MODELS, TranslationError, claude, language, lines, model, run
+from app.core.translation import LANGUAGES, language, lines, run
 from app.core.translation.store import SubtitleTranslations, key_of
 
-OPUS, SONNET, HAIKU = MODELS
 CHINESE = language("zh-Hans")
-KEY = "made-up-key"
+SERVICE = Service("https://ai.example/v1", "made-up-key")
 
 
 class LineTests(unittest.TestCase):
@@ -32,8 +30,8 @@ class LineTests(unittest.TestCase):
         self.assertEqual(found[:4], [0, 4, 6, 7])
         batches = lines.batches(texts, found, 100)
         self.assertEqual((batches[0][0], len(batches[0])), (100, lines.FIRST))  # soon there is something to read
-        self.assertEqual((batches[1][0], len(batches[1])), (124, 80))
-        self.assertEqual(batches[2][0], 0)
+        self.assertEqual((batches[1][0], len(batches[1])), (100 + lines.FIRST, lines.BATCH))
+        self.assertEqual(next(batch[0] for batch in batches if batch[0] < 100), 0)
         self.assertEqual(sorted(index for batch in batches for index in batch), found)
         self.assertEqual(lines.batches(texts, found, 999)[0], found[:lines.FIRST])
         self.assertEqual(len(lines.batches(["あ" * 1500] * 5, range(5), 0)), 3)  # long ones fill a request sooner
@@ -47,13 +45,17 @@ class LineTests(unittest.TestCase):
         self.assertNotIn("text 1\n", asked)
         self.assertTrue(lines.question(texts, [0], {}).startswith("<lines>\n1|text 0"))
 
-    def test_an_answer_counts_line_by_line(self):
-        answer = lines.Answer([0, 1, 2, 3])
-        for piece in ("Here you are:\n1|早", "上好\n 2 ｜ 晚 安\n9|not asked for\n2|again\n3|", "\n4|cut o"):
-            answer.feed(piece)
-        self.assertEqual(answer.found, {0: "早上好", 1: "晚 安"})
-        answer.end()
-        self.assertEqual(answer.found[3], "cut o")
+    def test_what_the_tool_got_counts_line_by_line(self):
+        calls = [{"lines": [{"number": 1, "text": " 早\n上好 "}, {"number": "2", "text": "晚安"}, {"number": 9, "text": "not asked for"},
+                            {"number": 1, "text": "again"}, {"number": 3, "text": ""}, {"number": "x", "text": "?"}, {"text": "?"}, "odd"]},
+                 {"lines": [{"number": 4, "text": "later"}]}, {"lines": "1|text"}, {}]
+        self.assertEqual(lines.translated(calls, [0, 1, 2, 3]), {0: "早 上好", 1: "晚安", 3: "later"})
+
+    def test_the_instructions_name_the_tool_and_the_language(self):
+        for item in LANGUAGES:
+            text = lines.instructions(item)
+            self.assertIn(f"into {item.english}.", text)
+            self.assertIn(lines.TOOL["name"], text)
 
     def test_the_lines_are_shown_translated_or_with_the_translation_under_them(self):
         original = (Line(1000, 2000, "one"), Line(3000, 0, "two"))
@@ -64,12 +66,8 @@ class LineTests(unittest.TestCase):
         self.assertEqual(shifted(both, 500)[0], Line(1500, 2500, "one", "一"))
         self.assertEqual(lines.composed(original, texts, lines.ORIGINAL), original)
 
-    def test_the_estimate_and_the_hint(self):
+    def test_the_hint_that_it_is_in_this_language_already(self):
         texts = ["おやすみなさい、また明日ね。"] * 1000
-        costs = [lines.estimate(texts, range(1000), item) for item in MODELS]
-        self.assertTrue(0.3 < costs[0] < 1.0, costs)
-        self.assertAlmostEqual(costs[0], costs[1] * 2)
-        self.assertLess(costs[2], 0.05)
         by_key = {item.key: item for item in LANGUAGES}
         self.assertTrue(lines.already_in(texts, by_key["ja"]))
         self.assertFalse(lines.already_in(texts, by_key["zh-Hans"]))
@@ -81,7 +79,6 @@ class LineTests(unittest.TestCase):
         for interface, wanted in (("zh", "zh-Hans"), ("ja", "ja"), ("en", "en")):
             with patch("app.core.translation.current_language", return_value=interface):
                 self.assertEqual((language("").key, language("ja").key), (wanted, "ja"))
-        self.assertEqual((model("").id, model("claude-haiku-5-5").fallback), ("claude-opus-5-6", False))
 
 
 class StoreTests(unittest.TestCase):
@@ -91,12 +88,12 @@ class StoreTests(unittest.TestCase):
             store = SubtitleTranslations(history)
             key = key_of(["one", "two", "three"])
             self.assertEqual(store.get(key, "ja"), ({}, ""))
-            store.save(key, "ja", {}, OPUS.id)
-            store.save(key, "ja", {2: "三"}, OPUS.id)
-            store.save(key, "ja", {0: "一", 2: "三"}, HAIKU.id)
-            store.save(key, "en", {0: "1"}, HAIKU.id)
+            store.save(key, "ja", {}, "large")
+            store.save(key, "ja", {2: "三"}, "large")
+            store.save(key, "ja", {0: "一", 2: "三"}, "small")
+            store.save(key, "en", {0: "1"}, "small")
             history.clear()  # the play history's own rows
-            self.assertEqual(SubtitleTranslations(history).get(key, "ja"), ({0: "一", 2: "三"}, HAIKU.id))
+            self.assertEqual(SubtitleTranslations(history).get(key, "ja"), ({0: "一", 2: "三"}, "small"))
             self.assertEqual(store.count(), 2)
             store.delete(key, "ja")
             self.assertEqual((store.get(key, "ja")[0], store.count()), ({}, 1))
@@ -105,227 +102,94 @@ class StoreTests(unittest.TestCase):
 
 
 class RunTests(unittest.TestCase):
-    """The loop, with the requests stood in for."""
+    """The loop, with the service stood in for."""
 
     def setUp(self):
-        self.asked: list[list[int]] = []
+        self.asked: list[list[int]] = []  # by request: the lines (from 0) and nothing around them
         self.told: list[dict[int, str]] = []
         self.token = CancelToken()
         self.enterContext(patch.object(run, "AGAIN_AFTER", 0))
-        self.enterContext(patch.object(claude, "translate", self.translate))
-        self.replies: list = []  # by request: a reason, an error, or the lines to leave out
+        self.enterContext(patch.object(openai_api, "ask", self.answer))
+        self.replies: list = []  # by request: an error, what the model says instead, or the lines to leave out
 
-    def translate(self, _client, _model, _language, texts, batch, _done, answer, usage, _token):
-        self.asked.append(list(batch))
-        usage.tokens_out += len(batch)
+    def answer(self, service, model, instructions, text, tool):
+        self.assertEqual((service, model, tool), (SERVICE, "small", lines.TOOL))
+        rows = [row.split("|", 1) for row in text.partition("<lines>\n")[2].partition("\n</lines>")[0].split("\n")]
+        self.asked.append([int(number) - 1 for number, _text in rows])
         reply = self.replies.pop(0) if self.replies else []
-        if reply == claude.REFUSED or reply == "words":
-            return claude.REFUSED if reply == claude.REFUSED else "end_turn"
-        for index in batch if reply != claude.STOPPED else batch[:3]:
-            if not isinstance(reply, list) or index not in reply:
-                answer.found[index] = texts[index].upper()
         if isinstance(reply, Exception):
-            for index in batch[2:]:
-                answer.found.pop(index)
             raise reply
-        return reply if isinstance(reply, str) else "end_turn"
+        if isinstance(reply, str):
+            return [], reply
+        return [{"lines": [{"number": int(number), "text": said.upper()} for number, said in rows
+                           if int(number) - 1 not in reply]}], ""
 
-    def go(self, count: int = 100, done=(), start: int = 0):
+    def go(self, count: int = 100, done=(), start: int = 0) -> run.Outcome:
         texts = [f"line {n}" for n in range(count)]
-        return run.translate_all(None, OPUS, CHINESE, texts, {n: "x" for n in done}, start, self.token,
-                                 lambda found, usage: self.told.append(found))
+        return run.translate_all(SERVICE, "small", CHINESE, texts, {n: "x" for n in done}, start, self.token, self.told.append)
 
     def test_everything_is_translated_and_handed_over_request_by_request(self):
         outcome = self.go(done=range(90, 100), start=50)
-        self.assertEqual([len(batch) for batch in self.asked], [24, 16, 50])
-        self.assertEqual([len(found) for found in self.told], [24, 16, 50])
-        self.assertEqual((outcome.missing, outcome.declined, outcome.gave_up), (0, 0, False))
-        self.assertEqual(outcome.usage.tokens_out, 90)
+        self.assertEqual([len(batch) for batch in self.asked], [20, 20, 40, 10])
+        self.assertEqual([len(found) for found in self.told], [20, 20, 40, 10])
+        self.assertEqual((self.asked[0][0], self.told[0][50]), (50, "LINE 50"))
+        self.assertEqual(outcome, run.Outcome())
 
     def test_lines_left_out_are_asked_for_once_more(self):
         self.replies = [[3, 4], [4]]
-        outcome = self.go(24)
+        outcome = self.go(20)
         self.assertEqual(self.asked[1:], [[3, 4]])
-        self.assertEqual((outcome.missing, outcome.declined), (1, 0))
+        self.assertEqual((outcome.missing, outcome.gave_up), (1, False))
 
-    def test_what_is_declined_is_not_asked_again_and_two_in_a_row_end_the_run(self):
-        self.replies = [claude.REFUSED, [], "words", claude.REFUSED]
+    def test_a_request_without_a_translation_is_passed_over_and_two_in_a_row_end_the_run(self):
+        self.replies = ["I would rather not.", [], "No.", "No again."]
         outcome = self.go(400)
-        self.assertEqual([batch[0] for batch in self.asked], [0, 24, 104, 184])
-        self.assertEqual((outcome.declined, outcome.missing, outcome.gave_up), (24 + 160, 400 - 80, True))
+        self.assertEqual([batch[0] for batch in self.asked], [0, 20, 60, 100])
+        self.assertEqual((outcome.missing, outcome.gave_up, outcome.said), (400 - 40, True, "No again."))
 
-    def test_a_dropped_connection_is_tried_once_more_with_what_is_left(self):
-        broken = TranslationError("gone", claude.CONNECTION)
-        self.replies = [broken]
-        self.assertEqual(self.go(24).missing, 0)
-        self.assertEqual(self.asked[1], list(range(2, 24)))
-        self.asked.clear()
+    def test_what_may_pass_is_tried_once_more(self):
+        self.replies = [ServiceError("gone", AGAIN)]
+        self.assertEqual(self.go(20).missing, 0)
+        self.assertEqual(self.asked, [list(range(20))] * 2)
+        self.replies = [[], ServiceError("gone", AGAIN), ServiceError("gone", AGAIN)]
         self.told.clear()
-        self.replies = [broken, broken]
-        with self.assertRaises(TranslationError):
-            self.go(24)
-        self.assertEqual([len(found) for found in self.told], [2, 2])  # they are paid for: kept
+        with self.assertRaises(ServiceError):
+            self.go()
+        self.assertEqual([len(found) for found in self.told], [20])  # what came before it is kept
 
-    def test_other_errors_end_the_run_at_once_and_so_does_a_stop(self):
-        self.replies = [TranslationError("no", claude.KEY)]
-        with self.assertRaises(TranslationError):
+    def test_other_errors_end_the_run_at_once(self):
+        self.replies = [ServiceError("no", KEY)]
+        with self.assertRaises(ServiceError):
             self.go()
         self.assertEqual(len(self.asked), 1)
-        self.replies = [claude.STOPPED]
-        outcome = self.go()
-        self.assertEqual((outcome.gave_up, len(self.told[-1]), len(self.asked)), (False, 3, 2))
 
+    def test_a_stop_does_not_wait_for_a_slow_answer(self):
+        begun, gate = threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
 
-def _events(model_id: str, pieces: list[str], *, reason: str = "end_turn", iterations=None, fallback: str = "") -> bytes:
-    """A streamed answer as the API writes it."""
-    usage = {"input_tokens": 100, "output_tokens": 1}
-    events = [{"type": "message_start", "message": {
-        "id": "msg_1", "type": "message", "role": "assistant", "model": model_id, "content": [], "stop_reason": None,
-        "stop_sequence": None, "usage": usage}},
-        {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}},
-        {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "abc"}},
-        {"type": "content_block_stop", "index": 0}]
-    index = 1
-    for number, piece in enumerate(pieces):
-        if number and fallback:  # another model goes on with the text
-            events += [{"type": "content_block_start", "index": index, "content_block": {
-                "type": "fallback", "from": {"model": model_id}, "to": {"model": fallback},
-                "trigger": {"type": "refusal", "category": "bio"}}}, {"type": "content_block_stop", "index": index}]
-            index += 1
-        events += [{"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""}},
-                   {"type": "content_block_delta", "index": index, "delta": {"type": "text_delta", "text": piece}},
-                   {"type": "content_block_stop", "index": index}]
-        index += 1
-    events += [{"type": "message_delta", "delta": {"stop_reason": reason, "stop_sequence": None},
-                "usage": {"output_tokens": 50, "input_tokens": 100, **({"iterations": iterations} if iterations else {})}},
-               {"type": "message_stop"}]
-    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events).encode()
+        def slow(*_args):
+            begun.set()
+            gate.wait(20)
+            return [], ""
 
-
-class RequestTests(unittest.TestCase):
-    """The real SDK against a server on this machine."""
-
-    def setUp(self):
-        test = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def _answer(self):
-                size = int(self.headers.get("content-length") or 0)
-                body = json.loads(self.rfile.read(size)) if size else None
-                test.requests.append(SimpleNamespace(path=self.path, headers=dict(self.headers), body=body))
-                status, content = test.answers.pop(0)
-                self.send_response(status)
-                self.send_header("content-type", "text/event-stream" if status == 200 and body else "application/json")
-                self.send_header("content-length", str(len(content)))
-                self.send_header("x-should-retry", "false")
-                self.end_headers()
-                self.wfile.write(content)
-
-            do_GET = do_POST = _answer
-
-            def log_message(self, *_args):
-                pass
-
-        self.requests: list = []
-        self.answers: list[tuple[int, bytes]] = []
-        server = HTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.enterContext(patch.object(claude, "API", f"http://127.0.0.1:{server.server_port}"))
-        self.enterContext(patch.object(claude, "page_proxies", return_value={}))
-        self.usage = claude.Usage()
-        self.token = CancelToken()
-
-    def translate(self, chosen=OPUS, texts=("おはよう", "おやすみ")):
-        answer = lines.Answer(range(len(texts)))
-        with claude.connected(KEY) as client:
-            reason = claude.translate(client, chosen, CHINESE, texts, range(len(texts)), {}, answer, self.usage, self.token)
-        return reason, answer.found
-
-    def test_only_the_lines_and_the_language_are_sent(self):
-        self.answers = [(200, _events(OPUS.id, ["1|早上好\n2|晚", "安"]))]
-        with patch.dict(os.environ, {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9", "ANTHROPIC_API_KEY": "another",
-                                     "ANTHROPIC_AUTH_TOKEN": "another", "HTTPS_PROXY": "http://127.0.0.1:9",
-                                     "HTTP_PROXY": "http://127.0.0.1:9"}):
-            self.assertEqual(self.translate(), ("end_turn", {0: "早上好", 1: "晚安"}))
-        sent = self.requests[0]
-        headers = {name.lower(): value for name, value in sent.headers.items()}
-        self.assertEqual((sent.path, headers["authorization"]), ("/v1/messages", f"Bearer {KEY}"))
-        self.assertNotIn("another", str(headers))
-        self.assertEqual(headers["anthropic-beta"], claude.FALLBACK_BETA)
-        self.assertEqual(set(sent.body), {"model", "max_tokens", "system", "messages", "output_config", "fallbacks", "stream"})
-        self.assertEqual((sent.body["model"], sent.body["fallbacks"], sent.body["output_config"]),
-                         (OPUS.id, "default", {"effort": "low"}))
-        self.assertEqual(sent.body["messages"], [{"role": "user", "content": "<lines>\n1|おはよう\n2|おやすみ\n</lines>"}])
-        self.assertIn("Simplified Chinese", sent.body["system"])
-        self.assertAlmostEqual(self.usage.dollars, (100 * 4 + 50 * 20) / 1_000_000)
-
-    def test_a_model_without_fallback_is_asked_plainly(self):
-        self.answers = [(200, _events(HAIKU.id, ["1|早上好\n2|cut"], reason="max_tokens"))]
-        self.assertEqual(self.translate(HAIKU), ("max_tokens", {0: "早上好"}))
-        self.assertNotIn("fallbacks", self.requests[0].body)
-        self.assertNotIn("anthropic-beta", {name.lower() for name in self.requests[0].headers})
-
-    def test_another_model_goes_on_with_the_text_at_its_own_price(self):
-        attempts = [{"type": kind, "model": name, "input_tokens": 100, "output_tokens": out,
-                     "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
-                    for kind, name, out in (("message", OPUS.id, 10), ("fallback_message", "claude-opus-4-8", 40))]
-        self.answers = [(200, _events(OPUS.id, ["1|早上", "好\n2|晚安"], fallback="claude-opus-4-8", iterations=attempts))]
-        self.assertEqual(self.translate(), ("end_turn", {0: "早上好", 1: "晚安"}))
-        self.assertAlmostEqual(self.usage.dollars, (100 * 4 + 10 * 20 + 100 * 5 + 40 * 25) / 1_000_000)
-        self.assertEqual((self.usage.tokens_in, self.usage.tokens_out), (200, 50))
-
-    def test_a_declined_answer_is_dropped(self):
-        self.answers = [(200, _events(OPUS.id, ["1|早上好\n2|"], reason="refusal"))]
-        self.assertEqual(self.translate(), (claude.REFUSED, {}))
-
-    def test_a_stop_keeps_the_lines_that_came(self):
-        self.answers = [(200, _events(OPUS.id, ["1|早上好\n2|晚安"]))]
-        feed = lines.Answer.feed
-
-        def stop(answer, text):
-            feed(answer, text)
+        def stop() -> None:
+            begun.wait(5)
             self.token.cancel()
 
-        with patch.object(lines.Answer, "feed", stop):
-            self.assertEqual(self.translate(), (claude.STOPPED, {0: "早上好"}))
-        self.assertGreater(self.usage.tokens_out, 0)
+        with patch.object(openai_api, "ask", slow):
+            threading.Thread(target=stop).start()
+            started = time.monotonic()
+            outcome = self.go()
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual((outcome.gave_up, outcome.missing, self.told), (False, 100, []))
 
-    def test_what_went_wrong_is_said_without_the_key(self):
-        def error(status: int, message: str) -> tuple[int, bytes]:
-            return status, json.dumps({"type": "error", "error": {"type": "x", "message": message}}).encode()
-
-        for status, kind, words in ((401, claude.KEY, f"bad {KEY}"), (403, "", "Request not allowed"), (404, "", "model"),
-                                    (400, "", "credit balance is too low"), (429, "", "slow down"), (529, "", "Overloaded")):
-            self.answers = [error(status, words)]
-            with self.assertRaises(TranslationError) as raised:
-                self.translate()
-            said = str(raised.exception)
-            self.assertEqual(raised.exception.kind, kind)
-            self.assertNotIn(KEY, said)
-            self.assertIn(words.replace(KEY, "…"), said)
-        broken = _events(OPUS.id, ["1|早上好\n"]).split(b"event: message_delta")[0]
-        self.answers = [(200, broken + b'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":'
-                                       b'"Overloaded"}}\n\n')]
-        with self.assertRaises(TranslationError):
-            self.translate()
-
-    def test_the_key_is_checked_without_sending_a_text(self):
-        self.answers = [(200, b'{"data":[],"has_more":false,"first_id":null,"last_id":null}')]
-        claude.check_key(KEY)
-        self.assertEqual((self.requests[0].path, self.requests[0].body), ("/v1/models?limit=1", None))
-
-    def test_no_connection_is_told_apart(self):
-        with patch.object(claude, "API", "http://127.0.0.1:9"), patch("time.sleep"):
-            with self.assertRaises(TranslationError) as raised:
-                claude.check_key(KEY)
-        self.assertEqual(raised.exception.kind, claude.CONNECTION)
-
-    def test_a_proxy_it_cannot_use_is_no_crash(self):
-        with patch.object(claude, "page_proxies", return_value={"https": "socks5://127.0.0.1:9"}):
-            with self.assertRaises(TranslationError):
-                claude.check_key(KEY)
+    def test_a_model_is_tried_with_a_made_up_line(self):
+        run.check(SERVICE, "small")
+        self.assertEqual(self.asked, [[0]])
+        self.replies = ["I have no tools."]
+        with self.assertRaises(ServiceError) as raised:
+            run.check(SERVICE, "small")
+        self.assertIn("I have no tools.", str(raised.exception))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """Translating the subtitles that play: the run, what is translated so far, and which of the texts show.
 
-``core/translation`` asks Claude with the listener's own key (``claude_key.py``).  A run goes on when the track or the
-page changes.  Every answer is written down at once: a stop or an error loses nothing that was paid for.
+``core/translation`` asks the service the listener set up (``ai_service.py``).  A run goes on when the track or the page
+changes.  Every answer is written down at once: a stop or an error loses nothing that was translated.
 """
 from __future__ import annotations
 
@@ -17,15 +17,16 @@ from ...core.asmr import tree as asmr_tree
 from ...core.asmr.lyrics import Line
 from ...core.asmr.playback import Track
 from ...core.cancellation import CancelToken
-from ...core.translation import Language, Model, TranslationError, claude, language, lines, model, run
+from ...core.openai_api import KEY, Service, ServiceError, quoted
+from ...core.translation import Language, language, lines, run
 from ...core.translation.store import SubtitleTranslations, key_of
 from ...i18n import tr
 from ...logging_setup import get_logger
-from .claude_key import ClaudeKey
+from .ai_service import AiService
 
 logger = get_logger(__name__)
 
-VIEW, LANGUAGE, MODEL = "translation_view", "translation_language", "translation_model"  # remembered choices
+VIEW, LANGUAGE = "translation_view", "translation_language"  # remembered choices
 
 
 @ft.observable
@@ -33,7 +34,6 @@ VIEW, LANGUAGE, MODEL = "translation_view", "translation_language", "translation
 class TranslationState:
     view: str = lines.TRANSLATED
     language: str = ""  # "": the interface's
-    model: str = ""
     # of the subtitle shown
     words: int = 0  # lines with words in them
     found: int = 0  # translated ones
@@ -43,14 +43,12 @@ class TranslationState:
     counting: bool = False
     ahead: int = 0  # lines
     subtitles: int = 0
-    dollars_ahead: float = 0.0
     # the run
     running: bool = False
     stopping: bool = False
     name: str = ""  # the track whose lines it is at
     done: int = 0
     total: int = 0
-    dollars: float = 0.0  # so far
     report: str = ""  # how the last one ended
     failed: bool = False
 
@@ -73,11 +71,10 @@ class Piece:
 class AudioTranslation:
     def __init__(self, session):
         self.session = session
-        self.key = ClaudeKey(session.shell)
+        self.ai = AiService(session.shell)
         view = str(app_config.get_ui_value(VIEW, "") or "")
         self.state = TranslationState(view=view if view in lines.VIEWS else lines.TRANSLATED,
-                                      language=str(app_config.get_ui_value(LANGUAGE, "") or ""),
-                                      model=str(app_config.get_ui_value(MODEL, "") or ""))
+                                      language=str(app_config.get_ui_value(LANGUAGE, "") or ""))
         self._texts: tuple[str, ...] = ()  # of the lines shown
         self._lines_key = ""
         self._found: dict[int, str] = {}
@@ -89,16 +86,12 @@ class AudioTranslation:
     def language(self) -> Language:
         return language(self.state.language)
 
-    @property
-    def model(self) -> Model:
-        return model(self.state.model)
-
     def _store(self) -> SubtitleTranslations:
         if self._translations is None:
             shell = self.session.shell
             history = shell.play_history.core
             if shell.caps.server:
-                # A browser window's play history ends with it.  What was paid for stays, on the server.
+                # A browser window's play history ends with it.  What was translated stays, on the server.
                 from ...core.play_history import PlayHistory
 
                 history = PlayHistory(app_config.history_db_path)
@@ -154,10 +147,6 @@ class AudioTranslation:
         app_config.set_ui_value(LANGUAGE, key)
         self._look_again()
         self.session._place_lines()  # (the other language's go)
-
-    def set_model(self, key: str) -> None:
-        self.state.model = key
-        app_config.set_ui_value(MODEL, key)
 
     async def drop(self) -> None:
         """Forget the translation of the subtitle shown (to make another)."""
@@ -216,7 +205,7 @@ class AudioTranslation:
         return (await asyncio.to_thread(lambda: self._store().get(key, wanted)))[0]
 
     async def count(self) -> None:
-        """Work out what a run would send, and about what it would cost."""
+        """Work out what a run would send."""
         self._counted += 1
         turn, state = self._counted, self.state
         state.counting = True
@@ -224,7 +213,6 @@ class AudioTranslation:
         if turn == self._counted:
             state.counting = False
             state.subtitles, state.ahead = len(pieces), sum(len(piece.wanted) for piece in pieces)
-            state.dollars_ahead = sum(lines.estimate(piece.texts, piece.wanted, self.model) for piece in pieces)
 
     def already_there(self) -> bool:
         """The subtitle shown seems to be in the language wanted."""
@@ -236,21 +224,21 @@ class AudioTranslation:
         state = self.state
         if state.running:
             return
-        chosen, wanted, token = self.model, self.language, CancelToken()
+        model, wanted, token = self.ai.state.model, self.language, CancelToken()
         self._token = token
         state.running, state.stopping, state.report, state.failed = True, False, "", False
-        state.name, state.done, state.total, state.dollars = "", 0, 0, 0.0
+        state.name, state.done, state.total = "", 0, 0
         outcome = None
         error = ""
         try:
-            key = await self.key.value()
+            service = await self.ai.service()
             pieces = [piece for piece in await self._pieces() if piece.wanted]
             state.total = sum(len(piece.wanted) for piece in pieces)
-            outcome = await asyncio.to_thread(self._work, key, chosen, wanted, pieces, token)
-        except TranslationError as raised:
+            outcome = await asyncio.to_thread(self._work, service, model, wanted, pieces, token)
+        except ServiceError as raised:
             error = str(raised)
-            if raised.kind == claude.KEY:
-                await self.key.forget(error)
+            if raised.kind == KEY:
+                await self.ai.forget(error)
         except Exception:
             logger.warning("Translating failed", exc_info=True)
             error = tr("Something went wrong while translating.", "翻译时出现错误。", "翻訳中に問題が発生しました。")
@@ -259,27 +247,22 @@ class AudioTranslation:
         self._token = None
         self._ended(outcome, error, stopped=token.cancelled)
 
-    def _work(self, key: str, chosen: Model, wanted: Language, pieces: list[Piece], token: CancelToken) -> run.Outcome:
+    def _work(self, service: Service, model: str, wanted: Language, pieces: list[Piece], token: CancelToken) -> run.Outcome:
         """The requests, on a worker thread."""
         total = run.Outcome()
-        with claude.connected(key) as client:
-            for piece in pieces:
-                before = total.usage.dollars
+        for piece in pieces:
 
-                def tell(found: dict[int, str], usage: claude.Usage, piece=piece, before=before) -> None:
-                    if found:
-                        piece.known.update(found)
-                        self._store().save(piece.key, wanted.key, piece.known, chosen.id)
-                    self._on_loop(self._take, piece, wanted.key, chosen.id, found, before + usage.dollars)
+            def tell(found: dict[int, str], piece=piece) -> None:
+                piece.known.update(found)
+                self._store().save(piece.key, wanted.key, piece.known, model)
+                self._on_loop(self._take, piece, wanted.key, model, found)
 
-                self._on_loop(self._begin, piece)
-                part = run.translate_all(client, chosen, wanted, piece.texts, piece.known, piece.start, token, tell)
-                total.missing += part.missing
-                total.declined += part.declined
-                total.usage.dollars += part.usage.dollars
-                total.gave_up = part.gave_up
-                if token.cancelled or part.gave_up:
-                    break
+            self._on_loop(self._begin, piece)
+            part = run.translate_all(service, model, wanted, piece.texts, piece.known, piece.start, token, tell)
+            total.missing += part.missing
+            total.gave_up, total.said = part.gave_up, part.said
+            if token.cancelled or part.gave_up:
+                break
         return total
 
     def _on_loop(self, function, *args) -> None:
@@ -291,11 +274,9 @@ class AudioTranslation:
     def _begin(self, piece: Piece) -> None:
         self.state.name = piece.name
 
-    def _take(self, piece: Piece, wanted: str, made_by: str, found: dict[int, str], dollars: float) -> None:
+    def _take(self, piece: Piece, wanted: str, made_by: str, found: dict[int, str]) -> None:
         self.state.done += len(found)
-        self.state.dollars = dollars
-        if found:
-            self._show(piece.key, wanted, found, made_by)
+        self._show(piece.key, wanted, found, made_by)
 
     def _ended(self, outcome: run.Outcome | None, error: str, *, stopped: bool) -> None:
         state = self.state
@@ -305,10 +286,11 @@ class AudioTranslation:
             state.report = " ".join(filter(None, (tr("Stopped.", "已停止。", "停止しました。"), kept)))
         elif error:
             state.report, state.failed = " ".join(filter(None, (error, kept))), True
-        elif outcome is not None and outcome.gave_up:
+        elif outcome is not None and (outcome.gave_up or outcome.missing and not state.done):
             state.report, state.failed = " ".join(filter(None, (tr(
-                "Claude declined to translate these lines, so the rest was not sent.", "Claude 拒绝翻译这些内容，其余部分未再发送。",
-                "Claude がこれらの行の翻訳を断ったため、残りは送信していません。"), kept))), True
+                "The model hands over no translation of these lines; nothing more was sent.",
+                "模型没有交回这些台词的译文，其余部分未再发送。",
+                "モデルからこれらの行の翻訳が返らないため、残りは送信していません。") + quoted(outcome.said), kept))), True
         elif outcome is not None and outcome.missing:
             state.report = tr(f"Done. {outcome.missing} lines were left as they are.",
                               f"翻译完成，有 {outcome.missing} 行未译，保留原文。",
@@ -332,6 +314,6 @@ class AudioTranslation:
             self._token.cancel("stopped")
 
     def close(self) -> None:
-        """The window closes: the request at work ends with its next piece of answer."""
+        """The window closes, without waiting for the request at work."""
         if self._token is not None:
             self._token.cancel("closing")

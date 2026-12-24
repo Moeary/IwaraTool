@@ -167,7 +167,7 @@ def card_titles() -> dict[str, tuple[str, ...]]:
         "home_layout": (stext("home_rows"),),
         "card_clicks": (stext("clicking_results"),),
         "playback": (stext("video_playback"),),
-        "translation": (tr("Subtitle translation", "字幕翻译", "字幕の翻訳"), "Claude API"),
+        "translation": (tr("Subtitle translation", "字幕翻译", "字幕の翻訳"), "OpenAI API"),
         "play_history": (tr("Play history", "播放历史", "再生履歴"), tr("Continue", "继续观看", "続きから")),
         "privacy_mode": (tr("Privacy mode", "隐私模式", "プライバシーモード"),
                          tr("Recent apps", "最近任务", "最近のアプリ")),

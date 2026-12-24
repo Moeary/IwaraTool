@@ -18,8 +18,7 @@ Runs inside the packaged app, against its temporary smoke-test data folder:
   A window that draws nothing (GitHub's macOS machines) cannot show it: one of Flet's own controls,
   put next to it, tells that apart from a panel that does not work.  The next two are left out there;
 - the picture behind the audio player (``backdrop_view.dart``) is read from a file and drawn, sharp and blurred;
-- a control Flutter cannot build is reported by this client (``client_errors.dart``), and nothing else failed;
-- the SDK that translates subtitles loads, with its native modules and the certificates (nothing is sent).
+- a control Flutter cannot build is reported by this client (``client_errors.dart``), and nothing else failed.
 
 Returns a report; ``failures`` lists what did not work.
 """
@@ -295,15 +294,6 @@ async def _client_errors(page: ft.Page, report: dict) -> None:
         page.update()
 
 
-def _translation(report: dict) -> None:
-    from ..core.translation import claude
-
-    with claude.connected("self-check"):
-        import anthropic
-
-        report["translation"] = f"anthropic {anthropic.__version__}"
-
-
 async def run(page: ft.Page) -> dict:
     report: dict = {"failures": []}
     import os
@@ -331,10 +321,6 @@ async def run(page: ft.Page) -> dict:
             await asyncio.wait_for(_client_errors(page, report), STEP)
         except Exception as exc:
             report["failures"].append(f"client errors check: {exc!r}")
-    try:
-        await asyncio.wait_for(asyncio.to_thread(_translation, report), 2 * STEP)
-    except Exception as exc:
-        report["failures"].append(f"translation check: {exc!r}")
     if tray.available():
         try:
             await asyncio.wait_for(_window(page, report), 4 * STEP)
