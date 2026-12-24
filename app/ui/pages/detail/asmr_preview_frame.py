@@ -101,7 +101,11 @@ class Preview:
         self.count.value = f"{index + 1} / {len(self.shown)}" if len(self.shown) > 1 else ""
 
     def refresh(self) -> None:
+        self.refresh_only([self.dialog])
+
+    def refresh_only(self, controls: list[ft.Control]) -> None:
         try:
-            self.dialog.update()
+            for control in controls:
+                control.update()
         except Exception:  # closed meanwhile
             pass

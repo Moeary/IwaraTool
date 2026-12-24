@@ -19,7 +19,9 @@ FILES = {"3": "[00:01.00]一\n[00:02.50]二".encode(), "4": "はじめに\r\n本
 
 
 def texts(control) -> list[str]:
-    """Every text in it, in order."""
+    """Every text shown in it, in order."""
+    if control.visible is False:
+        return []
     found = [control.value] if isinstance(control, ft.Text) else []
     for child in [getattr(control, "content", None), *(getattr(control, "controls", None) or [])]:
         if isinstance(child, ft.Control):

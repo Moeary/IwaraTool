@@ -34,7 +34,8 @@ def search_dialog(view, key, title, field, rows, on_close, *, action, back=None,
         content_padding=ft.Padding.symmetric(horizontal=Space.MD, vertical=padding),
         content=ft.Container(
             width=Size.DIALOG_MAX_WIDTH, height=min(height, max(120, view.usable_height - 4 * padding)),
-            content=ft.Column(spacing=Space.XS if short else Space.SM, controls=controls)),
+            content=ft.Column(spacing=Space.XS if short else Space.SM, controls=controls,
+                              horizontal_alignment=ft.CrossAxisAlignment.STRETCH)),
     )
 
 

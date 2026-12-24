@@ -13,21 +13,25 @@ from .audio_lyrics import LINE_SIZE, MemoLyricList, play_from, way_back_label
 from .audio_queue import MemoQueue
 from .audio_subtitle_sheet import device_file_label, open_device_subtitle, open_subtitles
 from .cover import Cover
+from .lyric_search import find_line_name, open_line_search
 from .time_marks import MarkList
 
 MESSAGE_HEIGHT = 150  # why there are no lines, with the buttons under it
 
 
 def lyrics_panel(shell, width: float, height: float) -> ft.Control:
-    """The track's subtitles, with the way to other files and their timing in the corner."""
+    """The track's subtitles; in the corner, finding one of them and the way to other files and their timing."""
     if not shell.audio.state.lyrics:
         return _no_lyrics(shell, height)
+    quiet = palette_for(shell.page).on_surface_variant
     return ft.Stack(width=width, height=height, controls=[
         ft.Container(left=0, right=0, top=0, content=_lines(shell, width, height)),
-        ft.Container(right=Space.XS, top=0, content=ft.IconButton(
-            icon=AppIcon.TUNE, icon_color=palette_for(shell.page).on_surface_variant,
-            tooltip=tr("Subtitle file and timing", "更换字幕与调整时间", "字幕ファイルとタイミング"),
-            on_click=lambda _e: open_subtitles(shell))),
+        ft.Row(right=Space.XS, top=0, spacing=0, tight=True, controls=[
+            ft.IconButton(icon=AppIcon.SEARCH, icon_color=quiet, tooltip=find_line_name(),
+                          on_click=lambda _e: open_line_search(shell)),
+            ft.IconButton(icon=AppIcon.TUNE, icon_color=quiet,
+                          tooltip=tr("Subtitle file and timing", "更换字幕与调整时间", "字幕ファイルとタイミング"),
+                          on_click=lambda _e: open_subtitles(shell))]),
     ])
 
 
