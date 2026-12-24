@@ -49,7 +49,7 @@ _TRANSIENT_MARKERS = (
     # the partial file was removed after a failed check; the retry starts over
     "retry to download again", "请重试以重新下载", "一時ファイルを削除しました", "一致しないため削除しました",
     "no activity", "无响应", "応答がない",
-    "网络", "连接", "超时", "ネットワーク", "接続", "タイムアウト",
+    "could not reach", "网络", "连接", "超时", "ネットワーク", "接続", "タイムアウト",
 )
 
 

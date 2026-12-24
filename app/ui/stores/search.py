@@ -35,6 +35,7 @@ from .oreno_links import OrenoLinks
 from .search_context import ScopeDraft, SearchContext, SearchSnapshot, SearchState
 from .search_history import SearchHistory
 from .search_media import MediaSearch
+from .search_pages import SearchPages
 from .search_presets import SearchPresets
 from .video_list import VideoListActions
 
@@ -43,7 +44,7 @@ AUTO_SEARCH_NEEDS_KEYWORD = frozenset({"authors", "tags", "playlists"})
 logger = get_logger(__name__)
 
 
-class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
+class SearchStore(SearchContext, SearchPages, MediaSearch, OrenoLinks, VideoListActions):
     def __init__(self, shell, manager: Any, *, provider: str = providers.IWARA, persistent: bool = True):
         self.shell = shell
         self.manager = manager
@@ -346,64 +347,20 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
         self._token.cancel("superseded")
         self._token = CancelToken()
         self._generation += 1
-        self._awaiting = None
-
-    async def go_page(self, page: int) -> None:
-        if self._request is None or self.state.loading:
-            return
-        self._restart()
-        self.state.selected = frozenset()
-        await self._run_page(max(0, page), replace=True)
+        self._awaiting = self._missed = None
 
     @property
     def scroll_key(self) -> str:
         """Names one set of results: back from a video's page, the grid returns to where it was."""
         return f"search:{self._scroll_id}"
 
-    async def jump_to_page(self, number: int) -> None:
-        """Pager: page ``number`` (1-based), typed by the user."""
-        if self._request is None or self.state.loading or number < 1:
-            return
-        last = self.state.last_page
-        target = min(number - 1, last) if last is not None else number - 1
-        self._page_starts = []  # "previous" steps back one page at a time from here
-        await self.go_page(target)
-
-    async def next_page(self) -> None:
-        """Pager: continue where the last page stopped.  A filtered keyword search
-        (SFW / NSFW) may scan several server pages for one screen, so the next
-        start comes from the result, not ``current + 1``."""
-        if self._request is None or self.state.loading or not self.state.has_next:
-            return
-        target = self.results.next_page
-        if target is None:
-            target = self.results.current_page + 1
-        self._page_starts.append(self.results.current_page)
-        await self.go_page(target)
-
-    async def previous_page(self) -> None:
-        if self._request is None or self.state.loading:
-            return
-        target = self._page_starts.pop() if self._page_starts else self.results.current_page - 1
-        if target >= 0:
-            await self.go_page(target)
-
-    async def load_more(self) -> None:
-        if self._request is None or self.state.loading or not self.state.has_next:
-            return
-        next_page = self.results.next_page
-        if next_page is None:
-            next_page = self.results.current_page + 1
-        await self._run_page(next_page, replace=False)
-
-    async def _run_page(self, page: int, *, replace: bool) -> None:
-        from ..services.notify import notice
-
+    async def _run_page(self, page: int, *, replace: bool) -> bool | None:
+        """False: the page did not come and what is shown stays; None: something else is shown by now."""
         assert self._request is not None
         filters, scope, source = self._request
         if self._signed_out():
             self.await_account(filters.keyword)
-            return
+            return None
         generation, token = self._generation, self._token
         state = self.state
         state.loading = True
@@ -418,7 +375,10 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
             logger.exception("Search failed")
             result = SearchPageResult(scope=scope, error=str(exc))
         if generation != self._generation:
-            return
+            return None
+        if result.error and self.cards:
+            self._page_missed(result.error)
+            return False
         if replace:
             self._scroll_id = generation
         self.results.add(result, replace=replace)
@@ -433,11 +393,10 @@ class SearchStore(SearchContext, MediaSearch, OrenoLinks, VideoListActions):
         )
         state.status = options.failed_text(result.error) if result.error else self.found_text()
         state.revision += 1
-        if result.error:
-            notice(self.shell.page, "warning", result.error)
         self.shell.page.run_task(self.refresh_statuses)
         if source == options.SOURCE_ORENO3D and result.videos and resolution_mode() == "eager":
             self.shell.page.run_task(self._resolve_oreno, list(result.videos), generation, token)
+        return True
 
     def notice_text(self) -> str:
         """The status worth a line of its own: failures and slow steps, not counts or "Searching…"."""

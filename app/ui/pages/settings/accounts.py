@@ -171,8 +171,11 @@ def ProxyCard():
     dirty = (api_on, api_url, dl_on, dl_url) != saved
 
     def apply(_e=None) -> None:
-        title, content = sv.apply_proxies(shell.manager, api_enabled=api_on, api_url=api_url,
-                                          download_enabled=dl_on, download_url=dl_url)
+        done, title, content = sv.apply_proxies(shell.manager, api_enabled=api_on, api_url=api_url,
+                                                download_enabled=dl_on, download_url=dl_url)
+        if not done:
+            notice(page, "warning", title, content)
+            return
         set_api_url(app_config.api_proxy_url)
         set_dl_url(app_config.download_proxy_url)
         notice(page, "success", title, content)

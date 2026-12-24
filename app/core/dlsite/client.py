@@ -18,7 +18,8 @@ import requests
 from ...config import app_config
 from ...i18n import tr
 from .. import diagnostics, net_policy
-from ..hanime1.network import connection_hint, page_proxies
+from ..hanime1.network import page_proxies
+from ..net_errors import unreachable
 from . import LABEL, PLAY, DlsiteError, SignInRequired, disabled_message, enabled, ended
 
 COOKIE = "__DLsite_SID"
@@ -147,9 +148,7 @@ def failure(exc: Exception | None = None, status: int = 0) -> DlsiteError:
                               "DLsite Play はこのアカウントにこの内容を提供していません。"))
     if status:
         return DlsiteError(f"{LABEL} HTTP {status}")
-    detail = f" ({type(exc).__name__})" if exc else ""  # its message could carry a signed address
-    return DlsiteError(tr("Cannot reach DLsite Play", "无法连接 DLsite Play", "DLsite Play に接続できません")
-                       + detail + ". " + connection_hint())
+    return DlsiteError(unreachable(LABEL, exc))
 
 
 def unexpected() -> DlsiteError:

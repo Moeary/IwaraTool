@@ -11,13 +11,14 @@ from ...config import app_config
 from ...i18n import tr
 from .. import net_policy
 from ..html_dom import _Node, _parse_tree
+from ..net_errors import unreachable
 from ..search.models import SearchFilters, SearchPageResult
 from ..search.personal import CollectionPage
 from ..site import is_iwara_url
 from . import (GENRES, ROOT, SORTS, HanimeError, disabled_message, enabled, invalid_link, is_site_url, key_from_url,
                media_url, native_id, pick_quality, subtitle_language, version, watch_url)
 from .catalog import TagGroups, parse_tag_groups
-from .network import connection_hint, file_proxies, page_proxies
+from .network import file_proxies, page_proxies
 from .parsing import (Comment, CommentBatch, Detail, _changed, parse_comments, parse_detail, parse_downloads,
                       parse_replies, parse_search, parse_search_link)
 
@@ -82,8 +83,7 @@ def _page(path: str, params: dict) -> str:
     except (HanimeError, net_policy.RequestCancelled):
         raise
     except Exception as exc:
-        raise HanimeError(tr("Hanime1 request failed", "Hanime1 请求失败", "Hanime1 に接続できません") +
-                          f" ({type(exc).__name__}). " + connection_hint()) from None
+        raise HanimeError(unreachable("Hanime1", exc)) from None
 
 
 def _json(path: str, params: dict, referer: str) -> dict:
@@ -97,8 +97,7 @@ def _json(path: str, params: dict, referer: str) -> dict:
     except (HanimeError, net_policy.RequestCancelled):
         raise
     except Exception as exc:
-        raise HanimeError(tr("Hanime1 request failed", "Hanime1 请求失败", "Hanime1 に接続できません") +
-                          f" ({type(exc).__name__}). " + connection_hint()) from None
+        raise HanimeError(unreachable("Hanime1", exc)) from None
     if not isinstance(data, dict):
         raise _changed()
     return data
@@ -213,7 +212,7 @@ def fetch_media(key: str, url: str, *, video: bool, headers=None, proxies=None, 
     except (HanimeError, net_policy.RequestCancelled):
         raise
     except Exception as exc:
-        raise HanimeError(f"Hanime1 ({type(exc).__name__}). " + connection_hint()) from None
+        raise HanimeError(unreachable("Hanime1", exc)) from None
     mime = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
     expected = (mime.startswith("video/") or mime == "application/octet-stream") if video else mime.startswith("image/")
     if 300 <= response.status_code < 400 or (response.status_code in (200, 206) and not expected):

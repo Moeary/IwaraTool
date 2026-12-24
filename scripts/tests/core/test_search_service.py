@@ -67,6 +67,19 @@ class RunSearchTests(unittest.TestCase):
         self.assertEqual(result.next_page, RATING_SCAN_MAX_PAGES)  # continues after the last page read
         self.assertEqual(result.scanned_pages, RATING_SCAN_MAX_PAGES)
 
+    def test_a_rating_scan_that_breaks_off_keeps_its_rows_and_starts_there_next_time(self):
+        client = FakeClient()
+        page_of = client.get_search_keyword_page
+        client.get_search_keyword_page = lambda params, *, page, limit: (
+            ([], None, False, "offline") if page == broken else page_of(params, page=page, limit=limit))
+        filters = SearchFilters(keyword="dance", rating="general")
+        broken = 2
+        result = run_search(filters, "videos", 0, source="iwara", client=client)
+        self.assertEqual([v.video_id for v in result.videos], ["v9", "v19"])
+        self.assertEqual((result.error, result.has_more, result.next_page, result.last_page), ("", True, 2, None))
+        result = run_search(filters, "videos", 2, source="iwara", client=client)  # still broken: now it says so
+        self.assertEqual((result.error, result.videos, result.next_page), ("offline", [], None))
+
     def test_rating_scan_stops_when_asked(self):
         client = FakeClient()
         filters = SearchFilters(keyword="dance", rating="general")

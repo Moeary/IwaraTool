@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from urllib.parse import quote, urlparse
 
-from requests.exceptions import ConnectionError, Timeout
+from requests.exceptions import ChunkedEncodingError, ConnectionError, Timeout
 
+from ..net_errors import unreachable
 from ..net_policy import cancellable_sleep
 from .iwara_mapping import resolve_oreno3d_entity
 from ..html_dom import _clean_text
@@ -37,9 +38,9 @@ class Oreno3DClient:
                     timeout=self.timeout,
                     **kwargs,
                 )
-            except (ConnectionError, Timeout):
+            except (ConnectionError, Timeout, ChunkedEncodingError) as exc:
                 if attempt:
-                    raise
+                    raise RuntimeError(unreachable("Oreno3D", exc)) from exc
             else:
                 status = int(getattr(response, "status_code", 0) or 0)
                 if not attempt and status in {429, 502, 503, 504}:

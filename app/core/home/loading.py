@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from ...i18n import tr
 from ..net_policy import cancellation_requested
 from ..rating import filter_by_rating
 from ..search.models import SearchVideo
@@ -73,7 +74,7 @@ def author_user_id(username: str, client) -> tuple[str, str]:
     if user_id:
         _AUTHOR_IDS[key] = user_id
         return user_id, ""
-    return "", error or "author not found"
+    return "", error or tr("author not found.", "找不到这位作者。", "作者が見つかりません。")
 
 
 def fetch_feed_rows(
@@ -94,7 +95,8 @@ def fetch_feed_rows(
     if mode == MODE_TAGS:
         tags = manager.tag_dictionary.resolve_query(params.get("tags", ""))
         if not tags:
-            return [], None, False, "no tags"
+            return [], None, False, tr("no Iwara tag is called that.", "没有找到对应的 Iwara 标签。",
+                                       "該当する Iwara のタグがありません。")
         params["tags"] = ",".join(tags)
     elif mode == MODE_KEYWORD:
         return client.search_page("images" if kind == "image" else "videos", params, page=page, limit=limit)

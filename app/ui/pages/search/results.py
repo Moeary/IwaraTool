@@ -33,17 +33,37 @@ def StatusLine():
     state = store.state
     subscribe(state)
     text = store.notice_text()
+    if state.searched and not state.loading and (not store.cards or store.missed and _compact(shell)):
+        text = ""  # the page says it where the results are missing
     busy = state.loading and bool(store.cards)  # paging: the old page stays until the new one arrives
     if not text and not busy:
         return ft.Container(height=0)
-    palette = palette_for(shell.page)
     controls: list[ft.Control] = []
     if busy:
         controls.append(ft.ProgressBar())
     if text:
-        controls.append(ft.Text(text, style=text_style(TYPE.meta, color=palette.on_surface_variant), max_lines=2,
-                                overflow=ft.TextOverflow.ELLIPSIS, selectable=True))
+        controls.append(_missed(shell) if store.missed else _status(shell, text))
     return ft.Column(spacing=Space.XS, controls=controls)
+
+
+def _compact(shell) -> bool:
+    """Scrolling on brings more results, rather than the pager."""
+    return shell.state.layout.width_class == layout.WIDTH_COMPACT
+
+
+def _status(shell, text: str, **kwargs) -> ft.Text:
+    return ft.Text(text, style=text_style(TYPE.meta, color=palette_for(shell.page).on_surface_variant), max_lines=2,
+                   overflow=ft.TextOverflow.ELLIPSIS, selectable=True, **kwargs)
+
+
+def _missed(shell) -> ft.Row:
+    """A further page did not come: why, and the way to ask for it again."""
+    store = shell.search
+    return ft.Row(controls=[
+        _status(shell, store.notice_text(), expand=True),
+        ft.TextButton(content=tr("Retry", "重试", "再試行"), icon=AppIcon.REFRESH,
+                      on_click=lambda _e: shell.page.run_task(store.retry)),
+    ])
 
 
 def _empty(icon, text: str, action: ft.Control | None = None) -> ft.Control:
@@ -82,7 +102,7 @@ def Results(on_scroll=None):
                                          "Iwara または Oreno3D を検索します。空欄なら最新の動画を表示します。"))
     if not store.cards:
         if store.notice_text():
-            return _empty(AppIcon.REFRESH, tr("Could not load results", "未能载入结果", "読み込めませんでした"),
+            return _empty(AppIcon.REFRESH, store.notice_text(),
                           ft.OutlinedButton(content=tr("Retry", "重试", "再試行"),
                                             on_click=lambda _e: shell.page.run_task(store.search, record=False)))
         return _empty(AppIcon.EMPTY, tr("Nothing found", "没有找到结果", "見つかりませんでした"), elsewhere(shell))
@@ -122,7 +142,7 @@ def Results(on_scroll=None):
             notice(shell.page, "warning", tr("Not found on Iwara", "未在 Iwara 上找到", "Iwara で見つかりません"),
                    error)
 
-    compact = shell.state.layout.width_class == layout.WIDTH_COMPACT
+    compact = _compact(shell)
 
     def end_reached() -> None:
         shell.page.run_task(store.load_more)
@@ -142,8 +162,7 @@ def Results(on_scroll=None):
         on_scroll=on_scroll,
         scroll_key=store.scroll_key,  # back from a video's page: where it was, not the top
     )
-    if compact and state.loading:
-        return ft.Column(expand=True, spacing=Space.SM, controls=[
-            grid, ft.Row([ft.ProgressRing(width=Size.ICON_LG, height=Size.ICON_LG)], alignment=ft.MainAxisAlignment.CENTER)
-        ])
+    if compact and (state.loading or store.missed):  # below the last result, where one waits for more
+        ring = ft.Row([ft.ProgressRing(width=Size.ICON_LG, height=Size.ICON_LG)], alignment=ft.MainAxisAlignment.CENTER)
+        return ft.Column(expand=True, spacing=Space.SM, controls=[grid, ring if state.loading else _missed(shell)])
     return grid

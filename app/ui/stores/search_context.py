@@ -115,7 +115,7 @@ class SearchContext:
             state.options_open, self._source_pinned, self._auto_routed,
             replace(results, videos=list(results.videos), authors=list(results.authors),
                     playlists=list(results.playlists)),
-            list(self._page_starts), state.loading or bool(self.notice_text()), self._epoch(state.source))
+            list(self._page_starts), self._unfinished(), self._epoch(state.source))
 
     def restore_place(self, place: SearchPlace) -> None:
         """Back: show that query and its results again, without asking the site when they are still good."""
@@ -144,6 +144,10 @@ class SearchContext:
         self._restore_results(place)
         if self.cards:
             self.shell.page.run_task(self.refresh_statuses)
+
+    def _unfinished(self) -> bool:
+        """Loading, failed or not looked through yet.  (A further page that did not come leaves good results.)"""
+        return self.state.loading or bool(self.notice_text()) and not self.missed
 
     async def _run_again(self, generation: int) -> None:
         if generation == self._generation:
@@ -322,12 +326,13 @@ class SearchContext:
             site_key = providers.for_provider(providers.search_provider(source), preferences.current_site()).key
         if site_key == self.site_key:
             return False
+        unfinished = self._unfinished()
         self._restart()
         self._suggest_serial += 1
         state.offer = ""
         self._snapshots[self.site_key] = SearchSnapshot(
             state.source, state.keyword, state.scope, state.sort, self.history_genre(), state.hanime, state.post_filter,
-            self._request if not state.loading and not self.notice_text() else None, self.results, self._page_starts,
+            None if unfinished else self._request, self.results, self._page_starts,
             self._scroll_id, state.options_open, self._source_pinned, self._auto_routed,
             state.library, state.media_filter,
         )

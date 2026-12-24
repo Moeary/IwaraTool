@@ -23,6 +23,7 @@ from typing import Any, Mapping
 from ..config import app_config
 from ..i18n import tr
 from ..logging_setup import get_logger
+from .net_errors import plain
 
 
 LOVEIWARA_TAGS_URL = (
@@ -297,7 +298,7 @@ class TagDictionary:
             return count, ""
         except Exception as exc:
             logger.warning("Tag dictionary update failed", exc_info=True)
-            return 0, str(exc)
+            return 0, plain("GitHub", exc)
         finally:
             close = getattr(response, "close", None)
             if callable(close):

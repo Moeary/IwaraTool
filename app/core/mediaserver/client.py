@@ -26,6 +26,7 @@ from ...i18n import tr
 from ...version import __version__
 from .. import net_policy
 from ..hanime1.network import page_proxies
+from ..net_errors import server_hint, unreachable
 from . import EMBY, JELLYFIN, KINDS, MediaServerError, SignInRequired, enabled, disabled_message, label, on_server, server
 
 CLIENT_NAME = "IwaraTool"
@@ -165,10 +166,7 @@ def _failure(kind: str, exc: Exception | None = None, status: int = 0) -> MediaS
         return MediaServerError(tr(f"Not found on {name}.", f"{name} 上找不到该内容。", f"{name} に見つかりません。"))
     if status:
         return MediaServerError(f"{name} HTTP {status}")
-    detail = f" ({type(exc).__name__})" if exc else ""
-    return MediaServerError(tr(f"Cannot reach {name}", f"无法连接 {name}", f"{name} に接続できません") + detail + ". " +
-                            tr("Check the address, your network or the proxy settings.", "请检查地址、网络或代理设置。",
-                               "アドレス、ネットワーク、プロキシ設定を確認してください。"))
+    return MediaServerError(unreachable(name, exc, hint=server_hint()))
 
 
 def _unexpected(kind: str) -> MediaServerError:

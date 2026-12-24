@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .. import site as sites
+from .. import net_errors, site as sites
 from ..rating import matches_rating
 from ...i18n import tr
 from .models import SearchVideo
@@ -29,7 +29,7 @@ def iwara_likes(manager, site: str, rating: str, page: int) -> CollectionPage:
         for _ in range(4):  # skip empty/deleted or filtered pages without an unbounded scan
             rows, _total, more, error = manager._api_call("get_liked_videos_page", page=page, limit=32)
             if error:
-                raise CollectionError(tr("Could not load likes. Check your Iwara sign-in and retry.",
+                raise CollectionError(error if net_errors.says_unreachable(error, "Iwara") else tr("Could not load likes. Check your Iwara sign-in and retry.",
                                          "未能读取点赞，请检查 Iwara 登录状态后重试。",
                                          "いいねを取得できません。Iwara のログイン状態を確認してください。"))
             for row in rows:

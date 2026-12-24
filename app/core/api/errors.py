@@ -5,28 +5,28 @@ from __future__ import annotations
 from typing import Any
 
 from ...i18n import tr
+from ...logging_setup import get_logger
+from ..net_errors import failed_connection, unreachable
+
+logger = get_logger(__name__)
 
 
-def _friendly_request_error(error: str) -> str:
+def _offline(error: BaseException | str) -> str:
+    """Iwara was not reached: why, in plain words.  What the error says goes to the log."""
+    logger.warning("Iwara could not be reached: %s", error)
+    return unreachable("Iwara", error)
+
+
+def _friendly_request_error(error: BaseException | str) -> str:
+    if failed_connection(error):
+        return _offline(error)
     err = str(error or "").strip()
     lower = err.lower()
-    if "ssleoferror" in lower or "unexpected_eof" in lower:
-        return tr(
-            f"Network/TLS connection was interrupted while fetching video info: {err}",
-            f"获取作品信息时网络/TLS 连接被中断：{err}",
-            f"動画情報の取得中にネットワーク/TLS 接続が中断されました: {err}",
-        )
     if "403" in lower or "forbidden" in lower:
         return tr(
             "The current account has no permission to view this video.",
             "当前账号没有权限查看该作品。",
             "現在のアカウントにはこの動画を表示する権限がありません。",
-        )
-    if "timeout" in lower:
-        return tr(
-            f"Request timed out while fetching video info: {err}",
-            f"获取作品信息超时：{err}",
-            f"動画情報の取得がタイムアウトしました: {err}",
         )
     return err or tr("Unknown request error", "未知请求错误", "不明なリクエストエラー")
 
@@ -151,7 +151,9 @@ def _friendly_login_failure(message: str, status_code: int) -> str:
     )
 
 
-def _friendly_network_error(error: str, *, action: str) -> str:
+def _friendly_network_error(error: BaseException | str, *, action: str) -> str:
+    if failed_connection(error):
+        return _offline(error)
     err = str(error or "").strip()
     lower = err.lower()
     if "expecting value" in lower:
@@ -159,18 +161,6 @@ def _friendly_network_error(error: str, *, action: str) -> str:
             f"{action} failed because the server did not return JSON. Please check proxy/network settings and try again.",
             f"{action}失败：服务器没有返回 JSON。请检查代理/网络设置后重试。",
             f"{action}に失敗しました: サーバーが JSON を返しませんでした。プロキシ/ネットワーク設定を確認して再試行してください。",
-        )
-    if "timeout" in lower:
-        return tr(
-            f"{action} timed out. Please check the network/proxy and try again.",
-            f"{action}超时，请检查网络/代理后重试。",
-            f"{action}がタイムアウトしました。ネットワーク/プロキシを確認して再試行してください。",
-        )
-    if any(token in lower for token in ("proxyerror", "connection", "ssleoferror", "unexpected_eof", "tls")):
-        return tr(
-            f"{action} network connection failed: {err}",
-            f"{action}网络连接失败：{err}",
-            f"{action}のネットワーク接続に失敗しました: {err}",
         )
     return err or tr(
         f"{action} failed with an unknown error.",

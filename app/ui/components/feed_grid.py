@@ -54,7 +54,7 @@ def FeedGrid(section: FeedSection, tab_id: str, rating: str, scope: str, on_scro
                 mode=tab.mode, value=tab.value, rating=rating,
             )
         if result.error:
-            raise CollectionError(tr("Could not load posts.", "作品加载失败。", "作品を読み込めませんでした。"))
+            raise CollectionError(rules.load_failed_text(result.error))
         return CollectionPage(result.items, page + 1 if result.has_more else None)
 
     def mount():

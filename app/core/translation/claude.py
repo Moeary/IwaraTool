@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from ...i18n import tr
 from ...logging_setup import get_logger
 from ..cancellation import CancelToken
-from ..hanime1.network import connection_hint, page_proxies
+from ..hanime1.network import page_proxies
+from ..net_errors import unreachable
 from . import MODELS, Language, Model, TranslationError
 from .lines import Answer, instructions, question, tokens
 
@@ -129,8 +130,7 @@ def _explained(exc: Exception, key: str) -> TranslationError:
     if status:
         return TranslationError(tr("Anthropic did not take the request.", "Anthropic 未接受这次请求。",
                                    "Anthropic がリクエストを受け付けませんでした。") + said)
-    return TranslationError(tr("Could not reach Anthropic.", "无法连接 Anthropic。", "Anthropic に接続できませんでした。")
-                            + " " + connection_hint(), CONNECTION)
+    return TranslationError(unreachable("Anthropic", exc), CONNECTION)
 
 
 def translate(client, model: Model, language: Language, texts: Sequence[str], batch: Sequence[int],

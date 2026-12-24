@@ -87,7 +87,7 @@ class UserApiMixin:
             message = _extract_api_message(data) if ok else ""
             return False, f"HTTP {resp.status_code}: {message}" if message else (parse_error or _friendly_http_response(resp))
         except Exception as exc:
-            return False, _friendly_network_error(str(exc), action=action)
+            return False, _friendly_network_error(exc, action=action)
         finally:
             if resp is not None:
                 resp.close()
@@ -175,7 +175,7 @@ class UserApiMixin:
                     )
                     had_response = True
                 except Exception as exc:
-                    last_error = f"{root}: {exc}"
+                    last_error = str(exc)
                     users = []
                     break
 

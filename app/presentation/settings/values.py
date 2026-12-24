@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from urllib.parse import urlsplit
 
 from ...config import DEFAULT_PROXY_URL, app_config
 from ...core.download.policy import normalize_hhmm
@@ -132,17 +133,51 @@ def set_api_proxy_enabled(enabled: bool, manager: Any) -> None:
         manager.api.set_proxy("")
 
 
-def apply_proxies(manager: Any, *, api_enabled: bool, api_url: str, download_enabled: bool, download_url: str) -> tuple[str, str]:
-    """Save both proxies (blank addresses fall back to the default) and apply them; returns the notice."""
+def proxy_address(text: str) -> str:
+    """The address meant by ``text``: a bare port is on this device, no scheme is HTTP, blank is the default."""
+    text = str(text or "").strip()
+    if text.isdigit():
+        text = f"127.0.0.1:{text}"
+    return (text if "://" in text else f"http://{text}") if text else DEFAULT_PROXY_URL
+
+
+def proxy_problem(url: str) -> str:
+    """Why requests cannot go through ``url``, '' when they can."""
+    try:
+        parts = urlsplit(url)
+        whole = parts.scheme in ("http", "https") and bool(parts.hostname) and parts.port != 0
+    except ValueError:  # its port is no number, or none there is
+        return _proxy_example()
+    if parts.scheme.startswith("socks"):
+        return tr("SOCKS proxies are not supported. Enter the HTTP or mixed port of your proxy app.",
+                  "不支持 SOCKS 代理，请改填代理软件的 HTTP 端口或混合端口。",
+                  "SOCKS プロキシには対応していません。プロキシアプリの HTTP または mixed ポートを入力してください。")
+    return "" if whole else _proxy_example()
+
+
+def _proxy_example() -> str:
+    return tr("The address looks like http://127.0.0.1:7890.", "地址应形如 http://127.0.0.1:7890。",
+              "アドレスの例: http://127.0.0.1:7890")
+
+
+def apply_proxies(
+    manager: Any, *, api_enabled: bool, api_url: str, download_enabled: bool, download_url: str,
+) -> tuple[bool, str, str]:
+    """Save both proxies (blank addresses fall back to the default) and apply them; ``(done, title, text)``.
+    An address that cannot work is not saved while its proxy is on."""
+    api_url, download_url = proxy_address(api_url), proxy_address(download_url)
+    problem = api_enabled and proxy_problem(api_url) or download_enabled and proxy_problem(download_url)
+    if problem:
+        return False, tr("Proxy not applied", "代理未应用", "プロキシは適用されていません"), problem
     app_config.api_proxy_enabled = bool(api_enabled)
-    app_config.api_proxy_url = str(api_url or "").strip() or DEFAULT_PROXY_URL
+    app_config.api_proxy_url = api_url
     app_config.download_proxy_enabled = bool(download_enabled)
-    app_config.download_proxy_url = str(download_url or "").strip() or DEFAULT_PROXY_URL
+    app_config.download_proxy_url = download_url
     manager.apply_config()
     api_state = stext("on") if app_config.api_proxy_enabled else stext("off")
     download_state = stext("on") if app_config.download_proxy_enabled else stext("off")
     api, download = app_config.api_proxy_url, app_config.download_proxy_url
-    return stext("proxy_applied"), tr(
+    return True, stext("proxy_applied"), tr(
         f"API: {api_state} {api}; Download: {download_state} {download}",
         f"API：{api_state} {api}；下载：{download_state} {download}",
         f"API: {api_state} {api}; ダウンロード: {download_state} {download}",

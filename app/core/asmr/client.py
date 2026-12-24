@@ -27,6 +27,7 @@ from ...config import app_config
 from ...i18n import tr
 from .. import net_policy
 from ..hanime1.network import file_proxies, page_proxies
+from ..net_errors import server_hint, unreachable
 from . import MIRRORS, AsmrError, custom_server, disabled_message, enabled, https_url, on_custom_server, server_address
 from .models import Node, Person, Tag, Work, parse_people, parse_tags, parse_tree, parse_work
 
@@ -159,13 +160,12 @@ def _session(*, page: bool = True, trusted: bool = False) -> requests.Session:
     return session
 
 
-def _failure(exc: Exception | None = None, status: int = 0) -> AsmrError:
+def _failure(exc: Exception | None = None, status: int = 0, *, own: bool | None = None) -> AsmrError:
+    own = bool(custom_server()) if own is None else own  # it was a self-hosted server
     if status:
-        return AsmrError(f"ASMR.one HTTP {status}", status)
-    detail = f" ({type(exc).__name__})" if exc else ""
-    return AsmrError(tr("ASMR.one request failed", "ASMR.one 请求失败", "ASMR.one に接続できません") + detail + ". " +
-                     tr("Check your network or proxy settings.", "请检查网络或代理设置。",
-                        "ネットワークまたはプロキシ設定を確認してください。"))
+        return AsmrError(f"{'Kikoeru' if own else 'ASMR.one'} HTTP {status}", status)
+    return AsmrError(unreachable(tr("the Kikoeru server", "Kikoeru 服务器", "Kikoeru サーバー"), exc, hint=server_hint())
+                     if own else unreachable("ASMR.one", exc))
 
 
 def sign_in(name: str, password: str) -> dict:
@@ -446,9 +446,9 @@ def ping(base: str, *, server: bool = False) -> float:
         response = _session().get(base + "/api/health", timeout=(5, 10), proxies=proxies,
                                   allow_redirects=False)  # a mirror answers itself or not at all
     except Exception as exc:
-        raise _failure(exc) from None
+        raise _failure(exc, own=server) from None
     if response.status_code != 200:
-        raise _failure(status=response.status_code)
+        raise _failure(status=response.status_code, own=server)
     return time.monotonic() - started
 
 

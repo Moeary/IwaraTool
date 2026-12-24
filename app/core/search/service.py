@@ -161,7 +161,8 @@ class _SearchRun:
         ``fetch_page(page)`` returns ``(raw, total, has_more, error)`` and
         ``parse(raw)`` the already normalized and rating-filtered cards.  The
         next page continues after the last server page that was read, so no
-        rows are skipped or repeated when Next is used.
+        rows are skipped or repeated when Next is used.  After some rows, a
+        page that fails is that next page: it is asked for again, not lost.
         """
 
         videos: list[SearchVideo] = []
@@ -173,6 +174,9 @@ class _SearchRun:
             if self.should_stop():
                 break
             raw, _total, has_more, error = fetch_page(page)
+            if error and videos:
+                has_more, error = True, ""
+                break
             fetched = page
             videos.extend(parse(raw))
             if error or not has_more or len(videos) >= RATING_SCAN_TARGET:

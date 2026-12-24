@@ -1,7 +1,10 @@
 import unittest
+from unittest.mock import Mock
 
 from app.config import DEFAULT_PROXY_URL, AppConfig, app_config
 from app.core.download.manager import DownloadManager
+from app.i18n import pinned_language
+from app.presentation.settings import values
 
 
 class FakeAPI:
@@ -61,6 +64,31 @@ class ProxyConfigTests(unittest.TestCase):
             mgr._download_request_proxies(),
             {"http": "http://127.0.0.1:30006", "https": "http://127.0.0.1:30006"},
         )
+
+    def test_what_is_typed_becomes_an_address(self):
+        for typed, address in (("7890", "http://127.0.0.1:7890"), (" 192.168.1.2:7890 ", "http://192.168.1.2:7890"),
+                               ("http://127.0.0.1:7897", "http://127.0.0.1:7897"), ("", DEFAULT_PROXY_URL)):
+            with self.subTest(typed):
+                self.assertEqual(values.proxy_address(typed), address)
+                self.assertEqual(values.proxy_problem(address), "")
+
+    def test_an_address_that_cannot_work_is_not_saved(self):
+        manager = Mock()
+        app_config.api_proxy_enabled, app_config.api_proxy_url = False, "http://127.0.0.1:7890"
+        with pinned_language("en"):
+            for typed, said in (("socks5://127.0.0.1:10808", "SOCKS"), ("http://127.0.0.1:port", "looks like"),
+                                ("http://127.0.0.1:78900", "looks like"), ("ftp://proxy:21", "looks like")):
+                with self.subTest(typed):
+                    done, _title, text = values.apply_proxies(manager, api_enabled=True, api_url=typed,
+                                                              download_enabled=False, download_url="")
+                    self.assertFalse(done)
+                    self.assertIn(said, text)
+            self.assertEqual((app_config.api_proxy_enabled, app_config.api_proxy_url), (False, "http://127.0.0.1:7890"))
+            manager.apply_config.assert_not_called()
+            # What is off may stay as it is.
+            self.assertTrue(values.apply_proxies(manager, api_enabled=True, api_url="7897", download_enabled=False,
+                                                 download_url="socks5://127.0.0.1:10808")[0])
+        self.assertEqual((app_config.api_proxy_enabled, app_config.api_proxy_url), (True, "http://127.0.0.1:7897"))
 
 
 if __name__ == "__main__":
