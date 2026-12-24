@@ -19,9 +19,14 @@ _lock = threading.Lock()
 _LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa", ".intranet")
 
 
-# Proxy tools such as Clash answer every name with an address from this range ("fake-ip")
-# and connect to the real host themselves; it is never a machine on the local network.
-_FAKE_IP = (ipaddress.ip_network("198.18.0.0/15"), ipaddress.ip_network("fdfe:dcba:9876::/64"))
+# Addresses a name may get that are not public, yet never a machine on the local network either:
+_ELSEWHERE = (
+    # Proxy tools such as Clash answer every name from here ("fake-ip") and connect to the real host themselves.
+    ipaddress.ip_network("198.18.0.0/15"), ipaddress.ip_network("fdfe:dcba:9876::/64"),
+    # Teredo, a tunnel over the internet: networks that answer names falsely hand these out beside other
+    # hosts' addresses.  A proxy asks for the name itself, so the site is still reached.
+    ipaddress.ip_network("2001::/32"),
+)
 
 
 def _global(address: str, *, resolved: bool = False) -> bool:
@@ -31,7 +36,7 @@ def _global(address: str, *, resolved: bool = False) -> bool:
         return False
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
-    if resolved and any(ip in network for network in _FAKE_IP if ip.version == network.version):
+    if resolved and any(ip in network for network in _ELSEWHERE if ip.version == network.version):
         return True
     return ip.is_global and not ip.is_multicast
 
