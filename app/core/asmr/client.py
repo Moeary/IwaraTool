@@ -161,7 +161,7 @@ def _session(*, page: bool = True, trusted: bool = False) -> requests.Session:
 
 def _failure(exc: Exception | None = None, status: int = 0) -> AsmrError:
     if status:
-        return AsmrError(f"ASMR.one HTTP {status}")
+        return AsmrError(f"ASMR.one HTTP {status}", status)
     detail = f" ({type(exc).__name__})" if exc else ""
     return AsmrError(tr("ASMR.one request failed", "ASMR.one 请求失败", "ASMR.one に接続できません") + detail + ". " +
                      tr("Check your network or proxy settings.", "请检查网络或代理设置。",
@@ -399,7 +399,7 @@ def work(work_id: int) -> Work:
         found = parse_work(request("GET", f"/api/work/{int(work_id)}"))
         if found is None:
             raise AsmrError(tr("This work is not on ASMR.one.", "ASMR.one 上没有这部作品。",
-                               "この作品は ASMR.one にありません。"))
+                               "この作品は ASMR.one にありません。"), 404)
         return found
 
     return _cached(("work", int(work_id)), _CACHE_SECONDS, load)

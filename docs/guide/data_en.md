@@ -12,6 +12,7 @@ On macOS, runtime data lives in `~/Library/Application Support/IwaraTool/`; `dat
 | `data/tasks.json` | Recoverable queued, running, failed, and cancelled task state |
 | `data/history.db` | Download history, subscriptions, refresh state, local saves and follows by site |
 | `data/playback_positions.json` | Up to 300 recent playback positions. The player skips the first 10 seconds and the last 15 seconds when saving positions. |
+| `data/library_covers/` | Covers, from the site, of audio works added from folders on this device. Those of works no longer in the library are deleted at the next import |
 | `data/rules.json` | Named download rules, including filters, covers, and NFO settings |
 | `data/logs/` | Rotating logs (`iwaratool.log`, up to four 1 MB files) |
 | `data/updates/` | New builds fetched by one-click update (installed only after verification) |

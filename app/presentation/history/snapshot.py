@@ -26,7 +26,8 @@ def read(manager: Any) -> Snapshot:
     """
     records = manager.get_history_records()
     listing = FolderListing()
-    asmr_works.annotate(records, listing.isfile)  # the library shows an ASMR.one work as one row
+    # The library shows an ASMR.one work as one row.
+    asmr_works.annotate(records, listing.isfile, lambda keys: _kept_details(manager, keys))
     states = {str(r.get("video_id", "") or ""): lib.compute_record_state(r, listing.isfile) for r in records}
     try:
         saved = manager.get_history_tags()
@@ -44,6 +45,16 @@ def read(manager: Any) -> Snapshot:
     tags = {video_id: merged for video_id in set(saved) | set(infos)
             if (merged := lib.merge_tags(infos[video_id].tags if video_id in infos else (), saved.get(video_id, ())))}
     return records, states, tags, infos
+
+
+def _kept_details(manager: Any, keys: list[str]) -> dict[str, str]:
+    """The ``raw_json`` of some records (the list leaves it out: it is large)."""
+    try:
+        found = manager.history.get_records(keys, include_raw=True)
+    except Exception:
+        logger.exception("Reading the details of %d records failed", len(keys))
+        return {}
+    return {key: str(record.get("raw_json") or "") for key, record in found.items()}
 
 
 def read_from(manager: Any) -> Snapshot:

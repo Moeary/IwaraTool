@@ -364,7 +364,7 @@ class Shell(BrowsingActions, SiteStores, WindowActions):
         self.repair.close()
         self.notices.close()
         self.tools.close()
-        self.library.flush()
+        self.library.close()
 
     def _on_release(self, release: dict) -> None:
         offer = release_offer(release if isinstance(release, dict) else {})

@@ -83,6 +83,11 @@ class LibraryActions:
             except Exception:
                 logger.exception("Removing history records failed")
 
+    def close(self) -> None:
+        """The window closes."""
+        self.audio_folders.close()
+        self.flush()
+
     async def commit_pending(self, timeout: float | None = None) -> bool:
         """Delete what waits for Undo now, off the loop (before leaving a NAS, whose token then stops
         working); False when it failed or did not finish within ``timeout`` seconds."""

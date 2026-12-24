@@ -24,7 +24,9 @@ from ...core import asmr
 from ...presentation.history import asmr_works, snapshot
 from ...presentation.media.cards import CardView
 from ..services.images import SUBSCRIPTION
+from .audio_folders import AudioFolders
 from .library_actions import LibraryActions
+from .library_filters import AUTHOR_SORT_KEY, SCOPE_KEY, VIEW_KEY, LibraryFilters
 from .temporary import TemporaryCopies
 
 logger = get_logger(__name__)
@@ -32,16 +34,13 @@ logger = get_logger(__name__)
 PAGE_ROWS = 200  # rows built at a time; scrolling near the end adds the next batch
 RELOAD_DELAY = 1.0  # seconds a history change waits, so a burst of changes is read once
 RELOAD_DELAY_MAX = 30.0  # a slow disk waits as long as its last read took, up to this
-_VIEW_KEY = "history_view_mode_v1"  # same keys as the old page (separate data folders)
-_SCOPE_KEY = "history_scope_v1"
-_AUTHOR_SORT_KEY = "history_author_sort_v1"
 _AUTOPLAY_KEY = "flet_library_autoplay"
 VIEW_LIST, VIEW_COVER = "list", "cover"
 
 
 def _ui(key: str, default: str, allowed) -> str:
     value = str(app_config.get_ui_value(key, default) or default)
-    if key == _VIEW_KEY and value == "grid":
+    if key == VIEW_KEY and value == "grid":
         value = VIEW_COVER  # the old grid and cover views are one card view here
     return value if value in allowed else default
 
@@ -73,15 +72,16 @@ class LibraryState:
     sheet: str = ""  # the filter sheet: "" closed, "all" (phones: every filter) or "tags"
 
 
-class LibraryStore(LibraryActions):
+class LibraryStore(LibraryActions, LibraryFilters):
     def __init__(self, shell, manager: Any):
         self.shell = shell
         self.manager = manager
         self.temporary = TemporaryCopies(manager)  # the temporary rule's files, kept out of the history
+        self.audio_folders = AudioFolders(shell, self)  # audio works lying in folders on this device
         self.state = LibraryState(
-            view=_ui(_VIEW_KEY, VIEW_LIST, (VIEW_LIST, VIEW_COVER)),
-            scope=_ui(_SCOPE_KEY, lib.SCOPE_ALL, lib.SCOPES),
-            author_sort=_ui(_AUTHOR_SORT_KEY, lib.AUTHOR_SORT_COUNT, (lib.AUTHOR_SORT_COUNT, lib.AUTHOR_SORT_NAME)),
+            view=_ui(VIEW_KEY, VIEW_LIST, (VIEW_LIST, VIEW_COVER)),
+            scope=_ui(SCOPE_KEY, lib.SCOPE_ALL, lib.SCOPES),
+            author_sort=_ui(AUTHOR_SORT_KEY, lib.AUTHOR_SORT_COUNT, (lib.AUTHOR_SORT_COUNT, lib.AUTHOR_SORT_NAME)),
             autoplay=app_config.get_ui_flag(_AUTOPLAY_KEY, True),
         )
         self.records: list[dict[str, Any]] = []
@@ -339,69 +339,6 @@ class LibraryStore(LibraryActions):
                 author = f"{site_label(record_site(record))} · {author}"
             card = self._cards[video_id] = replace(original, cover_kind=SUBSCRIPTION, cover_key=video_id, subtitle=author)
         return card
-
-    @property
-    def filtered(self) -> bool:
-        state = self.state
-        return (bool(state.query.strip()) or state.state_filter != lib.STATE_ALL or state.scope != lib.SCOPE_ALL
-                or bool(state.tags) or bool(state.source_site))
-
-    # ── filters ──────────────────────────────────────────────────────────────
-
-    def set_query(self, value: str) -> None:
-        self.state.query = str(value or "")
-        self.apply()
-
-    def set_field(self, value: str) -> None:
-        self.state.search_field = lib.SEARCH_FIELDS.index(value) if value in lib.SEARCH_FIELDS else 0
-        self.apply()
-
-    def set_state_filter(self, value: int) -> None:
-        self.state.state_filter = int(value)
-        self.apply()
-
-    def set_scope(self, scope: str) -> None:
-        if scope in lib.SCOPES:
-            self.state.scope = scope
-            app_config.set_ui_value(_SCOPE_KEY, scope)
-            self.apply()
-
-    def toggle_tag(self, tag: str) -> None:
-        chosen = {t.casefold(): t for t in self.state.tags}
-        if tag.casefold() in chosen:
-            chosen.pop(tag.casefold())
-        else:
-            chosen[tag.casefold()] = tag
-        self.state.tags = frozenset(chosen.values())
-        self.apply()
-
-    def clear_tags(self) -> None:
-        if self.state.tags:
-            self.state.tags = frozenset()
-            self.apply()
-
-    def set_author(self, author: str) -> None:
-        self.state.author = str(author or "")
-        self.apply()
-
-    def set_author_sort(self, order: str) -> None:
-        self.state.author_sort = order
-        app_config.set_ui_value(_AUTHOR_SORT_KEY, order)
-        self._rebuild_authors()
-        self.state.revision += 1
-
-    def set_sort(self, column: str) -> None:
-        """A new column starts in its natural direction; the same column again flips it."""
-        state = self.state
-        if column == state.sort:
-            state.reverse = not state.reverse
-        else:
-            state.sort, state.reverse = column, column in lib.DESCENDING_FIRST
-        self.apply()
-
-    def set_view(self, view: str) -> None:
-        self.state.view = view
-        app_config.set_ui_value(_VIEW_KEY, view)
 
     # ── selection ────────────────────────────────────────────────────────────
 

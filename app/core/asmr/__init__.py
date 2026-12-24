@@ -35,7 +35,11 @@ SUBTITLE_EXTENSIONS = ("lrc", "vtt", "srt", "ass", "ssa")
 
 
 class AsmrError(SourceError):
-    """A short, displayable ASMR.one failure."""
+    """A short, displayable ASMR.one failure; ``status``: the HTTP status it answered with, if it did."""
+
+    def __init__(self, text: str = "", status: int = 0):
+        super().__init__(text)
+        self.status = status
 
 
 # Servers ------------------------------------------------------------------------

@@ -12,6 +12,7 @@ import flet as ft
 
 from ....config import app_config
 from ....i18n import tr
+from ....presentation.history import audio_folders as audio_folders_text
 from ....presentation.history import library as lib
 from ....presentation.history import library_text
 from ... import layout, routes
@@ -26,6 +27,8 @@ from ...stores.app_state import subscribe, use_shell
 from ...stores.library import VIEW_COVER, VIEW_LIST, LibraryStore
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
+from .audio_folders import FOLDERS_PART, AudioFoldersPage
+from .audio_folders import offered as audio_folders_offered
 from .filters import active_tag_row, filter_button, filter_sheet
 from .record import (
     _BADGES,
@@ -273,6 +276,9 @@ def LibraryOverview():
                   if state.sheet else None)
 
     menu = ft.PopupMenuButton(icon=AppIcon.MORE, tooltip=tr("More", "更多", "その他"), items=[
+        *([ft.PopupMenuItem(content=audio_folders_text.title_text(), icon=AppIcon.FOLDER_UP,
+                            on_click=lambda _e: shell.open(routes.route(routes.LIBRARY, FOLDERS_PART)))]
+          if audio_folders_offered(shell) else []),
         ft.PopupMenuItem(content=library_text.clean_moved_text(), icon=AppIcon.CLEAN, on_click=lambda _e: shell.page.run_task(clean_moved, shell)),
         ft.PopupMenuItem(content=library_text.export_csv_text(), icon=AppIcon.EXPORT, on_click=lambda _e: shell.page.run_task(export_csv, shell)),
         ft.PopupMenuItem(content=tr("Download all lower-quality videos again", "重新下载全部低画质视频", "低画質の動画をすべて再取得"),
@@ -384,11 +390,15 @@ def RecordPage(video_id: str):
 @ft.component
 def LibraryPage(destination: str, path: str):
     shell = use_shell()
-    # Leaving the library stops its player (and closes the cover viewer) instead of resuming on return.
-    # The history is read again only while the page shows (request_reload), else on the next visit.
-    ft.use_effect(lambda: shell.library.set_active(True), [],
-                  cleanup=lambda: (shell.library.set_active(False), shell.library.stop(), shell.library.view_cover("")))
     route = routes.parse(path)
+    adding = route.parts[:1] == (FOLDERS_PART,) and audio_folders_offered(shell)
+    # Leaving the library stops its player (and closes the cover viewer) instead of resuming on return.
+    # The history is read again only while the page shows (request_reload), else on the next visit: not after
+    # each of the works being added on the page for that.
+    ft.use_effect(lambda: shell.library.set_active(not adding), [adding],
+                  cleanup=lambda: (shell.library.set_active(False), shell.library.stop(), shell.library.view_cover("")))
+    if adding:
+        return AudioFoldersPage(key="folders")
     if route.parts and route.parts[0] == TEMP_PART:
         return TemporaryPage(key="temporary")
     if route.parts and route.parts[0] == PLAYED_PART:

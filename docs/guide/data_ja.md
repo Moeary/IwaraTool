@@ -12,6 +12,7 @@ macOS の実行時データは `~/Library/Application Support/IwaraTool/` に保
 | `data/tasks.json` | 復元可能な待機中、実行中、失敗、中断タスクの状態 |
 | `data/history.db` | ダウンロード履歴、購読元、購読動画、更新状態、サイト別の端末の保存とフォロー |
 | `data/playback_positions.json` | 内蔵プレイヤーの直近 300 件までの再生位置。再生開始から 10 秒未満または残り 15 秒以内の場合は記録しません。 |
+| `data/library_covers/` | この端末のフォルダーから追加した音声作品のカバー（サイトから取得）。ライブラリから削除した作品の分は、次に追加するときに消します |
 | `data/rules.json` | 名前付きダウンロードルール（フィルター、カバー、NFO 設定を含む） |
 | `data/logs/` | ローテーションログ（`iwaratool.log`、1 MB × 最大 4 ファイル） |
 | `data/updates/` | ワンクリック更新で取得した新版（検証後にのみ適用） |
