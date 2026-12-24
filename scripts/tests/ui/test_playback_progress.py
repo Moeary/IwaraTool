@@ -57,6 +57,19 @@ class ProgressTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(owner.handoff_positions[clip], 42000)
                 self.assertFalse(owner.state.mini)
 
+    async def test_files_that_go_by_other_keys_now_go_on_where_they_stopped(self):
+        window, browser = self.make(persistent=True), self.make(persistent=False)
+        for progress in (window, browser):
+            await progress.prepare()
+            progress.remember("asmr-7-900000000001", 20_000, 61_000)
+        positions.rename({"asmr-7-900000000001": "asmr-7-1"})
+        before = window.state.revision
+        window.read_again()
+        self.assertEqual((window.get("asmr-7-1").position_ms, window.get("asmr-7-900000000001")), (20_000, None))
+        self.assertGreater(window.state.revision, before)
+        browser.read_again()  # not the server's
+        self.assertIsNone(browser.get("asmr-7-1"))
+
     def test_late_mini_handoff_cannot_reenable_a_hidden_site(self):
         from app.ui.stores.app_state import AppState
         from app.ui.window import WindowActions

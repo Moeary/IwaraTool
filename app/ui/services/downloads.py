@@ -331,7 +331,7 @@ class DownloadService:
         manager = self.manager
 
         def run() -> dict[str, int]:
-            result = manager.confirm_staged(task_ids=task_ids)
+            result = manager.confirm_staged(batch_id=batch_id, task_ids=task_ids)
             return {**result, "dropped": manager.discard_staged(batch_id=batch_id)}
 
         return await asyncio.to_thread(run)

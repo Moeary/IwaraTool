@@ -92,8 +92,8 @@ def translated(calls: Iterable[Mapping], batch: Iterable[int]) -> dict[int, str]
         rows = call.get("lines")
         for row in rows if isinstance(rows, list) else ():
             number, text = (row.get("number"), row.get("text")) if isinstance(row, Mapping) else (None, None)
-            if isinstance(number, str) and number.strip().isdecimal():
-                number = int(number)
+            if isinstance(number, str) and (digits := number.strip()).isdecimal() and len(digits) < 9:
+                number = int(digits)
             if type(number) is not int or not isinstance(text, str):  # (not every service holds a model to the form)
                 continue
             text = " ".join(text.split())

@@ -31,7 +31,8 @@ class Case(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(os.path.realpath(folder.name))
         self.history = DownloadHistory(str(self.root / "history.db"))
-        self.store = AudioFolders(SimpleNamespace(), SimpleNamespace(manager=SimpleNamespace(history=self.history)))
+        self.shell = SimpleNamespace(progress=Mock())
+        self.store = AudioFolders(self.shell, SimpleNamespace(manager=SimpleNamespace(history=self.history)))
         self.asked: list[int] = []
         self.answer = lambda work_id: models.parse_work({"id": work_id, "title": f"Work {work_id}", "nsfw": False})
         for patched in (patch(ON, return_value=True), patch.object(client, "work", side_effect=self.ask),
@@ -99,6 +100,18 @@ class StoreTests(Case):
         self.assertEqual((self.store.state.chosen, self.store.state.busy, len(self.store.state.results)), (frozenset(), "", 3))
         self.assertEqual([found.title for found in self.store.state.works], ["Work 100001", "Work 100002", "Work 100003"])
         self.assertEqual(await self.store.add(), ([], 0))
+
+    async def test_the_window_learns_that_files_go_by_other_keys(self):
+        self.put(100001)
+        await self.look()
+        self.store.set_ask_site(False)
+        await self.store.add()
+        self.shell.progress.read_again.assert_not_called()
+        self.store.set_ask_site(True)
+        self.store.choose_all()
+        outcomes, _failed = await self.store.add()
+        self.assertEqual([outcome.completed for outcome in outcomes], [1])
+        self.shell.progress.read_again.assert_called_once_with()
 
     async def test_a_site_that_does_not_answer_ends_the_run_after_two_works(self):
         for index in range(5):

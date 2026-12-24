@@ -35,6 +35,7 @@ def open_version(shell, model: DetailModel, key: str) -> None:
     if model.state.playing:
         shell.handoff_positions[key] = model.position
         other.state.playing = True
+        shell.play_history.anew(key)
     shell.navigator.show(routes.route(routes.DETAIL, "video", key))
 
 

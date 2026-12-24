@@ -33,6 +33,7 @@ class VersionPages(unittest.IsolatedAsyncioTestCase):
             page=SimpleNamespace(run_task=lambda fn, *args: self.tasks.append(asyncio.create_task(fn(*args)))),
             downloads=SimpleNamespace(manager=SimpleNamespace(remote=False), stage_videos=AsyncMock(),
                                       page_rule=lambda scope: "rule"))
+        self.shell.play_history = Mock()
         self.shell.navigator = ShellNavigator(lambda _name, path: self.moves.append(path))
         self.manager = SimpleNamespace(history=SimpleNamespace(get_record=lambda key: None))
         self.shell.details = DetailStore(self.shell, self.manager)
@@ -105,6 +106,7 @@ class VersionPages(unittest.IsolatedAsyncioTestCase):
         open_version(self.shell, model, OTHER_KEY)
         self.assertTrue(self.shell.details.model("video", OTHER_KEY).state.playing)
         self.assertEqual(self.shell.handoff_positions, {OTHER_KEY: 83_000})
+        self.shell.play_history.anew.assert_called_once_with(OTHER_KEY)
 
         # The first player, on its way out, still knows only that its page is gone.
         window = WindowActions()

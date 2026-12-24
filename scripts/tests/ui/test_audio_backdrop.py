@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import flet as ft
 
+from app.config import app_config
 from app.core import backdrop_pictures, backdrops
 from app.core.asmr.models import IMAGE, Node
 from app.core.backdrop_pictures import Picture
@@ -145,12 +146,58 @@ class ChoosingTests(Backdrops):
         await self.backdrop.reset(False)
         self.assertEqual(kept(), 0)
 
-    async def test_a_browsers_session_deletes_no_copies(self):
-        session = self.start("server", PlayHistory(None))
-        await session.backdrop.show("asmr-7")
-        await session.backdrop.use_device_picture(False, PNG)
-        await session.backdrop.reset(False)
-        self.assertEqual(len(list((self.folder / "device").iterdir())), 1)  # another browser may show it
+    async def test_a_browsers_pictures_go_with_its_page_but_none_that_shows_elsewhere(self):
+        kept = lambda: {path.read_bytes()[len(PNG):] for path in (self.folder / "device").iterdir()}  # noqa: E731
+        self.enterContext(patch.object(type(app_config), "history_db_path", str(self.folder / "history.db")))
+        pages = [self.start("server", PlayHistory(None)).backdrop for _ in range(2)]
+        self.addCleanup(lambda: [page.close() for page in pages])
+        await self.backdrop.show("asmr-7")
+        await self.backdrop.use_device_picture(False, PNG + b"window")  # the same folder, as a window's
+        for page, name in zip(pages, (b"first", b"second")):
+            await page.show("asmr-7")
+            await page.use_device_picture(False, PNG + name)
+        await pages[0].use_device_picture(True, PNG + b"all")
+        self.assertEqual(kept(), {b"window", b"first", b"second", b"all"})
+        await pages[1].use_device_picture(False, PNG + b"another")
+        self.assertEqual(kept(), {b"window", b"first", b"another", b"all"})
+        pages[0].close()
+        self.assertEqual(kept(), {b"window", b"another", b"all"})
+        await pages[1].reset(False)
+        self.assertEqual(kept(), {b"window", b"all"})  # the choice for every work is the server's
+        await pages[1].show("asmr-7")
+        await self.backdrop.use_device_picture(True, PNG + b"new")
+        self.assertEqual(kept(), {b"window", b"all", b"new"})  # that page still shows the one before
+        pages[1].close()
+        self.assertEqual(kept(), {b"window", b"new"})
+
+    async def test_a_picture_picked_while_the_work_changes_is_kept_for_the_one_it_was_picked_for(self):
+        kept, keep, own = WorkBackdrops(self.history), backdrop_pictures.keep_device_picture, self.backdrop._own
+        kept.save("asmr-8", Backdrop(NONE))
+        for everywhere in (False, True):
+            await self.backdrop.show("asmr-7")
+            copying, goes_on, read = threading.Event(), threading.Event(), threading.Event()
+
+            def slowly(*args, copying=copying, goes_on=goes_on, **more):
+                copying.set()
+                goes_on.wait(2)
+                return keep(*args, **more)
+
+            def late(key, read=read):
+                read.wait(2)
+                return own(key)
+
+            with patch.object(backdrop_pictures, "keep_device_picture", slowly), patch.object(self.backdrop, "_own", late):
+                picking = asyncio.ensure_future(self.backdrop.use_device_picture(everywhere, PNG))
+                await asyncio.to_thread(copying.wait, 2)
+                showing = asyncio.ensure_future(self.backdrop.show("asmr-8"))
+                await asyncio.sleep(0.01)
+                goes_on.set()
+                await asyncio.sleep(0.05)
+                read.set()
+                await asyncio.gather(picking, showing)
+            self.assertEqual((self.backdrop.state.work_key, self.backdrop.state.own, self.shown), ("asmr-8", Backdrop(NONE), NONE))
+            self.assertEqual(self.backdrop.state.everywhere.source, DEVICE if everywhere else "")
+            self.assertEqual((kept.get("asmr-7").source, kept.get("asmr-8")), (DEVICE, Backdrop(NONE)))
 
     async def test_what_only_the_system_decodes_is_for_our_own_clients(self):
         heic = b"\0\0\0\x18ftypheic\0\0\0\0mif1heic" + b"\0\0\0\x14ispe\0\0\0\0\0\0\x0f\xc0\0\0\x0b\xd0"

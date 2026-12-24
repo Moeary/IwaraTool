@@ -74,6 +74,12 @@ class PlaybackProgress:
         if point != previous:
             self.state.revision += 1
 
+    def read_again(self) -> None:
+        """Files go by other keys now (``positions.rename``)."""
+        if self.persistent and self._loaded:
+            self._points = positions.snapshot()
+            self.state.revision += 1
+
     def clear(self) -> bool:
         if self.persistent and not positions.clear():
             return False

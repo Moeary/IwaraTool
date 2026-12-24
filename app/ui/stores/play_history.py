@@ -78,11 +78,13 @@ class HistoryStore:
         self.core = PlayHistory(db_path)
         self.state = HistoryState()
         self._plays: dict[str, _Play] = {}
+        self._anew: set[str] = set()
 
     # ── from the players ─────────────────────────────────────────────────────
 
     def started(self, key: str, *, title: str = "", author: str = "", cover: str = "", trail=None) -> None:
         """``trail``: the way to it (provenance.py); None: the pages behind the one showing now."""
+        self._anew.discard(key)
         site = site_of(key)
         if not key or not recorded(site):
             return
@@ -95,10 +97,18 @@ class HistoryStore:
         self._plays[key] = _Play(seen_at=time.monotonic(), written_at=time.monotonic())
         self._run(self.core.started, key, site, title=title, author=author, cover=cover, trail=trail)
 
-    def continued(self, key: str) -> None:
-        """The same play goes on in another player (the mini player and back): not counted again."""
+    def anew(self, key: str) -> None:
+        """Its player will go on from another item's second (a film's other version): a play of its own."""
+        self._anew.add(key)
+
+    def continued(self, key: str) -> bool:
+        """The same play goes on in another player (the mini player and back): not counted again.
+        False: it is a play of its own, to be ``started``."""
+        if key in self._anew:
+            return False
         if key and key not in self._plays and recorded(site_of(key)):
             self._plays[key] = _Play(seen_at=0.0, written_at=time.monotonic())
+        return True
 
     def progress(self, key: str, position_ms: int, duration_ms: int, *, playing: bool = True,
                  part: tuple[str, str, int, int] | None = None) -> None:

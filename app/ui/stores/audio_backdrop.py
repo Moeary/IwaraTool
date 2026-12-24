@@ -5,20 +5,28 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+import weakref
 from dataclasses import dataclass, replace
 
 import flet as ft
 
+from ...config import app_config
 from ...core import backdrop_pictures, backdrops
 from ...core.asmr.models import Node
 from ...core.backdrop_pictures import Picture, WorkPictures
 from ...core.backdrops import COVER, DEFAULT, DEVICE, NONE, TONES, UNSET, WORK, Backdrop, WorkBackdrops
+from ...core.play_history import PlayHistory
 from ...logging_setup import get_logger
 from ..components import lyrics_view
 
 logger = get_logger(__name__)
 
 PATIENCE = 0.25  # seconds without anything before the cover stands in for a picture still loading
+
+_files = threading.Lock()  # a picture of the device is copied and chosen, or the unused copies go
+# The browsers' pages on a server: what they chose for a work is known to them only.
+_pages: weakref.WeakSet[AudioBackdrop] = weakref.WeakSet()
 
 
 @ft.observable
@@ -62,6 +70,9 @@ class AudioBackdrop:
         if not self.available:
             state.picture = Picture(COVER)
             return
+        works = self._works()
+        if works is not None and not works.persistent:
+            _pages.add(self)
         turn = self._turn
         own, everywhere = await asyncio.to_thread(lambda: (self._own(work_key), backdrops.everywhere()))
         if turn == self._turn:
@@ -131,20 +142,37 @@ class AudioBackdrop:
     async def choose(self, everywhere: bool, source: str, picture: str = "") -> None:
         """Show this kind of picture, for every work or the one playing; ``source`` "": as the next place says."""
         await self._save(everywhere, replace(self.chosen(everywhere), source=source, picture=picture))
-        await self._look()
-        await self._tidy()
+        await self._changed()
 
     async def reset(self, everywhere: bool) -> None:
         """Nothing of its own any more: picture, blur and dimming."""
         await self._save(everywhere, Backdrop())
+        await self._changed()
+
+    async def _changed(self) -> None:
         await self._look()
-        await self._tidy()
+        await asyncio.to_thread(self._forget_unused, tuple(_pages))
 
     async def use_device_picture(self, everywhere: bool, data: bytes) -> None:
         """``ValueError`` for a file that is no picture."""
-        name = await asyncio.to_thread(backdrop_pictures.keep_device_picture, data,
-                                       system=lyrics_view.available(self.session.shell.caps))
-        await self.choose(everywhere, DEVICE, name)
+        system, before = lyrics_view.available(self.session.shell.caps), self.chosen(everywhere)
+        works, work_key = self._works(), self.state.work_key
+
+        def copy() -> Backdrop:
+            with _files:
+                name = backdrop_pictures.keep_device_picture(data, system=system)
+                chosen = replace(before, source=DEVICE, picture=name)
+                self._keep(works, everywhere, work_key, chosen)
+                return chosen
+
+        chosen = await asyncio.to_thread(copy)
+        if work_key == self.state.work_key:
+            self._set(everywhere, chosen)
+            await self._look()
+        elif everywhere:  # another work plays by now: its own choice and this one are read anew
+            self._turn += 1
+            await self.show(self.state.work_key)
+        await asyncio.to_thread(self._forget_unused, tuple(_pages))
 
     async def use_work_picture(self, work_key: str, node: Node, data: bytes = b"") -> None:
         """One of a work's pictures behind its own player, also before the work plays; ``data``: the file."""
@@ -176,25 +204,37 @@ class AudioBackdrop:
 
     async def _save(self, everywhere: bool, chosen: Backdrop) -> None:
         self._set(everywhere, chosen)
-        works, work_key = self._works(), self.state.work_key
+        await asyncio.to_thread(self._keep, self._works(), everywhere, self.state.work_key, chosen)
+
+    @staticmethod
+    def _keep(works: WorkBackdrops | None, everywhere: bool, work_key: str, chosen: Backdrop) -> None:
         try:
             if everywhere:
-                await asyncio.to_thread(backdrops.save_everywhere, chosen)
+                backdrops.save_everywhere(chosen)
             elif works is not None and work_key:
-                await asyncio.to_thread(works.save, work_key, chosen)
+                works.save(work_key, chosen)
         except Exception:
             logger.warning("Keeping the player's backdrop failed", exc_info=True)
 
-    async def _tidy(self) -> None:
-        """Copies of the device's pictures that no work shows any more go."""
+    def _forget_unused(self, pages: tuple[AudioBackdrop, ...]) -> None:
+        """Copies of the device's pictures that nothing shows any more go.  ``pages``: ``_pages``, which change on
+        the loop."""
         works = self._works()
-        if works is None or not works.persistent:
-            return  # (another browser's session may show them)
-
-        def tidy() -> None:
-            backdrop_pictures.forget_device_pictures(works.device_pictures() | {backdrops.everywhere().picture})
-
+        if works is None:
+            return
+        if not works.persistent:  # the folder may have been a window's before
+            works = WorkBackdrops(PlayHistory(app_config.history_db_path))
         try:
-            await asyncio.to_thread(tidy)
+            with _files:
+                used = {backdrops.everywhere().picture} | works.device_pictures()
+                for page in pages:
+                    used |= {page.state.everywhere.picture} | page._works().device_pictures()
+                backdrop_pictures.forget_device_pictures(used)
         except Exception:
             logger.debug("Tidying the kept pictures failed", exc_info=True)
+
+    def close(self) -> None:
+        """A browser's page closes: nobody sees again what was picked there for a work."""
+        if self in _pages:
+            _pages.discard(self)
+            self._forget_unused(tuple(_pages))

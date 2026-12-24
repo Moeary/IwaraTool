@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 LIMIT = 500
 LONGER = {
-    "app/ui/components/player.py": 886,
+    "app/ui/components/player.py": 884,
     "scripts/tests/core/test_mediaserver.py": 823,
     "app/config.py": 662,
     "app/ui/pages/detail/media_server.py": 736,

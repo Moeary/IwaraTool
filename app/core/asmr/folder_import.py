@@ -2,8 +2,8 @@
 
 The files stay where they are, under the names they have, and nothing is written beside them: a record of the
 library points at each (storage ``linked`` outside the download folder).  A work's details come from the site
-when it has the work, else from the folder's name, and are kept in the records themselves, where a download has
-its ``work.json``.  A file the site lists gets the key a download of it would have, so the work's page knows it
+when it has the work, else from what the library knows of it or the folder's name, and are kept in the records
+themselves, where a download has its ``work.json``.  A file the site lists gets the key a download of it would have, so the work's page knows it
 is here; any other gets a number of its own, far above the site's.
 
 Blocking; the current ``CancelToken`` stops a request that waits.
@@ -15,7 +15,7 @@ import json
 import os
 import re
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,10 +27,11 @@ from ..download.locations import STORAGE_LINKED, STORAGE_LOCAL, record_is_remote
 from ..folder_listing import FolderListing
 from ..image_size import EXTENSIONS as PICTURES
 from ..image_size import image_kind
+from ..nfo import parse_tags
 from . import AsmrError
 from . import files as asmr_files
 from .local_works import Known, LocalFile, LocalWork, match, plain
-from .models import AUDIO, IMAGE, OTHER, TEXT, Node, Person, Work, files, same_name
+from .models import AUDIO, IMAGE, OTHER, TEXT, Node, Person, Tag, Work, files, same_name
 
 logger = get_logger(__name__)
 
@@ -144,13 +145,13 @@ def bring_in(history, found: LocalWork, *, ask_site: bool) -> Outcome:
     outcome.from_site = by_site = listed is not None
     outcome.unlisted = ask_site and not by_site
     told = None if by_site else _ASKED if ask_site else True
-    work, nodes = listed or (_told(found), {})
+    old_rows = history.get_records([str(row["video_id"]) for row in rows], include_raw=True)
+    work, nodes = listed or (_told(found, old_rows.values()), {})
     ours = match(found.files, _known(work, nodes)) if nodes else {}
     moved = match([file for file in found.files if file.path not in at.here],
                   [Known(str(row["video_id"]), (_recorded_place(str(row.get("file_path") or ""), found.work_id),))
                    for row in at.gone if row.get("file_path")])
     gone = {str(row["video_id"]) for row in at.gone}
-    old_rows = history.get_records([*at.here.values(), *gone], include_raw=True)
     settled = {path for path, key in at.here.items()
                if not ask_site or _info(old_rows.get(key)).get(_LOCAL) is not True}
     taken = {str(row["video_id"]) for row in at.elsewhere} | {at.here[path] for path in settled}
@@ -238,9 +239,11 @@ def _recorded_place(path: str, work_id: int) -> tuple[str, ...]:
     return tuple(parts[below:])
 
 
-def _told(found: LocalWork) -> Work:
-    """The work as its folder tells: by the ``work.json`` of an earlier download, else by the folder's name."""
-    info = asmr_files.read_work_info(found.folder)
+def _told(found: LocalWork, rows: Iterable[dict[str, Any]] = ()) -> Work:
+    """The work without asking the site: as it told the work of the library's ``rows``, else as the folder tells, by
+    the ``work.json`` of an earlier download or by its name."""
+    known = next((row for row in rows if (info := _info(row)).get("work_title") and not info.get(_LOCAL)), None)
+    info = _info(known) or asmr_files.read_work_info(found.folder)
     if str(info.get("work_id") or "") != str(found.work_id):
         return Work(found.work_id, found.title, code=found.code)
     name = str(info.get("circle") or "")
@@ -248,6 +251,7 @@ def _told(found: LocalWork) -> Work:
     return Work(found.work_id, str(info.get("work_title") or found.title), code=found.code,
                 circle=Person(str(info.get("circle_id") or ""), name) if name else None,
                 vas=tuple(Person(str(va), str(va)) for va in vas if va),
+                tags=tuple(Tag(0, name) for name in parse_tags(str((known or {}).get("tags_json") or ""))),
                 release=str(info.get("release") or ""), age=str(info.get("age") or ""),
                 has_subtitle=bool(info.get("has_subtitle")), cover=str(info.get("cover") or ""))
 

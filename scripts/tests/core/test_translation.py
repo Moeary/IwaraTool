@@ -51,6 +51,8 @@ class LineTests(unittest.TestCase):
                             {"number": 3.2, "text": "?"}, {"number": True, "text": "?"}, {"number": 3, "text": ["?"]}, {"number": "²", "text": "?"}]},
                  {"lines": [{"number": 4, "text": "later"}]}, {"lines": "1|text"}, {}]
         self.assertEqual(lines.translated(calls, [0, 1, 2, 3]), {0: "早 上好", 1: "晚安", 3: "later"})
+        odd = [{"number": number, "text": "x"} for number in ("9" * 5000, "\x1f\x1f", "²", "", " 2 ")]
+        self.assertEqual(lines.translated([{"lines": odd}], [0, 1, 2, 3]), {1: "x"})
 
     def test_the_instructions_name_the_tool_and_the_language(self):
         for item in LANGUAGES:
