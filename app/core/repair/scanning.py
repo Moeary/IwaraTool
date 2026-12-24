@@ -149,8 +149,9 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
         if video_info is None:
             with sites.site_scope(link_site):
                 video_info, error = video_metadata(video_id, api_call or self._api_call)
+        known = self._local_repair_record(video_id) if not video_info and record is None else None
         resolved = self._fill_repair_item(
-            item, current_path, video_id, "manual-id", video_info, error, record, None,
+            item, current_path, video_id, "manual-id", video_info, error, record, known,
             filename_template=str(options.get("filename_template", "") or ""),
             output_root=output_root,
             move_to_output=move_to_output,
@@ -173,6 +174,12 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
                 resolved["status"] = "ambiguous"
                 resolved["choices"] = previous["choices"]
         return resolved
+
+    def _local_repair_record(self, video_id: str) -> dict[str, Any] | None:
+        """What this device holds about a video the site does not show: its history row, else a subscription's."""
+
+        return (self.history.get_record(video_id, include_raw=True)
+                or next(iter(self.subscriptions.get_items_by_video_ids([video_id])), None))
 
     @staticmethod
     def _repair_current_file(item: dict[str, Any], fallback: str) -> str:

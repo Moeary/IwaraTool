@@ -250,8 +250,9 @@ class SubscriptionSubmissionMixin:
         author = str(value("author", default="") or user_author or "")
         username = str(value("username", default="") or user_display_name or author or "")
 
-        raw_tags = item.get("tags", [])
-        tags_json = json.dumps(raw_tags, ensure_ascii=False) if isinstance(raw_tags, list) else ""
+        raw_tags = item.get("tags")  # the API's; a subscription's or the history's row keeps them as text
+        tags_json = (json.dumps(raw_tags, ensure_ascii=False) if isinstance(raw_tags, list)
+                     else str(item.get("tags_json", "") or ""))
         raw_json = _compact_video_raw_json(item) if "user" in item or "body" in item else ""
         if existing:
             tags_json = tags_json or str(existing.get("tags_json", "") or "")
