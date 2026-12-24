@@ -7,14 +7,12 @@ normalized).
 """
 from __future__ import annotations
 
-import unicodedata
 from collections.abc import Callable
 from typing import Any
 
 import flet as ft
 
-from ...components.button_row import fill_row
-
+from ...components.button_row import fill_row, label_width
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Space
 
@@ -66,7 +64,7 @@ def switch_row(page: ft.Page, label: str, value: bool, on_change: Callable[[bool
 
 def _room_for(text: str) -> float:
     """About how wide a dropdown is that shows ``text`` whole: with its padding and the arrow."""
-    return 76 + sum(14 if unicodedata.east_asian_width(char) in "WF" else 7.4 for char in text)
+    return 76 + label_width(text)
 
 
 def dropdown(value: str, options: list[tuple[str, str]], on_select: Callable[[str], None], *, width: float = 240,
