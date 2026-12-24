@@ -240,13 +240,16 @@ class AudioSessionTests(unittest.TestCase):
 
         from app.core.asmr.lyrics import Line
 
-        async def changes(rate: float) -> list[tuple[int, int]]:
+        sleep = asyncio.sleep
+
+        async def changes(rate: float, early: float = 0) -> list[tuple[int, int]]:
             session, _video = self._session()
             session.state.lyrics = (Line(100, 0, "one"), Line(300, 0, "two"))
             session.set_rate(rate)
             session._sampled = (0, time.monotonic())
             began, seen = time.monotonic(), []
-            with patch.object(session, "_show_line", lambda at: seen.append((at, round((time.monotonic() - began) * 1000)))):
+            with patch.object(session, "_show_line", lambda at: seen.append((at, round((time.monotonic() - began) * 1000)))), \
+                    patch.object(asyncio, "sleep", lambda seconds: sleep(max(0, seconds - early))):
                 await session._until_poll(session._session)
             return seen
 
@@ -254,7 +257,9 @@ class AudioSessionTests(unittest.TestCase):
             seen = asyncio.run(changes(rate))
             self.assertEqual([at for at, _when in seen], [100, 300][:sum(when is not None for when in wanted)])
             for (_at, when), due in zip(seen, wanted):
-                self.assertTrue(due - 5 <= when <= due + 60, (rate, seen))
+                self.assertTrue(due - 20 <= when <= due + 100, (rate, seen))  # (Windows' clock: steps of 15.6 ms)
+        # A timer may go off that much too early there: each line is still shown once.
+        self.assertEqual([at for at, _when in asyncio.run(changes(1, early=0.012))], [100, 300])
 
     def test_end_of_track_stops_when_the_queue_moves_on(self):
         from unittest.mock import patch

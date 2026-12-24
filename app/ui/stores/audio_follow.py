@@ -20,11 +20,12 @@ class Following:
     async def _until_poll(self, session: int) -> None:
         """Sleep to the next poll, changing the line on time when that falls between two polls."""
         end = time.monotonic() + POLL_SECONDS
+        reached = 0  # a timer may go off early (Windows' clock moves on every 15 ms): the same line is not due again
         while (left := end - time.monotonic()) > 0:
             sampled, pace = self._sampled, 1000 * self.state.rate  # ms of the track a second
             change = -1
             if sampled is not None and self.state.lyrics:
-                position = sampled[0] + int((time.monotonic() - sampled[1]) * pace)
+                position = max(reached, sampled[0] + int((time.monotonic() - sampled[1]) * pace))
                 change = asmr_lyrics.next_change(self.state.lyrics, position)
             if change < 0 or (change - position) / pace >= left:
                 await asyncio.sleep(left)
@@ -32,7 +33,9 @@ class Following:
             await asyncio.sleep((change - position) / pace)
             if session != self._session:
                 return
+            reached = 0
             if self._sampled is sampled and not self._starting:
+                reached = change
                 self._show_line(change)  # (of the lines there now: a translation may have come)
 
     async def _follow(self, session: int) -> None:
