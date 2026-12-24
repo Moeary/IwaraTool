@@ -23,6 +23,7 @@ from flet.components.hooks.use_effect import EffectHook
 from ...core.diagnostics import redact
 from ...i18n import tr
 from ...logging_setup import get_logger
+from .. import routes
 from ..icons import AppIcon
 from ..stores.app_state import mounted_shell
 from ..theme import palette_for, text_style
@@ -31,6 +32,7 @@ from .notify import notice
 
 AGAIN = 20.0  # seconds in which the same failure is told once: a part may be drawn five times a second
 CLIENT_AGAIN = 600.0  # the same for the client's, which come with every frame, or with every picture while offline
+_LIBRARY_PAGES = ("played", "temp", "folders")  # any other part of a library route is a work's
 logger = get_logger(__name__)
 recent: deque[str] = deque(maxlen=20)  # what failed, and what the client told, for the build's self-check
 client_told: deque[str] = deque(maxlen=20)
@@ -50,13 +52,23 @@ def watch(page: ft.Page) -> None:
 
 def client_failed(event: ft.ControlEvent) -> None:
     """``Page.on_error``: something Flutter could not build, a picture it could not load…  For the log alone, since
-    much of it shows nowhere."""
+    much of it shows nowhere.  The log gets attached to public reports: it names the kind of page and the server, not
+    the work or the picture."""
     text = " ".join(str(event.data or "").split())
     client_told.append(text)
+    kind = _kind_of_page()
+    if _news(f"{kind} {re.sub('[0-9]+', '0', text)}", CLIENT_AGAIN):
+        logger.warning("The client reports an error (%s): %s", kind,
+                       redact(re.sub(r"(https?://[^/\s]+)/\S*", r"\1/…", text))[:500])
+
+
+def _kind_of_page() -> str:
+    """The page that is open, without whose or which work's it is."""
     shell = mounted_shell()
-    place = shell.state.path if shell is not None else ""
-    if _news(f"{place} {re.sub('[0-9]+', '0', text)}", CLIENT_AGAIN):
-        logger.warning("The client reports an error (at %s): %s", place, text[:500])
+    place = routes.parse(shell.state.path if shell is not None else "")
+    part = place.parts[0] if place.parts else ""
+    named = place.destination in (routes.DETAIL, routes.SETTINGS, routes.HOME) or part in _LIBRARY_PAGES
+    return f"{place.destination}/{part}" if part and named else place.destination
 
 
 def _news(what: str, again: float = AGAIN) -> bool:

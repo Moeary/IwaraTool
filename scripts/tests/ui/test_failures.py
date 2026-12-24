@@ -197,10 +197,14 @@ class FailureTests(unittest.IsolatedAsyncioTestCase):
         for port in (59042, 59043, 59044):  # each picture that cannot be loaded names another port
             failures.client_failed(SimpleNamespace(data=f"SocketException: refused,\n port = {port}"))
         self.assertEqual(self.log.warning.call_count, 1)
-        self.assertEqual(self.log.warning.call_args.args[1:], ("/library/played", "SocketException: refused, port = 59042"))
-        self.shell.state.path = "/home"
-        failures.client_failed(SimpleNamespace(data="SocketException: refused, port = 59045"))
-        self.assertEqual(self.log.warning.call_count, 2)
+        self.assertEqual(self.log.warning.call_args.args[1:], ("library/played", "SocketException: refused, port = 59042"))
+        # The log gets attached to public reports: not which work is open, nor which picture.
+        for path, kind in (("/detail/video/made-up-1", "detail/video"), ("/author/somebody", "author"),
+                           ("/library/made-up-1", "library")):
+            self.shell.state.path = path
+            failures.client_failed(SimpleNamespace(data="HTTP request failed: 404, https://i.example.com/a/b.jpg?token=x"))
+            self.assertEqual(self.log.warning.call_args.args[1:], (kind, "HTTP request failed: 404, https://i.example.com/…"))
+        self.assertEqual(self.log.warning.call_count, 4)
         self.notice.assert_not_called()
         self.assertFalse(failures.recent)
 
