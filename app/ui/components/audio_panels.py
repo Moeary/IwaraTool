@@ -8,9 +8,9 @@ from ..icons import AppIcon
 from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
 from . import lyrics_view
-from .audio_controls import clock
 from .audio_layout import COVER_ASPECT
 from .audio_lyrics import LINE_SIZE, MemoLyricList, play_from, way_back_label
+from .audio_queue import MemoQueue
 from .audio_subtitle_sheet import device_file_label, open_device_subtitle, open_subtitles
 from .cover import Cover
 from .time_marks import MarkList
@@ -87,31 +87,6 @@ def _no_lyrics(shell, height: float) -> ft.Control:
                     style=text_style(TYPE.body, color=palette.on_surface_variant)), *ways]))
 
 
-def _queue_rows(shell) -> list[ft.Control]:
-    session = shell.audio
-    state = session.state
-    palette = palette_for(shell.page)
-    rows = []
-    for index, track in enumerate(state.tracks):
-        active = index == state.index
-        rows.append(ft.Container(
-            border_radius=Radius.CONTROL, bgcolor=palette.primary_container if active else None,
-            padding=ft.Padding.symmetric(horizontal=Space.SM, vertical=Space.SM),
-            on_click=lambda _e, index=index: shell.page.run_task(session.jump, index),
-            content=ft.Row(spacing=Space.SM, controls=[
-                ft.Icon(AppIcon.NOW_PLAYING if active else AppIcon.AUDIO, size=Size.ICON_SM,
-                        color=palette.primary if active else palette.on_surface_variant),
-                ft.Text(track.name, style=text_style(TYPE.body), expand=True, max_lines=1,
-                        overflow=ft.TextOverflow.ELLIPSIS),
-                *([ft.Icon(AppIcon.SUBTITLES, size=Size.ICON_SM, color=palette.on_surface_variant)]
-                  if track.subtitle else []),
-                ft.Text(clock(int(track.duration * 1000)) if track.duration else "",
-                        style=text_style(TYPE.meta, color=palette.on_surface_variant)),
-            ]),
-        ))
-    return rows
-
-
 def panel_choice(shell, *, cover: bool) -> str:
     """What the full view shows: the panel chosen, else the cover with the lines under it (``cover``: an
     upright view; the wide one shows it beside the panel), else subtitles when the track has them or the queue."""
@@ -160,6 +135,7 @@ def panel_body(shell, chosen: str, width: float, height: float) -> ft.Control:
 
         body: ft.Control = MarkList((track.key,) if track else (), seek, session.add_mark, height=height)
     else:
-        body = ft.ListView(spacing=2, controls=_queue_rows(shell))
+        state = session.state
+        body = MemoQueue(state.serial, state.tracks, state.index, (palette_for(shell.page), shell.state.language))
     return ft.Container(height=height, alignment=ft.Alignment.TOP_CENTER,
                         content=ft.Container(width=inner, height=height, content=body))
