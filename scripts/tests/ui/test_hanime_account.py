@@ -360,10 +360,11 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         owner = self.shell
         owner.caps = Capabilities("macos", "server")
         owner.page.web = True
-        for addr in ("http://nas.lan/", "http://localhost.bad.invalid", "", "file:///tmp"):
+        # (Flet gives the address of the page's WebSocket.)
+        for addr in ("ws://nas.lan:8550", "http://nas.lan/", "ws://localhost.bad.invalid", "", "file:///tmp"):
             owner.page.url = addr
             self.assertFalse(await self.session.sign_in("test-session", True))
-        for addr in ("https://nas.lan/", "http://localhost:3000", "http://[::1]/"):
+        for addr in ("wss://nas.lan", "https://nas.lan/", "ws://localhost:3000", "ws://127.0.0.1:8550", "http://[::1]/"):
             owner.page.url = addr
             self.assertTrue(await self.session.sign_in("test-session", True))
             self.assertFalse(self.session.state.remembered)
