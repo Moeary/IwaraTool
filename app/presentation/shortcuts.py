@@ -67,7 +67,7 @@ def scope_titles() -> dict[str, str]:
         SCOPE_REPAIR: tr("Repair Center", "修复中心", "修復センター"),
         SCOPE_RULES: tr("Rules", "下载规则", "ルール"),
         SCOPE_SETTINGS: tr("Settings", "应用设置", "設定"),
-        SCOPE_PLAYER: tr("Video player", "视频播放器", "動画プレーヤー"),
+        SCOPE_PLAYER: tr("Player", "播放器", "プレーヤー"),
     }
 
 
@@ -186,7 +186,7 @@ def _page_actions() -> tuple[ShortcutAction, ...]:
 
 
 def _player_actions() -> tuple[ShortcutAction, ...]:
-    """The video player."""
+    """The video player, and the audio player's full view."""
     A = ShortcutAction
     return (
         A("player_play_pause", SCOPE_PLAYER, "Space", tr("Play / pause", "播放 / 暂停", "再生 / 一時停止")),

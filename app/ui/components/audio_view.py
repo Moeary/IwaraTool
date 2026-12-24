@@ -43,7 +43,7 @@ def _portrait(shell, width: float, height: float) -> ft.Control:
     chosen = panel_choice(shell, cover=True)
     covered = chosen == "cover" and plan.cover > 0
 
-    def pulled(event) -> None:  # the name pulled down closes the view, like its arrow
+    def pulled(event) -> None:  # the name or the cover pulled down closes the view, like its arrow
         if float(event.primary_velocity or 0) > 300:
             session.set_expanded(False)
 
@@ -70,7 +70,8 @@ def _portrait(shell, width: float, height: float) -> ft.Control:
         other = "lyrics" if session.has_subtitle else "queue"
         body: ft.Control = ft.Column(
             spacing=Space.MD, alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=[big_cover(shell, plan.cover, lambda _e: session.set_panel(other)),
+            controls=[ft.GestureDetector(on_vertical_drag_end=pulled, content=big_cover(
+                          shell, plan.cover, lambda _e: session.set_panel(other))),
                       *([lines_under_cover(shell, width, plan.lines)] if plan.lines else [])])
     else:
         body = panel_body(shell, "lyrics" if chosen == "cover" else chosen, width, plan.stage)

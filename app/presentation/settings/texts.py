@@ -171,7 +171,7 @@ TEXTS: dict[str, tuple[str, str, str]] = {
     'system_maintenance': ('System & Maintenance', '系统与维护', 'システムと保守'),
     'tray_and_startup_behaviour_video_playback': ('Tray and startup behaviour, video playback, request pacing, backups and logs.', '托盘与开机启动、视频播放、请求节奏、备份与日志。', 'トレイと起動、動画再生、リクエスト間隔、バックアップとログ。'),
     'keyboard_shortcuts': ('Keyboard Shortcuts', '键盘快捷键', 'キーボードショートカット'),
-    'shortcuts_for_every_page_and_the': ('Shortcuts for every page and the video player; click one to rebind it.', '各页面与视频播放窗口的快捷键，点击即可重新设置。', '各ページと動画プレーヤーのショートカット。クリックして変更できます。'),
+    'shortcuts_for_every_page_and_the': ('Shortcuts for every page and the player; click one to rebind it.', '各页面与播放器的快捷键，点击即可重新设置。', '各ページとプレーヤーのショートカット。クリックして変更できます。'),
     'reset_all_to_defaults': ('Reset all to defaults', '全部恢复默认', 'すべて初期値に戻す'),
     'press_the_new_keys': ('Press the new keys…', '请按下新的快捷键…', '新しいキーを押してください…'),
     'click_a_key_to_record_a': ('Click a key to record a new one: Esc cancels, Backspace clears it. A shortcut only works in its own area unless it is under "Anywhere in the app"; the same key may be reused across different pages.', '点击按键后按下新的组合键即可修改：Esc 取消，Backspace 清除。快捷键只在所属页面生效（“全局”分组除外），不同页面之间可以使用相同按键。', 'キーをクリックして新しい組み合わせを押すと変更できます（Esc で取消、Backspace で解除）。「グローバル」以外は各ページ内でのみ有効で、ページが違えば同じキーを使えます。'),
