@@ -109,10 +109,14 @@ class FilenameSanitizationTests(unittest.TestCase):
         self.assertEqual(validate_filename_template("HMV/{id}_{title}_{author}.mp4"), (True, ""))
         valid, reason = validate_filename_template("{unknown}_{title}.mp4")
         self.assertFalse(valid)
-        self.assertIn("Unknown placeholder", reason)
+        self.assertIn("{unknown}", reason)
         valid, reason = validate_filename_template("../{title}.mp4")
         self.assertFalse(valid)
-        self.assertIn("path segments", reason)
+        self.assertIn("..", reason)
+        for template in ("", "/{title}.mp4", "{title.mp4", "{title}?.mp4"):  # each says why
+            valid, reason = validate_filename_template(template)
+            self.assertFalse(valid, template)
+            self.assertTrue(reason)
 
     def test_rule_defaults_include_history_recording_and_can_disable_it(self):
         normalized = normalize_rule_payload({"record_to_history": False})

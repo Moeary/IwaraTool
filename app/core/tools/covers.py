@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from ...i18n import tr
 from .ffmpeg import FfmpegError, FfmpegInfo, subprocess_flags
 
 COVER_COUNT = 16
@@ -86,7 +87,7 @@ def extract_frame(ffmpeg: FfmpegInfo, source: Path, seconds: float, *, preview: 
         raise FfmpegError(str(exc)) from exc
     if result.returncode != 0 or not result.stdout:
         message = result.stderr.decode("utf-8", "replace").strip()
-        raise FfmpegError(message or "No frame at this time")
+        raise FfmpegError(message or tr("There is no picture at this time.", "这个时间点没有画面。", "この時刻に映像がありません。"))
     return result.stdout
 
 
@@ -103,7 +104,8 @@ def save_frame(ffmpeg: FfmpegInfo, source: Path, seconds: float, target: Path) -
     except (OSError, subprocess.SubprocessError) as exc:
         raise FfmpegError(str(exc)) from exc
     if result.returncode != 0 or not target.is_file():
-        raise FfmpegError(result.stderr.decode("utf-8", "replace").strip() or "Could not save the frame")
+        raise FfmpegError(result.stderr.decode("utf-8", "replace").strip() or tr(
+            "Could not save the picture.", "无法保存这张画面。", "画像を保存できません。"))
 
 
 def extract_covers(

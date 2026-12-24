@@ -288,7 +288,7 @@ class TagDictionary:
             payload = response.json()
             parsed = self._parse(payload)
             if len(parsed) < 100:
-                return 0, "The downloaded tag dictionary is too small"
+                return 0, tr("The downloaded dictionary is incomplete.", "下载到的词典不完整。", "取得した辞書が不完全です。")
             os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
             with open(temp_path, "w", encoding="utf-8") as stream:
                 json.dump(payload, stream, ensure_ascii=False, separators=(",", ":"))

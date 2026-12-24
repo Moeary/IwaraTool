@@ -142,25 +142,30 @@ def _snapshot_sqlite(source: str, target: str) -> None:
 
 def stage_restore(zip_path: str, data_dir: str) -> list[str]:
     """Validate ``zip_path`` and unpack it for the next start; returns file names."""
+    from ..i18n import tr  # (it reads the settings)
+
+    not_ours = tr("This is not a backup made by IwaraTool.", "这不是 IwaraTool 的备份文件。", "IwaraTool のバックアップではありません。")
     try:
         archive = zipfile.ZipFile(zip_path)
     except (zipfile.BadZipFile, OSError) as exc:
-        raise BackupError(f"not a valid backup archive: {exc}") from exc
+        raise BackupError(tr(f"The backup cannot be opened: {exc}", f"无法打开这个备份：{exc}",
+                             f"バックアップを開けません: {exc}")) from exc
     with archive:
         if MANIFEST_NAME not in archive.namelist():
-            raise BackupError("not an IwaraTool backup (manifest missing)")
+            raise BackupError(not_ours)
         members = []
         for info in archive.infolist():
             name = info.filename
             if name == MANIFEST_NAME:
                 continue
             if name not in BACKUP_FILES:
-                raise BackupError(f"unexpected entry in backup: {name!r}")
+                raise BackupError(f"{not_ours} ({name[:80]!r})")
             if info.file_size > _MAX_MEMBER_BYTES:
-                raise BackupError(f"entry too large: {name!r}")
+                raise BackupError(tr(f"A file in the backup is too large: {name}", f"备份里的文件过大：{name}",
+                                     f"バックアップ内のファイルが大きすぎます: {name}"))
             members.append(info)
         if not members:
-            raise BackupError("backup contains no data files")
+            raise BackupError(tr("The backup is empty.", "这个备份是空的。", "バックアップが空です。"))
 
         pending = os.path.join(data_dir, PENDING_DIR_NAME)
         shutil.rmtree(pending, ignore_errors=True)

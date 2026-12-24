@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .ffmpeg import FfmpegError, FfmpegInfo, MediaInfo, subprocess_flags
+from .ffmpeg import FfmpegError, FfmpegInfo, MediaInfo, over_limit, overwrites_source, subprocess_flags
 
 MB = 1_000_000  # Iwara does not say MB or MiB; decimal is the safer reading.
 SIZE_PRESETS_MB = {"standard": 300, "premium": 600}
@@ -442,7 +442,7 @@ class Compressor:
         if not self.plan.runnable:
             raise FfmpegError(f"Nothing to run for plan {self.plan.mode}")
         if self.output.resolve() == self.media.path.resolve():
-            raise FfmpegError("The output would overwrite the source file")
+            raise overwrites_source()
         started = time.monotonic()
         partial = self.output.with_name(self.output.name + ".part")
         workdir = Path(tempfile.mkdtemp(prefix="iwaratool-ffmpeg-"))
@@ -460,7 +460,7 @@ class Compressor:
                 # The stream bitrates the remux estimate relied on were off.
                 plan = plan_compression(self.media, replace(self.options, force_encode=True))
                 if not plan.runnable:
-                    raise FfmpegError(f"Output is {size / MB:.1f} MB, over the {self.options.limit_mb:g} MB limit")
+                    raise over_limit(size / MB, self.options.limit_mb)
                 stages = build_commands(self.ffmpeg, self.media, plan, self.options, partial, passlog)
                 self._run_stages(stages, on_progress, 0.0, 0.9)
                 attempts += 1
@@ -478,7 +478,7 @@ class Compressor:
                 attempts += 1
                 size = partial.stat().st_size
             if size > self.options.limit_bytes:
-                raise FfmpegError(f"Output is still {size / MB:.1f} MB, over the {self.options.limit_mb:g} MB limit")
+                raise over_limit(size / MB, self.options.limit_mb)
             os.replace(partial, self.output)
             if on_progress is not None:
                 on_progress("done", 1.0, 1.0)
