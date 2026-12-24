@@ -28,7 +28,7 @@
 
 IwaraTool 是一款支持 **Iwara** 和 **Hanime1**（可选，18+）的视频播放器与批量下载器，也能播放和下载 **ASMR.one** 的音声作品、在线收听在 **DLsite** 买过的音声，还能播放自己的 **Jellyfin** 或 **Emby** 媒体服务器（均为可选）。无需登录即可观看公开作品、保存常用搜索，也可以把下载交给 NAS。支持 Windows、macOS、Linux 和 Android，还能用 Docker 部署到服务器，在浏览器里使用。
 
-**[v1.6.4 更新说明](../releases/v1.6.4.md)** · [DLsite Play 已购音声](../guide/usage.md#dlsite-play-已购音声可选) · [多个站点](../guide/usage.md#多个站点) · [AI 助手](../guide/mcp.md) · [Jellyfin 与 Emby](../guide/usage.md#jellyfin-与-emby可选) · [播放历史](../guide/usage.md#播放历史) · [ASMR.one 音声](../guide/usage.md#asmrone-音声可选) · [游客模式](../guide/usage.md#游客模式) · [快捷搜索](../guide/usage.md#快捷搜索) · [连接 NAS](../guide/web.md)
+**[v1.6.5 更新说明](../releases/v1.6.5.md)** · [翻译音声字幕](../guide/usage.md#翻译音声字幕可选) · [DLsite Play 已购音声](../guide/usage.md#dlsite-play-已购音声可选) · [多个站点](../guide/usage.md#多个站点) · [AI 助手](../guide/mcp.md) · [Jellyfin 与 Emby](../guide/usage.md#jellyfin-与-emby可选) · [播放历史](../guide/usage.md#播放历史) · [ASMR.one 音声](../guide/usage.md#asmrone-音声可选) · [游客模式](../guide/usage.md#游客模式) · [快捷搜索](../guide/usage.md#快捷搜索) · [连接 NAS](../guide/web.md)
 
 ## 软件预览
 
