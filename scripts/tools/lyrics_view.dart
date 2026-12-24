@@ -1,13 +1,14 @@
 // The audio player's subtitle panel, drawn and moved entirely on the client.
 //
 // Flet's own lists can only be told to scroll somewhere from Python, one round trip per step, and a
-// mouse cannot drag them. Here a finger, mouse, trackpad and wheel all move the list directly and a
-// flick runs on. While the track is followed, a new line starts a spring to the middle: the line
-// itself leads, those after it leave a little later each, so the lines glide in one after another.
+// mouse cannot drag them. Here a finger, mouse, trackpad and wheel all move the list directly, and it
+// stops with the hand: however fast the flick, it is slowed within a line or so. While the track is
+// followed, a new line starts a spring to the middle: the line itself leads, those after it leave a
+// little later each, so the lines glide in one after another.
 //
-// Moving the list picks a line: the one in the middle stands out with its time, a flick comes to rest
-// exactly on one, and once the list is still the track plays from there. Nothing to press. A jump of
-// more than a few lines offers the way back for a moment, for a list moved by accident.
+// Moving the list picks a line: the one in the middle stands out with its time, a hand's move comes to
+// rest exactly on one, and once the list is still the track plays from there. Nothing to press. A jump
+// of more than a few lines offers the way back for a moment, for a list moved by accident.
 //
 // Python gives the lines and which one is spoken (``app/ui/components/lyrics_view.py``) and hears
 // which line to play from. ``flet_build.py`` copies this file into every packaged client.
@@ -19,7 +20,6 @@ import 'dart:ui' as ui;
 import 'package:flet/flet.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -99,7 +99,7 @@ class _LyricsControlState extends State<LyricsControl> {
 
 /// How long the list is still before the track plays from the line in the middle: long enough to
 /// take hold again for another flick, or for the next notch of a wheel.
-const restAfterHand = Duration(milliseconds: 180);
+const restAfterHand = Duration(milliseconds: 340);
 const restAfterWheel = Duration(milliseconds: 550);
 
 /// How long the way back is offered after a jump of at least [undoLines] lines.
@@ -108,6 +108,13 @@ const undoLines = 3;
 
 /// How long a line asked for may take to be spoken before the track's own report counts again.
 const seekPatience = Duration(milliseconds: 2500);
+
+/// A list let go of in motion: how far on it looks for its line (so many seconds of its speed, up to
+/// so many pixels), and how firmly it is braked.
+const _carryFor = 0.04;
+const _mostCarry = 44.0;
+const _flick = 120.0; // pixels a second: slower, the hand had stopped
+const _brake = 20.0; // it is on the line after about 5 / _brake seconds
 
 const _gutter = 44.0; // each side: the pointer and the time of the line picked
 const _widest = 720.0; // the lines and their gutters on a wide panel
@@ -193,7 +200,7 @@ class _Spring {
       _next == null && (target - position).abs() < 0.3 && velocity.abs() < 4;
 }
 
-/// Lets a hand's scroll come to rest on a line: a flick keeps its speed and ends in the middle of one.
+/// Stops the list with the hand that moved it, in the middle of a line.
 class _LineSnap extends ScrollPhysics {
   const _LineSnap(this.view, {super.parent});
 
@@ -203,29 +210,30 @@ class _LineSnap extends ScrollPhysics {
   _LineSnap applyTo(ScrollPhysics? ancestor) =>
       _LineSnap(view, parent: buildParent(ancestor));
 
+  static final _spring = SpringDescription.withDampingRatio(
+      mass: 1, stiffness: _brake * _brake, ratio: 1);
+
+  @override
+  double carriedMomentum(double existingVelocity) =>
+      0; // flicks one after another do not add up
+
   @override
   Simulation? createBallisticSimulation(
       ScrollMetrics position, double velocity) {
-    final free = super.createBallisticSimulation(position, velocity);
-    if (!view._snaps) return free;
+    if (!view._snaps) {
+      return super.createBallisticSimulation(position, velocity);
+    }
     final from = position.pixels;
-    final low = position.minScrollExtent, high = position.maxScrollExtent;
-    final end = free?.x(double.infinity) ?? from;
-    final to = view._center(view._under(end.clamp(low, high)));
+    final to = view._center(view._stop(from, velocity));
     final tolerance = toleranceFor(position);
-    if ((to - from).abs() < tolerance.distance &&
-        velocity.abs() < tolerance.velocity) {
-      return null;
-    }
-    if (velocity.abs() < 200 ||
-        (to - from).sign != velocity.sign ||
-        end <= low ||
-        end >= high) {
-      return ScrollSpringSimulation(spring, from, to, velocity,
-          tolerance: tolerance);
-    }
-    return FrictionSimulation.through(
-        from, to, velocity, tolerance.velocity * velocity.sign);
+    final way = to - from;
+    if (way.abs() < tolerance.distance) return null;
+    // As much of its speed as the way takes: it never runs past the line and back.
+    final speed = velocity.sign == way.sign
+        ? math.min(velocity.abs(), _brake * way.abs()) * way.sign
+        : 0.0;
+    return ScrollSpringSimulation(_spring, from, to, speed,
+        tolerance: tolerance);
   }
 }
 
@@ -377,6 +385,16 @@ class LyricsViewState extends State<LyricsView>
       }
     }
     return low;
+  }
+
+  /// The line a list let go of at [pixels] stops on: the one there, or the next the way it was going.
+  int _stop(double pixels, double velocity) {
+    final carry = (velocity * _carryFor).clamp(-_mostCarry, _mostCarry);
+    final line = _under(pixels + carry);
+    if (velocity.abs() < _flick || (_center(line) - pixels) * velocity >= 0) {
+      return line;
+    }
+    return (line + velocity.sign.toInt()).clamp(0, _heights.length - 1);
   }
 
   // ── following the track ───────────────────────────────────────────────────

@@ -34,6 +34,9 @@ UNDO_FOR = 6.0  # seconds the way back is offered after a jump of UNDO_LINES or 
 UNDO_LINES = 3
 GUTTER = 44  # each side: the pointer and the time of the line picked
 GLIDE_MS = 380
+# A list the mouse lets go of in motion stops within a line or so, as in ``lyrics_view.dart``: it looks for its
+# line this many seconds of its speed further on, at most so many pixels; slower than FLICK the hand had stopped.
+CARRY, MOST_CARRY, FLICK, STOP_MS = 0.04, 44.0, 120.0, 240
 FIRST_FRAME = 0.08  # a new list needs one frame before it can scroll
 CHUNK = 24  # rows drawn again together when the highlight moves
 MAX_ROWS = 4  # lines of text one subtitle may take
@@ -66,6 +69,14 @@ def line_center(tops: tuple[float, ...], index: int) -> float:
 def line_under(tops: tuple[float, ...], pixels: float) -> int:
     """The line in the middle at a scroll offset."""
     return max(0, min(len(tops) - 2, bisect_right(tops, max(0.0, pixels)) - 1))
+
+
+def stopping_line(tops: tuple[float, ...], pixels: float, speed: float) -> int:
+    """The line a list let go of stops on: the one there, or the next the way it was going."""
+    line = line_under(tops, pixels + max(-MOST_CARRY, min(MOST_CARRY, speed * CARRY)))
+    if abs(speed) < FLICK or (line_center(tops, line) - pixels) * speed >= 0:
+        return line
+    return max(0, min(len(tops) - 2, line + (1 if speed > 0 else -1)))
 
 
 @ft.observable
@@ -198,13 +209,11 @@ class Follower:
 
     async def drag_end(self, event: ft.DragEndEvent) -> None:
         self._held = False
-        speed = float(event.primary_velocity or 0.0)
-        if abs(speed) > 250 and self.view is not None:  # a flick runs on a little
-            self.pixels = max(0.0, min(self.tops[-1], self.pixels - speed * 0.22))
-            try:
-                await self.view.scroll_to(offset=self.pixels, duration=450, curve=ft.AnimationCurve.EASE_OUT_CUBIC)
-            except Exception:
-                pass
+        if self.view is not None and len(self.tops) > 1:
+            line = stopping_line(self.tops, self.pixels, -float(event.primary_velocity or 0.0))
+            self.pixels = line_center(self.tops, line)
+            self._moved()
+            await self._scroll(self.pixels, STOP_MS)
         self._wait()
 
 

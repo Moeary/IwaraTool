@@ -123,11 +123,7 @@ void main() {
 
       asked.clear();
       await tester.fling(find.byType(LyricsView), const Offset(0, -80), 1500, deviceKind: kind);
-      final released = view().offset;
-      await tester.pump(const Duration(milliseconds: 16));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(view().offset - released, greaterThan(60));
-      expect(asked, isEmpty); // not while it runs on
+      expect(asked, isEmpty); // not while it moves
       for (var i = 0; i < 400 && view().browsing; i++) {
         await tester.pump(const Duration(milliseconds: 16));
         if (asked.isEmpty) continue;
@@ -139,7 +135,79 @@ void main() {
       await tester.pump(undoFor);
       await tester.pumpAndSettle();
     });
+
+    for (final speed in [400.0, 1500.0, 4000.0, 12000.0]) {
+      for (final up in [true, false]) {
+        testWidgets('a ${kind.name} flick of $speed ${up ? 'up' : 'down'} stops with the hand', (tester) async {
+          await show(tester, 15);
+          final way = up ? 1 : -1;
+          await tester.fling(find.byType(LyricsView), Offset(0, -90.0 * way), speed, deviceKind: kind);
+          final released = view().offset;
+          var last = released;
+          await tester.pump();
+          for (var i = 0; i < 20; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect((view().offset - last) * way, greaterThanOrEqualTo(0)); // slows down, never comes back
+            last = view().offset;
+          }
+          expect((last - released) * way, inInclusiveRange(0, 80)); // two lines at the very most
+          expect(asked, isEmpty);
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(view().offset, last); // still, and on a line
+          await tester.pump(restAfterHand);
+          expect(off(tester, asked.single), closeTo(0, 0.5));
+          expect(view().offset, last);
+          await tester.pump(undoFor);
+          await tester.pumpAndSettle();
+        });
+      }
+    }
   }
+
+  testWidgets('flicks one after another do not add up', (tester) async {
+    await show(tester, 2);
+    for (var i = 0; i < 6; i++) {
+      await tester.fling(find.byType(LyricsView), const Offset(0, -90), 9000);
+      final released = view().offset;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70)); // taken hold of again while it still moves
+      expect(view().offset - released, inInclusiveRange(0, 80));
+    }
+    await tester.pumpAndSettle();
+    await tester.pump(restAfterHand);
+    expect(asked, hasLength(1));
+    await tester.pump(undoFor);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a hand that stopped before it let go leaves the list on its line', (tester) async {
+    await show(tester, 10);
+    final hand = await tester.startGesture(tester.getCenter(find.byType(LyricsView)));
+    for (var i = 0; i < 6; i++) {
+      await hand.moveBy(const Offset(0, -45), timeStamp: Duration(milliseconds: 8 * i));
+      await tester.pump(const Duration(milliseconds: 8));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    final held = view().offset;
+    await hand.up(timeStamp: const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect((view().offset - held).abs(), lessThan(22)); // half a line
+    await tester.pump(restAfterHand);
+    expect(off(tester, asked.single), closeTo(0, 1));
+    await tester.pump(undoFor);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a flick past the last line comes back to it', (tester) async {
+    await show(tester, 58);
+    await tester.fling(find.byType(LyricsView), const Offset(0, -260), 6000);
+    await tester.pumpAndSettle();
+    expect(off(tester, 59), closeTo(0, 0.5));
+    await tester.pump(restAfterHand);
+    expect(asked, [59]);
+    await tester.pump(undoFor);
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('taking hold in the middle of a glide does not jump', (tester) async {
     await show(tester, 20);

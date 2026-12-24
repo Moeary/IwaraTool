@@ -12,7 +12,7 @@ import flet as ft
 from app.core.asmr.lyrics import Line, begun_at, line_at, next_change
 from app.core.asmr.models import IMAGE
 from app.ui.components import audio_lyrics, audio_panels, lyrics_view, player
-from app.ui.components.audio_lyrics import Follower, line_center, line_under, row_layout
+from app.ui.components.audio_lyrics import Follower, line_center, line_under, row_layout, stopping_line
 from app.ui.pages.detail import asmr_pictures
 from app.ui.platform.capabilities import Capabilities
 from app.ui.stores.audio import AudioSession
@@ -111,6 +111,23 @@ class FollowerTests(unittest.IsolatedAsyncioTestCase):
             await self.follower.drag_end(SimpleNamespace(primary_velocity=0))
             await asyncio.sleep(0.1)
             self.assertEqual((self.follower.browse.line, self.follower.play.await_count), (-1, plays))
+
+    async def test_a_flick_stops_with_the_mouse_on_the_next_line_its_way(self):
+        tops = tuple(range(0, 4040, 40))
+        for speed in (500, 3000, 20_000):
+            for pixels in (400, 415, 425, 439):  # line 10, above and below its middle
+                on, back = (line_center(tops, stopping_line(tops, pixels, way * speed)) - pixels for way in (1, -1))
+                self.assertTrue(0 <= on <= 64 and -64 <= back <= 0, (speed, pixels, on, back))
+        self.assertEqual([stopping_line(tops, 415, speed) for speed in (0, 60, -60)], [10, 10, 10])  # it had stopped
+        self.assertEqual((stopping_line(tops, 0, -5000), stopping_line(tops, 4000, 5000)), (0, 99))
+        self.follower.tops = tops
+        await self.follower.follow(0)
+        self.follower.drag_start(SimpleNamespace(global_position=SimpleNamespace(y=700)))
+        await self.follower.drag(SimpleNamespace(global_position=SimpleNamespace(y=300)))
+        await self.follower.drag_end(SimpleNamespace(primary_velocity=-9000))
+        self.assertEqual((self.follower.browse.line, self.scroll.call_args.kwargs["offset"]), (11, 460))
+        await asyncio.sleep(0.1)
+        self.follower.play.assert_awaited_once_with(11)
 
     async def test_a_far_jump_can_be_taken_back_for_a_moment(self):
         self.enterContext(patch.object(audio_lyrics, "UNDO_FOR", 0.05))
