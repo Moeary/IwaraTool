@@ -41,10 +41,14 @@ async def _health(_request):
 
 
 async def _start_services() -> None:
-    from ..core import account
+    from ..core import account, backdrop_pictures
     from ..core.download.manager import download_manager
 
     await asyncio.to_thread(bootstrap.prepare, frontend="web")
+    try:
+        await asyncio.to_thread(backdrop_pictures.forget_left_over)
+    except Exception:
+        logger.exception("Clearing the pictures browsers left failed")
     await asyncio.to_thread(bootstrap.start_services)
     try:
         await asyncio.to_thread(account.restore_login, download_manager)

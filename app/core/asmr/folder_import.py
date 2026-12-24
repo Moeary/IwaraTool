@@ -3,8 +3,8 @@
 The files stay where they are, under the names they have, and nothing is written beside them: a record of the
 library points at each (storage ``linked`` outside the download folder).  A work's details come from the site
 when it has the work, else from what the library knows of it or the folder's name, and are kept in the records
-themselves, where a download has its ``work.json``.  A file the site lists gets the key a download of it would have, so the work's page knows it
-is here; any other gets a number of its own, far above the site's.
+themselves, where a download has its ``work.json``.  A file the site lists gets the key a download of it would
+have, so the work's page knows it is here; any other gets a number of its own, far above the site's.
 
 Blocking; the current ``CancelToken`` stops a request that waits.
 """

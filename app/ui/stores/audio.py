@@ -480,5 +480,4 @@ class AudioSession(Resuming, VolumeControls, SubtitleLines, Following, Modes, Pl
 
     def close(self) -> None:
         self.translation.close()
-        self.backdrop.close()
         self.stop()

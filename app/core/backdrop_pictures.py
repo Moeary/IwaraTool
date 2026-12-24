@@ -97,6 +97,17 @@ def forget_device_pictures(used: set[str]) -> None:
             path.unlink(missing_ok=True)
 
 
+def forget_left_over() -> None:
+    """For a server as it starts: what a browser picked for a work ended with its page, and none is open yet."""
+    from ..config import app_config
+    from .backdrops import WorkBackdrops, everywhere
+    from .play_history import PlayHistory
+
+    if device_folder().is_dir():
+        kept = WorkBackdrops(PlayHistory(app_config.history_db_path)).device_pictures()  # (a window's, before)
+        forget_device_pictures(kept | {everywhere().picture})
+
+
 # ── a work's pictures ────────────────────────────────────────────────────────
 
 def cache_folder() -> Path:
