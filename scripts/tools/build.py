@@ -59,6 +59,7 @@ import zipfile
 from pathlib import Path
 
 import curl_standin
+import linux_link
 
 ROOT = Path(__file__).resolve().parents[2]
 STAGE = ROOT / "build" / "flet-src"
@@ -211,7 +212,7 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
         "--build-number", str(build_number(version)),
         "--output", str(out),
     ]
-    env = None
+    env = linux_link.environment(os.environ) if target == "linux" else None
     if target == "web":
         # Hash routes (/#/settings): a static host serves index.html for every page without rewrites.
         command.extend(("--route-url-strategy", "hash", "--base-url", WEB_BASE_URL[0]))
