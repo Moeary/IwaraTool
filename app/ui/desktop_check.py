@@ -33,7 +33,7 @@ from types import SimpleNamespace
 import flet as ft
 
 from ..config import app_config
-from ..core import login_items, system_notify
+from ..core import login_items, system_notify, web_session
 from .platform import tray
 from .services import failures
 
@@ -295,8 +295,11 @@ async def _client_errors(page: ft.Page, report: dict) -> None:
 
 
 async def run(page: ft.Page) -> dict:
-    report: dict = {"failures": []}
+    report: dict = {"failures": [], "http": web_session.description()}
     import os
+
+    if web_session.curl is None:  # every desktop has a build of it: the package must have it and load it
+        report["failures"].append(f"curl_cffi did not load: {report['http']}")
 
     tracks_file = os.environ.get("IWARATOOL_SMOKE_TRACKS", "")
     if tracks_file:

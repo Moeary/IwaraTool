@@ -6,6 +6,13 @@ The native clients use [flet-secure-storage 1.1.3](https://github.com/flet-dev/f
 for optional on-device Hanime1 sign-in. This package is distributed under the
 [Apache License 2.0](https://github.com/flet-dev/flet/blob/main/sdk/python/packages/flet-secure-storage/LICENSE).
 
+## curl_cffi
+
+API and page requests go through [curl_cffi 0.16.3](https://github.com/lexiforest/curl_cffi), distributed under the
+[MIT License](https://github.com/lexiforest/curl_cffi/blob/main/LICENSE). Its binary builds contain
+[curl-impersonate](https://github.com/lexiforest/curl-impersonate) (libcurl and the libraries it is built with),
+whose licenses are in that repository.
+
 ## LoveIwara localized Iwara tag dictionary
 
 IwaraTool bundles the localized tag dictionary used by LoveIwara for search

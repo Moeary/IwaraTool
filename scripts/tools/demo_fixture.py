@@ -4,11 +4,11 @@
 
 * points the app's data and download folders at a throw-away directory, so the
   user's settings, history and subscriptions are never read or touched;
-* replaces every HTTP session the app creates (``cloudscraper.create_scraper``)
-  with one whose transport answers from made-up data: invented posts, authors,
-  comments and playlists for ``api.iwara.tv``, generated abstract artwork for
-  every image (no real cover or avatar is ever shown), and slowly streamed
-  filler bytes for video files, so downloads show real progress.
+* replaces every HTTP session the app creates (``web_session.new_session`` and
+  plain ``requests`` ones) with one whose transport answers from made-up data:
+  invented posts, authors, comments and playlists for ``api.iwara.tv``, generated
+  abstract artwork for every image (no real cover or avatar is ever shown), and
+  slowly streamed filler bytes for video files, so downloads show real progress.
 
 Nothing leaves the machine.
 """
@@ -429,8 +429,6 @@ def _remove_old_roots(base: Path) -> None:
 def install(language: str = "en", theme: str = "light") -> Path:
     """Isolate the app's folders and network; returns the throw-away data folder."""
 
-    import cloudscraper
-
     # A short folder, since its path shows in the log, the history page and settings.
     base = None if os.name == "nt" else "/tmp"
     _remove_old_roots(Path(base or tempfile.gettempdir()))
@@ -446,7 +444,9 @@ def install(language: str = "en", theme: str = "light") -> Path:
 
     paths.app_data_dir = lambda: data
     paths.default_download_dir = lambda: downloads
-    cloudscraper.create_scraper = fake_session
+    from app.core import web_session
+
+    web_session.new_session = fake_session
     requests.Session.get_adapter = lambda self, url: FakeAdapter()  # any plain requests session too
 
     from app.config import app_config

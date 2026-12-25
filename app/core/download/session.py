@@ -64,7 +64,7 @@ class SessionMixin:
         return {"http": None, "https": None}
 
     def _api_call(self, method_name: str, *args, **kwargs):
-        """Serialize access to the shared cloudscraper session."""
+        """Serialize access to the shared session."""
         with self._api_lock:
             method = getattr(self.api, method_name)
             return method(*args, **kwargs)

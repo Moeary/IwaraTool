@@ -11,7 +11,7 @@
 ### ホストとヘッダー
 - API ホスト：`https://api.iwara.tv`。`https://apiq.iwara.tv` も同じルートに応答し、動画詳細・フォロー一覧・タグ収集のフォールバックに使います。
 - メディアホスト：`https://i.iwara.tv`（カバー、アバター、画像投稿の画像）。
-- すべてのリクエストに `Accept: application/json, text/plain, */*`、`Origin: https://www.iwara.tv`、`Referer: https://www.iwara.tv/`、`X-Site: www.iwara.tv` を付けます。HTTP セッションは `cloudscraper`（Chrome / Windows プロファイル）で、Cloudflare のブラウザー確認を通します。
+- すべてのリクエストに `Accept: application/json, text/plain, */*`、`Origin: https://www.iwara.tv`、`Referer: https://www.iwara.tv/`、`X-Site: www.iwara.tv` を付けます。API リクエストは `curl_cffi` で送り、Chrome と同じハンドシェイクになるため、Cloudflare はブラウザーとして扱います。ファイル転送と、`curl_cffi` のない端末（32 ビット ARM、WebAssembly 版）は、ブラウザーの User-Agent を付けた `requests` を使います（`app/core/web_session.py`）。
 - エラーは JSON `{"message": "errors.xxx"}` で返ります（例：`errors.privateVideo`、`errors.notFound`、`errors.badRequest`）。クライアントは HTTP／ネットワーク失敗を読みやすいメッセージにし、失敗を空の結果として扱いません。
 
 ### 間隔とリトライ

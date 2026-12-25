@@ -4,11 +4,11 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 
-import cloudscraper
 
 from ...config import app_config
 from ...i18n import tr
 from ...logging_setup import get_logger
+from .. import web_session
 from ..media_sources import SourceError, source_for
 from .stream_proxy import StreamProxy, StreamSource
 
@@ -39,10 +39,10 @@ _proxy_lock = threading.Lock()
 
 
 def _session():
-    """One cloudscraper session per proxy worker thread (sessions are not thread-safe)."""
+    """One session per proxy worker thread (sessions are not thread-safe)."""
     session = getattr(_local, "session", None)
     if session is None:
-        session = _local.session = cloudscraper.create_scraper()
+        session = _local.session = web_session.new_session()
     return session
 
 

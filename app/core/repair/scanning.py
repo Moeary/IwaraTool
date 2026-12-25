@@ -38,7 +38,7 @@ class RepairScanningMixin(RepairFileIdentificationMixin):
         metadata and explicit IDs in filenames, then falls back to a bounded
         Iwara title search. Metadata lookups use one API session per worker so
         network-bound files can resolve concurrently without sharing a
-        ``cloudscraper`` session. Unmatched or ambiguous files are returned to
+        session. Unmatched or ambiguous files are returned to
         the UI instead of being modified.
 
         ``preview_options`` (the page's repair options) let the closing target

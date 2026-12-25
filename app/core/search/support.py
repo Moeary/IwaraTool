@@ -32,7 +32,7 @@ class SearchSupportMixin:
 
         The main API session is intentionally serialized because it is shared
         by login, parsing and download metadata.  Image and subscription
-        workers can safely use independent cloudscraper sessions while
+        workers can safely use independent sessions while
         carrying over the current token and proxy configuration.
         """
         proxies = dict(getattr(self.api.scraper, "proxies", {}) or {})

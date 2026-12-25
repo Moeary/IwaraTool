@@ -1,6 +1,6 @@
 """Shared request policy for Iwara API sessions.
 
-Adds three things the bare cloudscraper session lacks:
+Adds three things a bare session lacks:
 
 * a minimum interval between requests to the same host (cheap rate limiting),
 * exponential back-off retries for transient failures,

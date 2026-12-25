@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 from ..config import app_config
 from ..logging_setup import LOG_FILE_NAME, log_dir
 from ..version import __version__
+from . import web_session
 
 PROBLEM_LEVELS = ("WARNING", "ERROR", "CRITICAL")
 RECENT_PROBLEMS = 20
@@ -144,6 +145,7 @@ def summary(*, interface: str = "", toolkit: str = "", signed_in: bool | None = 
         f"IwaraTool {__version__}" + (f" ({interface})" if interface else ""),
         f"OS: {platform.platform()} ({platform.machine() or '?'})",
         f"Python {platform.python_version()}" + (f" · {toolkit}" if toolkit else ""),
+        f"HTTP: {web_session.description()}",
         f"Language: {app_config.ui_language} · Site: {app_config.iwara_site}"
         + ("" if signed_in is None else f" · Signed in: {'yes' if signed_in else 'no'}"),
         f"Downloads: {_downloads()} · {app_config.max_concurrent} at a time"

@@ -8,12 +8,16 @@ from __future__ import annotations
 import argparse
 import json
 import string
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import cloudscraper
+import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from app.core import web_session  # noqa: E402
 
 DEFAULT_BASE_URL = "https://apiq.iwara.tv/tags"
 DEFAULT_FILTERS = string.ascii_uppercase + string.digits
@@ -94,7 +98,7 @@ def _tag_item(raw: Any) -> dict[str, str] | None:
 
 
 def _fetch_page(
-    scraper: cloudscraper.CloudScraper,
+    scraper: requests.Session,
     base_url: str,
     filter_char: str,
     page: int,
@@ -168,9 +172,7 @@ def main():
         filters = DEFAULT_FILTERS
 
     translation_map = _load_translation_map(args.translation_map)
-    scraper = cloudscraper.create_scraper(
-        browser={"browser": "chrome", "platform": "windows", "mobile": False}
-    )
+    scraper = web_session.new_session()
     tags_by_key = _crawl_tags(scraper, args, filters)
     tags_out = _translated_rows(tags_by_key, translation_map)
 

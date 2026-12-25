@@ -31,9 +31,9 @@ def _fixture():
 
 def install() -> None:
     """Answer every HTTP request from the fixture (call before the app's sessions are made)."""
-    import cloudscraper
     import requests
 
+    from ..core import web_session
     from . import relay
 
     fixture = _fixture()
@@ -45,7 +45,7 @@ def install() -> None:
         host = urlparse(url).hostname or ""
         return fake if relay.relayed_host(host) or host.startswith("demo-") else real(self, url)
 
-    cloudscraper.create_scraper = fixture.fake_session
+    web_session.new_session = fixture.fake_session
     requests.Session.get_adapter = get_adapter
     _state["fixture"] = fixture
 

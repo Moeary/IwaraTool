@@ -58,6 +58,8 @@ import time
 import zipfile
 from pathlib import Path
 
+import curl_standin
+
 ROOT = Path(__file__).resolve().parents[2]
 STAGE = ROOT / "build" / "flet-src"
 OUTPUT = ROOT / "build" / "flet-out"
@@ -89,7 +91,7 @@ dependencies = [
   "flet-permission-handler==1.1.3",
   "flet-secure-storage==1.1.3",
   "requests>=2.32.5,<3",
-  "cloudscraper>=1.2.71",
+  "curl_cffi==0.16.3; platform_system != 'Emscripten'",
 ]
 
 [tool.flet]
@@ -102,11 +104,6 @@ copyright = "Copyright (c) 2026 Moeary. MIT License."
 [tool.flet.app]
 path = "."
 module = "main"
-
-# Pure-Python packages ship inside a zip on Android; cloudscraper opens its
-# user_agent/browsers.json by file path, so it must be unpacked.
-[tool.flet.android]
-extract_packages = ["cloudscraper"]
 
 # Downloads and the picture cache live in the shared Download/IwaraTool folder
 # (app/ui/platform/storage.py): All files access on Android 11+, the storage
@@ -222,6 +219,8 @@ def flet_build(target: str, version: str, verbose: bool, extra: tuple[str, ...] 
         arch = platform.machine().lower()
         command.extend(("--arch", arch))  # select the Python wheels Flet packages
         env = dict(os.environ, FLUTTER_XCODE_ARCHS=arch)  # compile the runner and Dart AOT for the same CPU
+    elif target == "apk":
+        env = curl_standin.environment(ROOT / "build" / "wheels", os.environ)  # 32-bit ARM has no curl_cffi
     command += (*extra, *(("-v",) if verbose else ()))
     print("Running:", " ".join(command[2:]))
     for attempt in range(1, BUILD_ATTEMPTS + 1):
