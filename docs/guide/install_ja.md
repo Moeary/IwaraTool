@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | Windows 10 / 11（64 ビット） | `IwaraTool-Windows-amd64-v<バージョン>.zip` | 展開して `IwaraTool.exe` を実行 |
 | macOS · Apple シリコン | `IwaraTool-macOS-arm64-v<バージョン>.zip` | Apple M シリーズ向け |
-| Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-amd64-v<バージョン>.zip` | 依存パッケージをインストールし、展開して `IwaraTool` を実行。v1.6.4 以降、Linux 版は休止中です。[v1.6.3](https://github.com/Moeary/IwaraTool/releases/tag/v1.6.3) をお使いください |
+| Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-amd64-v<バージョン>.zip` | 依存パッケージをインストールし、展開して `IwaraTool` を実行 |
 | Android | `IwaraTool-Android-arm64-v8a-v<バージョン>.apk`（推奨） | 端末のアーキテクチャで選ぶ（下記参照）。インストール時に「不明なアプリのインストール」を許可 |
 | NAS / サーバー（Docker） | `ghcr.io/moeary/iwaratool` | ブラウザーで使用、またはデスクトップ版 / Android 版のダウンロード先。[NAS と Web 版](./web_ja.md) を参照 |
 | 任意のブラウザー（WebAssembly） | `IwaraTool-Web-v<バージョン>.zip` | デモページ。HTTPS ドメインのある NAS に接続可能。[NAS と Web 版](./web_ja.md) を参照 |
