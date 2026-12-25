@@ -97,7 +97,7 @@ class Account:
     def __init__(self, value: str, *, rating: Callable[[], str] | None = None):
         self._cookies = credentials(value)
         self._rating = rating or (lambda: app_config.get_ui_value(UI_RATING_KEY, "all"))
-        self._http = web_session.new_session()
+        self._http = web_session.new_session(limit=_MAX)
         self._http.trust_env = False
         self._lock = threading.RLock()
         self._closed = False
@@ -164,8 +164,6 @@ class Account:
                 if status != 200 and not (data is not None and status in (201, 204)):
                     raise HanimeError(f"Hanime1 HTTP {status}")
                 body = response.content  # read whole: a page, not a file, so it goes as the other pages do
-                if len(body) > _MAX:
-                    raise HanimeError(tr("Response too large", "原站响应过大", "応答が大きすぎます"))
                 if self._closed:
                     raise SignInRequired()
                 for cookie in response.cookies:
@@ -175,6 +173,8 @@ class Account:
                 return body.decode("utf-8", "replace")
         except HanimeError:
             raise
+        except web_session.TooLarge:
+            raise HanimeError(tr("Response too large", "原站响应过大", "応答が大きすぎます")) from None
         except Exception as exc:
             if data is not None:
                 if isinstance(exc, requests.RequestException):

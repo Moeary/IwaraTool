@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import http.client
 import io
+import os
 import threading
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -24,6 +25,7 @@ from requests.utils import default_headers, get_encoding_from_headers, prepend_s
 try:
     import curl_cffi
     from curl_cffi import requests as curl
+    from curl_cffi.curl import CURL_WRITEFUNC_ERROR
     _WHY_NOT = ""
 except Exception as exc:  # no build for this device, or its library does not load
     curl_cffi = curl = None
@@ -43,6 +45,14 @@ def description() -> str:
     return f"curl_cffi {curl_cffi.__version__} (as Chrome)" if curl else f"requests ({_WHY_NOT})"
 
 
+class TooLarge(requests.RequestException):
+    """An answer longer than its session takes (``new_session(limit=...)``)."""
+
+
+def _too_large(request: requests.PreparedRequest) -> TooLarge:
+    return TooLarge("the answer is longer than the session takes", request=request)
+
+
 class _Read(io.BytesIO):
     """``Response.raw`` of an answer already read whole: requests takes the cookies from it."""
 
@@ -51,7 +61,7 @@ class _Read(io.BytesIO):
         self._original_response = SimpleNamespace(msg=headers)
 
 
-def _response(reply, request: requests.PreparedRequest, adapter: HTTPAdapter) -> requests.Response:
+def _response(reply, content: bytes, request: requests.PreparedRequest, adapter: HTTPAdapter) -> requests.Response:
     """curl_cffi's reply as the ``Response`` requests would have built."""
     headers, message = CaseInsensitiveDict(), http.client.HTTPMessage()
     reply.headers.encoding = "iso-8859-1"  # as http.client reads them, which requests counts on when it follows one
@@ -67,8 +77,8 @@ def _response(reply, request: requests.PreparedRequest, adapter: HTTPAdapter) ->
     response.url = request.url
     response.request = request
     response.connection = adapter
-    response.raw = _Read(reply.content, message)
-    response._content, response._content_consumed = reply.content, True
+    response.raw = _Read(content, message)
+    response._content, response._content_consumed = content, True
     extract_cookies_to_jar(response.cookies, request, response.raw)
     return response
 
@@ -94,17 +104,40 @@ def _failure(error: Exception, request: requests.PreparedRequest) -> requests.Re
     return kind(message, request=request)
 
 
-class ChromeAdapter(HTTPAdapter):
+class _Adapter(HTTPAdapter):
+    """requests' adapter, which stops an answer that is to be read whole once it passes ``limit`` bytes (0: none)."""
+
+    def __init__(self, limit: int = 0):
+        super().__init__()
+        self._limit = limit
+
+    def send(self, request, stream=False, **options):
+        if stream or not self._limit:
+            return super().send(request, stream=stream, **options)
+        response = super().send(request, stream=True, **options)
+        body = bytearray()
+        for chunk in response.iter_content(65536):  # counted as it is unpacked
+            body += chunk
+            if len(body) > self._limit:
+                response.close()
+                raise _too_large(request)
+        response._content = bytes(body)
+        return response
+
+
+class ChromeAdapter(_Adapter):
     """Sends what is read whole through curl_cffi, everything else as requests does."""
 
-    def __init__(self, schemes: tuple[str, ...] = ("https",)):
-        super().__init__()
+    def __init__(self, schemes: tuple[str, ...] = ("https",), limit: int = 0):
+        super().__init__(limit)
         self._schemes = schemes
         self._curl = None
         self._curl_lock = threading.Lock()
 
     def send(self, request, stream=False, timeout=None, verify=True, cert=None, proxies=None):
-        if stream or urlsplit(request.url).scheme not in self._schemes:
+        # curl takes a folder of certificates (REQUESTS_CA_BUNDLE may name one) for a file: requests does not.
+        folder = isinstance(verify, str) and os.path.isdir(verify)
+        if stream or folder or urlsplit(request.url).scheme not in self._schemes:
             for name, value in {**default_headers(), **BROWSER_HEADERS}.items():
                 request.headers.setdefault(name, value)
             return super().send(request, stream=stream, timeout=timeout, verify=verify, cert=cert, proxies=proxies)
@@ -112,20 +145,31 @@ class ChromeAdapter(HTTPAdapter):
         body = request.body.read() if hasattr(request.body, "read") else request.body
         if isinstance(timeout, (int, float)):
             timeout = (timeout, timeout)  # curl_cffi's one number is for the whole transfer, requests' for each step
+        received, over = io.BytesIO(), []
+
+        def take(chunk: bytes) -> int:  # what has arrived, already unpacked
+            if received.tell() + len(chunk) <= self._limit:
+                return received.write(chunk)
+            over.append(True)
+            return CURL_WRITEFUNC_ERROR  # stops the transfer
+
         try:
             reply = self._session().request(
                 request.method, request.url, headers=dict(request.headers), data=body, timeout=timeout,
                 proxies={"all": prepend_scheme_if_needed(proxy, "http") if proxy else ""},  # "": none of curl's own
-                verify=verify, cert=cert, allow_redirects=False, quote=False)  # requests follows; a URL may be signed
+                verify=verify, cert=cert, allow_redirects=False, quote=False,  # requests follows; a URL may be signed
+                content_callback=take if self._limit else None)
         except curl_cffi.CurlError as exc:
-            raise _failure(exc, request) from exc
-        return _response(reply, request, self)
+            raise (_too_large(request) if over else _failure(exc, request)) from exc
+        return _response(reply, received.getvalue() if self._limit else reply.content, request, self)
 
     def _session(self):
         """curl_cffi's session, a handle per thread; its cookies stay in the requests session."""
         with self._curl_lock:
             if self._curl is None:
-                self._curl = curl.Session(impersonate="chrome", trust_env=False, discard_cookies=True)
+                # NOPROXY "": libcurl would otherwise read NO_PROXY itself and go round the proxy it was given.
+                self._curl = curl.Session(impersonate="chrome", trust_env=False, discard_cookies=True,
+                                          curl_options={curl_cffi.CurlOpt.NOPROXY: ""})
             return self._curl
 
     def close(self):
@@ -136,14 +180,20 @@ class ChromeAdapter(HTTPAdapter):
             session.close()
 
 
-def new_session() -> requests.Session:
-    """A ``requests.Session`` the sites take for a browser's."""
+def new_session(limit: int = 0) -> requests.Session:
+    """A ``requests.Session`` the sites take for a browser's.
+
+    With a ``limit``, an answer that is read whole raises ``TooLarge`` as soon as it passes that many bytes.
+    """
     session = requests.Session()
     if curl is None:
         session.headers.update(BROWSER_HEADERS)
-        return session
-    session.headers.clear()  # what stood here would take the place of Chrome's own, and of their order
-    adapter = ChromeAdapter()
+        if not limit:
+            return session
+        adapter = _Adapter(limit)
+    else:
+        session.headers.clear()  # what stood here would take the place of Chrome's own, and of their order
+        adapter = ChromeAdapter(limit=limit)
     session.mount("https://", adapter)
     session.mount("http://", adapter)
     return session

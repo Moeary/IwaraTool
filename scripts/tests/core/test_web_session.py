@@ -1,6 +1,7 @@
 """The sessions for Iwara and Hanime1: curl_cffi for what is read whole, requests for files and where there is none."""
 from __future__ import annotations
 
+import gzip
 import importlib.util
 import json
 import sys
@@ -32,6 +33,10 @@ class _Site(BaseHTTPRequestHandler):
             return self._reply(302, b"", ("Location", "/echo?name=中".encode().decode("latin-1")))
         if self.path.startswith("/redirect"):
             return self._reply(302, b"", ("Location", "/echo"), ("Set-Cookie", "hop=1; Path=/"))
+        if self.path == "/big":
+            return self._reply(200, b"x" * 200_000)
+        if self.path == "/packed":  # small on the wire, large once unpacked
+            return self._reply(200, gzip.compress(bytes(200_000)), ("Content-Encoding", "gzip"))
         cookies = []
         if self.path == "/cookies":
             cookies = [("Set-Cookie", "first=1; Path=/"), ("Set-Cookie", "second=2; Path=/")]
@@ -123,6 +128,19 @@ class ChromeTests(_Served):
         with patch.dict("os.environ", {"http_proxy": "http://127.0.0.1:9", "ALL_PROXY": "http://127.0.0.1:9"}):
             self.assertEqual(self.session.get(f"{self.url}/echo", timeout=10).status_code, 200)
 
+    def test_a_proxy_asked_for_is_used_whatever_the_environment_leaves_out(self):
+        gone = ThreadingHTTPServer(("127.0.0.1", 0), _Site)
+        port = gone.server_port
+        gone.server_close()
+        with patch.dict("os.environ", {"NO_PROXY": "*", "no_proxy": "*"}):
+            with self.assertRaises(requests.exceptions.ProxyError):
+                self.session.get(f"{self.url}/echo", proxies={"http": f"http://127.0.0.1:{port}"}, timeout=10)
+
+    def test_a_folder_of_certificates_is_left_to_requests(self):
+        with TemporaryDirectory() as folder:
+            seen = self.session.get(f"{self.url}/echo", verify=folder, timeout=10).json()["headers"]
+        self.assertNotIn("sec-ch-ua", seen)
+
     def test_a_file_goes_through_requests(self):
         with self.session.get(f"{self.url}/echo", stream=True, timeout=10) as answer:
             seen = json.loads(b"".join(answer.iter_content(64)))["headers"]
@@ -145,6 +163,35 @@ class ChromeTests(_Served):
     def test_a_closed_session_can_be_used_again(self):
         self.session.close()
         self.assertEqual(self.session.get(f"{self.url}/echo", timeout=10).status_code, 200)
+
+
+class LimitTests(_Served):
+    def sessions(self):
+        """A session of at most 100 000 bytes an answer, one for each way of fetching it."""
+        adapters = {"requests": web_session._Adapter(100_000)}
+        if web_session.curl is not None:
+            adapters["curl_cffi"] = web_session.ChromeAdapter(schemes=("http",), limit=100_000)
+        for name, adapter in adapters.items():
+            session = requests.Session()
+            session.trust_env = False
+            session.mount("http://", adapter)
+            self.addCleanup(session.close)
+            yield name, session
+
+    def test_an_answer_over_the_limit_is_stopped_as_it_is_unpacked(self):
+        for name, session in self.sessions():
+            for path in ("/big", "/packed"):
+                with self.subTest(name, path=path), self.assertRaises(web_session.TooLarge):
+                    session.get(f"{self.url}{path}", timeout=10)
+            with self.subTest(name, path="/cookies"):  # and the session goes on
+                answer = session.get(f"{self.url}/cookies", timeout=10)
+                self.assertEqual(answer.json()["method"], "GET")
+                self.assertEqual(sorted(answer.cookies.keys()), ["first", "second"])
+
+    def test_a_new_session_takes_the_limit_for_both_kinds_of_address(self):
+        with web_session.new_session(limit=5) as session:
+            for address in ("https://hanime1.me/", "http://hanime1.me/"):
+                self.assertEqual(session.get_adapter(address)._limit, 5)
 
 
 class CurlWordsTests(unittest.TestCase):

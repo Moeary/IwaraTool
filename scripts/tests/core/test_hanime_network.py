@@ -9,9 +9,11 @@ import requests
 
 from app.config import app_config
 from app.core import hanime1 as h
+from app.core import web_session
 from app.core.hanime1 import client, network
 from app.core.hanime1.account import Account
 from app.core.net_errors import network_hint
+from app.i18n import tr
 from scripts.tests.core.hanime_fixtures import KEY
 
 SYSTEM = {"http": "http://127.0.0.1:7890", "https": "http://127.0.0.1:7890", "no": "localhost"}
@@ -71,6 +73,16 @@ class ProxyTests(unittest.TestCase):
                 user.verify()
         self.assertEqual(user._http.request.call_args.kwargs["proxies"]["https"], SYSTEM["https"])
         self.assertIn(network_hint(), str(error.exception))
+
+    def test_an_account_page_of_too_great_a_length_is_stopped_and_named(self):
+        with patch("app.core.hanime1.account.enabled", return_value=True), \
+                patch.object(app_config, "get_ui_value", return_value="all"):
+            user = Account("test-session")
+            self.addCleanup(user.close)
+            self.assertEqual(user._http.get_adapter("https://hanime1.me/")._limit, 8 * 1024 * 1024)
+            user._http.request = Mock(side_effect=web_session.TooLarge("over"))
+            with self.assertRaisesRegex(h.HanimeError, tr("Response too large", "原站响应过大", "応答が大きすぎます")):
+                user.verify()
 
 
 if __name__ == "__main__":
