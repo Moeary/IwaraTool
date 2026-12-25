@@ -102,13 +102,12 @@ def _form() -> int:
               "(or HANIME1_ACCOUNT_PASSWORD) in .env first.")
         return 2
 
-    import cloudscraper
-
+    from app.core import web_session
     from app.core.hanime1 import ROOT as SITE
     from app.core.hanime1.account import credentials
     from app.core.hanime1.network import page_proxies
 
-    web = cloudscraper.create_scraper(browser={"browser": "chrome", "platform": "windows", "mobile": False})
+    web = web_session.new_session()
     web.trust_env = False
     web.proxies = page_proxies(SITE)
     form = web.get(SITE + "/login", timeout=25)

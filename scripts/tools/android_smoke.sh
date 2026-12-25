@@ -58,6 +58,10 @@ if grep -E "Traceback \(most recent call last\)|FATAL EXCEPTION" "$out/$label-lo
   grep -n -A25 -E "Traceback \(most recent call last\)|FATAL EXCEPTION" "$out/$label-logcat.txt" | head -80
   status=1
 fi
+# The emulator's x86_64 has a curl_cffi build: going on with requests would mean a broken package.
+if grep -E "HTTP: requests \(" "$out/$label-logcat.txt"; then
+  echo "::error::$label: curl_cffi did not load in the APK"; status=1
+fi
 # Downloads and the picture cache go to the shared Download/IwaraTool (app/ui/platform/storage.py).
 cached=$(adb shell "ls /sdcard/Download/IwaraTool/.cache/search 2>/dev/null | wc -l" | tr -d '[:space:]')
 echo "cached covers in Download/IwaraTool/.cache/search: ${cached:-0}" | tee "$out/$label-cache.txt"

@@ -43,6 +43,15 @@ class ApkChoiceTests(unittest.TestCase):
         self.assertEqual(build.apk_abi(Path("app-release.apk")), "universal")
         self.assertEqual(build.ANDROID_ABI_LABELS[build.apk_abi(Path("app-x86_64-release.apk"))], "amd64")
 
+    def test_linux_links_against_the_systems_libraries_first(self):
+        import linux_link
+
+        env = linux_link.environment({"LDFLAGS": "-Wl,-z,now", "HOME": "/h"}, "x86_64")
+        self.assertEqual(env["LDFLAGS"], "-Wl,-z,now -Wl,-rpath-link,/usr/lib/x86_64-linux-gnu")
+        self.assertEqual(env["HOME"], "/h")
+        self.assertEqual(linux_link.environment({}, "aarch64")["LDFLAGS"],
+                         "-Wl,-rpath-link,/usr/lib/aarch64-linux-gnu")
+
     def test_x86_64_is_amd64_on_every_platform(self):
         import build
 

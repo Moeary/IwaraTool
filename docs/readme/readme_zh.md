@@ -8,7 +8,7 @@
   <img alt="License" src="https://img.shields.io/badge/License-MIT-f4a6c8">
   <br>
   <a href="https://www.python.org/"><img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white"></a>
-  <a href="https://flet.dev/"><img alt="Flet" src="https://img.shields.io/badge/Flet-1.1.3-7B61FF"></a>
+  <a href="https://flet.dev/"><img alt="Flet" src="https://img.shields.io/badge/Flet-1.2.0-7B61FF"></a>
   <a href="https://flutter.dev/"><img alt="Flutter" src="https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white"></a>
   <a href="https://pixi.sh/"><img alt="pixi" src="https://img.shields.io/badge/pixi-conda--forge-FFC107?logo=condaforge&logoColor=black"></a>
   <a href="https://www.sqlite.org/"><img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white"></a>
@@ -28,7 +28,7 @@
 
 IwaraTool 是一款支持 **Iwara** 和 **Hanime1**（可选，18+）的视频播放器与批量下载器，也能播放和下载 **ASMR.one** 的音声作品、在线收听在 **DLsite** 买过的音声，还能播放自己的 **Jellyfin** 或 **Emby** 媒体服务器（均为可选）。无需登录即可观看公开作品、保存常用搜索，也可以把下载交给 NAS。支持 Windows、macOS、Linux 和 Android，还能用 Docker 部署到服务器，在浏览器里使用。
 
-**[v1.6.5 更新说明](../releases/v1.6.5.md)** · [翻译音声字幕](../guide/usage.md#翻译音声字幕可选) · [DLsite Play 已购音声](../guide/usage.md#dlsite-play-已购音声可选) · [多个站点](../guide/usage.md#多个站点) · [AI 助手](../guide/mcp.md) · [Jellyfin 与 Emby](../guide/usage.md#jellyfin-与-emby可选) · [播放历史](../guide/usage.md#播放历史) · [ASMR.one 音声](../guide/usage.md#asmrone-音声可选) · [游客模式](../guide/usage.md#游客模式) · [快捷搜索](../guide/usage.md#快捷搜索) · [连接 NAS](../guide/web.md)
+**[v1.6.6 更新说明](../releases/v1.6.6.md)** · [翻译音声字幕](../guide/usage.md#翻译音声字幕可选) · [DLsite Play 已购音声](../guide/usage.md#dlsite-play-已购音声可选) · [多个站点](../guide/usage.md#多个站点) · [AI 助手](../guide/mcp.md) · [Jellyfin 与 Emby](../guide/usage.md#jellyfin-与-emby可选) · [播放历史](../guide/usage.md#播放历史) · [ASMR.one 音声](../guide/usage.md#asmrone-音声可选) · [游客模式](../guide/usage.md#游客模式) · [快捷搜索](../guide/usage.md#快捷搜索) · [连接 NAS](../guide/web.md)
 
 ## 软件预览
 

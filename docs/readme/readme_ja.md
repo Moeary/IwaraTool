@@ -8,7 +8,7 @@
   <img alt="License" src="https://img.shields.io/badge/License-MIT-f4a6c8">
   <br>
   <a href="https://www.python.org/"><img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white"></a>
-  <a href="https://flet.dev/"><img alt="Flet" src="https://img.shields.io/badge/Flet-1.1.3-7B61FF"></a>
+  <a href="https://flet.dev/"><img alt="Flet" src="https://img.shields.io/badge/Flet-1.2.0-7B61FF"></a>
   <a href="https://flutter.dev/"><img alt="Flutter" src="https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white"></a>
   <a href="https://pixi.sh/"><img alt="pixi" src="https://img.shields.io/badge/pixi-conda--forge-FFC107?logo=condaforge&logoColor=black"></a>
   <a href="https://www.sqlite.org/"><img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white"></a>
@@ -28,7 +28,7 @@
 
 IwaraTool は **Iwara** と **Hanime1**（任意で有効化、18+）に対応する動画プレイヤー兼一括ダウンローダーです。**ASMR.one** の音声作品の再生とダウンロード、**DLsite** で購入した音声作品のオンライン再生、自分の **Jellyfin** や **Emby** サーバーの再生にも対応しています（いずれも任意）。ログインせずに公開動画を再生したり、検索条件を保存したり、ダウンロードを NAS に任せたりできます。Windows、macOS、Linux、Android のほか、Docker でサーバーに設置してブラウザーからも使えます。
 
-**[v1.6.5 の更新内容](../releases/v1.6.5.md)** · [字幕の翻訳](../guide/usage_ja.md#音声作品の字幕を翻訳任意) · [DLsite Play](../guide/usage_ja.md#dlsite-play-で購入した音声作品任意) · [複数のサイト](../guide/usage_ja.md#複数のサイト) · [AI エージェント](../guide/mcp_ja.md) · [Jellyfin と Emby](../guide/usage_ja.md#jellyfin-と-emby任意) · [再生履歴](../guide/usage_ja.md#再生履歴) · [ASMR.one](../guide/usage_ja.md#asmrone-音声作品任意) · [ゲストモード](../guide/usage_ja.md#ゲストモード) · [クイック検索](../guide/usage_ja.md#クイック検索) · [NAS の接続](../guide/web_ja.md)
+**[v1.6.6 の更新内容](../releases/v1.6.6.md)** · [字幕の翻訳](../guide/usage_ja.md#音声作品の字幕を翻訳任意) · [DLsite Play](../guide/usage_ja.md#dlsite-play-で購入した音声作品任意) · [複数のサイト](../guide/usage_ja.md#複数のサイト) · [AI エージェント](../guide/mcp_ja.md) · [Jellyfin と Emby](../guide/usage_ja.md#jellyfin-と-emby任意) · [再生履歴](../guide/usage_ja.md#再生履歴) · [ASMR.one](../guide/usage_ja.md#asmrone-音声作品任意) · [ゲストモード](../guide/usage_ja.md#ゲストモード) · [クイック検索](../guide/usage_ja.md#クイック検索) · [NAS の接続](../guide/web_ja.md)
 
 ## プレビュー
 

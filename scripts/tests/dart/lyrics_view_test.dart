@@ -1,6 +1,6 @@
 // The subtitle panel under real gestures. Run with: pixi run test-dart (needs Flutter).
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iwaratool_dart_tests/lyrics_view.dart';
 

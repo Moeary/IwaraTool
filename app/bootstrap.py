@@ -35,11 +35,12 @@ def restore_pending_backup() -> None:
 def prepare(*, frontend: str) -> None:
     from .core.download.manager import download_manager
     from .core.rules import ensure_temporary_rule
+    from .core.web_session import description
     from .logging_setup import get_logger, setup_logging
     from .version import __version__
 
     setup_logging()
-    get_logger(__name__).info("IwaraTool %s starting (%s interface)", __version__, frontend)
+    get_logger(__name__).info("IwaraTool %s starting (%s interface, HTTP: %s)", __version__, frontend, description())
     download_manager.apply_config()
     # Restore the cached token first for a faster startup sign-in.
     download_manager.restore_cached_login()

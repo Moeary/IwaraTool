@@ -134,7 +134,8 @@ class PageTests(unittest.TestCase):
             h.pick_quality({}, "Source")
 
     def test_opt_in_disabled_and_sfw_do_not_contact_the_site(self):
-        with patch.object(type(app_config), "hanime1_enabled", False), patch.object(client.cloudscraper, "create_scraper") as make:
+        with patch.object(type(app_config), "hanime1_enabled", False), \
+                patch.object(client.web_session, "new_session") as make:
             with self.assertRaises(h.HanimeError):
                 client.detail(KEY)
             self.assertIsNone(copied_link(URL))

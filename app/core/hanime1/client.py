@@ -5,11 +5,10 @@ import re
 import threading
 import time
 
-import cloudscraper
 
 from ...config import app_config
 from ...i18n import tr
-from .. import net_policy
+from .. import net_policy, web_session
 from ..html_dom import _Node, _parse_tree
 from ..net_errors import unreachable
 from ..search.models import SearchFilters, SearchPageResult
@@ -56,7 +55,7 @@ def _session(*, page: bool):
     name = "pages" if page else "files"
     session = getattr(_local, name, None)
     if session is None:
-        session = cloudscraper.create_scraper(browser={"browser": "chrome", "platform": "windows", "mobile": False})
+        session = web_session.new_session()
         session.trust_env = False  # In particular, do not pick up credentials from .netrc.
         if page:
             net_policy.install(session, min_interval=lambda: max(0.2, app_config.request_min_interval_ms / 1000),

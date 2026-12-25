@@ -11,7 +11,7 @@
 ### 主机与请求头
 - API 主机：`https://api.iwara.tv`。`https://apiq.iwara.tv` 提供同样的路由，用作视频详情、关注列表和标签抓取的备用地址。
 - 媒体主机：`https://i.iwara.tv`（封面、头像、图片作品的图片）。
-- 每个请求都带 `Accept: application/json, text/plain, */*`、`Origin: https://www.iwara.tv`、`Referer: https://www.iwara.tv/` 和 `X-Site: www.iwara.tv`；HTTP 会话使用 `cloudscraper`（Chrome / Windows 配置），以通过 Cloudflare 的浏览器校验。
+- 每个请求都带 `Accept: application/json, text/plain, */*`、`Origin: https://www.iwara.tv`、`Referer: https://www.iwara.tv/` 和 `X-Site: www.iwara.tv`；接口请求经 `curl_cffi` 发出，握手与 Chrome 一致，让 Cloudflare 按浏览器对待。文件传输，以及没有 `curl_cffi` 的设备（32 位 ARM、WebAssembly 网页版），使用 `requests` 加浏览器 User-Agent（`app/core/web_session.py`）。
 - 错误以 JSON `{"message": "errors.xxx"}` 返回（如 `errors.privateVideo`、`errors.notFound`、`errors.badRequest`）。客户端会把 HTTP 与网络失败转成可读的提示，不会把失败当作空结果。
 
 ### 请求节奏与重试

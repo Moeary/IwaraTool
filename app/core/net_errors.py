@@ -1,8 +1,8 @@
 """Why a site or a server could not be reached, in a sentence.
 
-What ``requests`` says of a failed connection names pools, sockets and retries, and the address with its query (which
-may be signed).  Nobody should have to read that: only the kind of failure is told, and what to look at.  The error's
-own words belong in the log.
+What ``requests`` (or curl, under it) says of a failed connection names pools, sockets and retries, and the address
+with its query (which may be signed).  Nobody should have to read that: only the kind of failure is told, and what
+to look at.  The error's own words belong in the log.
 """
 from __future__ import annotations
 
@@ -18,18 +18,22 @@ PROXY, NO_ADDRESS, REFUSED, NO_WAY, TIMEOUT, CUT_OFF, CERTIFICATE, INSECURE = (
 # What the error says, in lower case → its kind.  The first that fits counts: a refused proxy is the proxy's failure.
 # (Windows words its errors in the system's language, after the number.)
 _SIGNS = (
-    (PROXY, ("proxyerror", "to proxy", "proxy url", "tunnel connection", "socks proxy", "socks support")),
+    (PROXY, ("proxyerror", "to proxy", "proxy url", "tunnel connection", "socks proxy", "socks support",
+             "over proxy", "resolve proxy", "proxy connect")),
     (NO_ADDRESS, ("nameresolution", "failed to resolve", "getaddrinfo", "gaierror", "name resolution", "nodename nor",
-                  "name or service", "no address associated")),
-    (REFUSED, ("connection refused", "connectionrefused", "actively refused", "winerror 10061")),
+                  "name or service", "no address associated", "could not resolve host")),
+    (REFUSED, ("connection refused", "connectionrefused", "actively refused", "winerror 10061",
+               "not connect to server", "couldn't connect to server")),
     (NO_WAY, ("network is unreachable", "network is down", "no route to host", "host is down", "requested address",
               "winerror 10049", "winerror 10050", "winerror 10051", "winerror 10065")),
     (TIMEOUT, ("timed out", "timeout", "winerror 10060")),
     (CUT_OFF, ("connection reset", "connectionreset", "reset by peer", "connection aborted", "connectionaborted",
                "remotedisconnected", "closed connection", "connection broken", "broken pipe", "brokenpipe",
                "incompleteread", "incomplete read", "eof occurred", "unexpected_eof", "winerror 10053",
-               "winerror 10054")),
-    (CERTIFICATE, ("certificate verify failed", "certificate_verify_failed", "sslcert", "certificateerror")),
+               "winerror 10054", "empty reply from server", "closed abruptly", "recv failure", "send failure",
+               "not closed cleanly", "transfer closed")),
+    (CERTIFICATE, ("certificate verify failed", "certificate_verify_failed", "sslcert", "certificateerror",
+                   "ssl certificate", "certificate subject name")),
     (INSECURE, ("sslerror", "ssl:")),
 )
 # "HTTP 504: gateway timeout", "504 Server Error: Gateway Timeout for url": it was reached, and said no.

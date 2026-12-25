@@ -36,10 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # No Linux for now: since 2026-12-23 linking its program fails on the runner
-        # ("libcaca.so.0: undefined reference to `mousemask@NCURSESW6_5.1.20000708'").
-        # Its steps below are kept: put ubuntu-24.04 back into this list to try again.
-        os: [windows-latest, macos-15]
+        os: [windows-latest, macos-15, ubuntu-24.04]
 
     runs-on: ${{ matrix.os }}
 
@@ -133,7 +130,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
           # Gradle's dependency cache: the two APK builds otherwise download the
           # same plugins again, and Maven Central rate-limits shared runners (429).
           cache: gradle

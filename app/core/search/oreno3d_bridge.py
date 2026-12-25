@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-import cloudscraper
 
 from ..oreno3d.client import Oreno3DClient
 from ..oreno3d.page_parsing import extract_iwara_video_id
 from ..oreno3d.search_query import intersect_oreno3d_listings
 from ..download.task_metadata import _dict_or_empty, _iwara_image_url
-from .. import site as sites
+from .. import site as sites, web_session
 
 
 class Oreno3DBridgeMixin:
@@ -95,7 +94,7 @@ class Oreno3DBridgeMixin:
 
         Normal calls reuse the shared scraper and remain serialized with the
         rest of the API traffic.  Search-page workers can opt into ``parallel``
-        to use a short-lived independent cloudscraper session per task.  This
+        to use a short-lived independent session per task.  This
         keeps configurable Oreno3D ID resolution genuinely concurrent without
         making the stateful shared API session thread-unsafe.
         """
@@ -105,9 +104,7 @@ class Oreno3DBridgeMixin:
         if not source_id or not oreno3d_url:
             return {}
         if parallel:
-            session = cloudscraper.create_scraper(
-                browser={"browser": "chrome", "platform": "windows", "mobile": False}
-            )
+            session = web_session.new_session()
             # ``apply_config`` keeps the shared session's proxy current.  Copy
             # only its proxy mapping; cookies and auth state are not needed for
             # the public Oreno3D detail page.
@@ -193,9 +190,7 @@ class Oreno3DBridgeMixin:
             return result
 
         if parallel:
-            session = cloudscraper.create_scraper(
-                browser={"browser": "chrome", "platform": "windows", "mobile": False}
-            )
+            session = web_session.new_session()
             session.proxies = dict(getattr(self.api.scraper, "proxies", {}) or {})
             try:
                 lookup.resolve(Oreno3DClient(session), source_id, oreno3d_url, known_video_id)

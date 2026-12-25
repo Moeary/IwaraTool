@@ -5,7 +5,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-import cloudscraper
+import requests
 
 from ..config import app_config
 from ..i18n import tr
@@ -67,7 +67,7 @@ class GitHubReleaseChecker:
         self._session = session
 
     def check(self) -> ReleaseCheckResult:
-        session = self._session or cloudscraper.create_scraper()
+        session = self._session or requests.Session()
         proxies = None
         if app_config.api_proxy_enabled and app_config.api_proxy_url:
             proxies = {"http": app_config.api_proxy_url, "https": app_config.api_proxy_url}

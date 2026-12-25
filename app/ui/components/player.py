@@ -252,7 +252,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     chosen = ft.use_ref(None)  # the stream quality picked in the menu (None: the usual source)
     subtitles, set_subtitles = ft.use_state(())  # (id, label) the source offers (a media server's text subtitles)
     subtitle, set_subtitle = ft.use_state(None)  # (id, VideoSubtitleTrack) on screen; None, or ("", none) once turned off
-    audio_tracks, set_audio_tracks = ft.use_state(((), ""))  # ((id, label), …), the one playing: packaged clients
+    audio_tracks, set_audio_tracks = ft.use_state(((), ""))  # ((id, label), …), the one playing
     reports = getattr(shell, "media_reports", None) if mediaserver.kind_of(video_id) else None
     pip = shell.caps.picture_in_picture
     speed = ft.use_ref(1.0)
@@ -510,26 +510,17 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
 
     async def loaded(e) -> None:
         await initial.loaded(page, e.control)
-        await read_audio_tracks(e.control)
 
-    async def read_audio_tracks(video) -> None:
-        """The file's audio tracks, where the client can tell (the packaged app's patched flet-video)."""
-        try:
-            found = await video.get_tracks()
-        except Exception:
-            return  # the stock client (a source run): no track menu
+    def tracks_changed(e) -> None:
+        """The file's audio tracks and the one playing, as the player tells them (never in a browser)."""
         tracks = []
-        for track in found.get("audio") or ():
-            if not isinstance(track, dict) or not str(track.get("id") or ""):
-                continue
-            parts = [str(track.get(key) or "") for key in ("title", "language")]
-            label = " · ".join(part for part in parts if part) or tr(f"Track {track['id']}", f"音轨 {track['id']}",
-                                                                      f"トラック {track['id']}")
-            if track.get("channels"):
-                label += f" ({track['channels']}ch)"
-            tracks.append((str(track["id"]), label))
-        if player.current is video:
-            set_audio_tracks((tuple(tracks), str(found.get("current_audio") or "")))
+        for track in e.audio:
+            label = " · ".join(part for part in (track.title, track.language) if part) or tr(
+                f"Track {track.id}", f"音轨 {track.id}", f"トラック {track.id}")
+            if track.channels:
+                label += f" ({track.channels}ch)"
+            tracks.append((track.id, label))
+        set_audio_tracks((tuple(tracks), next((track.id for track in e.audio if track.selected), "")))
 
     async def choose_audio_track(ident: str) -> None:
         video = player.current
@@ -846,6 +837,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             on_error=lambda e: failed(str(e.data or "")),
             on_complete=completed,
             on_duration_change=loaded,
+            on_media_tracks_change=tracks_changed,
             on_enter_fullscreen=lambda _e: change_fullscreen(True),
             on_exit_fullscreen=lambda _e: change_fullscreen(False),
             media_subtitle=privacy.media_subtitle(media_line),

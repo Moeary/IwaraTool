@@ -121,7 +121,7 @@ def mounted_shell():
 def use_shell():
     """The ``Shell`` of the window this component renders in (and subscribe to its state).
 
-    Flet 1.1.3 loses the context for a component that re-renders on its own
+    Flet (seen with 1.1.3) loses the context for a component that re-renders on its own
     inside a memoized parent that was skipped (the parent component object is
     replaced and its contexts cleared; ``VideoGrid`` and the library rows are
     memoized), so the session's registered shell stands in.

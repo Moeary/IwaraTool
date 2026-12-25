@@ -17,7 +17,7 @@ SCRIPT = textwrap.dedent(
     from app import bootstrap
     bootstrap.restore_pending_backup()
     from app.config import app_config
-    bootstrap.start(frontend="test")
+    bootstrap.start(frontend="browser")  # as the WebAssembly page does: its smoke test waits for this line
     app_config.ui_font_family = "Bootstrap Test Font"
     bootstrap.stop(wait=True)
     bootstrap.stop(wait=True)  # a second stop is a no-op
@@ -36,6 +36,11 @@ class BootstrapTests(unittest.TestCase):
             )
             self.assertEqual(done.returncode, 0, done.stderr[-2000:])
             self.assertIn("stopped", done.stdout)
+            sys.path.insert(0, str(ROOT / "scripts/tools"))
+            self.addCleanup(sys.path.remove, str(ROOT / "scripts/tools"))
+            from web_smoke import STARTED
+
+            self.assertIn(STARTED, done.stderr)
             config = Path(data) / "config.ini"
             self.assertTrue(config.is_file())
             self.assertIn("Bootstrap Test Font", config.read_text(encoding="utf-8"))

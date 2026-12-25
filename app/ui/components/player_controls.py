@@ -39,18 +39,6 @@ class PlayerVideo(ftv.Video):
     Without a handler the player steps through its playlist itself.  The floating lyrics' own buttons send
     ``lyrics_lock`` / ``lyrics_off``."""
 
-    async def get_tracks(self) -> dict:
-        """The file's audio tracks and the one playing (packaged clients; others raise)."""
-        import json
-
-        value = await self._invoke_method("get_tracks")
-        data = json.loads(value) if isinstance(value, str) else {}
-        return data if isinstance(data, dict) else {}
-
-    async def set_audio_track(self, track_id: str) -> bool:
-        """Switch to one of ``get_tracks``' audio tracks (packaged clients; others raise)."""
-        return bool(await self._invoke_method("set_audio_track", {"id": str(track_id)}))
-
     async def arrange(self, order: list[int]) -> int:
         """Put the playlist in another order (``order``: the present places of its entries) while the one that
         plays goes on; where that one is then, -1 when nothing plays (packaged clients; others raise).

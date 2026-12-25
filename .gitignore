@@ -16,6 +16,7 @@ data/*
 **/__pycache__/
 
 plan.md
+issue.md
 test.md
 agents.md
 

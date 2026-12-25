@@ -1,4 +1,4 @@
-"""Iwara API client using cloudscraper to bypass Cloudflare protection."""
+"""Iwara API client."""
 from __future__ import annotations
 
 import hashlib
@@ -9,13 +9,12 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
-import cloudscraper
 from requests import RequestException
 
 from ...config import app_config
 from ...i18n import tr
 from ...logging_setup import get_logger
-from .. import net_policy, site as sites
+from .. import net_policy, site as sites, web_session
 from .auth_tokens import token_is_expired
 from .endpoints import BASE_API, DEFAULT_API_HEADERS
 from .errors import (
@@ -61,9 +60,7 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
     """
 
     def __init__(self):
-        self.scraper = cloudscraper.create_scraper(
-            browser={"browser": "chrome", "platform": "windows", "mobile": False}
-        )
+        self.scraper = web_session.new_session()
         net_policy.install(
             self.scraper,
             min_interval=lambda: max(0, app_config.request_min_interval_ms) / 1000.0,

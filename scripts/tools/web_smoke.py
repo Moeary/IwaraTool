@@ -28,7 +28,7 @@ from pathlib import Path
 
 import websockets
 
-STARTED = "starting (browser interface)"
+STARTED = "starting (browser interface"  # app.bootstrap's first log line, which goes on inside the bracket
 SIZE = (1280, 800)
 
 

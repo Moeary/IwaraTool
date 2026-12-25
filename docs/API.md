@@ -11,7 +11,7 @@ Contents: [1 Conventions and authentication](#1-conventions-and-authentication) 
 ### Hosts and headers
 - API host: `https://api.iwara.tv`. `https://apiq.iwara.tv` answers the same routes and is used as a fallback for video detail, the following list and the tag crawl.
 - Media host: `https://i.iwara.tv` (covers, avatars, image-post pictures).
-- Every request carries `Accept: application/json, text/plain, */*`, `Origin: https://www.iwara.tv`, `Referer: https://www.iwara.tv/` and `X-Site: www.iwara.tv`; the HTTP session is `cloudscraper` (Chrome/Windows profile) so Cloudflare's browser check passes.
+- Every request carries `Accept: application/json, text/plain, */*`, `Origin: https://www.iwara.tv`, `Referer: https://www.iwara.tv/` and `X-Site: www.iwara.tv`; API requests go through `curl_cffi`, which greets as Chrome does, so that Cloudflare takes the app for a browser. File transfers, and devices without `curl_cffi` (32-bit ARM, the WebAssembly page), use `requests` with a browser's User-Agent (`app/core/web_session.py`).
 - Errors come back as JSON `{"message": "errors.xxx"}` (for example `errors.privateVideo`, `errors.notFound`, `errors.badRequest`). The client turns HTTP and network failures into readable messages and never reports a failure as an empty result.
 
 ### Pacing and retries

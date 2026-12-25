@@ -8,7 +8,7 @@
   <img alt="License" src="https://img.shields.io/badge/License-MIT-f4a6c8">
   <br>
   <a href="https://www.python.org/"><img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white"></a>
-  <a href="https://flet.dev/"><img alt="Flet" src="https://img.shields.io/badge/Flet-1.1.3-7B61FF"></a>
+  <a href="https://flet.dev/"><img alt="Flet" src="https://img.shields.io/badge/Flet-1.2.0-7B61FF"></a>
   <a href="https://flutter.dev/"><img alt="Flutter" src="https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white"></a>
   <a href="https://pixi.sh/"><img alt="pixi" src="https://img.shields.io/badge/pixi-conda--forge-FFC107?logo=condaforge&logoColor=black"></a>
   <a href="https://www.sqlite.org/"><img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white"></a>
@@ -28,7 +28,7 @@
 
 IwaraTool is a video player and batch downloader for **Iwara** and **Hanime1** (optional, 18+), plays and downloads **ASMR.one** audio works, streams the audio works you bought on **DLsite**, and plays your own **Jellyfin** or **Emby** server (all optional). Watch public videos without signing in, save a search, or send downloads to a NAS. It runs on Windows, macOS, Linux and Android, with a Docker server for browser access.
 
-**[New in v1.6.5](./docs/releases/v1.6.5.md)** · [Subtitle translation](./docs/guide/usage_en.md#translating-the-subtitles-of-audio-works-optional) · [DLsite Play](./docs/guide/usage_en.md#audio-works-bought-on-dlsite-play-optional) · [Several sites](./docs/guide/usage_en.md#several-sites) · [AI agents](./docs/guide/mcp_en.md) · [Jellyfin and Emby](./docs/guide/usage_en.md#jellyfin-and-emby-optional) · [Play history](./docs/guide/usage_en.md#play-history) · [ASMR.one](./docs/guide/usage_en.md#asmrone-audio-works-optional) · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
+**[New in v1.6.6](./docs/releases/v1.6.6.md)** · [Subtitle translation](./docs/guide/usage_en.md#translating-the-subtitles-of-audio-works-optional) · [DLsite Play](./docs/guide/usage_en.md#audio-works-bought-on-dlsite-play-optional) · [Several sites](./docs/guide/usage_en.md#several-sites) · [AI agents](./docs/guide/mcp_en.md) · [Jellyfin and Emby](./docs/guide/usage_en.md#jellyfin-and-emby-optional) · [Play history](./docs/guide/usage_en.md#play-history) · [ASMR.one](./docs/guide/usage_en.md#asmrone-audio-works-optional) · [Guest mode](./docs/guide/usage_en.md#guest-mode) · [Quick search](./docs/guide/usage_en.md#quick-search) · [NAS setup](./docs/guide/web_en.md)
 
 ## Preview
 

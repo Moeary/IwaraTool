@@ -331,34 +331,11 @@ class PlayerSession {
   }
 }
 
-/// Fullscreen that keeps a portrait video upright on phones; media_kit's
-/// default always turns the screen to landscape.
-///
-/// [orientation] is the player's choice (``PlayerVideo.fullscreen_orientation``):
-/// ``auto`` follows the video's shape, ``landscape`` / ``portrait`` force it.
-Future<void> enterPlayerFullscreen(Player player,
-    [String orientation = 'auto']) async {
-  final width = player.state.width ?? 0;
-  final height = player.state.height ?? 0;
-  final portrait = orientation == 'portrait' ||
-      (orientation == 'auto' && width > 0 && height > width);
-  final mobile = !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS);
-  if (mobile && portrait) {
-    try {
-      await Future.wait([
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky,
-            overlays: []),
-        SystemChrome.setPreferredOrientations([
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-        ]),
-      ]);
-    } catch (error) {
-      debugPrint('Entering portrait fullscreen failed: $error');
-    }
-    return;
-  }
-  await defaultEnterNativeFullscreen();
-}
+/// The shape flet-video turns a phone's screen by in fullscreen: the video's own, unless the player's
+/// choice (``PlayerVideo.fullscreen_orientation``: ``auto`` / ``landscape`` / ``portrait``) forces one.
+(int?, int?) playerShape(String orientation, int? width, int? height) =>
+    switch (orientation) {
+      'portrait' => (9, 16),
+      'landscape' => (16, 9),
+      _ => (width, height),
+    };

@@ -33,7 +33,7 @@ from types import SimpleNamespace
 import flet as ft
 
 from ..config import app_config
-from ..core import login_items, system_notify
+from ..core import login_items, system_notify, web_session
 from .platform import tray
 from .services import failures
 
@@ -129,23 +129,29 @@ def _login_item(report: dict) -> None:
 
 
 async def _audio_tracks(page: ft.Page, report: dict, path: str) -> None:
-    """``get_tracks`` / ``set_audio_track`` (scripts/tools/flet_build.py) on a file with two audio tracks."""
+    """flet-video's audio tracks on a file with two: listed, switched, and the switch told."""
     import flet_video as ftv
 
     from .components.player_controls import PlayerVideo
 
-    video = PlayerVideo(playlist=[ftv.VideoMedia(path)], autoplay=True, volume=0, width=160, height=90)
+    told: list[str] = []  # the playing track of each report, which the player's menu is made from
+
+    def playing(tracks) -> str:
+        return next((track.id for track in tracks if track.selected), "")
+
+    video = PlayerVideo(playlist=[ftv.VideoMedia(path)], autoplay=True, volume=0, width=160, height=90,
+                        on_media_tracks_change=lambda e: told.append(playing(e.audio)))
     page.overlay.append(video)
     page.update()
     try:
-        found: dict = {}
+        found: list = []
         deadline = asyncio.get_running_loop().time() + WAIT
         while asyncio.get_running_loop().time() < deadline:  # the tracks are known once the file opened
-            found = await video.get_tracks()
-            if len(found.get("audio") or ()) >= 2:
+            found = await video.get_audio_tracks()
+            if len(found) >= 2 and playing(found):
                 break
             await asyncio.sleep(0.3)
-        tracks = [str(track.get("id")) for track in found.get("audio") or ()]
+        tracks = [track.id for track in found]
         report["audio_tracks"] = tracks
         if len(tracks) < 2:
             report["failures"].append(f"audio tracks: expected two, got {found!r}")
@@ -154,10 +160,13 @@ async def _audio_tracks(page: ft.Page, report: dict, path: str) -> None:
             report["failures"].append("audio tracks: set_audio_track refused the second track")
             return
         await asyncio.sleep(0.5)
-        now = str((await video.get_tracks()).get("current_audio") or "")
+        now = playing(await video.get_audio_tracks())
         report["audio_track_after_switch"] = now
+        report["audio_tracks_told"] = told
         if now != tracks[1]:
             report["failures"].append(f"audio tracks: still playing {now!r} after switching to {tracks[1]!r}")
+        if told[-1:] != [tracks[1]]:
+            report["failures"].append(f"audio tracks: the switch was not reported ({told!r})")
     finally:
         page.overlay.remove(video)
         page.update()
@@ -177,7 +186,7 @@ async def _playlist_order(page: ft.Page, report: dict, path: str) -> None:
         places: list[int] = []
         video = PlayerVideo(playlist=[ftv.VideoMedia(str(file)) for file in files], autoplay=True, volume=0,
                             playlist_mode=ftv.PlaylistMode.SINGLE, width=160, height=90,
-                            on_track_change=lambda e: places.append(int(e.data)))
+                            on_playlist_index_change=lambda e: places.append(e.index))
         page.overlay.append(video)
         page.update()
 
@@ -198,8 +207,11 @@ async def _playlist_order(page: ft.Page, report: dict, path: str) -> None:
             video.update()
             await asyncio.sleep(0.6)
             later = await moment()
+            during = set(places[told:]) - {0}  # the moves themselves are not told
+            await video.jump_to(2)  # back to the place it had before the new order: told again
+            await asyncio.sleep(0.6)
             report["playlist_order"] = {"place": place, "moments": [before, after, later], "places": places}
-            if place != 0 or not before <= after < later or set(places[told:]) - {0}:
+            if place != 0 or not before <= after < later or during or places[-1:] != [2]:
                 report["failures"].append(f"playlist order: {report['playlist_order']}")
         finally:
             page.overlay.remove(video)
@@ -295,8 +307,11 @@ async def _client_errors(page: ft.Page, report: dict) -> None:
 
 
 async def run(page: ft.Page) -> dict:
-    report: dict = {"failures": []}
+    report: dict = {"failures": [], "http": web_session.description()}
     import os
+
+    if web_session.curl is None:  # every desktop has a build of it: the package must have it and load it
+        report["failures"].append(f"curl_cffi did not load: {report['http']}")
 
     tracks_file = os.environ.get("IWARATOOL_SMOKE_TRACKS", "")
     if tracks_file:

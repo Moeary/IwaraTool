@@ -11,7 +11,7 @@ import requests
 
 from ...config import app_config
 from ...i18n import tr
-from .. import diagnostics
+from .. import diagnostics, web_session
 from ..html_dom import _parse_tree
 from ..net_errors import unreachable
 from ..rating import RATING_GENERAL, UI_RATING_KEY, normalize_rating
@@ -97,7 +97,7 @@ class Account:
     def __init__(self, value: str, *, rating: Callable[[], str] | None = None):
         self._cookies = credentials(value)
         self._rating = rating or (lambda: app_config.get_ui_value(UI_RATING_KEY, "all"))
-        self._http = requests.Session()
+        self._http = web_session.new_session(limit=_MAX)
         self._http.trust_env = False
         self._lock = threading.RLock()
         self._closed = False
@@ -137,8 +137,7 @@ class Account:
             raise HanimeError(disabled_message())
         if not re.fullmatch(r"/(?:subscriptions|watch|playlist|user/[1-9]\d*/(?:edit|saves|playlists)|save|subscribe|createPlaylist)?", path):
             raise HanimeError(invalid_link())
-        headers = {"Referer": referer or ROOT + "/", "Accept": "text/html,application/xhtml+xml",
-                   "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.5 Safari/605.1.15"}
+        headers = {"Referer": referer or ROOT + "/", "Accept": "text/html,application/xhtml+xml"}
         if data is not None:
             if not csrf or not self.active or path not in ("/subscribe", "/save", "/createPlaylist"):
                 raise _unavailable()
@@ -149,7 +148,7 @@ class Account:
             # No redirects and no automatic POST retries, even for toggle-style actions.
             with self._http.request("GET" if data is None else "POST", ROOT + path, params=params, data=data,
                                     cookies=dict(self._cookies), headers=headers, proxies=proxies,
-                                    allow_redirects=False, timeout=(8, 24), stream=True) as response:
+                                    allow_redirects=False, timeout=(8, 24)) as response:
                 status = response.status_code
                 if self._closed or status == 401 or (
                         300 <= status < 400 and urlsplit(response.headers.get("Location", "")).path.rstrip("/") == "/login"):
@@ -164,11 +163,7 @@ class Account:
                                          "ブラウザーで Hanime1 の認証を確認してください。"))
                 if status != 200 and not (data is not None and status in (201, 204)):
                     raise HanimeError(f"Hanime1 HTTP {status}")
-                body = bytearray()
-                for chunk in response.iter_content(65536):
-                    body.extend(chunk)
-                    if len(body) > _MAX:
-                        raise HanimeError(tr("Response too large", "原站响应过大", "応答が大きすぎます"))
+                body = response.content  # read whole: a page, not a file, so it goes as the other pages do
                 if self._closed:
                     raise SignInRequired()
                 for cookie in response.cookies:
@@ -178,6 +173,8 @@ class Account:
                 return body.decode("utf-8", "replace")
         except HanimeError:
             raise
+        except web_session.TooLarge:
+            raise HanimeError(tr("Response too large", "原站响应过大", "応答が大きすぎます")) from None
         except Exception as exc:
             if data is not None:
                 if isinstance(exc, requests.RequestException):

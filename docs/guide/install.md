@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | Windows 10 / 11（64 位） | `IwaraTool-Windows-amd64-v<版本>.zip` | 解压后运行 `IwaraTool.exe` |
 | macOS · Apple Silicon | `IwaraTool-macOS-arm64-v<版本>.zip` | 适用于 M 系列芯片 |
-| Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-amd64-v<版本>.zip` | 安装依赖并解压后运行 `IwaraTool`。v1.6.4 起暂无 Linux 包，请下载 [v1.6.3](https://github.com/Moeary/IwaraTool/releases/tag/v1.6.3) |
+| Linux · x86-64（Ubuntu 24.04） | `IwaraTool-Linux-amd64-v<版本>.zip` | 安装依赖并解压后运行 `IwaraTool` |
 | Android | `IwaraTool-Android-arm64-v8a-v<版本>.apk`（推荐） | 按设备架构选择，见下文；安装时需允许“安装未知应用” |
 | NAS / 服务器（Docker） | `ghcr.io/moeary/iwaratool` | 在浏览器中使用，或作为桌面版 / 安卓版的下载后端，见 [NAS 与网页版](./web.md) |
 | 任意浏览器（WebAssembly） | `IwaraTool-Web-v<版本>.zip` | 演示页，可连接带 HTTPS 域名的 NAS，见 [NAS 与网页版](./web.md) |

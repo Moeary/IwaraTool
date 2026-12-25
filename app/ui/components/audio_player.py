@@ -42,11 +42,7 @@ def _player(shell) -> ft.Control:
     pip = shell.caps.picture_in_picture
 
     async def track_changed(e) -> None:
-        try:
-            index = int(e.data)
-        except (TypeError, ValueError):
-            return
-        await session.track_changed(index)
+        await session.track_changed(e.index)
 
     async def completed(e) -> None:
         try:
@@ -97,7 +93,7 @@ def _player(shell) -> ft.Control:
         controls=None,
         width=1, height=1,
         on_load=loaded,
-        on_track_change=track_changed,
+        on_playlist_index_change=track_changed,
         on_duration_change=duration,
         on_complete=completed,
         on_error=lambda e: session.player_error(str(e.data or "")),

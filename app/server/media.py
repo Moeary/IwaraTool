@@ -116,10 +116,9 @@ _local = threading.local()
 def _relay_session():
     session = getattr(_local, "session", None)
     if session is None:
-        import cloudscraper
+        from ..core import web_session
 
-        session = _local.session = cloudscraper.create_scraper(
-            browser={"browser": "chrome", "platform": "windows", "mobile": False})
+        session = _local.session = web_session.new_session()
     return session
 
 

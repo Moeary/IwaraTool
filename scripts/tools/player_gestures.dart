@@ -5,7 +5,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness_platform_interface/screen_brightness_platform_interface.dart';
 
-/// Connects the mobile controls to the player and the app window. Flet 1.1.3
+/// Connects the mobile controls to the player and the app window. flet-video
 /// parses the gesture switches but leaves both callbacks unset.
 class PlayerGestures {
   PlayerGestures(this.player);
