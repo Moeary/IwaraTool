@@ -5,8 +5,6 @@
   (``player_android.dart`` and the Kotlin files in ``android/``);
 * the audio player's subtitle panel and the picture behind it, controls of our own (``lyrics_view.dart``,
   ``backdrop_view.dart``);
-* the file's audio tracks: list them and switch (``get_tracks`` / ``set_audio_track``; flet-video
-  does not offer them, media_kit does — plan.md has the upstream proposal);
 * another order for a playlist that plays (``arrange_playlist``, ``player_order.dart``), without the gap
   of opening it anew: the audio player's shuffled queue;
 * Flutter's own errors reach ``page.on_error``, as with Flet's stock client (``client_errors.dart``);
@@ -130,8 +128,10 @@ def wire_player_android(extension: Path) -> None:
         ? PlayerAndroid.instance.attach(_player, _controller)
         : null;"""),
         ("    unawaited(_gestures.dispose());", "    _android?.dispose();\n    _android = null;\n    unawaited(_gestures.dispose());"),
-        ("    await defaultEnterNativeFullscreen();",
-         "    await enterPlayerFullscreen(\n        _player, widget.control.getString('fullscreen_orientation', 'auto')!);"),
+        # flet-video turns a phone's screen by the video's shape; the player's choice may force one.
+        ("        () => (_player.state.width, _player.state.height),",
+         "        () => playerShape(widget.control.getString('fullscreen_orientation', 'auto')!,\n"
+         "            _player.state.width, _player.state.height),"),
         ("""      default:
         throw Exception("Unknown Video method: $name");""",
          """      case "enter_picture_in_picture":
@@ -148,48 +148,6 @@ def wire_player_android(extension: Path) -> None:
     ):
         source = _replace_once(source, old, new, "flet-video source")
     shutil.copyfile(_ANDROID_DART, source_path.with_name(_ANDROID_DART.name))
-    source_path.write_text(source, encoding="utf-8")
-
-
-_TRACK_METHODS = """      case "get_tracks":
-        // The file's audio tracks (mpv's "auto" and "no" left out) and the one playing, as JSON.
-        final tracks = _player.state.tracks;
-        Map<String, dynamic> describe(AudioTrack track) => {
-              "id": track.id,
-              "title": track.title,
-              "language": track.language,
-              "codec": track.codec,
-              "channels": track.audiochannels,
-              "default": track.isDefault,
-            };
-        return jsonEncode({
-          "audio": tracks.audio
-              .where((track) => track.id != "auto" && track.id != "no")
-              .map(describe)
-              .toList(),
-          "current_audio": _player.state.track.audio.id,
-        });
-      case "set_audio_track":
-        final wanted = "${args["id"]}";
-        final track =
-            _player.state.tracks.audio.firstWhereOrNull((track) => track.id == wanted);
-        if (track == null) return false;
-        await _player.setAudioTrack(track);
-        return true;
-"""
-
-
-def wire_player_tracks(extension: Path) -> None:
-    """``get_tracks`` and ``set_audio_track`` on flet-video's ``Video`` (after the other player wiring)."""
-    source_path = extension / "lib" / "src" / "video.dart"
-    source = source_path.read_text(encoding="utf-8")
-    if 'case "get_tracks":' in source:
-        return
-    source = _replace_once(source, "import 'dart:async';", "import 'dart:async';\nimport 'dart:convert';",
-                           "flet-video source")
-    source = _replace_once(source, """      default:
-        throw Exception("Unknown Video method: $name");""", _TRACK_METHODS + """      default:
-        throw Exception("Unknown Video method: $name");""", "flet-video source")
     source_path.write_text(source, encoding="utf-8")
 
 
@@ -247,8 +205,9 @@ def wire_player_order(extension: Path) -> None:
 
       // add
 """),
-        ('        control.triggerEvent("track_change", playlist.index);',
-         '        if (!_arranging) control.triggerEvent("track_change", playlist.index);'),
+        # The places reported while the entries move mean nothing (utils/tracks.dart, below).
+        ("    _playlistSub = listenToPlaylistIndex(_player, control);",
+         "    _playlistSub = listenToPlaylistIndex(_player, control, () => _arranging);"),
         ("""      default:
         throw Exception("Unknown Video method: $name");""", """      case "arrange_playlist":
         return await _arrangePlaylist(
@@ -257,7 +216,17 @@ def wire_player_order(extension: Path) -> None:
         throw Exception("Unknown Video method: $name");"""),
     ):
         source = _replace_once(source, old, new, "flet-video source")
+    tracks_path = source_path.parent / "utils" / "tracks.dart"
+    tracks = tracks_path.read_text(encoding="utf-8")
+    for old, new in (
+        ("    Player player, Control control) {\n", "    Player player, Control control, bool Function() quiet) {\n"),
+        # (The place is still noted while quiet, so that leaving it again is told.)
+        ("      control.triggerEvent('playlist_index_change', {'index': index});\n",
+         "      if (!quiet()) control.triggerEvent('playlist_index_change', {'index': index});\n"),
+    ):
+        tracks = _replace_once(tracks, old, new, "flet-video source")
     shutil.copyfile(_ORDER_DART, source_path.with_name(_ORDER_DART.name))
+    tracks_path.write_text(tracks, encoding="utf-8")
     source_path.write_text(source, encoding="utf-8")
 
 
@@ -358,7 +327,6 @@ class IwaraBuild(Command):
             return  # the browser's own player: no brightness / volume gestures, no Android integration
         wire_player_gestures(self.flutter_packages_dir / "flet_video")
         wire_player_android(self.flutter_packages_dir / "flet_video")
-        wire_player_tracks(self.flutter_packages_dir / "flet_video")
         wire_player_order(self.flutter_packages_dir / "flet_video")
 
     def copy_android_resources(self) -> None:

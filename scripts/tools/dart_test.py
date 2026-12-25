@@ -24,6 +24,7 @@ dependencies:
   flutter:
     sdk: flutter
   flet: {flet}
+  material_ui: 1.7.0  # (the version Flet's build template pins)
 dev_dependencies:
   flutter_test:
     sdk: flutter

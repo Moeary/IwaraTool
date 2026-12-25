@@ -2,7 +2,7 @@
 
 ## Flet Secure Storage
 
-The native clients use [flet-secure-storage 1.1.3](https://github.com/flet-dev/flet/tree/main/sdk/python/packages/flet-secure-storage)
+The native clients use [flet-secure-storage 1.2.0](https://github.com/flet-dev/flet/tree/main/sdk/python/packages/flet-secure-storage)
 for optional on-device Hanime1 sign-in. This package is distributed under the
 [Apache License 2.0](https://github.com/flet-dev/flet/blob/main/sdk/python/packages/flet-secure-storage/LICENSE).
 

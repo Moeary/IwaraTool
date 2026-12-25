@@ -3,7 +3,7 @@
 Dragging, flicks, the glide from line to line and picking the line to play from happen on the client.  A
 source run and the server's web page use Flet's stock client, which does not know the control: they
 keep the list in ``audio_lyrics``.  Once Flet offers what that list lacks (drag devices and scroll
-physics, flet-dev/flet#7245) the two can be compared again.
+physics; flet-dev/flet#7245 was taken out again before 1.2.0, to be redone) the two can be compared again.
 """
 # No ``from __future__ import annotations``: Flet reads the event's payload type at runtime.
 import json

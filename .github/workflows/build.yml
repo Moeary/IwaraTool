@@ -133,7 +133,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
           # Gradle's dependency cache: the two APK builds otherwise download the
           # same plugins again, and Maven Central rate-limits shared runners (429).
           cache: gradle

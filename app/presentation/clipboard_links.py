@@ -1,6 +1,6 @@
 """Work links shared by the search field and the phone's clipboard prompt.
 
-Flet 1.1.3 cannot receive Android share intents,
+Flet cannot receive Android share intents,
 so the phone build looks at the clipboard instead: copy a link in the browser,
 switch to IwaraTool, and it offers to open it.
 """

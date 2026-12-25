@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 import tempfile
 import unittest
@@ -58,6 +59,43 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(Path(path).parent, Path(folder) / snapshots.FOLDER)
             self.assertTrue(Path(path).name.startswith("abc_1-02-05_"))
             self.assertEqual(Path(path).read_bytes(), b"png")
+
+
+class VideoWiringTests(unittest.TestCase):
+    """The player patches against the flet-video that is installed: a moved anchor fails here, not in a build."""
+
+    def setUp(self):
+        sys.path.insert(0, str(TOOLS))
+        self.addCleanup(sys.path.remove, str(TOOLS))
+
+    def test_our_dart_controls_read_the_theme_the_client_is_built_on(self):
+        """flutter/material's ``Theme`` is another one than the app's: a control reading it gets the defaults."""
+        for path in sorted(TOOLS.glob("*.dart")):
+            source = path.read_text(encoding="utf-8")
+            for old in ("package:flutter/material.dart", "package:flutter/cupertino.dart"):
+                self.assertNotIn(old, source, path.name)
+
+    def test_every_player_patch_applies_to_the_installed_flet_video_once(self):
+        import flet_build
+        import flet_video
+
+        installed = Path(flet_video.__file__).resolve().parents[1] / "flutter" / "flet_video"
+        with tempfile.TemporaryDirectory() as folder:
+            extension = Path(folder) / "flet_video"
+            shutil.copytree(installed, extension)
+            for _ in range(2):  # a second build over the same project
+                flet_build.wire_player_gestures(extension)
+                flet_build.wire_player_android(extension)
+                flet_build.wire_player_order(extension)
+            source = extension / "lib" / "src"
+            video = (source / "video.dart").read_text(encoding="utf-8")
+            tracks = (source / "utils" / "tracks.dart").read_text(encoding="utf-8")
+            for wired in ("late PlayerGestures _gestures;", "playerShape(widget.control.getString(",
+                          "listenToPlaylistIndex(_player, control, () => _arranging);",
+                          'case "arrange_playlist":', 'case "enter_picture_in_picture":'):
+                self.assertEqual(video.count(wired), 1, wired)
+            self.assertEqual(tracks.count("if (!quiet()) control.triggerEvent('playlist_index_change'"), 1)
+            self.assertTrue((source / "player_order.dart").is_file())
 
 
 ACTIVITY = """package io.example.app
