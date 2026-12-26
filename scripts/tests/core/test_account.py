@@ -127,6 +127,18 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(manager.logins, [(False, None), (True, "refresh")])
         self.assertEqual(self.emitted, [False, True])
 
+    def test_a_login_refused_while_the_app_runs_signs_in_again_or_says_so_unless_another_came(self):
+        told = account.signal_bus.desktop_notification_requested.emit
+        for ends, password, signed_in, said in ((False, "pw", [], 0), (True, "", [False], 1), (True, "pw", [False, True], 0)):
+            with self.subTest(ends=ends, password=password):
+                self.emitted.clear()
+                told.reset_mock()
+                self.config.auth_enabled, self.config.username, self.config.password = True, "me", password
+                manager = _Manager()
+                manager.end_refused_login = lambda _session, ends=ends: ends
+                account.login_refused(manager, object())
+                self.assertEqual((self.emitted, told.call_count), (signed_in, said))
+
     def test_logout(self):
         manager = _Manager()
         manager.api.token = "tok"
@@ -226,6 +238,23 @@ class AccessTokenTests(unittest.TestCase):
         self.assertFalse(api.validate_auth())
         self.assertEqual(api.get_video_info("v1")[0]["title"], "Public")  # as a guest
         self.assertEqual(_bearers(api.scraper.get), [None])
+
+    def test_a_refusal_is_told_once_whichever_client_finds_out_and_not_to_who_asked(self):
+        api, peer = self.make_api(), self.make_api()
+        api.on_refused = mock.Mock()
+        refused = _response(403, {"message": "errors.forbidden"})
+        api.scraper.post.return_value = peer.scraper.post.return_value = refused
+        api.restore_refresh_token("first")
+        self.assertFalse(api.validate_auth())
+        api.on_refused.assert_not_called()
+        api.restore_refresh_token("second")
+        peer.share_auth(api)
+        for _ in range(2):
+            peer.set_liked("video", "v1", True)
+        api.on_refused.assert_called_once()
+        self.assertTrue(api.holds(api.on_refused.call_args.args[0]))
+        api.restore_refresh_token("third")
+        self.assertFalse(api.holds(api.on_refused.call_args.args[0]))
 
     def test_logout_invalidates_the_old_workers_without_crossing_accounts(self):
         api, peer = self.make_api(), self.make_api()

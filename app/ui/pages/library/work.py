@@ -11,11 +11,13 @@ from ....core.image_size import EXTENSIONS as PICTURES
 from ....core.media_identity import site_label
 from ....core.sqlite_utils import local_time
 from ....i18n import tr
+from ....presentation import asmr as asmr_text
 from ....presentation.history import asmr_works
 from ....presentation.history import library_text
 from ... import layout, routes
 from ...components.cover import Cover
 from ...icons import AppIcon
+from ...services.notify import notice
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
@@ -64,7 +66,9 @@ def look_at_file(shell, record: dict, file_key: str) -> None:
     work, nodes = asmr_works.work_and_nodes(record, lambda key: _readable(states, key))
     nodes = tuple(map(_shown, nodes))
     node = next((node for node in nodes if node.key(work.work_id) == file_key), None)
-    if node is not None:
+    if work.adult and shell.state.rating == "general":
+        notice(shell.page, "info", asmr_text.hidden_text())  # as the work's page and the players keep to it
+    elif node is not None:
         look_at(shell, work, work.work_id, node, nodes)
 
 

@@ -39,7 +39,12 @@ class _Play:
     listened: int = 0  # ms not written yet
     written_at: float = 0.0
     part: tuple[str, str, int, int] | None = None
+    playing: bool = False
+    written: tuple | None = None  # (position, part)
     extra: dict = field(default_factory=dict)
+
+    def is_written(self) -> bool:
+        return not self.listened and self.written == (self.position, self.part)
 
 
 def site_of(key: str) -> str:
@@ -79,7 +84,7 @@ class HistoryStore:
         self.state = HistoryState()
         self._plays: dict[str, _Play] = {}
         self._anew: set[str] = set()
-        self._parts: dict[str, tuple[str, tuple[str, str, int, int]]] = {}  # (see as_part)
+        self._parts: dict[str, tuple[str, tuple[str, str, int, int]] | None] = {}  # (see as_part)
 
     # ── from the players ─────────────────────────────────────────────────────
 
@@ -87,7 +92,7 @@ class HistoryStore:
         """``trail``: the way to it (provenance.py); None: the pages behind the one showing now."""
         self._anew.discard(key)
         site = site_of(key)
-        if not key or not recorded(site):
+        if not key or not self._recorded(key):
             return
         from .provenance import current_trail, from_history
 
@@ -96,11 +101,18 @@ class HistoryStore:
         if from_history(trail):
             trail = ()  # played again from the history: the way to it stays what it was
         self._plays[key] = _Play(seen_at=time.monotonic(), written_at=time.monotonic())
-        self._run(self.core.started, self._parts.get(key, (key,))[0], site, title=title, author=author, cover=cover, trail=trail)
+        self._run(self.core.started, self._kept_as(key)[0], site, title=title, author=author, cover=cover, trail=trail)
 
-    def as_part(self, key: str, whole: str, part: tuple[str, str, int, int]) -> None:
-        """``key``, which plays as a video of its own, is a track of ``whole``: the history keeps that, at this track."""
-        self._parts[key] = (whole, part)
+    def as_part(self, key: str, whole: str, part: tuple[str, str, int, int] | None) -> None:
+        """``key``, which plays as a video of its own, is a track of ``whole``: the history keeps that, at this
+        track.  Without a ``part`` it is no track to continue at, and the history leaves it out."""
+        self._parts[key] = (whole, part) if part is not None else None
+
+    def _recorded(self, key: str) -> bool:
+        return recorded(site_of(key)) and self._parts.get(key, ()) is not None
+
+    def _kept_as(self, key: str, part=None) -> tuple:
+        return self._parts.get(key) or (key, part)
 
     def anew(self, key: str) -> None:
         """Its player will go on from another item's second (a film's other version): a play of its own."""
@@ -111,7 +123,7 @@ class HistoryStore:
         False: it is a play of its own, to be ``started``."""
         if key in self._anew:
             return False
-        if key and key not in self._plays and recorded(site_of(key)):
+        if key and key not in self._plays and self._recorded(key):
             self._plays[key] = _Play(seen_at=0.0, written_at=time.monotonic())
         return True
 
@@ -126,7 +138,8 @@ class HistoryStore:
             if 0 < moved <= passed * 2.5 + 1500:  # playing along (a jump or a seek is not listening)
                 play.listened += int(min(passed, moved * 2))  # the time it took (2× speed: half the media)
         play.seen_at, play.position, play.duration, play.part = now, int(position_ms), int(duration_ms), part
-        if now - play.written_at >= WRITE_EVERY:
+        paused, play.playing = play.playing and not playing, playing
+        if paused or now - play.written_at >= WRITE_EVERY:
             self._write(key, play)
 
     def stopped(self, key: str) -> None:
@@ -140,14 +153,20 @@ class HistoryStore:
         if play is None or not recorded(site_of(key)):
             return
         listened = play.listened
-        whole, part = self._parts.get(key, (key, play.part))
+        whole, part = self._kept_as(key, play.part)
         # The end of one track is the work's only when it is the last one (the core tells).
         self._run(self.core.progress, whole, play.duration, play.duration, listened_ms=listened, part=part,
                   finished=None if key in self._parts else True, bump=True)
 
     def _write(self, key: str, play: _Play, *, bump: bool = False) -> None:
-        listened, play.listened, play.written_at = play.listened, 0, time.monotonic()
-        whole, part = self._parts.get(key, (key, play.part))
+        """Only what is new: a paused queue does not take the work back from the player that went on with it."""
+        play.written_at = time.monotonic()
+        if play.is_written():
+            if bump:
+                self.state.revision += 1
+            return
+        listened, play.listened, play.written = play.listened, 0, (play.position, play.part)
+        whole, part = self._kept_as(key, play.part)
         self._run(self.core.progress, whole, play.position, play.duration, listened_ms=listened, part=part, bump=bump)
 
     # ── from the pages ───────────────────────────────────────────────────────
@@ -200,8 +219,11 @@ class HistoryStore:
     def close(self) -> None:
         for key in list(self._plays):
             play = self._plays.pop(key)
+            if play.is_written():
+                continue
+            whole, part = self._kept_as(key, play.part)
             try:  # the window is going: written here, not on the loop
-                self.core.progress(key, play.position, play.duration, listened_ms=play.listened, part=play.part)
+                self.core.progress(whole, play.position, play.duration, listened_ms=play.listened, part=part)
             except Exception:
                 pass
         self.core.close()

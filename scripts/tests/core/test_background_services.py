@@ -67,6 +67,19 @@ class BackgroundServiceTests(unittest.TestCase):
                 service.stop(wait=True)
                 self.assertEqual(self.manager.refresh_all_subscriptions.call_count, int(due))
 
+    def test_settings_that_cannot_be_saved_do_not_end_the_thread(self):
+        self._set("subscription_auto_refresh_enabled", True)
+        self._last_refresh(None)
+        self.enterContext(patch.object(background_services, "STARTUP_REFRESH_SECONDS", 0.0))
+        self.enterContext(patch.object(app_config, "set_ui_value", side_effect=OSError("disk full")))
+        service = self._service()
+        with self.assertLogs(LOG, "ERROR"):
+            service.start()
+            self._next_notice()
+            time.sleep(0.4)
+        self.assertTrue(service._thread.is_alive())
+        self.assertEqual(self.manager.refresh_all_subscriptions.call_count, 1)  # this run knows when it was
+
     def test_a_refresh_that_is_due_lets_the_app_start_first(self):
         self._set("subscription_auto_refresh_enabled", True)
         self._last_refresh(None)

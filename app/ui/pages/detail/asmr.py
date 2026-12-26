@@ -443,8 +443,7 @@ def WorkBody(model: WorkModel):
     if state.work is not None and state.work.adult and shell.state.rating == "general":
         # A link opens the page directly: it keeps to the content rating like the lists do.
         return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=ft.Text(
-            tr("This work is not shown under the SFW rating.", "SFW 分级下不显示该作品。",
-               "SFW ではこの作品を表示しません。"), text_align=ft.TextAlign.CENTER))
+            text.hidden_text(), text_align=ft.TextAlign.CENTER))
     controls: list[ft.Control] = [_header(shell, model, width, last)]
     tags = _tags(shell, model)
     if tags is not None:

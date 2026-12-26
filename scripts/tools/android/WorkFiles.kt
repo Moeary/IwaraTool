@@ -19,6 +19,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -36,7 +37,8 @@ class OpenedFiles : FileProvider()
 class WorkFiles(private val activity: Activity) {
     private companion object {
         const val TAG = "IwaraPdf"
-        const val FOLDER = "opened"  // in the cache folder; holds the last file handed to another app
+        const val FOLDER = "opened"  // in the cache folder; holds the files handed to other apps
+        const val KEPT_MS = 60 * 60 * 1000L
     }
 
     private class Link : ServiceConnection {
@@ -144,9 +146,11 @@ class WorkFiles(private val activity: Activity) {
 
     /** False when no app on the device opens files of this type. */
     private fun openWith(path: String, name: String, type: String): Boolean {
-        val folder = File(activity.cacheDir, FOLDER)
-        folder.deleteRecursively()
-        folder.mkdirs()
+        val handed = File(activity.cacheDir, FOLDER)
+        val old = System.currentTimeMillis() - KEPT_MS
+        handed.listFiles()?.filter { it.lastModified() < old }?.forEach { it.deleteRecursively() }
+        // A folder, and so an address, of its own: an app handed another file of this name may still read its address.
+        val folder = File(handed, UUID.randomUUID().toString()).apply { mkdirs() }
         val plain = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trimStart('.').takeLast(80).ifEmpty { "file" }
         val copy = File(path).copyTo(File(folder, plain), overwrite = true)
         val address = FileProvider.getUriForFile(activity, "${activity.packageName}.opened", copy)

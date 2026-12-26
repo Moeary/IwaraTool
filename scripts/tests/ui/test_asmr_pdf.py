@@ -182,7 +182,16 @@ class LibraryTests(unittest.TestCase):
         self.record = {"video_id": "asmr-7", "native_id": "7", "title": "Tea House", asmr_works.FILES: [
             {"video_id": f"asmr-7-{number}", "path": path, "title": path.rsplit("/", 1)[-1]} for number, path in names.items()]}
         self.shell = shell()
+        self.shell.state = SimpleNamespace(rating="all")
         self.shell.library = SimpleNamespace(states={f"asmr-7-{number}": ("", "ok", "", True) for number in names})
+
+    def test_an_adult_work_stays_closed_under_sfw(self):
+        with patch.object(library_work, "notice") as notice:
+            self.shell.state.rating = "general"
+            self.assertIsNone(self.look("5"))  # (its age is not known: taken for adult, as on its page)
+            notice.assert_called_once()
+            self.record[asmr_works.WORK] = {"age": "general"}
+            self.assertIsNotNone(self.look("5"))
 
     def look(self, number: str):
         with patch.object(library_work, "look_at") as look_at:

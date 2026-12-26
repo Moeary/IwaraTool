@@ -114,3 +114,17 @@ def restore_login(manager) -> bool:
         return False
     ok, _message = login(manager, *credentials)
     return ok
+
+
+def login_refused(manager, session) -> None:
+    """The site ended the login while the app runs (``IwaraAPI.on_refused``): the saved password signs in again,
+    as at start-up; without one the user hears of it, once."""
+    if not manager.end_refused_login(session):
+        return
+    signal_bus.login_state_changed.emit(False)
+    credentials = saved_credentials()
+    if credentials is not None and login(manager, *credentials)[0]:
+        return
+    signal_bus.desktop_notification_requested.emit("Iwara", tr(
+        "Iwara login expired. Sign in again.", "Iwara 登录已失效，请重新登录。",
+        "Iwara のログイン期限が切れました。再ログインしてください。"))

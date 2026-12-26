@@ -23,7 +23,7 @@ class WatchTests(unittest.TestCase):
 
     def test_the_history_gets_the_track_as_the_audio_player_would_give_it(self):
         self.assertEqual(asmr_watch.part_of(WORK, NODES, FILM), ("asmr-7-2", "02 Session", 1, 2))
-        self.assertEqual(asmr_watch.part_of(WORK, NODES, OTHER_FILM)[:3], ("asmr-7-9", "making of.mkv", 0))
+        self.assertIsNone(asmr_watch.part_of(WORK, NODES, OTHER_FILM))  # it could not continue there
 
     def test_a_downloaded_file_needs_no_site(self):
         files = [{"video_id": f"asmr-7-{number}", "path": path, "title": path.rsplit("/", 1)[-1]}

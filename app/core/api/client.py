@@ -5,6 +5,7 @@ import hashlib
 import re
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
@@ -40,6 +41,8 @@ class _AuthState:
     access: str = field(default="", repr=False)
     closed: bool = False
     rejected: bool = False
+    told: bool = False  # somebody knows of the refusal
+    on_refused: Callable[[_AuthState], None] | None = field(default=None, repr=False)
     retry_at: float = 0
     error: str = ""
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -67,6 +70,8 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
             max_retries=lambda: app_config.request_max_retries,
         )
         self._auth = _AuthState()
+        # Called once for a login the site no longer takes, on the thread whose request found out.
+        self.on_refused: Callable[[_AuthState], None] | None = None
 
     # ── Internal helpers ─────────────────────────────────────────────────────
 
@@ -93,7 +98,11 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
         # Logout can run on the UI thread. An in-flight refresh may finish,
         # but it cannot publish a credential from this closed session.
         self._auth.closed = True
+        new.on_refused = self.on_refused
         self._auth = new
+
+    def holds(self, session: _AuthState) -> bool:
+        return self._auth is session
 
     def restore_refresh_token(self, token: str) -> None:
         if token != self.refresh_token:
@@ -101,14 +110,27 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
 
     def validate_auth(self) -> bool:
         """Exchange a cached refresh token, keeping the session on temporary network errors."""
+        auth = self._auth
+        auth.told = True  # who asks sees to a refusal
         try:
-            self._auth_headers()
+            self._auth_headers(session=auth)
         except RuntimeError:
             pass
+        auth.told = auth.rejected
         return self.has_session
 
     def _auth_headers(self, *, rejected_token: str = "", session: _AuthState | None = None) -> dict[str, str]:
         auth = self._auth if session is None else session
+        try:
+            return self._session_headers(auth, rejected_token)
+        finally:
+            if auth.rejected and not auth.closed:
+                with auth.lock:
+                    first, auth.told = not auth.told, True
+                if first and auth.on_refused is not None:
+                    auth.on_refused(auth)
+
+    def _session_headers(self, auth: _AuthState, rejected_token: str) -> dict[str, str]:
         with auth.lock:
             if auth.closed or not auth.refresh or auth.rejected:
                 return {}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime
 
 from ...config import app_config
@@ -22,6 +23,20 @@ class SessionMixin:
                 self.api.logout()
                 app_config.auth_token = ""
                 app_config.auth_token_saved_at = ""
+
+    def end_refused_login(self, session) -> bool:
+        """Forget a login the site no longer takes.  False when another one came since: that one stays."""
+        with self._api_lock:  # sign-ins hold it too
+            if not self.api.holds(session):
+                return False
+            self.set_login(False)
+            return True
+
+    def _login_refused(self, session) -> None:
+        """In a thread of its own: the request that found out may hold what a new sign-in waits for."""
+        from .. import account
+
+        threading.Thread(target=account.login_refused, args=(self, session), name="iwara-login-refused", daemon=True).start()
 
     def set_login_pending(self, pending: bool):
         """Hold automatic retries while a sign-in is on its way."""

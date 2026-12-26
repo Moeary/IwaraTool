@@ -88,8 +88,10 @@ def ping(host: str) -> float:
     base = "https://" + host
     started = time.monotonic()
     try:
-        with _session(page=True).get(base + "/login", allow_redirects=False, timeout=(8, 15), proxies=page_proxies(base),
-                                     headers={"Accept": "text/html,application/xhtml+xml"}) as r:
+        session = _session(page=True)
+        session.proxies = page_proxies(base)  # as when this address is the chosen one (each _session() sets them anew)
+        with session.get(base + "/login", allow_redirects=False, timeout=(8, 15),
+                         headers={"Accept": "text/html,application/xhtml+xml"}) as r:
             if said := refusal(r):
                 raise HanimeError(said)
             if r.status_code != 200:

@@ -229,6 +229,52 @@ class HistoryStoreTests(unittest.TestCase):
         entry, = store.core.recent()
         self.assertEqual((entry.finished, entry.part_key, entry.plays), (True, "asmr-7-6", 3))
 
+    def test_a_paused_queue_leaves_the_work_to_the_video_that_went_on_with_it(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from app.ui.stores import play_history as store_module
+
+        store = store_module.HistoryStore(SimpleNamespace(page=SimpleNamespace(run_task=lambda fn: asyncio.run(fn()))), None)
+        self.addCleanup(store.close)
+        clock, first, second = [100.0], ("asmr-7-1", "Track 1", 0, 3), ("asmr-7-2", "Track 2", 1, 3)
+        with mock.patch.object(store_module.time, "monotonic", lambda: clock[0]):
+            store.started("asmr-7", title="Tea House", trail=())
+            store.progress("asmr-7", 5_000, 600_000, part=first)
+            store.progress("asmr-7", 5_000, 600_000, playing=False, part=first)  # the video pauses it
+            self.assertEqual(store.core.get("asmr-7").position_ms, 5_000)
+            store.as_part("asmr-7-2", "asmr-7", second)
+            store.started("asmr-7-2", trail=())
+            store.progress("asmr-7-2", 40_000, 600_000)
+            store.stopped("asmr-7-2")
+            for _ in range(3):
+                clock[0] += 20
+                store.progress("asmr-7", 5_000, 600_000, playing=False, part=first)
+            store.stopped("asmr-7")  # its bar is closed
+        entry = store.core.get("asmr-7")
+        self.assertEqual((entry.part_key, entry.position_ms), ("asmr-7-2", 40_000))
+
+    def test_what_plays_as_the_window_closes_is_kept_with_the_work(self):
+        import asyncio
+        from types import SimpleNamespace
+
+        from app.ui.stores.play_history import HistoryStore
+
+        store = HistoryStore(SimpleNamespace(page=SimpleNamespace(run_task=lambda fn: asyncio.run(fn()))), None)
+        store.as_part("asmr-7-4", "asmr-7", ("asmr-7-4", "Track 1", 0, 3))
+        store.as_part("asmr-7-9", "asmr-7", None)  # the audio player has no such track
+        for key in ("asmr-7-4", "asmr-7-9"):
+            store.started(key, title="Tea House", trail=())
+            self.assertEqual(store.continued(key), True)
+            store.progress(key, 72_000, 600_000)
+        core, store.core.close = store.core, lambda: None
+        store.close()
+        entry, = core.recent()
+        self.assertEqual((entry.key, entry.position_ms, entry.plays), ("asmr-7", 72_000, 1))
+        del core.close
+        core.close()
+
 
 class SessionLogTests(unittest.TestCase):
     def test_each_play_is_logged_with_its_trail(self):

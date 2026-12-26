@@ -102,6 +102,10 @@ class RequestTests(unittest.TestCase):
             session.get.side_effect = [page("<html></html>")]
             self.assertGreaterEqual(client.ping("hanimeone.me"), 0)
             self.assertEqual(session.get.call_args.args[0], "https://hanimeone.me/login")
+            session.get.side_effect = [page("<html></html>")]
+            with patch.object(client, "page_proxies", side_effect=lambda base: {"https": base}):
+                client.ping("hanimeone.me")
+            self.assertEqual(session.proxies, {"https": "https://hanimeone.me"})  # not the chosen address's
             for outcome, words in ((page("", 403, cf_mitigated="challenge"), "Cloudflare"), (page("", 502), "502"),
                                    (requests.ConnectionError("refused"), "hanimeone.me")):
                 session.get.side_effect = [outcome]

@@ -59,6 +59,10 @@ def node_meta(node: Node) -> str:
     return " · ".join(parts)
 
 
+def hidden_text() -> str:
+    return tr("This work is not shown under the SFW rating.", "SFW 分级下不显示该作品。", "SFW ではこの作品を表示しません。")
+
+
 def heard_text(point, last: bool = False) -> str:
     """Under a track of the file list: where it stopped (``point``, a resume point); ``last``: the work was left there."""
     if point is None:

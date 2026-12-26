@@ -86,6 +86,7 @@ class DownloadManager(
 
     def __init__(self, *, task_store: TaskQueueStore | None = None):
         self.api = IwaraAPI()
+        self.api.on_refused = self._login_refused
         self.history = DownloadHistory()
         self.subscriptions = SubscriptionStore()
         self.search_image_cache = SearchImageCache()

@@ -2,7 +2,8 @@
 
 The audio player plays such a file (an animated cover, a filmed session) for its sound.  Here the video
 page's player shows it, from the second the audio queue is at, which goes on from there afterwards.  The
-play history keeps the work, at this track.  A downloaded work needs no site.
+play history keeps the work, at this track; a video that is none of the audio player's tracks has its resume
+point only.  A downloaded work needs no site.
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from ....core import works
 from ....core.asmr.models import Node, Work, files
 from ....core.asmr.playback import queue
 from ....i18n import tr
+from ....presentation import asmr as text
 from ....presentation.history import asmr_works
 from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH, video_stage_width
 from ... import routes
@@ -42,8 +44,8 @@ def _middle(content: ft.Control) -> ft.Control:
     return ft.Container(expand=True, alignment=ft.Alignment.CENTER, content=content)
 
 
-def _said(text: str) -> ft.Control:
-    return _middle(ft.Text(text, text_align=ft.TextAlign.CENTER))
+def _said(words: str) -> ft.Control:
+    return _middle(ft.Text(words, text_align=ft.TextAlign.CENTER))
 
 
 def downloaded(shell, key: str) -> tuple[Work, tuple[Node, ...]] | None:
@@ -57,12 +59,13 @@ def downloaded(shell, key: str) -> tuple[Work, tuple[Node, ...]] | None:
     return (work, nodes) if any(node.key(work.work_id) == key for node in nodes) else None
 
 
-def part_of(work: Work, nodes: tuple[Node, ...], node: Node) -> tuple[str, str, int, int]:
-    """The file as the play history knows a work's track: as when the audio player is started on it."""
+def part_of(work: Work, nodes: tuple[Node, ...], node: Node) -> tuple[str, str, int, int] | None:
+    """The file as the play history knows a work's track: as when the audio player is started on it.
+    None: the audio player does not play it, and could not continue there."""
     key = node.key(work.work_id)
     tracks, _start = queue(work.work_id, nodes, node)
     index = next((i for i, track in enumerate(tracks) if track.key == key), -1)
-    return (key, tracks[index].name, index, len(tracks)) if index >= 0 else (key, node.title, 0, max(1, len(tracks)))
+    return (key, tracks[index].name, index, len(tracks)) if index >= 0 else None
 
 
 @ft.component
@@ -71,7 +74,7 @@ def _Stage(work: Work, nodes: tuple[Node, ...], first: str):
     view = shell.state.layout
     key, set_key = ft.use_state(first)
     ready = ft.use_ref("")  # the file the player was told about
-    reached = ft.use_ref(0)
+    reached = ft.use_ref(dict)  # where each file was left (ms): the effect below ends once the next one is shown
     shown = [node for node in files(nodes) if has_picture(node)]
     index = next((i for i, node in enumerate(shown) if node.key(work.work_id) == key), 0)
     node = shown[index]
@@ -80,27 +83,26 @@ def _Stage(work: Work, nodes: tuple[Node, ...], first: str):
     def left():
         def leave() -> None:
             track = audio.track
-            if reached.current and track is not None and track.key == key:
-                shell.page.run_task(audio.seek_to, reached.current)
+            if reached.current.get(key) and track is not None and track.key == key:
+                shell.page.run_task(audio.seek_to, reached.current[key])
 
         return leave
 
     ft.use_effect(left, [key])
     if work.adult and shell.state.rating == "general":
-        return _said(tr("This work is not shown under the SFW rating.", "SFW 分级下不显示该作品。",
-                        "SFW ではこの作品を表示しません。"))
+        return _said(text.hidden_text())
     if ready.current != key:  # before the player below looks either of them up
-        ready.current, reached.current = key, 0
+        ready.current = key
         shell.play_history.as_part(key, work.key, part_of(work, nodes, node))
         track = audio.track
-        if track is not None and track.key == key and audio.state.position:
-            shell.handoff_positions[key] = audio.state.position
+        if track is not None and track.key == key and (at := reached.current.get(key) or audio.state.position):
+            shell.handoff_positions[key] = at
 
     def go(step: int):
         return (lambda: set_key(shown[index + step].key(work.work_id))) if 0 <= index + step < len(shown) else None
 
     def reach(position_ms: int) -> None:
-        reached.current = position_ms
+        reached.current[key] = position_ms
 
     before, after = go(-1), go(1)
     width = video_stage_width(view.body_width(CONTENT_MAX_WIDTH), view.usable_height)
