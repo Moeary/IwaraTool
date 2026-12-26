@@ -17,7 +17,7 @@ from ..net_errors import unreachable
 from ..rating import RATING_GENERAL, UI_RATING_KEY, normalize_rating
 from ..search.personal import CollectionPage
 from . import ROOT, HanimeError, disabled_message, enabled, invalid_link, native_id, watch_url
-from .network import page_proxies
+from .network import page_proxies, refuse
 from .social import (
     LIST_ID, Actions, SignInRequired, account_name, collection, identity, playlists,
     next_page, require_identity, save_options, watch_form,
@@ -158,9 +158,7 @@ class Account:
                     if data is None:
                         raise SignInRequired()
                     raise _unconfirmed()
-                if status == 403 or response.headers.get("cf-mitigated") == "challenge":
-                    raise HanimeError(tr("Check access on Hanime1 in a browser.", "请在浏览器中检查 Hanime1 的访问验证。",
-                                         "ブラウザーで Hanime1 の認証を確認してください。"))
+                refuse(response)
                 if status != 200 and not (data is not None and status in (201, 204)):
                     raise HanimeError(f"Hanime1 HTTP {status}")
                 body = response.content  # read whole: a page, not a file, so it goes as the other pages do

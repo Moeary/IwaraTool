@@ -279,6 +279,8 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
                 timeout=30,
             )
             _ok, data, _parse_error = _try_response_json(resp, action=action)
+            if not _ok and resp.status_code == 403:  # Cloudflare or a proxy: the login itself was not looked at
+                return "", _parse_error, False
             token = data.get("accessToken") if isinstance(data, dict) else None
             if 200 <= resp.status_code < 300 and isinstance(token, str) and token:
                 return token, "", False

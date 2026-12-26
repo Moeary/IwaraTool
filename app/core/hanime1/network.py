@@ -1,4 +1,4 @@
-"""Proxy selection for Hanime1 sessions that must not read ``.netrc``.
+"""Proxy selection for Hanime1 sessions that must not read ``.netrc``, and pages that are refused.
 
 Every Hanime1 session sets ``trust_env = False`` so that requests never sends
 credentials from ``.netrc``. That also drops the system proxy and the
@@ -11,6 +11,9 @@ import urllib.request
 from urllib.parse import urlsplit
 
 from ...config import app_config
+from ...i18n import tr
+from .. import cloudflare
+from . import HanimeError
 
 
 def system_proxies(url: str) -> dict[str, str]:
@@ -39,3 +42,12 @@ def file_proxies(url: str, chosen: dict | None) -> dict[str, str]:
     """``chosen`` is the download proxy picked by the caller; empty values mean none was set."""
     explicit = {scheme: value for scheme, value in (chosen or {}).items() if value}
     return explicit or system_proxies(url)
+
+
+def refuse(response) -> None:
+    """Raise when a page was refused: by Cloudflare, or by the site itself."""
+    said = cloudflare.refusal(response, "Hanime1")
+    if said or response.status_code == 403:
+        raise HanimeError(said or tr("Hanime1 refused access. Check the site in a browser.",
+                                     "Hanime1 拒绝了访问，请用浏览器检查原站。",
+                                     "Hanime1 にアクセスが拒否されました。ブラウザーでサイトを確認してください。"))

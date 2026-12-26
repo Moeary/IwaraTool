@@ -6,6 +6,7 @@ from typing import Any
 
 from ...i18n import tr
 from ...logging_setup import get_logger
+from ..cloudflare import refusal
 from ..net_errors import failed_connection, unreachable
 
 logger = get_logger(__name__)
@@ -22,7 +23,8 @@ def _friendly_request_error(error: BaseException | str) -> str:
         return _offline(error)
     err = str(error or "").strip()
     lower = err.lower()
-    if "403" in lower or "forbidden" in lower:
+    # An answer that is no JSON comes from something on the way, which knows nothing of the video.
+    if ("403" in lower or "forbidden" in lower) and "json" not in lower:
         return tr(
             "The current account has no permission to view this video.",
             "当前账号没有权限查看该作品。",
@@ -55,6 +57,9 @@ def _extract_api_message(data: Any) -> str:
 
 
 def _non_json_response_error(resp: Any, *, action: str) -> str:
+    refused = refusal(resp, "Iwara")
+    if refused:
+        return refused
     status = getattr(resp, "status_code", "?")
     headers = getattr(resp, "headers", {}) or {}
     content_type = headers.get("content-type") or headers.get("Content-Type") or "unknown"
