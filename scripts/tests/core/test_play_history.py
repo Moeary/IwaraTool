@@ -255,6 +255,30 @@ class HistoryStoreTests(unittest.TestCase):
         entry = store.core.get("asmr-7")
         self.assertEqual((entry.part_key, entry.position_ms), ("asmr-7-2", 40_000))
 
+    def test_a_write_that_fails_is_made_up_for_and_a_video_still_opening_writes_nothing(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from app.ui.stores.play_history import HistoryStore
+
+        store = HistoryStore(SimpleNamespace(page=SimpleNamespace(run_task=lambda fn: asyncio.run(fn()))), None)
+        part = ("asmr-7-2", "Track 2", 1, 3)
+        store.started("asmr-7", title="Tea House", trail=())
+        store.progress("asmr-7", 90_000, 600_000, part=part)
+        with mock.patch.object(store.core, "progress", side_effect=OSError("locked")), \
+                self.assertLogs("iwaratool.ui.stores.play_history", "WARNING"):
+            store.progress("asmr-7", 90_000, 600_000, playing=False, part=part)
+        store.stopped("asmr-7")
+        self.assertEqual(store.core.get("asmr-7").position_ms, 90_000)
+        store.as_part("asmr-7-1", "asmr-7", ("asmr-7-1", "Track 1", 0, 3))
+        store.started("asmr-7-1", trail=())  # and the window is closed before its first second is known
+        core, store.core.close = store.core, lambda: None
+        store.close()
+        self.assertEqual((core.get("asmr-7").part_key, core.get("asmr-7").position_ms), ("asmr-7-2", 90_000))
+        del core.close
+        core.close()
+
     def test_what_plays_as_the_window_closes_is_kept_with_the_work(self):
         import asyncio
         from types import SimpleNamespace

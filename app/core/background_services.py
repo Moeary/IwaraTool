@@ -33,7 +33,7 @@ class BackgroundService:
         self._refresh_requested = False
         self._update_requested = False
         self._manual_update_requested = False
-        self._refreshed: float | None = None  # when this run last refreshed the subscriptions
+        self._refreshed = 0  # when this run last refreshed the subscriptions: a clock time, which goes on in sleep
         self._startup_update_pending = True
         self._failures: dict[str, str] = {}  # job -> what it last failed with
 
@@ -96,9 +96,9 @@ class BackgroundService:
             if refresh_requested or refresh_due:
                 error = self._attempt("The subscription refresh", self._perform_subscription_refresh)
                 # After a failure too: the next one is due an interval later.
-                self._refreshed = time.monotonic()
+                self._refreshed = int(time.time())
                 self._attempt("Keeping the time of the refresh",
-                              lambda: app_config.set_ui_value(_LAST_REFRESH, int(time.time())))
+                              lambda: app_config.set_ui_value(_LAST_REFRESH, self._refreshed))
                 if error is not None:
                     self._tell_failure(tr("Subscription refresh", "订阅刷新", "購読更新"), error)
 
@@ -119,10 +119,8 @@ class BackgroundService:
     def _since_refresh(self) -> float:
         """Seconds since the last refresh, in this run or an earlier one: a phone's app is seldom open for a whole
         interval.  Endless when there was none, or when the clock has been put back since."""
-        if self._refreshed is not None:
-            return time.monotonic() - self._refreshed
         try:
-            passed = time.time() - float(app_config.get_ui_value(_LAST_REFRESH, 0) or 0)
+            passed = time.time() - float(self._refreshed or app_config.get_ui_value(_LAST_REFRESH, 0) or 0)
         except (TypeError, ValueError):
             return float("inf")
         return passed if passed >= 0 else float("inf")

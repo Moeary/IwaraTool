@@ -127,13 +127,12 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(manager.logins, [(False, None), (True, "refresh")])
         self.assertEqual(self.emitted, [False, True])
 
-    def test_a_login_refused_while_the_app_runs_signs_in_again_or_says_so_unless_another_came(self):
+    def test_a_login_refused_while_the_app_runs_signs_out_and_says_so_unless_another_came(self):
         told = account.signal_bus.desktop_notification_requested.emit
-        for ends, password, signed_in, said in ((False, "pw", [], 0), (True, "", [False], 1), (True, "pw", [False, True], 0)):
-            with self.subTest(ends=ends, password=password):
+        for ends, signed_in, said in ((False, [], 0), (True, [False], 1)):
+            with self.subTest(ends=ends):
                 self.emitted.clear()
                 told.reset_mock()
-                self.config.auth_enabled, self.config.username, self.config.password = True, "me", password
                 manager = _Manager()
                 manager.end_refused_login = lambda _session, ends=ends: ends
                 account.login_refused(manager, object())

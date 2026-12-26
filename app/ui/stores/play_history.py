@@ -167,7 +167,12 @@ class HistoryStore:
             return
         listened, play.listened, play.written = play.listened, 0, (play.position, play.part)
         whole, part = self._kept_as(key, play.part)
-        self._run(self.core.progress, whole, play.position, play.duration, listened_ms=listened, part=part, bump=bump)
+
+        def failed() -> None:  # the next look at it writes it
+            play.written, play.listened = None, play.listened + listened
+
+        self._run(self.core.progress, whole, play.position, play.duration, listened_ms=listened, part=part, bump=bump,
+                  failed=failed)
 
     # ── from the pages ───────────────────────────────────────────────────────
 
@@ -201,12 +206,13 @@ class HistoryStore:
         self.state.revision += 1
         return removed
 
-    def _run(self, fn, *args, bump: bool = True, **kwargs) -> None:
+    def _run(self, fn, *args, bump: bool = True, failed=lambda: None, **kwargs) -> None:
         async def work() -> None:
             try:
                 await asyncio.to_thread(fn, *args, **kwargs)
             except Exception:
                 logger.warning("Could not write the play history", exc_info=True)
+                failed()
                 return
             if bump:
                 self.state.revision += 1
@@ -215,11 +221,12 @@ class HistoryStore:
             self.shell.page.run_task(work)
         except Exception:
             logger.debug("No page to write the play history from", exc_info=True)
+            failed()
 
     def close(self) -> None:
         for key in list(self._plays):
             play = self._plays.pop(key)
-            if play.is_written():
+            if play.is_written() or not (play.duration or play.part):  # (still opening: the last position stays)
                 continue
             whole, part = self._kept_as(key, play.part)
             try:  # the window is going: written here, not on the loop

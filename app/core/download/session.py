@@ -7,8 +7,11 @@ from datetime import datetime
 
 from ...config import app_config
 from ...i18n import tr
+from ...logging_setup import get_logger
 from ...signal_bus import signal_bus
 from ..api.auth_tokens import token_is_expired
+
+logger = get_logger(__name__)
 
 
 class SessionMixin:
@@ -29,7 +32,10 @@ class SessionMixin:
         with self._api_lock:  # sign-ins hold it too
             if not self.api.holds(session):
                 return False
-            self.set_login(False)
+            try:
+                self.set_login(False)
+            except OSError:  # signed out all the same; the next start finds the old token refused again
+                logger.exception("The refused login could not be taken out of the settings")
             return True
 
     def _login_refused(self, session) -> None:

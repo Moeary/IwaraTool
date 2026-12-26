@@ -74,7 +74,7 @@ def _Stage(work: Work, nodes: tuple[Node, ...], first: str):
     view = shell.state.layout
     key, set_key = ft.use_state(first)
     ready = ft.use_ref("")  # the file the player was told about
-    reached = ft.use_ref(dict)  # where each file was left (ms): the effect below ends once the next one is shown
+    reached = ft.use_ref(dict)  # where each file is (ms): the effect below ends once the next one is shown
     shown = [node for node in files(nodes) if has_picture(node)]
     index = next((i for i, node in enumerate(shown) if node.key(work.work_id) == key), 0)
     node = shown[index]
@@ -82,9 +82,9 @@ def _Stage(work: Work, nodes: tuple[Node, ...], first: str):
 
     def left():
         def leave() -> None:
-            track = audio.track
-            if reached.current.get(key) and track is not None and track.key == key:
-                shell.page.run_task(audio.seek_to, reached.current[key])
+            at, track = reached.current.pop(key, 0), audio.track
+            if at and track is not None and track.key == key:
+                shell.page.run_task(audio.seek_to, at)
 
         return leave
 
@@ -95,8 +95,8 @@ def _Stage(work: Work, nodes: tuple[Node, ...], first: str):
         ready.current = key
         shell.play_history.as_part(key, work.key, part_of(work, nodes, node))
         track = audio.track
-        if track is not None and track.key == key and (at := reached.current.get(key) or audio.state.position):
-            shell.handoff_positions[key] = at
+        if track is not None and track.key == key and audio.state.position:
+            shell.handoff_positions[key] = audio.state.position
 
     def go(step: int):
         return (lambda: set_key(shown[index + step].key(work.work_id))) if 0 <= index + step < len(shown) else None

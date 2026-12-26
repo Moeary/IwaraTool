@@ -152,15 +152,16 @@ class WorkFiles(private val activity: Activity) {
         // A folder, and so an address, of its own: an app handed another file of this name may still read its address.
         val folder = File(handed, UUID.randomUUID().toString()).apply { mkdirs() }
         val plain = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trimStart('.').takeLast(80).ifEmpty { "file" }
-        val copy = File(path).copyTo(File(folder, plain), overwrite = true)
-        val address = FileProvider.getUriForFile(activity, "${activity.packageName}.opened", copy)
         return try {
+            val copy = File(path).copyTo(File(folder, plain))
+            val address = FileProvider.getUriForFile(activity, "${activity.packageName}.opened", copy)
             activity.startActivity(
                 Intent(Intent.ACTION_VIEW).setDataAndType(address, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
             )
             true
-        } catch (error: ActivityNotFoundException) {
-            false
+        } catch (error: Exception) {
+            folder.deleteRecursively()
+            if (error is ActivityNotFoundException) false else throw error
         }
     }
 }
