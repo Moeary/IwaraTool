@@ -17,6 +17,9 @@ from .update_checker import GitHubReleaseChecker
 
 logger = get_logger(__name__)
 
+STARTUP_REFRESH_SECONDS = 30.0  # what the app does first at its start goes before a refresh that is due
+_LAST_REFRESH = "subscriptions_refreshed_at"  # a clock time, kept between starts
+
 
 class BackgroundService:
     def __init__(self, manager, *, poll_seconds: float = 15.0, update_checker=None):
@@ -30,7 +33,6 @@ class BackgroundService:
         self._refresh_requested = False
         self._update_requested = False
         self._manual_update_requested = False
-        self._last_refresh_at = time.monotonic()
         self._startup_update_pending = True
         self._failures: dict[str, str] = {}  # job -> what it last failed with
 
@@ -80,18 +82,20 @@ class BackgroundService:
     def _run(self):
         # Give the main window time to connect notification/update slots.
         startup_update_at = time.monotonic() + 3.0
+        refresh_from = time.monotonic() + STARTUP_REFRESH_SECONDS
         while not self._stop_event.is_set():
             now = time.monotonic()
             self._attempt("Applying the download policy", self.manager.apply_runtime_download_policy)
             refresh_requested, manual_update = self._take_requests()
             refresh_due = (
                 app_config.subscription_auto_refresh_enabled
-                and now - self._last_refresh_at
-                >= app_config.subscription_refresh_interval_minutes * 60
+                and now >= refresh_from
+                and self._since_refresh() >= app_config.subscription_refresh_interval_minutes * 60
             )
             if refresh_requested or refresh_due:
                 error = self._attempt("The subscription refresh", self._perform_subscription_refresh)
-                self._last_refresh_at = time.monotonic()  # after a failure too: the next one is due an interval later
+                # After a failure too: the next one is due an interval later.
+                app_config.set_ui_value(_LAST_REFRESH, int(time.time()))
                 if error is not None:
                     self._tell_failure(tr("Subscription refresh", "订阅刷新", "購読更新"), error)
 
@@ -108,6 +112,16 @@ class BackgroundService:
 
             self._wake_event.wait(self.poll_seconds)
             self._wake_event.clear()
+
+    @staticmethod
+    def _since_refresh() -> float:
+        """Seconds since the last refresh, in this run or an earlier one: a phone's app is seldom open for a whole
+        interval.  Endless when there was none, or when the clock has been put back since."""
+        try:
+            passed = time.time() - float(app_config.get_ui_value(_LAST_REFRESH, 0) or 0)
+        except (TypeError, ValueError):
+            return float("inf")
+        return passed if passed >= 0 else float("inf")
 
     def _attempt(self, job: str, work: Callable[[], Any]) -> Exception | None:
         """Do one job.  An error in it ends that job, not the thread: the others, and the next time, still come.

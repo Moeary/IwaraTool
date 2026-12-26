@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -45,6 +46,35 @@ class BackgroundServiceTests(unittest.TestCase):
         self.heard.clear()
         return self.told[-1]
 
+    def _last_refresh(self, seconds_ago: float | None) -> None:
+        values = {} if seconds_ago is None else {background_services._LAST_REFRESH: str(int(time.time() - seconds_ago))}
+        self.enterContext(patch.object(app_config, "get_ui_value", side_effect=lambda key, default="": values.get(key, default)))
+        self.enterContext(patch.object(app_config, "set_ui_value", side_effect=lambda key, value: values.update({key: value})))
+
+    def test_the_interval_goes_on_between_two_starts(self):
+        self._set("subscription_auto_refresh_enabled", True)
+        self._set("subscription_refresh_interval_minutes", 60)
+        self.enterContext(patch.object(background_services, "STARTUP_REFRESH_SECONDS", 0.0))
+        for seconds_ago, due in ((3700, True), (None, True), (-900, True), (600, False)):  # -900: the clock was put back
+            with self.subTest(seconds_ago):
+                self._last_refresh(seconds_ago)
+                self.manager.refresh_all_subscriptions.reset_mock()
+                self.heard.clear()
+                service = self._service()
+                service.start()
+                self.assertEqual(self.heard.wait(WAIT if due else 0.4), due)
+                time.sleep(0.25)  # once is enough: the next one is an interval away
+                service.stop(wait=True)
+                self.assertEqual(self.manager.refresh_all_subscriptions.call_count, int(due))
+
+    def test_a_refresh_that_is_due_lets_the_app_start_first(self):
+        self._set("subscription_auto_refresh_enabled", True)
+        self._last_refresh(None)
+        service = self._service()
+        service.start()
+        self.assertFalse(self.heard.wait(0.4))
+        self.manager.refresh_all_subscriptions.assert_not_called()
+
     def test_a_refresh_that_fails_is_told_and_the_next_one_works(self):
         works = self.manager.refresh_all_subscriptions.return_value
         self.manager.refresh_all_subscriptions.side_effect = [RuntimeError("database is locked"), works]
@@ -64,8 +94,9 @@ class BackgroundServiceTests(unittest.TestCase):
     def test_a_timed_refresh_that_fails_waits_for_its_next_time(self):
         self._set("subscription_auto_refresh_enabled", True)
         self.manager.refresh_all_subscriptions.side_effect = RuntimeError("no")
+        self._last_refresh(app_config.subscription_refresh_interval_minutes * 60 + 1)
+        self.enterContext(patch.object(background_services, "STARTUP_REFRESH_SECONDS", 0.0))
         service = self._service()
-        service._last_refresh_at -= app_config.subscription_refresh_interval_minutes * 60 + 1
         applied = threading.Semaphore(0)
         self.manager.apply_runtime_download_policy.side_effect = applied.release
         with self.assertLogs(LOG, "ERROR"):
