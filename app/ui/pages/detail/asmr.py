@@ -38,6 +38,7 @@ from ...stores.provenance import note_place
 from ...stores.works import WorkModel, folder_path
 from .asmr_marks import AccountMarks
 from .asmr_preview import look_at
+from .asmr_watch import has_picture, watch, watch_button
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 
@@ -210,6 +211,8 @@ def _file_icon(node: Node):
         return AppIcon.AUDIO
     if node.is_subtitle:
         return AppIcon.SUBTITLES
+    if has_picture(node):
+        return AppIcon.VIDEO
     if node.kind == IMAGE:
         return AppIcon.IMAGE
     if node.kind == TEXT:
@@ -248,6 +251,7 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
             continue
         key = node.key(model.work_id)
         done = key in state.downloaded
+        pictured = has_picture(node) and bool(node.stream_url or node.download_url or done)
         audio = shell.audio
         playing = audio.now.track_key == key
         last = bool(left_at) and key == left_at and audio.now.work_key != model.key
@@ -266,6 +270,8 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
             click = lambda _e, file_id=node.file_id: model.toggle_file(file_id)  # noqa: E731
         elif node.is_audio and state.work is not None:
             click = lambda _e, node=node: shell.page.run_task(audio.play, state.work, state.nodes, node)  # noqa: E731
+        elif pictured:
+            click = lambda _e, key=key: watch(shell, key)  # noqa: E731
         else:
             click = lambda _e, node=node: look_at(shell, state.work, model.work_id, node, state.nodes)  # noqa: E731
         out.append(ft.Container(
@@ -281,6 +287,7 @@ def _rows(shell, model: WorkModel, nodes: tuple[Node, ...], depth: int, out: lis
                 ft.Column(expand=True, spacing=0, tight=True, controls=[title, *([ft.Text(
                     heard, style=text_style(TYPE.meta, color=palette.primary if last else palette.on_surface_variant))]
                     if heard else [])]),
+                *([watch_button(shell, key)] if pictured and not state.choosing else []),
                 *([ft.Icon(AppIcon.WATCHED, size=Size.ICON_SM, color=palette.success.fg,
                            tooltip=tr("Downloaded", "已下载", "ダウンロード済み"))] if done else []),
                 ft.Text(text.node_meta(node), style=text_style(TYPE.meta, color=palette.on_surface_variant)),

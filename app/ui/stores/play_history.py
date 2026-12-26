@@ -79,6 +79,7 @@ class HistoryStore:
         self.state = HistoryState()
         self._plays: dict[str, _Play] = {}
         self._anew: set[str] = set()
+        self._parts: dict[str, tuple[str, tuple[str, str, int, int]]] = {}  # (see as_part)
 
     # ── from the players ─────────────────────────────────────────────────────
 
@@ -95,7 +96,11 @@ class HistoryStore:
         if from_history(trail):
             trail = ()  # played again from the history: the way to it stays what it was
         self._plays[key] = _Play(seen_at=time.monotonic(), written_at=time.monotonic())
-        self._run(self.core.started, key, site, title=title, author=author, cover=cover, trail=trail)
+        self._run(self.core.started, self._parts.get(key, (key,))[0], site, title=title, author=author, cover=cover, trail=trail)
+
+    def as_part(self, key: str, whole: str, part: tuple[str, str, int, int]) -> None:
+        """``key``, which plays as a video of its own, is a track of ``whole``: the history keeps that, at this track."""
+        self._parts[key] = (whole, part)
 
     def anew(self, key: str) -> None:
         """Its player will go on from another item's second (a film's other version): a play of its own."""
@@ -135,13 +140,15 @@ class HistoryStore:
         if play is None or not recorded(site_of(key)):
             return
         listened = play.listened
-        self._run(self.core.progress, key, play.duration, play.duration, listened_ms=listened, part=play.part,
-                  finished=True, bump=True)
+        whole, part = self._parts.get(key, (key, play.part))
+        # The end of one track is the work's only when it is the last one (the core tells).
+        self._run(self.core.progress, whole, play.duration, play.duration, listened_ms=listened, part=part,
+                  finished=None if key in self._parts else True, bump=True)
 
     def _write(self, key: str, play: _Play, *, bump: bool = False) -> None:
         listened, play.listened, play.written_at = play.listened, 0, time.monotonic()
-        self._run(self.core.progress, key, play.position, play.duration, listened_ms=listened, part=play.part,
-                  bump=bump)
+        whole, part = self._parts.get(key, (key, play.part))
+        self._run(self.core.progress, whole, play.position, play.duration, listened_ms=listened, part=part, bump=bump)
 
     # ── from the pages ───────────────────────────────────────────────────────
 

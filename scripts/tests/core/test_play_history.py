@@ -204,6 +204,31 @@ class HistoryStoreTests(unittest.TestCase):
                          [("abd", 1, 95_000), ("abc", 1, 90_000)])
         store.close()
 
+    def test_a_works_file_watched_as_a_video_is_kept_as_the_work_at_that_track(self):
+        import asyncio
+        from types import SimpleNamespace
+
+        from app.ui.stores.play_history import HistoryStore
+
+        store = HistoryStore(SimpleNamespace(page=SimpleNamespace(run_task=lambda fn: asyncio.run(fn()))), None)
+        self.addCleanup(store.close)
+        store.as_part("asmr-7-4", "asmr-7", ("asmr-7-4", "Track 1", 0, 3))
+        store.started("asmr-7-4", title="Tea House", trail=())
+        store.progress("asmr-7-4", 90_000, 600_000)
+        store.stopped("asmr-7-4")
+        entry, = store.core.recent()
+        self.assertEqual((entry.key, entry.title, entry.part_key, entry.position_ms), ("asmr-7", "Tea House", "asmr-7-4", 90_000))
+        store.started("asmr-7-4", trail=())
+        store.progress("asmr-7-4", 599_000, 600_000)
+        store.finished("asmr-7-4")
+        self.assertFalse(store.core.get("asmr-7").finished)  # two tracks are left
+        store.as_part("asmr-7-6", "asmr-7", ("asmr-7-6", "Track 3", 2, 3))
+        store.started("asmr-7-6", trail=())
+        store.progress("asmr-7-6", 1_000, 600_000)
+        store.finished("asmr-7-6")
+        entry, = store.core.recent()
+        self.assertEqual((entry.finished, entry.part_key, entry.plays), (True, "asmr-7-6", 3))
+
 
 class SessionLogTests(unittest.TestCase):
     def test_each_play_is_logged_with_its_trail(self):

@@ -1,9 +1,13 @@
 """A downloaded ASMR.one work in the library: its cover, files and the audio player (no site needed)."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 import flet as ft
 
 from ....core import asmr
+from ....core.asmr.models import IMAGE, Node
+from ....core.image_size import EXTENSIONS as PICTURES
 from ....core.media_identity import site_label
 from ....core.sqlite_utils import local_time
 from ....i18n import tr
@@ -15,13 +19,21 @@ from ...icons import AppIcon
 from ...stores.app_state import subscribe, use_shell
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
-
+from ..detail.asmr_preview import look_at, opens
+from ..detail.asmr_watch import EXTENSIONS as VIDEOS
+from ..detail.asmr_watch import watch, watch_button
 
 
 def _playable(states: dict, key: str) -> bool:
     """A file this machine can read: still there (even after the download folder moved) or on the NAS."""
     state = states.get(key)
     return not state or state[1] == "remote" or bool(state[3])
+
+
+def _readable(states: dict, key: str) -> bool:
+    """A file the previews can read: a copy that only plays, from an aria2 host over HTTP, is none."""
+    state = states.get(key)
+    return not state or bool(state[3])
 
 
 def play_work(shell, record: dict, file_key: str = "") -> None:
@@ -41,14 +53,31 @@ def play_work(shell, record: dict, file_key: str = "") -> None:
     shell.page.run_task(play)
 
 
+def _shown(node: Node) -> Node:
+    """A file known by its name alone, as the previews want it."""
+    return replace(node, kind=IMAGE) if node.ext in PICTURES else node
+
+
+def look_at_file(shell, record: dict, file_key: str) -> None:
+    """A picture, script or document of the work, from its downloaded copy."""
+    states = shell.library.states
+    work, nodes = asmr_works.work_and_nodes(record, lambda key: _readable(states, key))
+    nodes = tuple(map(_shown, nodes))
+    node = next((node for node in nodes if node.key(work.work_id) == file_key), None)
+    if node is not None:
+        look_at(shell, work, work.work_id, node, nodes)
+
+
 def _file_icon(name: str):
     ext = asmr.extension(name)
     if ext in asmr.AUDIO_EXTENSIONS:
         return AppIcon.AUDIO
     if ext in asmr.SUBTITLE_EXTENSIONS:
         return AppIcon.SUBTITLES
-    if ext in ("jpg", "jpeg", "png", "webp", "gif"):
+    if ext in PICTURES:
         return AppIcon.IMAGE
+    if ext in VIDEOS:
+        return AppIcon.VIDEO
     return AppIcon.TEXT
 
 
@@ -100,6 +129,14 @@ def WorkRecordPanel(video_id: str, *, wide: bool = True):
         state = store.states.get(file_key)
         present = _playable(store.states, file_key)
         audio = asmr.extension(name) in asmr.AUDIO_EXTENSIONS
+        pictured = present and asmr.extension(name) in VIDEOS
+        click = None
+        if present and audio:
+            click = lambda _e: play_work(shell, record, file_key)  # noqa: E731
+        elif pictured:
+            click = lambda _e: watch(shell, file_key)  # noqa: E731
+        elif _readable(store.states, file_key) and opens(_shown(Node("", name))):
+            click = lambda _e: look_at_file(shell, record, file_key)  # noqa: E731
         current = now.track_key == file_key
         return ft.ListTile(
             dense=True, content_padding=ft.Padding.symmetric(horizontal=Space.XS),
@@ -109,7 +146,8 @@ def WorkRecordPanel(video_id: str, *, wide: bool = True):
                           max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
             subtitle=ft.Text("/".join(path.split("/")[:-1]) + ("" if present else f"  ·  {state[0]}"),
                              style=text_style(TYPE.meta, color=palette.on_surface_variant)) if "/" in path or not present else None,
-            on_click=(lambda _e, k=file_key: play_work(shell, record, k)) if audio and present else None,
+            trailing=watch_button(shell, file_key) if pictured else None,
+            on_click=click,
         )
 
     buttons: list[ft.Control] = [

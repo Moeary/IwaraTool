@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,9 @@ from unittest.mock import AsyncMock, Mock, patch
 import flet as ft
 
 from app.core.asmr.models import IMAGE, OTHER, TEXT, Node
+from app.presentation.history import asmr_works
 from app.ui.pages.detail import asmr_documents, asmr_pdf, asmr_preview
+from app.ui.pages.library import work as library_work
 from app.ui.platform.android_files import LOCKED
 from scripts.tests.ui.test_asmr_text import texts
 
@@ -150,12 +153,58 @@ class DocumentTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(path.endswith("7-6.pdf"))
         asmr_documents.shutil.rmtree(os.path.dirname(path))
 
+    async def test_a_downloaded_copy_goes_as_it_is_when_it_is_what_its_name_says(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                patch("app.core.playback.video_player.open_with_system") as opened:
+            for name, data, handed in (("台本.pdf", b"%PDF-1.7", True), ("台本.pdf", b"MZ", False), ("台本.exe", b"%PDF", False)):
+                opened.reset_mock()
+                path = Path(folder) / name
+                path.write_bytes(data)
+                with self.subTest(name, data=data), \
+                        patch("app.core.playback.video_player.downloaded_target", return_value=str(path)):
+                    await asmr_documents.open_outside(shell(mobile=False), 7, BOOK)
+                    self.assertEqual([call.args[0] for call in opened.call_args_list], [str(path)] if handed else [])
+                    self.assertTrue(path.exists())
+
     async def test_a_browser_gets_the_file_itself(self):
         picker = SimpleNamespace(save_file=AsyncMock())
         with patch.object(asmr_documents, "fetch", return_value=b"%PDF-1.7"), \
                 patch.object(asmr_documents.ft, "FilePicker", return_value=picker):
             await asmr_documents.open_outside(shell(native=False), 7, BOOK)
         picker.save_file.assert_awaited_once_with(file_name="台本.pdf", src_bytes=b"%PDF-1.7")
+
+
+class LibraryTests(unittest.TestCase):
+    """A downloaded work's own files open from its library record, without the site."""
+
+    def setUp(self):
+        names = {"4": "01.mp3", "5": "Images/a.jpg", "6": "台本.pdf", "7": "extra.zip", "8": "Images/b.PNG", "9": "a.txt"}
+        self.record = {"video_id": "asmr-7", "native_id": "7", "title": "Tea House", asmr_works.FILES: [
+            {"video_id": f"asmr-7-{number}", "path": path, "title": path.rsplit("/", 1)[-1]} for number, path in names.items()]}
+        self.shell = shell()
+        self.shell.library = SimpleNamespace(states={f"asmr-7-{number}": ("", "ok", "", True) for number in names})
+
+    def look(self, number: str):
+        with patch.object(library_work, "look_at") as look_at:
+            library_work.look_at_file(self.shell, self.record, f"asmr-7-{number}")
+        return look_at.call_args and look_at.call_args.args[3:]
+
+    def test_pictures_lead_to_each_other(self):
+        node, nodes = self.look("5")
+        self.assertEqual([item.title for item in nodes if item.kind == IMAGE], ["a.jpg", "b.PNG"])
+        self.assertEqual((node.title, node.key(7)), ("a.jpg", "asmr-7-5"))
+        self.assertFalse(node.download_url or node.stream_url)  # nothing to ask the site for
+
+    def test_a_file_that_cannot_be_read_here_is_left_out(self):
+        self.shell.library.states["asmr-7-6"] = ("", "moved", "", False)
+        self.shell.library.states["asmr-7-8"] = ("", "remote", "", False)  # plays from the aria2 host at most
+        self.assertIsNone(self.look("6"))
+        self.assertEqual([item.title for item in self.look("5")[1] if item.kind == IMAGE], ["a.jpg"])
+
+    def test_only_what_opens_can_be_tapped(self):
+        _work, nodes = asmr_works.work_and_nodes(self.record)
+        self.assertEqual({node.title for node in nodes if asmr_preview.opens(library_work._shown(node))},
+                         {"a.jpg", "b.PNG", "台本.pdf", "a.txt"})
 
 
 class WiringTests(unittest.TestCase):

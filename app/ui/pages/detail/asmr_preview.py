@@ -26,6 +26,11 @@ def previewable(node: Node) -> bool:
     return node.kind == IMAGE or readable(node)
 
 
+def opens(node: Node) -> bool:
+    """A tap shows the file, or hands it to a program that does."""
+    return previewable(node) or node.ext in DOCUMENTS
+
+
 def look_at(shell, work, work_id: int, node: Node, nodes: tuple[Node, ...]) -> None:
     """A tap on a file that is not a track."""
     site = works.site_of(node.key(work_id))

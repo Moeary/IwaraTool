@@ -389,6 +389,10 @@ def DetailPage(destination: str, path: str):
         sort = extra[5:] if extra.startswith("sort-") else ""
         return MediaPage(item_id, play=extra == "play", sort=sort, key=f"media:{item_id}:{sort}")
     if works.site_of(item_id) is not None:
+        if route.parts[2:3] == ("watch",):
+            from .asmr_watch import WatchPage
+
+            return WatchPage(item_id, key=f"watch:{item_id}")
         from .asmr import WorkPage
 
         return WorkPage(item_id, key=f"work:{works.work_of(item_id)}")

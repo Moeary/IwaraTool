@@ -9,6 +9,7 @@ from pathlib import Path
 
 import flet as ft
 
+from ....core.asmr import extension
 from ....core.asmr.models import Node
 from ....i18n import tr
 from ....logging_setup import get_logger
@@ -56,7 +57,10 @@ def copy_of(shell, work_id, node: Node) -> Copy:
 
     found = video_player.downloaded_target(node.key(work_id), shell.audio.manager)
     if found and not video_player.is_url(found):
-        return Copy(os.path.abspath(found))
+        with open(found, "rb") as handle:
+            head = handle.read(1024)
+        right = extension(found) == node.ext and DOCUMENTS[node.ext][1] in head
+        return Copy(os.path.abspath(found)) if right else Copy()
     data = document(shell, work_id, node)
     if not data:
         return Copy()
