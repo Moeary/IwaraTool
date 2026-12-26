@@ -91,7 +91,7 @@ DEFAULTS = {
     "play_history_off_sites": "",
     "play_history_continue_row": True,
     "audio_restore_queue": True,  # put the last ASMR work back in the bar (paused) at start-up
-    "privacy_mode": False,
+    "privacy_mode": True,
     # Jellyfin / Emby playback (ui/components/player_extras.py): intros and credits "button" / "auto" /
     # "off"; the next episode after a countdown (seconds; 0 waits for a tap); "Still watching?" after
     # that many episodes in a row (0: never); a series' subtitle language kept for its next episodes.

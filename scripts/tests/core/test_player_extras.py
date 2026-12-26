@@ -127,7 +127,7 @@ class AndroidWiringTests(unittest.TestCase):
             flet_build.install_android_playback(android)
             flet_build.install_android_playback(android)  # a later build over the same project
             self.assertEqual(sorted(p.name for p in kotlin.iterdir()),
-                             ["LyricsOverlay.kt", "MainActivity.kt", "PlaybackBridge.kt", "PlaybackService.kt",
+                             ["Artwork.kt", "LyricsOverlay.kt", "MainActivity.kt", "PlaybackBridge.kt", "PlaybackService.kt",
                               "SiteSignInActivity.kt"])
             for file in kotlin.iterdir():
                 self.assertTrue(file.read_text(encoding="utf-8").startswith("package io.example.app\n"), file.name)

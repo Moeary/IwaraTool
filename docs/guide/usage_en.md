@@ -105,7 +105,7 @@ Plays on every site go into one history on this device: Iwara, Hanime1, ASMR.one
 - **The way there**: under each row, a line names the pages you went through before playing it, such as “Search “dance” (Iwara) › Kumo Studio”. Click a step to go back there; a search step runs that search again on its site. Playing something again from the history keeps its original way there.
 - **Continue**: the **Continue watching** row (**Continue listening** on audio sites) at the top of Home lists what you have not finished; its small × removes one. An audio work's page offers **Continue · track N/M**, and the desktop app puts the audio work you left unfinished back in the audio bar, paused, at start-up.
 
-Under **Settings → History and privacy** you can stop recording, hide the Continue row, choose the sites recorded or clear the history. **Privacy mode** there keeps titles off the system's media controls and notification (they show the app's name instead) and, on Android, blanks the app's preview in recent apps.
+Under **Settings → History and privacy** you can stop recording, hide the Continue row, choose the sites recorded or clear the history. **Privacy mode** there is on until you switch it off: the system's media controls, the notification and the lock screen show the app's name instead of titles and covers and, on Android, the app's preview in recent apps is blank (before Android 13 this also blocks screenshots). With it off, Android's notification shade, lock screen and quick settings show the cover and title of what plays and, for ASMR, the line being spoken. The capsule or “island” some phones draw at the camera takes its content from the same place; whether it appears is up to the phone's system.
 
 ## Rules per page
 

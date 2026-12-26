@@ -52,6 +52,7 @@ from ..theme import palette_for, text_style
 from ..tokens import TYPE, Radius, Size, Space
 from .ab_loop import ABLoop, loop_label, loop_text
 from .initial_seek import InitialSeek, milliseconds as _milliseconds
+from .media_artwork import use_artwork
 from .player_controls import PlayerVideo, player_controls
 from .sleep_timer import (SLEEP_END_OF_VIDEO, SLEEP_MINUTES, set_sleep_timer, sleep_at_end, sleep_choice,
                           sleep_minutes_left)
@@ -259,6 +260,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
     speed.current = rate
     ab, _ = ft.use_state(lambda: ABLoop(page, player, lambda: speed.current))
     subscribe(ab.state)
+    artwork = use_artwork(shell, video_id, cover)
 
     def media_command(e) -> None:
         # Previous / next from the notification, the lock screen or a headset.
@@ -841,6 +843,7 @@ def InlinePlayer(video_id: str, title: str, site: str, width: float, on_close=No
             on_enter_fullscreen=lambda _e: change_fullscreen(True),
             on_exit_fullscreen=lambda _e: change_fullscreen(False),
             media_subtitle=privacy.media_subtitle(media_line),
+            media_artwork=artwork,
             # (None leaves the notification's 10-second jumps in place of previous / next)
             has_previous=True if on_previous is not None else None,
             has_next=True if on_next is not None else None,

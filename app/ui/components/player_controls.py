@@ -26,6 +26,8 @@ class PlayerVideo(ftv.Video):
     fullscreen_orientation: str = "auto"  # auto (by the video's shape) / landscape / portrait
     media_subtitle: str = ""
     """The line under the title in Android's media controls (the subtitle line spoken, the work)."""
+    media_artwork: str = ""
+    """The cover's file for Android's media controls (``media_artwork.use_artwork``); "" shows none."""
     floating_lyrics: str = ""
     """What Android draws over other apps while this plays in the background (``FloatingLyrics.overlay``)."""
     has_previous: Optional[bool] = None

@@ -105,14 +105,16 @@ def PrivacyCard():
         refresh()
 
     help_text = tr(
-        "The notification, the lock screen and the system's media controls show only “IwaraTool”, with no title or "
-        "work. On Android the app leaves no preview in recent apps (before Android 13 this also blocks screenshots). "
-        "A video or work already playing changes with the next one.",
-        "通知栏、锁屏和系统媒体控件只显示“IwaraTool”，不显示标题和作品名。安卓上最近任务不显示应用预览"
-        "（Android 13 以下会同时禁止截屏）。正在播放的内容从下一个开始生效。",
-        "通知・ロック画面・システムのメディア操作には「IwaraTool」だけを表示し、タイトルや作品名を出しません。"
+        "The notification, the lock screen and the system's media controls show only “IwaraTool”, with no title, work "
+        "or cover. On Android the app leaves no preview in recent apps (before Android 13 this also blocks "
+        "screenshots). Switch it off to see the cover, title and subtitle line of what plays there. On a computer, "
+        "what is already playing changes with the next one.",
+        "通知栏、锁屏和系统媒体控件只显示“IwaraTool”，不显示标题、作品名和封面。安卓上最近任务不显示应用预览"
+        "（Android 13 以下会同时禁止截屏）。关闭后，这些地方会显示正在播放的封面、标题和当前字幕。"
+        "电脑上，正在播放的内容从下一个开始生效。",
+        "通知・ロック画面・システムのメディア操作には「IwaraTool」だけを表示し、タイトル・作品名・カバーを出しません。"
         "Android では最近のアプリにプレビューを残しません（Android 13 未満ではスクリーンショットも不可）。"
-        "再生中のものは次から反映されます。")
+        "オフにすると、再生中のカバー・タイトル・字幕がそこに表示されます。パソコンでは再生中のものは次から反映されます。")
     return card(page, tr("Privacy mode", "隐私模式", "プライバシーモード"), [
         switch_row(page, tr("Hide what plays from the system", "对系统隐藏正在播放的内容", "再生中の内容をシステムに見せない"),
                    privacy.enabled(), lambda value: page.run_task(change, value), help=help_text),
