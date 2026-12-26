@@ -47,8 +47,14 @@ class TextTests(unittest.IsolatedAsyncioTestCase):
     async def view(self, index=0):
         viewer = TextViewer(self.shell, self.work, 7, NODES, NODES[2:4], index)
         viewer.open()
-        await asyncio.sleep(0.05)
+        await self.loaded(viewer)
         return viewer
+
+    async def loaded(self, viewer):
+        """Until the file is there, however slow the machine (or a collection of garbage in the middle) is."""
+        async with asyncio.timeout(5):
+            while isinstance(viewer.stage.content, ft.ProgressRing):
+                await asyncio.sleep(0.005)
 
     async def test_subtitles_show_their_lines_and_a_tap_plays_the_track_from_there(self):
         viewer = await self.view()
@@ -63,7 +69,7 @@ class TextTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_arrows_lead_through_the_files_and_a_garbled_one_can_be_read_another_way(self):
         viewer = await self.view()
         self.shell.key_capture("Right", "Arrow Right")
-        await asyncio.sleep(0.05)
+        await self.loaded(viewer)
         self.assertEqual((viewer.title.value, texts(viewer.stage)), ("read me.txt", ["はじめに\n本文"]))
         self.assertTrue(viewer.ahead.disabled)
         viewer.encoding = "utf-16"
