@@ -5,6 +5,8 @@ step saves the state and announces it on ``signal_bus.login_state_changed``.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from ..config import app_config
 from ..i18n import tr
 from ..signal_bus import signal_bus
@@ -63,11 +65,28 @@ def complete_login(manager, credential: str, password: str) -> None:
 def login(manager, credential: str, password: str) -> tuple[bool, str]:
     """Sign in with a user name or e-mail; on success the state is saved and announced."""
 
+    return _sign_in(manager, lambda: (credential, password), "login", credential, password)
+
+
+def login_with_token(manager, token: str) -> tuple[bool, str]:
+    """Take up a browser's login by its token (``IwaraAPI.login_with_token``), good for as long as the token is.
+
+    A saved password goes: it may be another account's, and would sign in to that once the token has expired.
+    """
+
+    def whose() -> tuple[str, str]:
+        user, _error = manager._api_call("get_current_user")
+        return str((user or {}).get("username", "") or ""), ""
+
+    return _sign_in(manager, whose, "login_with_token", token)
+
+
+def _sign_in(manager, credentials: Callable[[], tuple[str, str]], method: str, *args: str) -> tuple[bool, str]:
     manager.set_login_pending(True)
     try:
-        ok, message = manager._api_call("login", credential, password)
+        ok, message = manager._api_call(method, *args)
         if ok:
-            complete_login(manager, credential, password)
+            complete_login(manager, *credentials())
         else:
             signal_bus.log_message.emit(tr(f"[Login failed] {message}", f"[登录失败] {message}", f"[ログイン失敗] {message}"))
         return bool(ok), str(message or "")

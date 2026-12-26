@@ -93,6 +93,26 @@ def HanimeAccountCard():
     return card(page, tr("Hanime1 account", "Hanime1 账号", "Hanime1 アカウント"), rows)
 
 
+def _token_fields(page, token: str, set_token, busy: bool, login) -> list[ft.Control]:
+    """In place of the name and password, when only a browser gets through the site's sign-in."""
+    return [
+        hint(page, tr("When signing in does not get through here but does in your browser: sign in at www.iwara.tv there, "
+                      "open the developer tools (F12) → Application (Storage in Firefox) → Local storage, and copy the "
+                      "value of token. It is as good as your password: share it with nobody. Once it expires, paste a "
+                      "new one. A password saved here is removed.",
+                      "适合这里登录不上、浏览器里却能登录的情况：在浏览器登录 www.iwara.tv，打开开发者工具（F12）→"
+                      "「应用」（Firefox 为「存储」）→「本地存储」，复制 token 的值。它等同于密码，请勿分享。过期后需重新粘贴。"
+                      "此前保存在这里的密码会被移除。",
+                      "ここではログインできず、ブラウザーではできる場合に使います。ブラウザーで www.iwara.tv にログインし、"
+                      "開発者ツール（F12）→「アプリケーション」（Firefox は「ストレージ」）→「ローカルストレージ」で token の値を"
+                      "コピーします。パスワードと同じなので他人と共有しないでください。期限が切れたら貼り付け直します。"
+                      "ここに保存済みのパスワードは削除されます。")),
+        ft.TextField(label="Token", value=token, dense=True, password=True, autocorrect=False, enable_suggestions=False,
+                     disabled=busy, on_change=lambda e: set_token(e.control.value or ""),
+                     on_submit=lambda _e: page.run_task(login)),
+    ]
+
+
 @ft.component
 def IwaraAccountCard():
     shell = use_shell()
@@ -102,6 +122,8 @@ def IwaraAccountCard():
     password, set_password = ft.use_state(str(app_config.password or ""))
     busy, set_busy = ft.use_state(False)
     status, set_status = ft.use_state("")
+    by_token, set_by_token = ft.use_state(False)
+    token, set_token = ft.use_state("")  # never saved from here: it goes to the login alone
     logged_in = shell.state.logged_in
 
     def toggle(value: bool) -> None:
@@ -110,22 +132,35 @@ def IwaraAccountCard():
             set_status("")
         refresh()
 
+    def switch(value: bool) -> None:
+        set_by_token(value)
+        set_token("")
+        set_status("")
+
     async def login() -> None:
         name, secret = credential.strip(), password
-        if not name or not secret:
-            notice(page, "warning", stext("notice"), stext("please_enter_username_email_and_password"))
+        if by_token:
+            missing = "" if token.strip() else tr("Paste the token first.", "请先粘贴 Token。", "先に Token を貼り付けてください。")
+        else:
+            missing = "" if name and secret else stext("please_enter_username_email_and_password")
+        if missing:
+            notice(page, "warning", stext("notice"), missing)
             return
         if not app_config.api_proxy_enabled:
             notice(page, "warning", stext("api_proxy_is_off"), stext("if_tun_system_proxy_is_not"))
         set_busy(True)
         set_status(stext("signing_in"))
         try:
-            ok, message = await asyncio.to_thread(account.login, shell.manager, name, secret)
+            ok, message = await (asyncio.to_thread(account.login_with_token, shell.manager, token) if by_token
+                                 else asyncio.to_thread(account.login, shell.manager, name, secret))
         except Exception as exc:  # the network can fail in many ways
             ok, message = False, str(exc)
         set_busy(False)
         if ok:
-            set_status("")
+            if by_token:  # the password that was saved is gone
+                set_credential(str(app_config.username or ""))
+                set_password("")
+            switch(False)
             notice(page, "success", stext("login_successful"), stext("signed_in_2"))
         else:
             set_status(sv.login_failed_text(message))
@@ -141,19 +176,24 @@ def IwaraAccountCard():
     if app_config.auth_enabled:
         if logged_in:
             rows.append(ft.Row(spacing=Space.MD, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-                ft.Text(f"{stext('signed_in')} · {app_config.username}", style=text_style(TYPE.body), expand=True),
+                ft.Text(" · ".join(filter(None, (stext("signed_in"), app_config.username))), style=text_style(TYPE.body), expand=True),
                 ft.OutlinedButton(content=stext("logout"), icon=AppIcon.LOGOUT, on_click=lambda _e: page.run_task(logout)),
             ]))
         else:
-            rows += [
+            rows += _token_fields(page, token, set_token, busy, login) if by_token else [
                 ft.TextField(label=stext("username"), value=credential, dense=True, disabled=busy,
                              on_change=lambda e: set_credential(e.control.value or "")),
                 ft.TextField(label=stext("password"), value=password, dense=True, password=True, can_reveal_password=True,
                              disabled=busy, on_change=lambda e: set_password(e.control.value or ""),
                              on_submit=lambda _e: page.run_task(login)),
+            ]
+            rows += [
                 hint(page, status, danger=status.startswith("✗")) if status else None,
                 buttons(ft.FilledButton(content=stext("login"), icon=AppIcon.LOGIN, disabled=busy,
-                                        on_click=lambda _e: page.run_task(login))),
+                                        on_click=lambda _e: page.run_task(login)),
+                        ft.TextButton(content=tr("Use a password", "用密码登录", "パスワードでログイン") if by_token else
+                                      tr("Use a token", "用 Token 登录", "Token でログイン"), icon=AppIcon.KEY,
+                                      disabled=busy, on_click=lambda _e: switch(not by_token))),
             ]
     return card(page, tr("Iwara account", "Iwara 账号", "Iwara アカウント"), rows)
 

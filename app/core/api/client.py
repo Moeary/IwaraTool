@@ -15,7 +15,7 @@ from ...config import app_config
 from ...i18n import tr
 from ...logging_setup import get_logger
 from .. import net_policy, site as sites, web_session
-from .auth_tokens import token_is_expired
+from .auth_tokens import pasted_token, token_is_expired
 from .endpoints import BASE_API, DEFAULT_API_HEADERS
 from .errors import (
     _extract_api_message,
@@ -268,6 +268,28 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
             if resp is not None:
                 resp.close()
 
+    def login_with_token(self, text: str) -> tuple[bool, str]:
+        """Take up the login of a browser: ``text`` is the refresh token the site keeps there.
+
+        Returns (success, error_message).  The session changes only once the token got an access token.
+        """
+        refresh = pasted_token(text)
+        if not refresh:
+            return False, tr("This is not an Iwara token.", "这不是 Iwara 的 Token。", "Iwara の Token ではありません。")
+        if token_is_expired(refresh):
+            return False, tr("This token has expired. Copy a new one from the browser.",
+                             "这个 Token 已过期，请在浏览器里重新复制。",
+                             "この Token は期限切れです。ブラウザーからコピーし直してください。")
+        access, message, rejected = self._exchange_refresh(refresh)
+        if rejected:
+            message = tr("Iwara did not accept this token. Copy it again from a browser that is signed in.",
+                         "Iwara 不接受这个 Token，请在已登录的浏览器里重新复制。",
+                         "Iwara がこの Token を受け付けませんでした。ログイン中のブラウザーからコピーし直してください。")
+        if not access:
+            return False, message
+        self._replace_auth(_AuthState(refresh=refresh, access=access))
+        return True, ""
+
     def _exchange_refresh(self, refresh: str) -> tuple[str, str, bool]:
         """Return access token, error and whether the server rejected the refresh token."""
         action = tr("renewing Iwara login", "续期 Iwara 登录", "Iwara ログインの更新")
@@ -284,7 +306,8 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
             token = data.get("accessToken") if isinstance(data, dict) else None
             if 200 <= resp.status_code < 300 and isinstance(token, str) and token:
                 return token, "", False
-            if _token_rejected(resp.status_code, data):
+            # Here it is the token that is judged: a revoked, expired or made-up one gets "forbidden", not a 401.
+            if _token_rejected(resp.status_code, data) or _extract_api_message(data) == "errors.forbidden":
                 return "", tr("Iwara login expired. Sign in again.", "Iwara 登录已失效，请重新登录。",
                               "Iwara のログイン期限が切れました。再ログインしてください。"), True
             return "", tr(f"Could not renew Iwara login (HTTP {resp.status_code}).",

@@ -11,6 +11,7 @@ from unittest import mock
 from app.core import account
 from app.core.api.client import IwaraAPI
 from app.core.api.endpoints import BASE_API
+from app.i18n import pinned_language
 
 
 class _Api:
@@ -30,6 +31,12 @@ class _Api:
             self.refresh_token = "refresh"
             return True, ""
         return False, "bad password"
+
+    def login_with_token(self, _token):
+        return self.login("", "")
+
+    def get_current_user(self):
+        return ({"username": "browser_me"}, "") if self.token else (None, "not signed in")
 
     def logout(self):
         self.token = None
@@ -91,6 +98,18 @@ class AccountTests(unittest.TestCase):
         self.assertEqual((self.config.username, manager.logins, self.emitted), ("", [], []))
         self.assertEqual(manager.pending, [True, False])
 
+    def test_a_browsers_token_signs_in_and_leaves_no_password_of_another_account(self):
+        self.config.username, self.config.password = "other", "other-password"
+        failed = _Manager(ok=False)
+        self.assertEqual(account.login_with_token(failed, "x"), (False, "bad password"))
+        self.assertEqual((self.config.username, self.config.password, failed.logins), ("other", "other-password", []))
+
+        manager = _Manager()
+        self.assertEqual(account.login_with_token(manager, "x"), (True, ""))
+        self.assertEqual((self.config.username, self.config.password, self.config.auth_enabled), ("browser_me", "", True))
+        self.assertEqual((manager.logins, manager.pending, self.emitted), ([(True, "refresh")], [True, False], [True]))
+        self.assertIsNone(account.saved_credentials())  # nothing to sign in with by itself later
+
     def test_restore_prefers_the_cached_token_then_saved_credentials(self):
         self.assertTrue(account.restore_login(_Manager(cached=True)))
         self.assertEqual(self.emitted, [True])
@@ -119,6 +138,11 @@ def _response(status, data):
     response = mock.Mock(status_code=status, headers={})
     response.json.return_value = data
     return response
+
+
+def _jwt(expires: float) -> str:
+    claims = base64.urlsafe_b64encode(json.dumps({"exp": expires}).encode()).decode().rstrip("=")
+    return f"fixture.{claims}.signature"
 
 
 def _bearers(method):
@@ -164,6 +188,44 @@ class AccessTokenTests(unittest.TestCase):
         api.scraper.get.return_value = _response(200, {"user": {"id": "u1"}})
         self.assertEqual(api.get_current_user(), ({"id": "u1"}, ""))
         self.assertEqual(_bearers(api.scraper.get), ["Bearer fresh"])
+
+    def test_a_browsers_token_is_exchanged_as_it_was_copied(self):
+        api, token = self.make_api(), _jwt(time.time() + 3600)
+        api.scraper.post.return_value = _response(200, {"accessToken": "access"})
+        for copied in (token, f' "{token}"\n', f"Bearer {token}"):
+            with self.subTest(copied[:8]):
+                self.assertEqual(api.login_with_token(copied), (True, ""))
+                self.assertEqual((api.refresh_token, api.token), (token, "access"))
+                self.assertEqual(_bearers(api.scraper.post)[-1], f"Bearer {token}")
+                api.logout()
+
+    def test_a_token_that_is_none_or_is_refused_changes_nothing_and_says_why(self):
+        api = self.make_api()
+        api.restore_refresh_token("kept")
+        with pinned_language("en"):
+            for text, words in (("", "not an Iwara token"), ("me@example.com", "not an Iwara token"),
+                                (_jwt(time.time() - 5), "expired")):
+                ok, message = api.login_with_token(text)
+                self.assertFalse(ok)
+                self.assertIn(words, message)
+            api.scraper.post.assert_not_called()
+            for answer, words in ((_response(403, {"message": "errors.forbidden"}), "did not accept"),
+                                  (_response(401, {"message": "errors.invalidToken"}), "did not accept"),
+                                  (_response(500, {}), "HTTP 500")):
+                api.scraper.post.return_value = answer
+                ok, message = api.login_with_token(_jwt(time.time() + 3600))
+                self.assertFalse(ok)
+                self.assertIn(words, message)
+        self.assertEqual(api.refresh_token, "kept")
+
+    def test_a_login_the_site_revoked_ends_and_is_not_taken_for_a_private_video(self):
+        api = self.make_api()
+        api.restore_refresh_token("revoked")
+        api.scraper.post.return_value = _response(403, {"message": "errors.forbidden"})  # what /user/token answers
+        api.scraper.get.return_value = _response(200, {"id": "v1", "title": "Public"})
+        self.assertFalse(api.validate_auth())
+        self.assertEqual(api.get_video_info("v1")[0]["title"], "Public")  # as a guest
+        self.assertEqual(_bearers(api.scraper.get), [None])
 
     def test_logout_invalidates_the_old_workers_without_crossing_accounts(self):
         api, peer = self.make_api(), self.make_api()

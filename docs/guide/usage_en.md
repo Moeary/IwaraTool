@@ -26,6 +26,14 @@ The **Content filter** in the menu applies to Iwara, ASMR.one and DLsite Play to
 
 **Search on with another site.** After you change sites, **Search “…” here too** appears under the search field. Select it to look for the same words on this site, or × to dismiss it. When a search finds nothing, the other sites in your menu are listed below it; choose one to look for the same words there. Links and lists of tags are not taken along, and a circle or voice actor is looked up by name on a video site.
 
+## Signing in to Iwara
+
+Turn on the account under **Settings → Iwara** and enter your user name or e-mail and password.
+
+If the app says that Iwara asks for a check in a browser, or turns away your IP address, Cloudflare stopped the route you are on. That has nothing to do with your account: try another proxy node. Your subscribed videos are not marked as unavailable meanwhile.
+
+If only the sign-in is stopped and it works in your browser, choose **Use a token**: sign in at www.iwara.tv there and copy the value of `token` from **Application → Local storage** in the developer tools. It is as good as your password, so share it with nobody. Signing in this way removes a password saved earlier, and once the token expires you paste a new one.
+
 ## Guest mode
 
 You can browse public posts on Iwara and Hanime1 without signing in. Home hides account rows until you sign in, then restores their order. If your layout contains only account rows, Home shows a public feed while you browse as a guest.

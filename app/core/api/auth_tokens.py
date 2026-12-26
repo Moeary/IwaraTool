@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import time
 
 from ...config import app_config
@@ -22,6 +23,7 @@ _X_VERSION_SALTS = (
 
 
 SALTS_OVERRIDE_FILE = "x_version_salts.json"
+_JWT = re.compile(r"(?:Bearer\s+)?([\w-]+\.[\w-]+\.[\w-]+)", re.ASCII | re.I)
 
 
 def x_version_salts() -> tuple[str, ...]:
@@ -54,6 +56,13 @@ def x_version_salts() -> tuple[str, ...]:
         if salt not in merged:
             merged.append(salt)
     return tuple(merged)
+
+
+def pasted_token(text: str) -> str:
+    """The JWT in what was copied from the browser (which may add quotes, or ``Bearer``); "" when it holds none."""
+
+    found = _JWT.fullmatch(str(text or "").strip().strip("\"'").strip())
+    return found[1] if found else ""
 
 
 def token_expires_at(token: str | None) -> float | None:
