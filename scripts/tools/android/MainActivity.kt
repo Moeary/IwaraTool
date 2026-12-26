@@ -11,9 +11,10 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 // Flet's MainActivity plus the player's picture-in-picture and background
-// playback (PlaybackBridge.kt); scripts/tools/flet_build.py puts it in place.
+// playback (PlaybackBridge.kt) and a work's files (WorkFiles.kt); scripts/tools/flet_build.py puts it in place.
 class MainActivity : FlutterFragmentActivity() {
     private val playback = PlaybackBridge(this)
+    private val files = WorkFiles(this)
     private var loginChannel: MethodChannel? = null
     private var windowChannel: MethodChannel? = null
     private var pendingLogin: MethodChannel.Result? = null
@@ -30,6 +31,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         playback.attach(flutterEngine.dartExecutor.binaryMessenger)
+        files.attach(flutterEngine.dartExecutor.binaryMessenger)
         loginChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "io.github.moeary.iwaratool/site_sign_in").apply {
             setMethodCallHandler { call, result ->
@@ -100,6 +102,7 @@ class MainActivity : FlutterFragmentActivity() {
         windowChannel?.setMethodCallHandler(null)
         pendingLogin?.success("")
         pendingLogin = null
+        files.detach()
         playback.detach()
         super.onDestroy()
     }
