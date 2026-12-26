@@ -84,7 +84,7 @@ class DetailModel(HanimeDetail):
 
     @property
     def page_url(self) -> str:
-        return detail_info.page_url(self.kind, self.item_id, self.site)
+        return hanime1.visit_url(detail_info.page_url(self.kind, self.item_id, self.site))
 
     @property
     def can_play(self) -> bool:

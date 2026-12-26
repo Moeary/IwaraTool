@@ -7,6 +7,7 @@ the card that turns it on.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 
 import flet as ft
@@ -18,11 +19,12 @@ from ....core.playback import preview_stream
 from ....i18n import tr
 from ....presentation.settings import values as sv
 from ....presentation.settings.texts import stext
+from ...icons import AppIcon
 from ...services import site_switches
 from ...stores.app_state import use_shell
 from .browsing import HomeLayoutCard
 from .common import hanime_quality, hanime_subtitles, is_compact
-from .rows import card, dropdown, hint, row, switch_row, text_field, use_refresh
+from .rows import buttons, card, dropdown, hint, row, switch_row, text_field, use_refresh
 
 
 def _folder_rows(shell, site: str, refresh, tick: int, *, follows_switch: bool) -> list[ft.Control]:
@@ -95,13 +97,52 @@ def IwaraMediaCard():
 
 @ft.component
 def HanimeSiteCard():
-    """Turning Hanime1 on or off (off signs out of it on this device)."""
+    """Turning Hanime1 on or off (off signs out of it on this device), and which of its addresses to use."""
     shell = use_shell()
-    return card(shell.page, "Hanime1", [site_switch(
+    page = shell.page
+    _tick, refresh = use_refresh()
+    results, set_results = ft.use_state(())
+    busy, set_busy = ft.use_state(False)
+
+    def choose(host: str) -> None:
+        app_config.hanime1_address = "" if host == hanime1.ADDRESSES[0] else host
+        refresh()
+
+    async def test() -> None:
+        from ....core.hanime1 import client
+
+        def probe(host: str) -> tuple[str, str, bool]:
+            try:
+                return host, f"{client.ping(host) * 1000:.0f} ms", True
+            except hanime1.HanimeError as exc:
+                return host, str(exc), False
+
+        set_busy(True)
+        try:
+            set_results(tuple(await asyncio.gather(*(asyncio.to_thread(probe, host) for host in hanime1.ADDRESSES))))
+        finally:
+            set_busy(False)
+
+    rows = [site_switch(
         shell, hanime1.SOURCE, tr("Enable Hanime1 (18+)", "启用 Hanime1（18+）", "Hanime1 を有効にする（18+）"),
         help=tr("Adds it to the site menu. It is always 18+; the content filter chosen for the other sites stays.",
                 "加入站点菜单。固定为 18+，不影响其他站点的分级。",
-                "サイトメニューに追加します。常に 18+ で、他のサイトの区分には影響しません。"))])
+                "サイトメニューに追加します。常に 18+ で、他のサイトの区分には影響しません。"))]
+    if hanime1.enabled():
+        rows += [
+            row(page, tr("Site address", "站点地址", "サイトのアドレス"),
+                dropdown(hanime1.address(), [(host, host) for host in hanime1.ADDRESSES], choose, width=200),
+                help=tr("The same films and accounts under each. Choose the other one if your network does not reach the "
+                        "first; you stay signed in.",
+                        "影片与账号都相同。当前网络打不开其中一个时可换另一个，登录不受影响。",
+                        "動画もアカウントも共通です。片方につながらないときに切り替えてください。ログインはそのまま使えます。"),
+                compact=is_compact(shell)),
+            buttons(ft.OutlinedButton(content=tr("Test the addresses", "测试连接", "接続をテスト"), icon=AppIcon.SPEED,
+                                      disabled=busy, on_click=lambda _e: page.run_task(test))),
+            *(hint(page, tr(f"{host}: {said}", f"{host}：{said}", f"{host}: {said}"), danger=not works)
+              for host, said, works in results),
+        ]
+    return card(page, "Hanime1", rows)
 
 
 @ft.component

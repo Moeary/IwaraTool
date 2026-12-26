@@ -57,6 +57,7 @@ DEFAULTS = {
     "search_auto_search_enabled": True,
     "search_default_source": "iwara",  # iwara / oreno3d / hanime1
     "hanime1_enabled": False,
+    "hanime1_address": "",  # one of hanime1.ADDRESSES; "" is the first
     "hanime1_remembered": False,  # only the opt-in flag; the OS owns the session
     "asmr_remembered": False,  # the same for the ASMR.one sign-in (its token is in secure storage)
     "asmr_auto_mark": True,  # playing an unmarked work marks it "Listening" on the signed-in account

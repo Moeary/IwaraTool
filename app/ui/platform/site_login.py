@@ -54,7 +54,7 @@ def _helper() -> Path:
 
 
 async def open_window(site: str) -> str:
-    """The site's session cookies as ``name=value; …`` (``site``: "hanime1" or "dlsite")."""
+    """The site's session cookies as ``name=value; …`` (``site``: "hanime1", "hanimeone" or "dlsite")."""
     if os.environ.get("FLET_PLATFORM", "").lower() == "android":
         from .android_login import SiteLogin
 

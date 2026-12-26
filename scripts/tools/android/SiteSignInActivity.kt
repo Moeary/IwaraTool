@@ -29,12 +29,17 @@ private class Site(
     val signedIn: (Uri) -> Boolean // the page the site shows after a sign-in
 )
 
+/**
+ * Hanime1 at one of its addresses. The session cookie lasts about two hours. Also return Laravel's long-lived
+ * remember_web_* cookie when the site issues one. Never any other cookie.
+ */
+private fun hanime(host: String) = Site("https://$host/login", setOf(host), "https://$host/",
+    { it == "hanime1_session" || it.startsWith("remember_web_") },
+    { it.path?.trimEnd('/') != "/login" })
+
 private val SITES = mapOf(
-    // The session cookie lasts about two hours. Also return Laravel's long-lived
-    // remember_web_* cookie when the site issues one. Never any other cookie.
-    "hanime1" to Site("https://hanime1.me/login", setOf("hanime1.me"), "https://hanime1.me/",
-        { it == "hanime1_session" || it.startsWith("remember_web_") },
-        { it.path?.trimEnd('/') != "/login" }),
+    "hanime1" to hanime("hanime1.me"),
+    "hanimeone" to hanime("hanimeone.me"),
     // DLsite Play's own way in: DLsite's sign-in page, then back to Play. One cookie of dlsite.com holds it.
     "dlsite" to Site("https://play.dlsite.com/login/",
         setOf("play.dlsite.com", "www.dlsite.com", "login.dlsite.com"), "https://play.dlsite.com/",
