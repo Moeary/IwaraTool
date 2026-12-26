@@ -413,7 +413,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         comments.assert_called_once_with(KEY, 0)  # the site's own comments, fetched once
         self.assertEqual([c.body for c in model.state.comment_page.rows], ["Nice"])
         self.assertEqual([c.body for c in model.state.replies["1"].rows], ["Thanks"])
-        self.assertEqual((model.page_url, model.description(), model.quality()), (URL, "Example", "720p"))
+        self.assertEqual((model.page_url, model.description(), model.quality()), (h.visit_url(URL), "Example", "720p"))
         self.assertTrue(model.can_play)
         self.assertEqual([c.history_id for c in model.state.recent], ["hanime1-48"])
         self.assertEqual([c.history_id for c in model.state.related], ["hanime1-50"])
@@ -448,7 +448,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
             self.rating.return_value = "general"
             item = {"video_id": KEY, "title": "Example", "author": "Studio"}
             choices = {a.id: a.value for a in await menu.actions(library.record_card(item))}
-            self.assertEqual(choices[actions.COPY_LINK], URL)
+            self.assertEqual(choices[actions.COPY_LINK], h.visit_url(URL))
             self.assertFalse({actions.PLAY, actions.DETAIL, actions.AUTHOR_PAGE} & choices.keys())
 
     async def test_nas_without_capability_receives_no_links_or_selections(self):

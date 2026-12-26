@@ -132,10 +132,11 @@ def HanimeSiteCard():
         rows += [
             row(page, tr("Site address", "站点地址", "サイトのアドレス"),
                 dropdown(hanime1.address(), [(host, host) for host in hanime1.ADDRESSES], choose, width=200),
-                help=tr("The same films and accounts under each. Choose the other one if your network does not reach the "
-                        "first; you stay signed in.",
-                        "影片与账号都相同。当前网络打不开其中一个时可换另一个，登录不受影响。",
-                        "動画もアカウントも共通です。片方につながらないときに切り替えてください。ログインはそのまま使えます。"),
+                help=tr("The same films and accounts under each. hanimeone.me also lets Japanese IP addresses in. Choose the "
+                        "other one if your network does not reach it; you stay signed in.",
+                        "影片与账号都相同，hanimeone.me 不屏蔽日本 IP。当前网络打不开其中一个时可换另一个，登录不受影响。",
+                        "動画もアカウントも共通で、hanimeone.me は日本の IP でもつながります。つながらないときは切り替えてください。"
+                        "ログインはそのまま使えます。"),
                 compact=is_compact(shell)),
             buttons(ft.OutlinedButton(content=tr("Test the addresses", "测试连接", "接続をテスト"), icon=AppIcon.SPEED,
                                       disabled=busy, on_click=lambda _e: page.run_task(test))),

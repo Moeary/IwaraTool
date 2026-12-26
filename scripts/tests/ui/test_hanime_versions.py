@@ -74,8 +74,8 @@ class VersionPages(unittest.IsolatedAsyncioTestCase):
         self.assertIs(self.shell.details.model("video", KEY), model)
         self.assertTrue(self.shell.navigator.back())  # one step: the film was opened once
         self.assertEqual(self.moves[-1], "/home")
-        self.assertEqual((other.page_url, other.state.video.title, other.quality()), (OTHER_URL, "A & B - Side B", "1080p"))
-        self.assertEqual((model.page_url, model.state.video.title), (URL, "A & B"))
+        self.assertEqual((other.page_url, other.state.video.title, other.quality()), (h.visit_url(OTHER_URL), "A & B - Side B", "1080p"))
+        self.assertEqual((model.page_url, model.state.video.title), (h.visit_url(URL), "A & B"))
         self.assertEqual([c.body for c in other.state.comments], ["Nice"])
         self.assertEqual([c.history_id for c in other.state.recent], ["hanime1-43"])
         self.assertTrue(other.can_play)

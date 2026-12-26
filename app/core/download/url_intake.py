@@ -9,14 +9,14 @@ from ...config import app_config
 from ...i18n import tr
 from ...signal_bus import signal_bus
 from .. import site as sites
-from ..hanime1 import ADDRESSES
+from ..hanime1 import HOSTS
 from ..media_sources import SourceError, source_for, source_for_link
 
 
 def normalized_link(raw: str) -> str:
     """Keep Iwara's bare IDs, but never submit a foreign link as an Iwara ID."""
     url = raw.strip()
-    if url.lower().removeprefix("www.").startswith(tuple(host + "/" for host in ADDRESSES)):
+    if url.lower().removeprefix("www.").startswith(tuple(host + "/" for host in HOSTS)):
         url = "https://" + url
     source = source_for_link(url) or source_for(url)
     if source:

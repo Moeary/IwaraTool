@@ -30,14 +30,15 @@ def page(body: str = "", status: int = 200, **headers) -> requests.Response:
 
 class LinkTests(unittest.TestCase):
     def test_a_link_from_either_is_the_same_film_and_is_kept_under_the_first(self):
-        for chosen in ("", "hanimeone.me"):
+        for chosen in ("", "hanime1.me"):
             with at(chosen):
                 for link in (OTHER, "http://www.hanimeone.me/download?v=42", "hanimeone.me/watch?v=42", FIRST,
-                             "www.hanime1.me/watch?v=42"):
+                             "www.hanime1.me/watch?v=42", "https://hanime1.com/watch?v=42", "hanime1.com/watch?v=42"):
                     with self.subTest(link, chosen=chosen):
                         self.assertEqual(normalized_link(link), FIRST)
                 self.assertEqual(h.watch_url(KEY), FIRST)
-        for link in ("https://hanimeone.me.example.com/watch?v=42", "https://nothanimeone.me/watch?v=42"):
+        for link in ("https://hanimeone.me.example.com/watch?v=42", "https://nothanimeone.me/watch?v=42",
+                     "https://javchu.com/watch?v=42"):
             self.assertEqual(h.key_from_url(link), "")
 
     def test_what_opens_in_a_browser_follows_the_choice(self):
@@ -47,9 +48,11 @@ class LinkTests(unittest.TestCase):
             self.assertEqual(task_url(task), OTHER)
             self.assertEqual(h.visit_url("https://www.iwara.tv/video/abc"), "https://www.iwara.tv/video/abc")
             self.assertEqual(h.visit_url("https://hanime1.me.example.com/"), "https://hanime1.me.example.com/")
-        for unset in ("", "hanime1.me", "example.com"):
+        with at("hanime1.me"):
+            self.assertEqual((h.address(), task_url(task)), ("hanime1.me", FIRST))
+        for unset in ("", "hanime1.com", "example.com"):  # the one that lets Japanese addresses in
             with self.subTest(unset), at(unset):
-                self.assertEqual((h.address(), task_url(task)), ("hanime1.me", FIRST))
+                self.assertEqual((h.address(), task_url(task)), ("hanimeone.me", OTHER))
 
 
 class RequestTests(unittest.TestCase):
