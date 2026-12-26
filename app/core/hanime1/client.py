@@ -15,9 +15,9 @@ from ..search.models import SearchFilters, SearchPageResult
 from ..search.personal import CollectionPage
 from ..site import is_iwara_url
 from . import (GENRES, ROOT, SORTS, HanimeError, disabled_message, enabled, invalid_link, is_site_url, key_from_url,
-               media_url, native_id, pick_quality, subtitle_language, version, watch_url)
+               media_url, native_id, pick_quality, root, subtitle_language, version, visit_url, watch_url)
 from .catalog import TagGroups, parse_tag_groups
-from .network import file_proxies, page_proxies
+from .network import file_proxies, page_proxies, refusal, refuse, unreachable as page_unreachable
 from .parsing import (Comment, CommentBatch, Detail, _changed, parse_comments, parse_detail, parse_downloads,
                       parse_replies, parse_search, parse_search_link)
 
@@ -61,42 +61,61 @@ def _session(*, page: bool):
             net_policy.install(session, min_interval=lambda: max(0.2, app_config.request_min_interval_ms / 1000),
                                max_retries=lambda: min(2, app_config.request_max_retries))
         setattr(_local, name, session)
-    session.proxies = page_proxies(ROOT) if page else {}
+    session.proxies = page_proxies(root()) if page else {}
     return session
 
 
 def _page(path: str, params: dict) -> str:
     # The site's own switch for a film with a file for either Chinese: a cookie its two pages go by.
     language = subtitle_language() if path in ("/watch", "/download") else ""
+    base = root()
     try:
-        with _session(page=True).get(ROOT + path, params=params, allow_redirects=False, timeout=(8, 25),
+        with _session(page=True).get(base + path, params=params, allow_redirects=False, timeout=(8, 25),
                                      cookies={"user_lang": language} if language else None,
-                                     headers={"Referer": ROOT + "/", "Accept": "text/html,application/xhtml+xml"}) as r:
-            if r.status_code == 403 or r.headers.get("cf-mitigated") == "challenge":
-                raise HanimeError(tr("Hanime1 requires verification or refused access. Check the site in a browser.",
-                                     "Hanime1 要求验证或拒绝了访问，请用浏览器检查原站。",
-                                     "Hanime1 で認証が必要か、アクセスが拒否されました。ブラウザーで確認してください。"))
+                                     headers={"Referer": base + "/", "Accept": "text/html,application/xhtml+xml"}) as r:
+            refuse(r)
             if r.status_code != 200:
                 raise HanimeError(f"Hanime1 HTTP {r.status_code}")
             return r.content.decode("utf-8", "replace")
     except (HanimeError, net_policy.RequestCancelled):
         raise
     except Exception as exc:
-        raise HanimeError(unreachable("Hanime1", exc)) from None
+        raise page_unreachable(exc) from None
+
+
+def ping(host: str) -> float:
+    """How many seconds a small page takes at one of ``ADDRESSES``; HanimeError says why there is none."""
+    base = "https://" + host
+    started = time.monotonic()
+    try:
+        session = _session(page=True)
+        session.proxies = page_proxies(base)  # as when this address is the chosen one (each _session() sets them anew)
+        with session.get(base + "/login", allow_redirects=False, timeout=(8, 15),
+                         headers={"Accept": "text/html,application/xhtml+xml"}) as r:
+            if said := refusal(r):
+                raise HanimeError(said)
+            if r.status_code != 200:
+                raise HanimeError(f"HTTP {r.status_code}")
+    except (HanimeError, net_policy.RequestCancelled):
+        raise
+    except Exception as exc:
+        raise HanimeError(unreachable(host, exc)) from None
+    return time.monotonic() - started
 
 
 def _json(path: str, params: dict, referer: str) -> dict:
     """An AJAX answer of the watch page (comments): a JSON object, else HanimeError."""
     try:
-        with _session(page=True).get(ROOT + path, params=params, allow_redirects=False, timeout=(8, 25), headers={
-                "Referer": referer, "Accept": "application/json", "X-Requested-With": "XMLHttpRequest"}) as r:
+        with _session(page=True).get(root() + path, params=params, allow_redirects=False, timeout=(8, 25), headers={
+                "Referer": visit_url(referer), "Accept": "application/json", "X-Requested-With": "XMLHttpRequest"}) as r:
+            refuse(r)
             if r.status_code != 200:
                 raise HanimeError(f"Hanime1 HTTP {r.status_code}")
             data = r.json()
     except (HanimeError, net_policy.RequestCancelled):
         raise
     except Exception as exc:
-        raise HanimeError(unreachable("Hanime1", exc)) from None
+        raise page_unreachable(exc) from None
     if not isinstance(data, dict):
         raise _changed()
     return data

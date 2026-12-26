@@ -66,6 +66,7 @@ class PlayerAndroid {
       'playing': player?.state.playing ?? false,
       'title': session?.title ?? '',
       'subtitle': session?.subtitle ?? '',
+      'artwork': session?.artwork ?? '',
       'lyrics': session?.lyrics ?? '',
       'background': session?.background ?? false,
       'autoPip': session?.autoPip ?? false,
@@ -214,6 +215,7 @@ class PlayerSession {
   Control? _control;
   String title = '';
   String subtitle = '';
+  String artwork = '';
   String lyrics = '';
   bool background = false;
   bool autoPip = false;
@@ -293,6 +295,7 @@ class PlayerSession {
     if (control == null) return;
     final title = control.getString('title', '')!;
     final subtitle = control.getString('media_subtitle', '')!;
+    final artwork = control.getString('media_artwork', '')!;
     final lyrics = control.getString('floating_lyrics', '')!;
     final background = control.getBool('background_playback', false)!;
     final autoPip = control.getBool('auto_picture_in_picture', false)!;
@@ -300,6 +303,7 @@ class PlayerSession {
     final hasNext = control.getBool('has_next');
     if (title == this.title &&
         subtitle == this.subtitle &&
+        artwork == this.artwork &&
         lyrics == this.lyrics &&
         background == this.background &&
         autoPip == this.autoPip &&
@@ -309,6 +313,7 @@ class PlayerSession {
     }
     this.title = title;
     this.subtitle = subtitle;
+    this.artwork = artwork;
     this.lyrics = lyrics;
     this.background = background;
     this.autoPip = autoPip;

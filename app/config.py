@@ -358,8 +358,8 @@ class AppConfig:
         self._set("search_history_limit", max(1, min(100, value)))
 
     search_auto_search_enabled = _Setting()
-
     hanime1_enabled = _Setting()
+    hanime1_address = _Setting()
     hanime1_remembered = _Setting()
     asmr_remembered = _Setting()
     asmr_auto_mark = _Setting()

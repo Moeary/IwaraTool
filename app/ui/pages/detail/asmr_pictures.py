@@ -42,10 +42,23 @@ class PictureViewer(Preview):
         self._pinched = False
         self.picture = ft.Container(left=0, right=0, top=0, bottom=0, alignment=ft.Alignment.CENTER,
                                     content=ft.ProgressRing())
-        self.back = self._arrow(AppIcon.CHEVRON_LEFT, tr("Previous picture (←)", "上一张（←）", "前の画像（←）"), -1, left=0)
-        self.ahead = self._arrow(AppIcon.CHEVRON_RIGHT, tr("Next picture (→)", "下一张（→）", "次の画像（→）"), 1, right=0)
-        self.body.content = ft.Stack(expand=True, controls=[
-            self.picture, *([self.back, self.ahead] if len(shown) > 1 else [])])
+        before, after = self.arrow_tips()
+        self.back = self._arrow(AppIcon.CHEVRON_LEFT, before, -1, left=0)
+        self.ahead = self._arrow(AppIcon.CHEVRON_RIGHT, after, 1, right=0)
+        self.body.content = ft.Stack(expand=True, controls=[self.picture, self.back, self.ahead])
+
+    def arrow_tips(self) -> tuple[str, str]:
+        return tr("Previous picture (←)", "上一张（←）", "前の画像（←）"), tr("Next picture (→)", "下一张（→）", "次の画像（→）")
+
+    async def read(self, index: int) -> bytes:
+        return await asyncio.to_thread(fetch, self.work_id, self.shown[index], self.shell.audio.manager, IMAGE_LIMIT)
+
+    def empty_text(self, index: int) -> str:
+        """Why there is nothing to show although nothing failed."""
+        return too_large_text(self.shown[index].key(self.work_id))
+
+    def failed_text(self, exc: Exception) -> str:
+        return failed_text(exc)
 
     def _arrow(self, icon, tip: str, step: int, **place) -> ft.Control:
         palette = palette_for(self.page)
@@ -98,11 +111,11 @@ class PictureViewer(Preview):
 
     async def _load(self, index: int) -> None:
         try:
-            data = await asyncio.to_thread(fetch, self.work_id, self.shown[index], self.shell.audio.manager, IMAGE_LIMIT)
-            problem = "" if data else too_large_text(self.shown[index].key(self.work_id))
+            data = await self.read(index)
+            problem = "" if data else self.empty_text(index)
         except Exception as exc:
             logger.debug("Preview did not load", exc_info=True)
-            data, problem = b"", failed_text(exc)
+            data, problem = b"", self.failed_text(exc)
         finally:
             self._loading.pop(index, None)
         if not self.dialog.open:

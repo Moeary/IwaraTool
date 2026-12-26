@@ -203,6 +203,8 @@ def subscription_download_block_from_video_info(
 def subscription_download_block_from_error(error: str) -> tuple[str, str]:
     text = str(error or "").strip()
     lower = text.lower()
+    if "json" in lower:  # no answer of the API (api/errors.py): it says nothing about the video
+        return "", ""
     if (
         "no permission" in lower
         or "403" in lower

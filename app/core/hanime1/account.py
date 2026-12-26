@@ -13,11 +13,10 @@ from ...config import app_config
 from ...i18n import tr
 from .. import diagnostics, web_session
 from ..html_dom import _parse_tree
-from ..net_errors import unreachable
 from ..rating import RATING_GENERAL, UI_RATING_KEY, normalize_rating
 from ..search.personal import CollectionPage
-from . import ROOT, HanimeError, disabled_message, enabled, invalid_link, native_id, watch_url
-from .network import page_proxies
+from . import HanimeError, address, disabled_message, enabled, invalid_link, native_id, visit_url, watch_url
+from .network import page_proxies, refuse, unreachable
 from .social import (
     LIST_ID, Actions, SignInRequired, account_name, collection, identity, playlists,
     next_page, require_identity, save_options, watch_form,
@@ -137,16 +136,18 @@ class Account:
             raise HanimeError(disabled_message())
         if not re.fullmatch(r"/(?:subscriptions|watch|playlist|user/[1-9]\d*/(?:edit|saves|playlists)|save|subscribe|createPlaylist)?", path):
             raise HanimeError(invalid_link())
-        headers = {"Referer": referer or ROOT + "/", "Accept": "text/html,application/xhtml+xml"}
+        host = address()
+        base = "https://" + host
+        headers = {"Referer": visit_url(referer) or base + "/", "Accept": "text/html,application/xhtml+xml"}
         if data is not None:
             if not csrf or not self.active or path not in ("/subscribe", "/save", "/createPlaylist"):
                 raise _unavailable()
-            headers.update({"Origin": ROOT, "X-CSRF-TOKEN": csrf, "X-Requested-With": "XMLHttpRequest",
+            headers.update({"Origin": base, "X-CSRF-TOKEN": csrf, "X-Requested-With": "XMLHttpRequest",
                             "Accept": "application/json"})
-        proxies = page_proxies(ROOT)
+        proxies = page_proxies(base)
         try:
             # No redirects and no automatic POST retries, even for toggle-style actions.
-            with self._http.request("GET" if data is None else "POST", ROOT + path, params=params, data=data,
+            with self._http.request("GET" if data is None else "POST", base + path, params=params, data=data,
                                     cookies=dict(self._cookies), headers=headers, proxies=proxies,
                                     allow_redirects=False, timeout=(8, 24)) as response:
                 status = response.status_code
@@ -158,16 +159,14 @@ class Account:
                     if data is None:
                         raise SignInRequired()
                     raise _unconfirmed()
-                if status == 403 or response.headers.get("cf-mitigated") == "challenge":
-                    raise HanimeError(tr("Check access on Hanime1 in a browser.", "请在浏览器中检查 Hanime1 的访问验证。",
-                                         "ブラウザーで Hanime1 の認証を確認してください。"))
+                refuse(response)
                 if status != 200 and not (data is not None and status in (201, 204)):
                     raise HanimeError(f"Hanime1 HTTP {status}")
                 body = response.content  # read whole: a page, not a file, so it goes as the other pages do
                 if self._closed:
                     raise SignInRequired()
                 for cookie in response.cookies:
-                    if (_login_cookie(cookie.name) and cookie.domain.lstrip(".") == "hanime1.me"
+                    if (_login_cookie(cookie.name) and cookie.domain.lstrip(".") == host
                             and cookie.value and _VALUE.fullmatch(cookie.value)):
                         self._cookies[cookie.name] = cookie.value
                 return body.decode("utf-8", "replace")
@@ -180,7 +179,7 @@ class Account:
                 if isinstance(exc, requests.RequestException):
                     raise _LostReply() from None
                 raise _unconfirmed() from None
-            raise HanimeError(unreachable("Hanime1", exc)) from None
+            raise unreachable(exc) from None
         finally:
             self._http.cookies.clear()
             if self._closed:

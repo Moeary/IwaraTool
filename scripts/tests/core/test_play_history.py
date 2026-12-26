@@ -204,6 +204,101 @@ class HistoryStoreTests(unittest.TestCase):
                          [("abd", 1, 95_000), ("abc", 1, 90_000)])
         store.close()
 
+    def test_a_works_file_watched_as_a_video_is_kept_as_the_work_at_that_track(self):
+        import asyncio
+        from types import SimpleNamespace
+
+        from app.ui.stores.play_history import HistoryStore
+
+        store = HistoryStore(SimpleNamespace(page=SimpleNamespace(run_task=lambda fn: asyncio.run(fn()))), None)
+        self.addCleanup(store.close)
+        store.as_part("asmr-7-4", "asmr-7", ("asmr-7-4", "Track 1", 0, 3))
+        store.started("asmr-7-4", title="Tea House", trail=())
+        store.progress("asmr-7-4", 90_000, 600_000)
+        store.stopped("asmr-7-4")
+        entry, = store.core.recent()
+        self.assertEqual((entry.key, entry.title, entry.part_key, entry.position_ms), ("asmr-7", "Tea House", "asmr-7-4", 90_000))
+        store.started("asmr-7-4", trail=())
+        store.progress("asmr-7-4", 599_000, 600_000)
+        store.finished("asmr-7-4")
+        self.assertFalse(store.core.get("asmr-7").finished)  # two tracks are left
+        store.as_part("asmr-7-6", "asmr-7", ("asmr-7-6", "Track 3", 2, 3))
+        store.started("asmr-7-6", trail=())
+        store.progress("asmr-7-6", 1_000, 600_000)
+        store.finished("asmr-7-6")
+        entry, = store.core.recent()
+        self.assertEqual((entry.finished, entry.part_key, entry.plays), (True, "asmr-7-6", 3))
+
+    def test_a_paused_queue_leaves_the_work_to_the_video_that_went_on_with_it(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from app.ui.stores import play_history as store_module
+
+        store = store_module.HistoryStore(SimpleNamespace(page=SimpleNamespace(run_task=lambda fn: asyncio.run(fn()))), None)
+        self.addCleanup(store.close)
+        clock, first, second = [100.0], ("asmr-7-1", "Track 1", 0, 3), ("asmr-7-2", "Track 2", 1, 3)
+        with mock.patch.object(store_module.time, "monotonic", lambda: clock[0]):
+            store.started("asmr-7", title="Tea House", trail=())
+            store.progress("asmr-7", 5_000, 600_000, part=first)
+            store.progress("asmr-7", 5_000, 600_000, playing=False, part=first)  # the video pauses it
+            self.assertEqual(store.core.get("asmr-7").position_ms, 5_000)
+            store.as_part("asmr-7-2", "asmr-7", second)
+            store.started("asmr-7-2", trail=())
+            store.progress("asmr-7-2", 40_000, 600_000)
+            store.stopped("asmr-7-2")
+            for _ in range(3):
+                clock[0] += 20
+                store.progress("asmr-7", 5_000, 600_000, playing=False, part=first)
+            store.stopped("asmr-7")  # its bar is closed
+        entry = store.core.get("asmr-7")
+        self.assertEqual((entry.part_key, entry.position_ms), ("asmr-7-2", 40_000))
+
+    def test_a_write_that_fails_is_made_up_for_and_a_video_still_opening_writes_nothing(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from app.ui.stores.play_history import HistoryStore
+
+        store = HistoryStore(SimpleNamespace(page=SimpleNamespace(run_task=lambda fn: asyncio.run(fn()))), None)
+        part = ("asmr-7-2", "Track 2", 1, 3)
+        store.started("asmr-7", title="Tea House", trail=())
+        store.progress("asmr-7", 90_000, 600_000, part=part)
+        with mock.patch.object(store.core, "progress", side_effect=OSError("locked")), \
+                self.assertLogs("iwaratool.ui.stores.play_history", "WARNING"):
+            store.progress("asmr-7", 90_000, 600_000, playing=False, part=part)
+        store.stopped("asmr-7")
+        self.assertEqual(store.core.get("asmr-7").position_ms, 90_000)
+        store.as_part("asmr-7-1", "asmr-7", ("asmr-7-1", "Track 1", 0, 3))
+        store.started("asmr-7-1", trail=())  # and the window is closed before its first second is known
+        core, store.core.close = store.core, lambda: None
+        store.close()
+        self.assertEqual((core.get("asmr-7").part_key, core.get("asmr-7").position_ms), ("asmr-7-2", 90_000))
+        del core.close
+        core.close()
+
+    def test_what_plays_as_the_window_closes_is_kept_with_the_work(self):
+        import asyncio
+        from types import SimpleNamespace
+
+        from app.ui.stores.play_history import HistoryStore
+
+        store = HistoryStore(SimpleNamespace(page=SimpleNamespace(run_task=lambda fn: asyncio.run(fn()))), None)
+        store.as_part("asmr-7-4", "asmr-7", ("asmr-7-4", "Track 1", 0, 3))
+        store.as_part("asmr-7-9", "asmr-7", None)  # the audio player has no such track
+        for key in ("asmr-7-4", "asmr-7-9"):
+            store.started(key, title="Tea House", trail=())
+            self.assertEqual(store.continued(key), True)
+            store.progress(key, 72_000, 600_000)
+        core, store.core.close = store.core, lambda: None
+        store.close()
+        entry, = core.recent()
+        self.assertEqual((entry.key, entry.position_ms, entry.plays), ("asmr-7", 72_000, 1))
+        del core.close
+        core.close()
+
 
 class SessionLogTests(unittest.TestCase):
     def test_each_play_is_logged_with_its_trail(self):

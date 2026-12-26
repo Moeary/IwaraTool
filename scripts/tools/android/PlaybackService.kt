@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -24,6 +25,7 @@ import android.util.Log
  *
  * [subtitle] is the line under the title: the subtitle line being spoken, or the work. A queue
  * ([canPrevious] / [canNext]) gets previous and next; a single video gets 10-second jumps.
+ * [positionMs] was true at [at] (the system counts on from there). [artwork] is the cover.
  */
 data class NowPlaying(
     val title: String = "",
@@ -35,16 +37,20 @@ data class NowPlaying(
     val canPrevious: Boolean = false,
     val canNext: Boolean = false,
     val background: Boolean = false,
+    val artwork: Bitmap? = null,
+    val at: Long = SystemClock.elapsedRealtime(),
 )
 
 /**
  * Keeps the app alive while it plays, with a media notification (PlaybackBridge.kt starts and
  * stops it). Without it the system freezes or ends a hidden app.
  *
- * The notification belongs to a media session, so the notification shade, the lock screen and
- * the quick settings show the system's media controls: the title, a seek bar, play / pause and
- * previous / next (or 10-second jumps). Headset buttons reach the player through the same
- * session. Media notifications are also shown without the notification permission.
+ * The notification belongs to a media session, so the notification shade, the lock screen, the
+ * quick settings and what a phone maker adds (a capsule or island at the camera) show the system's
+ * media controls: the cover, the title, a seek bar, play / pause and previous / next (or 10-second
+ * jumps). In privacy mode the app itself hands over a neutral title and no cover, so nothing is
+ * held back here from the lock screen. Headset buttons reach the player through the same session.
+ * Media notifications are also shown without the notification permission.
  *
  * While it plays in the background it holds the CPU and Wi-Fi awake: a stream comes through
  * the app's own loopback proxy, which stalls once a locked phone sleeps.
@@ -129,12 +135,15 @@ class PlaybackService : Service() {
         private fun publish(context: Context) {
             val media = session(context)
             try {
+                val title = now.title.ifEmpty { "IwaraTool" }
                 media.setMetadata(
                     MediaMetadata.Builder()
-                        .putString(MediaMetadata.METADATA_KEY_TITLE, now.title.ifEmpty { "IwaraTool" })
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                        .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
                         .putString(MediaMetadata.METADATA_KEY_ARTIST, now.subtitle)
                         .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, now.subtitle)
                         .putLong(MediaMetadata.METADATA_KEY_DURATION, if (now.durationMs > 0) now.durationMs else -1L)
+                        .also { data -> now.artwork?.let { data.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) } }
                         .build(),
                 )
                 var actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
@@ -149,7 +158,7 @@ class PlaybackService : Service() {
                         if (now.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
                         now.positionMs.coerceAtLeast(0),
                         if (now.playing) now.rate else 0f,
-                        SystemClock.elapsedRealtime(),
+                        now.at,
                     )
                 // Android 13+ fills the slots of missing previous / next buttons with these.
                 if (!now.canPrevious) {
@@ -280,7 +289,7 @@ class PlaybackService : Service() {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .addAction(back)
                 .addAction(toggle)
                 .addAction(ahead)
@@ -290,15 +299,8 @@ class PlaybackService : Service() {
                         .setMediaSession(session(context).sessionToken)
                         .setShowActionsInCompactView(0, 1, 2),
                 )
+            now.artwork?.let { notification.setLargeIcon(it) }
             open?.let { notification.setContentIntent(it) }
-            // The lock screen shows no title unless the user lets it show private content.
-            notification.setPublicVersion(
-                builder()
-                    .setSmallIcon(if (playing) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause)
-                    .setContentTitle("IwaraTool")
-                    .setContentText(state)
-                    .build(),
-            )
             return notification.build()
         }
     }

@@ -346,7 +346,7 @@ class FakeAdapter(BaseAdapter):
         api = host.startswith("api.") or host.startswith("apiq.")
         if ASMR and ASMR.owns(host):
             status, headers, body = ASMR.respond(request)
-        elif DUAL and host == "hanime1.me":
+        elif DUAL and host in ("hanime1.me", "hanimeone.me"):
             status, headers, body = DUAL.respond(request)
         elif (DUAL and host in ("demo.hembed.com", "demo-cdn.iwara.tv")
               and urlparse(url).path.endswith(".mp4")):

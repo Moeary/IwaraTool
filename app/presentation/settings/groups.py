@@ -151,7 +151,7 @@ def card_titles() -> dict[str, tuple[str, ...]]:
         "iwara_account": ("Iwara", stext("account_login")),
         "iwara_media": ("Iwara", stext("preferred_quality"), stext("streaming_quality"), folder),
         "iwara_api": ("Iwara", "X-Version"),
-        "hanime_site": ("Hanime1", "18+"),
+        "hanime_site": ("Hanime1", "18+", tr("Site address", "站点地址", "サイトのアドレス")),
         "hanime_account": ("Hanime1", stext("account_login")),
         "hanime_media": ("Hanime1", stext("preferred_quality"), stext("streaming_quality"),
                          tr("Chinese subtitles", "中文字幕", "中国語字幕"), folder),

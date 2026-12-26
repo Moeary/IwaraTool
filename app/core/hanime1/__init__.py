@@ -18,7 +18,13 @@ from ...i18n import tr
 from ..source_error import SourceError
 
 SOURCE = "hanime1"
-ROOT = "https://hanime1.me"
+ROOT = "https://hanime1.me"  # in every link that is kept or sent to a NAS, whichever address is in use
+# The same site under each: its films, its accounts, and a session begun on one goes on on the other.  The first is the
+# default: it lets Japanese addresses in, which hanime1.me turns away (issue #59).
+ADDRESSES = ("hanimeone.me", "hanime1.me")
+# hanime1.com is the site's too, but its name leads nowhere (no DNS records, December 2026): its links are read, no more.
+# javchu.com, which other clients list beside these, is another catalogue with accounts of its own.
+HOSTS = (*ADDRESSES, "hanime1.com")
 PREFIX = SOURCE + "-"
 MAIN = "main"  # what the site calls the version a film's page opens with
 _NATIVE_ID = re.compile(r"[1-9][0-9]{0,17}")
@@ -26,7 +32,7 @@ _VERSION = re.compile(r"v[1-9][0-9]{0,2}")
 _KEY = re.compile(rf"{PREFIX}({_NATIVE_ID.pattern})(?:-({_VERSION.pattern}))?")
 _FILE_KEY = re.compile(rf"(?<![a-zA-Z0-9]){PREFIX}{_NATIVE_ID.pattern}(?:-{_VERSION.pattern})?(?![a-zA-Z0-9])",
                        re.ASCII | re.I)
-_MEDIA_DOMAINS = ("hembed.com", "hanime1.me")
+_MEDIA_DOMAINS = ("hembed.com", *HOSTS)
 SORTS = {
     "date": "最新上傳", "release": "最新上市", "daily": "本日排行", "weekly": "本週排行",
     "monthly": "本月排行", "views": "觀看次數", "ratio": "讚好比例", "duration": "時長最長",
@@ -51,6 +57,24 @@ def enabled() -> bool:
     from ...config import app_config
 
     return available() and bool(app_config.hanime1_enabled)
+
+
+def address() -> str:
+    """The host name in use, one of ``ADDRESSES``."""
+    from ...config import app_config
+
+    chosen = str(app_config.hanime1_address or "")
+    return chosen if chosen in ADDRESSES else ADDRESSES[0]
+
+
+def root() -> str:
+    """Where pages are asked for."""
+    return "https://" + address()
+
+
+def visit_url(url: str) -> str:
+    """A link as it opens at the address in use; any other site's as it is."""
+    return root() + url.removeprefix(ROOT) if url.startswith(ROOT + "/") else url
 
 
 def disabled_message() -> str:
@@ -142,7 +166,7 @@ def keyed_stem(stem: str, key: str, *, max_units: int = 230) -> str:
 def is_site_url(url: str) -> bool:
     try:
         parsed = urlsplit(str(url or "").strip())
-        return parsed.scheme in {"https", "http"} and parsed.netloc.lower() in {"hanime1.me", "www.hanime1.me"}
+        return parsed.scheme in {"https", "http"} and parsed.netloc.lower().removeprefix("www.") in HOSTS
     except ValueError:
         return False
 

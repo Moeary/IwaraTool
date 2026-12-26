@@ -5,7 +5,7 @@ import asyncio
 
 import flet as ft
 
-from ...core.hanime1 import ROOT, HanimeError, film_key
+from ...core.hanime1 import HanimeError, address, film_key, root
 from ...core.hanime1.account import Account
 from ...core.hanime1.social import SAVE
 from ...i18n import tr
@@ -113,28 +113,28 @@ def open_login(shell) -> None:
     manual = not native
     palette = palette_for(page)
     task = None
-    epoch = session.state.epoch
+    epoch, host = session.state.epoch, address()
     helper = ft.Text(tr(
-        "Sign in on hanime1.me and choose Done. For Google, sign in using your browser and choose Import session.",
-        "在 hanime1.me 通过验证后点「完成登录」。使用 Google 时，请在浏览器登录后选择「导入会话」。",
-        "hanime1.me で認証して「完了」を押してください。Google の場合はブラウザーでログインして「セッション取り込み」を選びます。"),
+        f"Sign in on {host} and choose Done. For Google, sign in using your browser and choose Import session.",
+        f"在 {host} 通过验证后点「完成登录」。使用 Google 时，请在浏览器登录后选择「导入会话」。",
+        f"{host} で認証して「完了」を押してください。Google の場合はブラウザーでログインして「セッション取り込み」を選びます。"),
         style=text_style(TYPE.body), visible=native)
     field = ft.TextField(label="hanime1_session / Cookie" if session.can_remember else "hanime1_session",
                          password=True, enable_suggestions=False, autocorrect=False)
     keep = ft.Checkbox(value=False, visible=session.can_remember, label=tr(
         "Save this session on this device", "在此设备保存登录会话", "この端末にセッションを保存"))
     advanced = ft.Column(visible=manual, tight=True, spacing=Space.SM, controls=[
-        ft.Text(tr("Sign in to hanime1.me in your browser. Paste your hanime1_session value from developer tools. "
+        ft.Text(tr(f"Sign in to {host} in your browser. Paste your hanime1_session value from developer tools. "
                    "Keep it private, just like a password.",
-                   "在浏览器登录 hanime1.me，再从开发者工具复制 hanime1_session 的值并粘贴到下方。它等同于密码，请勿分享。",
-                   "ブラウザーで hanime1.me にログインし、開発者ツールで hanime1_session の値をコピーして貼り付けます。"
+                   f"在浏览器登录 {host}，再从开发者工具复制 hanime1_session 的值并粘贴到下方。它等同于密码，请勿分享。",
+                   f"ブラウザーで {host} にログインし、開発者ツールで hanime1_session の値をコピーして貼り付けます。"
                    "パスワードと同様に他人と共有しないでください。"), style=text_style(TYPE.body)),
         ft.Text(tr("A Hanime1 Cookie header also works. Only login cookies are retained.",
                    "也可粘贴 Hanime1 的 Cookie 请求头，仅保留登录所需的 Cookie。",
                    "Hanime1 の Cookie ヘッダーも使えます。ログイン用の Cookie だけを保持します。"),
                 visible=session.can_remember, style=text_style(TYPE.meta, color=palette.on_surface_variant)),
         ft.TextButton(content=tr("Open Hanime1", "打开原站登录页", "サイトでログイン"), icon=AppIcon.OPEN_IN_NEW,
-                      on_click=lambda _e: page.run_task(ft.UrlLauncher().launch_url, ROOT + "/login")),
+                      on_click=lambda _e: page.run_task(ft.UrlLauncher().launch_url, root() + "/login")),
         field,
     ])
     status = ft.Text(session.state.error, visible=bool(session.state.error), style=text_style(TYPE.meta, color=palette.danger.fg))
@@ -190,7 +190,7 @@ def open_login(shell) -> None:
         busy(True)
         try:
             if not manual:
-                value = await site_login.open_window("hanime1")
+                value = await site_login.open_window(host.removesuffix(".me"))
                 if not value:
                     return
             if epoch != session.state.epoch or not dialog.open:

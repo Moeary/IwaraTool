@@ -59,7 +59,7 @@ def response(body="", status=200, *, location="", rotate=""):
     if location:
         result.headers["Location"] = location
     if rotate:
-        result.cookies.set(COOKIE, rotate, domain=".hanime1.me", path="/")
+        result.cookies.set(COOKIE, rotate, domain=".hanimeone.me", path="/")
     return result
 
 
@@ -184,7 +184,7 @@ class AccountTests(unittest.TestCase):
         self.assertFalse(self.user._http.trust_env)
         for i, call in enumerate(self.http.call_args_list):
             self.assertEqual(call.args[0], "GET")
-            self.assertTrue(call.args[1].startswith("https://hanime1.me/"))
+            self.assertTrue(call.args[1].startswith("https://hanimeone.me/"))
             self.assertFalse(call.kwargs["allow_redirects"])
             self.assertNotIn("Authorization", call.kwargs["headers"])
             self.assertEqual(call.kwargs["cookies"], {COOKIE: ("rotated-test" if i else "test-session")})
@@ -196,7 +196,7 @@ class AccountTests(unittest.TestCase):
         self.addCleanup(user.close)
         user._http.request = self.http
         renewed = response(ME, rotate="new-session")
-        renewed.cookies.set(remember, "renewed-long", domain="hanime1.me", path="/")
+        renewed.cookies.set(remember, "renewed-long", domain="hanimeone.me", path="/")
         renewed.cookies.set(remember, "elsewhere-long", domain="other.invalid", path="/")
         self.http.side_effect = [renewed, response(PROFILE)]
         user.verify()
@@ -252,11 +252,11 @@ class AccountTests(unittest.TestCase):
             self.assertEqual(self.user.follow(KEY, "32", wanted).following, wanted)
             self.assertEqual([c.args[0] for c in self.http.call_args_list], ["GET", "POST", "GET"])
             post = self.http.call_args_list[1]
-            self.assertEqual(post.args[1], h.ROOT + "/subscribe")
+            self.assertEqual(post.args[1], h.root() + "/subscribe")
             self.assertEqual(post.kwargs["data"], {"_token": CSRF, "subscribe-user-id": "21",
                                                    "subscribe-artist-id": "32", "subscribe-status": "" if wanted else "1"})
             self.assertEqual(post.kwargs["headers"]["X-CSRF-TOKEN"], CSRF)
-            self.assertEqual(post.kwargs["headers"]["Referer"], h.watch_url(KEY))
+            self.assertEqual(post.kwargs["headers"]["Referer"], h.visit_url(h.watch_url(KEY)))
 
     def test_save_and_remove_use_the_native_id_and_verify_membership(self):
         self.login()
@@ -265,7 +265,7 @@ class AccountTests(unittest.TestCase):
             self.http.side_effect = [response(form(selected=not wanted)), response("{}"), response(form(selected=wanted))]
             self.assertEqual(self.user.save(KEY, target, wanted).option(target).selected, wanted)
             post = self.http.call_args_list[1]
-            self.assertEqual(post.args, ("POST", h.ROOT + "/save"))
+            self.assertEqual(post.args, ("POST", h.root() + "/save"))
             self.assertEqual(post.kwargs["data"], {"input_id": target, "video_id": "47",
                                                    "user_id": "", "is_checked": str(wanted).lower()})
 
@@ -366,7 +366,7 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(b.videos[0].video_id, "hanime1-48")
         self.assertEqual(self.http.call_args.kwargs["params"], {"page": 2, "list": "p-110_1"})
         self.assertEqual(self.user.feed("saves").videos[0].video_id, KEY)
-        self.assertEqual(self.http.call_args.args[1], h.ROOT + "/user/21/saves")
+        self.assertEqual(self.http.call_args.args[1], h.root() + "/user/21/saves")
         self.assertEqual(self.user.feed("updates", "Studio").creators, ("Studio",))
         self.assertEqual(self.http.call_args.kwargs["params"], {"query": "Studio"})
         with self.assertRaises(h.HanimeError):

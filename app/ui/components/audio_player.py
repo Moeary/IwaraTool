@@ -25,6 +25,7 @@ from ..tokens import TYPE, Radius, Space
 from .audio_controls import floating_menu, spoken_line, transport_buttons, volume_controls
 from .audio_view import full_view, room_of_controls
 from .cover import Cover
+from .media_artwork import use_artwork
 from .player_controls import PlayerVideo
 from .sleep_timer import SLEEP_END_OF_VIDEO, sleep_choice
 
@@ -34,7 +35,7 @@ MARGIN = Space.MD
 BAR_CLEARANCE = 88  # phones: above the bottom navigation bar
 
 
-def _player(shell) -> ft.Control:
+def _player(shell, artwork: str) -> ft.Control:
     """The hidden player: sound only, one per queue (``serial``)."""
     session = shell.audio
     state = session.state
@@ -77,6 +78,7 @@ def _player(shell) -> ft.Control:
         playlist=[ftv.VideoMedia(browser_src(page, url)) for url in state.sources],
         title=privacy.media_title((track.name if track else "") or state.work_title or "IwaraTool"),
         media_subtitle=privacy.media_subtitle((spoken_line(shell) if state.lyrics else "") or state.work_title),
+        media_artwork=artwork,
         floating_lyrics=shell.lyrics.overlay(view_of(session)),
         has_previous=bool(state.tracks),  # back restarts the track first, like the bar's button
         has_next=session.neighbour(1) >= 0,
@@ -169,12 +171,13 @@ def AudioHost():
     playing = bool(state.tracks) and not state.loading
     line = view_of(session)
     ft.use_effect(lambda: shell.lyrics.sync(playing, line), [playing, line])
+    artwork = use_artwork(shell, state.work_key, state.cover)
     left, bottom = _room(shell)
     ft.use_effect(lambda: set_player(shell.page, left=left, bottom=bottom), [left, bottom])
     if not state.tracks:
         return ft.Container(visible=False)
     view = shell.state.layout
-    player = [_player(shell)] if state.sources else []
+    player = [_player(shell, artwork)] if state.sources else []
     if state.expanded:
         visible = full_view(shell)
     else:

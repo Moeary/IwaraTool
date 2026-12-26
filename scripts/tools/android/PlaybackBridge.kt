@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -18,6 +19,7 @@ import android.util.Log
 import android.util.Rational
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
 
 /**
  * Picture-in-picture, background playback and the media controls for the built-in player.
@@ -41,6 +43,8 @@ class PlaybackBridge(private val activity: Activity) {
         // Only this process's own PendingIntents carry it: before Android 13 a receiver
         // registered at run time cannot be closed to other apps' broadcasts.
         private val token = java.util.UUID.randomUUID().toString()
+
+        private val pictures by lazy { Executors.newSingleThreadExecutor() }
 
         fun isOwn(intent: Intent): Boolean = intent.getStringExtra(EXTRA_TOKEN) == token
 
@@ -83,7 +87,9 @@ class PlaybackBridge(private val activity: Activity) {
     private var inPip = false
     private var active = false
     private var playing = false
-    private var title = ""
+    private var now = NowPlaying()
+    private var artworkPath = ""
+    private var artwork: Bitmap? = null
     private var background = false
     private var noisy: BroadcastReceiver? = null
     private var focus: AudioFocusRequest? = null
@@ -232,6 +238,8 @@ class PlaybackBridge(private val activity: Activity) {
         channel?.setMethodCallHandler(null)
         channel = null
         overlay.hide()
+        active = false
+        artworkPath = ""  // a cover still being read comes too late
         releaseFocus()
         PlaybackService.release(activity)
     }
@@ -241,7 +249,6 @@ class PlaybackBridge(private val activity: Activity) {
         playing = args["playing"] == true
         // Updates sent before the pause arrived still say it plays.
         if (!playing) pausedSince = true else if (pausedSince) ended = false
-        title = args["title"] as? String ?: ""
         background = args["background"] == true
         autoPip = args["autoPip"] == true
         width = (args["width"] as? Number)?.toInt() ?: 0
@@ -255,24 +262,44 @@ class PlaybackBridge(private val activity: Activity) {
             resumeOnFocus = false
             releaseFocus()
         }
-        // Shown for any player that plays (the media controls), kept while it is only paused.
+        loadArtwork(args["artwork"] as? String ?: "")
+        now = NowPlaying(
+            title = args["title"] as? String ?: "",
+            subtitle = args["subtitle"] as? String ?: "",
+            playing = playing,
+            positionMs = (args["position"] as? Number)?.toLong() ?: 0L,
+            durationMs = (args["duration"] as? Number)?.toLong() ?: 0L,
+            rate = (args["rate"] as? Number)?.toFloat() ?: 1f,
+            canPrevious = args["canPrevious"] == true,
+            canNext = args["canNext"] == true,
+            background = background,
+        )
+        showNow()
+    }
+
+    /** Shown for any player that plays (the media controls), kept while it is only paused. */
+    private fun showNow() {
         if (active && (playing || PlaybackService.wanted)) {
-            PlaybackService.show(
-                activity,
-                NowPlaying(
-                    title = title,
-                    subtitle = args["subtitle"] as? String ?: "",
-                    playing = playing,
-                    positionMs = (args["position"] as? Number)?.toLong() ?: 0L,
-                    durationMs = (args["duration"] as? Number)?.toLong() ?: 0L,
-                    rate = (args["rate"] as? Number)?.toFloat() ?: 1f,
-                    canPrevious = args["canPrevious"] == true,
-                    canNext = args["canNext"] == true,
-                    background = background,
-                ),
-            )
+            PlaybackService.show(activity, now.copy(artwork = artwork))
         } else {
             PlaybackService.stop(activity)
+        }
+    }
+
+    /** The cover, read off the main thread; another file (or none) takes the last one away at once. */
+    private fun loadArtwork(path: String) {
+        if (path == artworkPath) return
+        artworkPath = path
+        artwork = null
+        if (path.isEmpty()) return
+        pictures.execute {
+            val loaded = Artwork.load(path) ?: return@execute
+            activity.runOnUiThread {
+                if (path == artworkPath) {
+                    artwork = loaded
+                    showNow()
+                }
+            }
         }
     }
 

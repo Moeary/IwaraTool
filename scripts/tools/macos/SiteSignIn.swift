@@ -1,6 +1,6 @@
 // A single, ephemeral first-party sign-in. No access to Safari or other browser profiles.
 // Only the button below can hand this window's named session back to its parent app.
-// Arguments: the interface language, then the site ("hanime1" or "dlsite").
+// Arguments: the interface language, then the site ("hanime1", "hanimeone" or "dlsite").
 import AppKit
 import WebKit
 
@@ -22,13 +22,16 @@ struct Site {
     let signedIn: (URL) -> Bool  // the page the site shows after a sign-in
 }
 
+/// Hanime1 at one of its addresses. The session cookie lasts about two hours. Also return Laravel's long-lived
+/// remember_web_* cookie when the site issues one. Never any other cookie.
+func hanime(_ host: String) -> Site {
+    Site(login: URL(string: "https://\(host)/login")!, hosts: [host], domains: [host, "." + host],
+         keeps: { $0 == "hanime1_session" || $0.hasPrefix("remember_web_") }, signedIn: { $0.path != "/login" })
+}
+
 let sites = [
-    // The session cookie lasts about two hours. Also return Laravel's long-lived
-    // remember_web_* cookie when the site issues one. Never any other cookie.
-    "hanime1": Site(login: URL(string: "https://hanime1.me/login")!, hosts: ["hanime1.me"],
-                    domains: ["hanime1.me", ".hanime1.me"],
-                    keeps: { $0 == "hanime1_session" || $0.hasPrefix("remember_web_") },
-                    signedIn: { $0.path != "/login" }),
+    "hanime1": hanime("hanime1.me"),
+    "hanimeone": hanime("hanimeone.me"),
     // DLsite Play's own way in: DLsite's sign-in page, then back to Play. One cookie of dlsite.com holds it.
     "dlsite": Site(login: URL(string: "https://play.dlsite.com/login/")!,
                    hosts: ["play.dlsite.com", "www.dlsite.com", "login.dlsite.com"],

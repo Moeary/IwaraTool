@@ -3,14 +3,22 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from ..config import app_config
 from ..i18n import tr
+from ..logging_setup import get_logger
 from ..signal_bus import signal_bus
+from .diagnostics import redact
 from .download.manager import download_manager
 from .subscription.automation import auto_enqueue_subscription_videos
 from .update_checker import GitHubReleaseChecker
+
+logger = get_logger(__name__)
+
+STARTUP_REFRESH_SECONDS = 30.0  # what the app does first at its start goes before a refresh that is due
+_LAST_REFRESH = "subscriptions_refreshed_at"  # a clock time, kept between starts
 
 
 class BackgroundService:
@@ -25,8 +33,9 @@ class BackgroundService:
         self._refresh_requested = False
         self._update_requested = False
         self._manual_update_requested = False
-        self._last_refresh_at = time.monotonic()
+        self._refreshed = 0  # when this run last refreshed the subscriptions: a clock time, which goes on in sleep
         self._startup_update_pending = True
+        self._failures: dict[str, str] = {}  # job -> what it last failed with
 
     def start(self):
         with self._state_lock:
@@ -74,18 +83,24 @@ class BackgroundService:
     def _run(self):
         # Give the main window time to connect notification/update slots.
         startup_update_at = time.monotonic() + 3.0
+        refresh_from = time.monotonic() + STARTUP_REFRESH_SECONDS
         while not self._stop_event.is_set():
             now = time.monotonic()
-            self.manager.apply_runtime_download_policy()
+            self._attempt("Applying the download policy", self.manager.apply_runtime_download_policy)
             refresh_requested, manual_update = self._take_requests()
             refresh_due = (
                 app_config.subscription_auto_refresh_enabled
-                and now - self._last_refresh_at
-                >= app_config.subscription_refresh_interval_minutes * 60
+                and now >= refresh_from
+                and self._since_refresh() >= app_config.subscription_refresh_interval_minutes * 60
             )
             if refresh_requested or refresh_due:
-                self._perform_subscription_refresh()
-                self._last_refresh_at = time.monotonic()
+                error = self._attempt("The subscription refresh", self._perform_subscription_refresh)
+                # After a failure too: the next one is due an interval later.
+                self._refreshed = int(time.time())
+                self._attempt("Keeping the time of the refresh",
+                              lambda: app_config.set_ui_value(_LAST_REFRESH, self._refreshed))
+                if error is not None:
+                    self._tell_failure(tr("Subscription refresh", "订阅刷新", "購読更新"), error)
 
             startup_update = (
                 self._startup_update_pending
@@ -94,10 +109,43 @@ class BackgroundService:
             )
             if manual_update or startup_update:
                 self._startup_update_pending = False
-                self._perform_update_check(manual=manual_update)
+                error = self._attempt("The update check", lambda: self._perform_update_check(manual=manual_update))
+                if error is not None and manual_update:
+                    self._tell_failure(tr("Update check", "检查更新", "更新確認"), error)
 
             self._wake_event.wait(self.poll_seconds)
             self._wake_event.clear()
+
+    def _since_refresh(self) -> float:
+        """Seconds since the last refresh, in this run or an earlier one: a phone's app is seldom open for a whole
+        interval.  Endless when there was none, or when the clock has been put back since."""
+        try:
+            passed = time.time() - float(self._refreshed or app_config.get_ui_value(_LAST_REFRESH, 0) or 0)
+        except (TypeError, ValueError):
+            return float("inf")
+        return passed if passed >= 0 else float("inf")
+
+    def _attempt(self, job: str, work: Callable[[], Any]) -> Exception | None:
+        """Do one job.  An error in it ends that job, not the thread: the others, and the next time, still come.
+
+        The log has it once, until the job succeeds or fails in another way: the policy is applied every few seconds.
+        """
+        try:
+            work()
+        except Exception as exc:
+            said = f"{type(exc).__name__}: {exc}"
+            if self._failures.get(job) != said:
+                logger.exception("%s failed", job)
+            self._failures[job] = said
+            return exc
+        self._failures.pop(job, None)
+        return None
+
+    def _tell_failure(self, title: str, error: Exception) -> None:
+        if not self._stop_event.is_set():  # while the app closes, its parts are gone one by one
+            said = " ".join(redact(f"{type(error).__name__}: {error}").split())[:200]
+            signal_bus.desktop_notification_requested.emit(
+                title, tr(f"Failed: {said}", f"失败：{said}", f"失敗しました：{said}"))
 
     def _perform_subscription_refresh(self) -> dict[str, Any]:
         signal_bus.log_message.emit(
@@ -110,17 +158,21 @@ class BackgroundService:
         summary = self.manager.refresh_all_subscriptions()
         automation: dict[str, Any] | None = None
         new_ids = list(summary.get("new_video_ids", []) or [])
+        errors = list(summary.get("errors", []) or [])
         if app_config.subscription_auto_enqueue_enabled and new_ids:
-            automation = auto_enqueue_subscription_videos(
-                self.manager,
-                new_ids,
-                rule_id=app_config.subscription_auto_enqueue_rule_id,
-            )
-            summary["automation"] = automation
+            try:
+                automation = auto_enqueue_subscription_videos(
+                    self.manager,
+                    new_ids,
+                    rule_id=app_config.subscription_auto_enqueue_rule_id,
+                )
+                summary["automation"] = automation
+            except Exception as exc:  # what is new is stored already, and is told below
+                logger.exception("Queueing new subscription videos failed")
+                errors.append({"error": str(exc)})
 
         new_count = int(summary.get("new", 0) or 0)
         queued = int((automation or {}).get("queued", 0) or 0)
-        errors = list(summary.get("errors", []) or [])
         if new_count or queued or errors:
             signal_bus.desktop_notification_requested.emit(
                 tr("Subscription refresh", "订阅刷新", "購読更新"),

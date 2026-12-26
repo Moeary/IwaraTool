@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from ...i18n import tr
+from ..cloudflare import refusal
 from .auth_tokens import x_version_salts
 from .endpoints import ALT_BASE_API, BASE_API
 from .errors import _extract_api_message, _friendly_request_error, _try_response_json
@@ -166,6 +167,9 @@ class VideoApiMixin:
                     headers={**self._auth_headers(), "X-Version": x_version},
                     timeout=30,
                 )
+                last_error = refusal(resp, "Iwara")
+                if last_error:
+                    break  # whatever the X-Version
                 if resp.status_code != 200:
                     last_error = f"HTTP {resp.status_code}: {resp.text[:200]}"
                     continue

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime
 
 from ...config import app_config
 from ...i18n import tr
+from ...logging_setup import get_logger
 from ...signal_bus import signal_bus
 from ..api.auth_tokens import token_is_expired
+
+logger = get_logger(__name__)
 
 
 class SessionMixin:
@@ -22,6 +26,23 @@ class SessionMixin:
                 self.api.logout()
                 app_config.auth_token = ""
                 app_config.auth_token_saved_at = ""
+
+    def end_refused_login(self, session) -> bool:
+        """Forget a login the site no longer takes.  False when another one came since: that one stays."""
+        with self._api_lock:  # sign-ins hold it too
+            if not self.api.holds(session):
+                return False
+            try:
+                self.set_login(False)
+            except OSError:  # signed out all the same; the next start finds the old token refused again
+                logger.exception("The refused login could not be taken out of the settings")
+            return True
+
+    def _login_refused(self, session) -> None:
+        """In a thread of its own: the request that found out may hold what a new sign-in waits for."""
+        from .. import account
+
+        threading.Thread(target=account.login_refused, args=(self, session), name="iwara-login-refused", daemon=True).start()
 
     def set_login_pending(self, pending: bool):
         """Hold automatic retries while a sign-in is on its way."""

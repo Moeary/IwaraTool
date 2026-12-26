@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as xml
 from pathlib import Path
 from unittest import mock
 
@@ -127,13 +128,21 @@ class AndroidWiringTests(unittest.TestCase):
             flet_build.install_android_playback(android)
             flet_build.install_android_playback(android)  # a later build over the same project
             self.assertEqual(sorted(p.name for p in kotlin.iterdir()),
-                             ["LyricsOverlay.kt", "MainActivity.kt", "PlaybackBridge.kt", "PlaybackService.kt",
-                              "SiteSignInActivity.kt"])
+                             ["Artwork.kt", "LyricsOverlay.kt", "MainActivity.kt", "PdfService.kt", "PlaybackBridge.kt",
+                              "PlaybackService.kt", "SiteSignInActivity.kt", "WorkFiles.kt"])
             for file in kotlin.iterdir():
                 self.assertTrue(file.read_text(encoding="utf-8").startswith("package io.example.app\n"), file.name)
             self.assertEqual(manifest.read_text(encoding="utf-8").count('android:supportsPictureInPicture="true"'), 1)
             self.assertEqual(manifest.read_text(encoding="utf-8").count('android:process=":site_login"'), 1)
             self.assertIn('android:exported="false"', manifest.read_text(encoding="utf-8"))
+            # PDFs are drawn in a process that can reach nothing, and other apps get only the file opened with them.
+            added = xml.fromstring(manifest.read_text(encoding="utf-8").replace("android:", "")).find("application")
+            service, provider = added.findall("service"), added.findall("provider")
+            self.assertEqual([(s.get("name"), s.get("isolatedProcess"), s.get("exported")) for s in service],
+                             [(".PdfService", "true", "false")])
+            self.assertEqual([(p.get("name"), p.get("exported")) for p in provider], [(".OpenedFiles", "false")])
+            lent = xml.fromstring((android / "app/src/main/res/xml/opened_files.xml").read_bytes())
+            self.assertEqual([(path.tag, path.get("path")) for path in lent], [("cache-path", "opened/")])
 
     def test_native_sign_in_is_registered_once_in_apk(self):
         import flet_build

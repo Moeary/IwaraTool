@@ -105,7 +105,8 @@ class VideoMenu:
         if history_id and not image:
             location = await asyncio.to_thread(va.record_location, self.manager, history_id)
         site = sites.site_of_item(video)
-        url = detail_info.page_url(self._kind(card), history_id, site) if history_id else str(video.source_url or "")
+        url = hanime1.visit_url(detail_info.page_url(self._kind(card), history_id, site) if history_id
+                                else str(video.source_url or ""))
         online = not hanime1.native_id(history_id) or self.shell.search.hanime_available()
         save_action = None
         if online and history_id and not image:

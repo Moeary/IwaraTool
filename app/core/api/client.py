@@ -5,6 +5,7 @@ import hashlib
 import re
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
@@ -15,7 +16,7 @@ from ...config import app_config
 from ...i18n import tr
 from ...logging_setup import get_logger
 from .. import net_policy, site as sites, web_session
-from .auth_tokens import token_is_expired
+from .auth_tokens import pasted_token, token_is_expired
 from .endpoints import BASE_API, DEFAULT_API_HEADERS
 from .errors import (
     _extract_api_message,
@@ -40,6 +41,8 @@ class _AuthState:
     access: str = field(default="", repr=False)
     closed: bool = False
     rejected: bool = False
+    told: bool = False  # somebody knows of the refusal
+    on_refused: Callable[[_AuthState], None] | None = field(default=None, repr=False)
     retry_at: float = 0
     error: str = ""
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -67,6 +70,8 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
             max_retries=lambda: app_config.request_max_retries,
         )
         self._auth = _AuthState()
+        # Called once for a login the site no longer takes, on the thread whose request found out.
+        self.on_refused: Callable[[_AuthState], None] | None = None
 
     # ── Internal helpers ─────────────────────────────────────────────────────
 
@@ -93,7 +98,11 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
         # Logout can run on the UI thread. An in-flight refresh may finish,
         # but it cannot publish a credential from this closed session.
         self._auth.closed = True
+        new.on_refused = self.on_refused
         self._auth = new
+
+    def holds(self, session: _AuthState) -> bool:
+        return self._auth is session
 
     def restore_refresh_token(self, token: str) -> None:
         if token != self.refresh_token:
@@ -101,14 +110,27 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
 
     def validate_auth(self) -> bool:
         """Exchange a cached refresh token, keeping the session on temporary network errors."""
+        auth = self._auth
+        auth.told = True  # who asks sees to a refusal
         try:
-            self._auth_headers()
+            self._auth_headers(session=auth)
         except RuntimeError:
             pass
+        auth.told = auth.rejected
         return self.has_session
 
     def _auth_headers(self, *, rejected_token: str = "", session: _AuthState | None = None) -> dict[str, str]:
         auth = self._auth if session is None else session
+        try:
+            return self._session_headers(auth, rejected_token)
+        finally:
+            if auth.rejected and not auth.closed:
+                with auth.lock:
+                    first, auth.told = not auth.told, True
+                if first and auth.on_refused is not None:
+                    auth.on_refused(auth)
+
+    def _session_headers(self, auth: _AuthState, rejected_token: str) -> dict[str, str]:
         with auth.lock:
             if auth.closed or not auth.refresh or auth.rejected:
                 return {}
@@ -268,6 +290,28 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
             if resp is not None:
                 resp.close()
 
+    def login_with_token(self, text: str) -> tuple[bool, str]:
+        """Take up the login of a browser: ``text`` is the refresh token the site keeps there.
+
+        Returns (success, error_message).  The session changes only once the token got an access token.
+        """
+        refresh = pasted_token(text)
+        if not refresh:
+            return False, tr("This is not an Iwara token.", "这不是 Iwara 的 Token。", "Iwara の Token ではありません。")
+        if token_is_expired(refresh):
+            return False, tr("This token has expired. Copy a new one from the browser.",
+                             "这个 Token 已过期，请在浏览器里重新复制。",
+                             "この Token は期限切れです。ブラウザーからコピーし直してください。")
+        access, message, rejected = self._exchange_refresh(refresh)
+        if rejected:
+            message = tr("Iwara did not accept this token. Copy it again from a browser that is signed in.",
+                         "Iwara 不接受这个 Token，请在已登录的浏览器里重新复制。",
+                         "Iwara がこの Token を受け付けませんでした。ログイン中のブラウザーからコピーし直してください。")
+        if not access:
+            return False, message
+        self._replace_auth(_AuthState(refresh=refresh, access=access))
+        return True, ""
+
     def _exchange_refresh(self, refresh: str) -> tuple[str, str, bool]:
         """Return access token, error and whether the server rejected the refresh token."""
         action = tr("renewing Iwara login", "续期 Iwara 登录", "Iwara ログインの更新")
@@ -279,10 +323,13 @@ class IwaraAPI(VideoApiMixin, UserApiMixin, ListingApiMixin):
                 timeout=30,
             )
             _ok, data, _parse_error = _try_response_json(resp, action=action)
+            if not _ok and resp.status_code == 403:  # Cloudflare or a proxy: the login itself was not looked at
+                return "", _parse_error, False
             token = data.get("accessToken") if isinstance(data, dict) else None
             if 200 <= resp.status_code < 300 and isinstance(token, str) and token:
                 return token, "", False
-            if _token_rejected(resp.status_code, data):
+            # Here it is the token that is judged: a revoked, expired or made-up one gets "forbidden", not a 401.
+            if _token_rejected(resp.status_code, data) or _extract_api_message(data) == "errors.forbidden":
                 return "", tr("Iwara login expired. Sign in again.", "Iwara 登录已失效，请重新登录。",
                               "Iwara のログイン期限が切れました。再ログインしてください。"), True
             return "", tr(f"Could not renew Iwara login (HTTP {resp.status_code}).",

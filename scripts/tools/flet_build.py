@@ -3,6 +3,7 @@
 * the mobile gesture callbacks (``player_gestures.dart``);
 * Android picture-in-picture, background playback and portrait fullscreen
   (``player_android.dart`` and the Kotlin files in ``android/``);
+* Android: a work's PDF as pictures, and files opened in another app (``site_login.dart``, ``android/WorkFiles.kt``);
 * the audio player's subtitle panel and the picture behind it, controls of our own (``lyrics_view.dart``,
   ``backdrop_view.dart``);
 * another order for a playlist that plays (``arrange_playlist``, ``player_order.dart``), without the gap
@@ -231,7 +232,8 @@ def wire_player_order(extension: Path) -> None:
 
 
 def install_android_playback(android: Path) -> None:
-    """The player's MainActivity, bridge and service, and picture-in-picture on the activity."""
+    """The player's MainActivity, bridge and service, picture-in-picture on the activity, and what shows a
+    work's files (``WorkFiles.kt``)."""
     activities = sorted((android / "app" / "src" / "main" / "kotlin").rglob("MainActivity.kt"))
     if len(activities) != 1:
         raise SystemExit(f"Expected one MainActivity.kt in {android}, found {len(activities)}")
@@ -258,7 +260,30 @@ def install_android_playback(android: Path) -> None:
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:windowSoftInputMode="adjustResize" />
     </application>""", "Flet Android manifest")
+    if 'android:name=".PdfService"' not in manifest:
+        manifest = _replace_once(manifest, "</application>", """<service
+            android:name=".PdfService"
+            android:process=":pdf"
+            android:isolatedProcess="true"
+            android:exported="false" />
+        <provider
+            android:name=".OpenedFiles"
+            android:authorities="${applicationId}.opened"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/opened_files" />
+        </provider>
+    </application>""", "Flet Android manifest")
     manifest_path.write_text(manifest, encoding="utf-8")
+    paths = android / "app" / "src" / "main" / "res" / "xml" / "opened_files.xml"
+    paths.parent.mkdir(parents=True, exist_ok=True)
+    paths.write_text("""<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="opened" path="opened/" />
+</paths>
+""", encoding="utf-8")
 
 
 def _register(flutter: Path, dart: Path, extension: str) -> None:

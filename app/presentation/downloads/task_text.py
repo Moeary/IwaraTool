@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ...core.models import DownloadTask, TaskStatus, status_label
 from ...i18n import tr
-from ...core import site as sites
+from ...core import hanime1, site as sites
 from ...core.media_sources import is_foreign, source_for
 
 
@@ -116,8 +116,8 @@ class TaskTextMixin:
 
 
 def task_url(task) -> str:
-    """The task's own link, else one on the current site."""
-    return _task_url(task)
+    """The task's own link, as it opens in a browser, else one on the current site."""
+    return hanime1.visit_url(_task_url(task))
 
 
 def task_meta_text(task: DownloadTask) -> str:

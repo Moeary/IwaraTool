@@ -57,6 +57,7 @@ DEFAULTS = {
     "search_auto_search_enabled": True,
     "search_default_source": "iwara",  # iwara / oreno3d / hanime1
     "hanime1_enabled": False,
+    "hanime1_address": "",  # one of hanime1.ADDRESSES; "" is the first
     "hanime1_remembered": False,  # only the opt-in flag; the OS owns the session
     "asmr_remembered": False,  # the same for the ASMR.one sign-in (its token is in secure storage)
     "asmr_auto_mark": True,  # playing an unmarked work marks it "Listening" on the signed-in account
@@ -90,7 +91,7 @@ DEFAULTS = {
     "play_history_off_sites": "",
     "play_history_continue_row": True,
     "audio_restore_queue": True,  # put the last ASMR work back in the bar (paused) at start-up
-    "privacy_mode": False,
+    "privacy_mode": True,
     # Jellyfin / Emby playback (ui/components/player_extras.py): intros and credits "button" / "auto" /
     # "off"; the next episode after a countdown (seconds; 0 waits for a tap); "Still watching?" after
     # that many episodes in a row (0: never); a series' subtitle language kept for its next episodes.
