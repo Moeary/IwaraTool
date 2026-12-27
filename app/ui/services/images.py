@@ -119,7 +119,8 @@ class ImageService:
                     pass
 
 
-def use_cached_image(service: ImageService, kind: str, key: str, url: str, local: str = "") -> str:
+def use_cached_image(service: ImageService, kind: str, key: str, url: str, local: str = "", *,
+                     fallback_url: str = "") -> str:
     """Hook: the image's local path once cached (``local`` first when that file exists).
 
     The WebAssembly page has no cache folder the client could read: the
@@ -133,7 +134,7 @@ def use_cached_image(service: ImageService, kind: str, key: str, url: str, local
         return demo.image_url(url) if demo.active() else relay.image_url(url)
     # A list thumbnail and a detail cover can have the same item key but
     # different URLs. Never show a previous request's result for a new source.
-    ident = (service, kind, key, url, local)
+    ident = (service, kind, key, url, local, fallback_url)
     initial = local if local and service.known_local(local) else service.known(kind, key, url)
     saved, set_saved = ft.use_state((ident, initial))
     path = saved[1] if saved[0] == ident else initial
@@ -155,6 +156,8 @@ def use_cached_image(service: ImageService, kind: str, key: str, url: str, local
         if path or not key or not url and kind not in RESOLVES_WITHOUT_URL:
             return
         found = await service.get(kind, key, url)
+        if not found and fallback_url and fallback_url != url and not service.closed:
+            found = await service.get(kind, key, fallback_url)
         if (not found and not service.closed and url.startswith(("http://", "https://")) and not app_config.api_proxy_enabled
                 and not is_foreign(key) and not source_for_media_url(url)):
             # The core's session could not fetch it (a phone's network may block
@@ -164,5 +167,5 @@ def use_cached_image(service: ImageService, kind: str, key: str, url: str, local
         if found:
             set_path(found)
 
-    ft.use_effect(load, [service, kind, key, url, local])
+    ft.use_effect(load, [service, kind, key, url, local, fallback_url])
     return path

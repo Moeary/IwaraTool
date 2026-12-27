@@ -16,6 +16,7 @@ from ....presentation import preferences
 from ....presentation.click_actions import ACTIONS as CLICK_ACTIONS
 from ....presentation.click_actions import action_label
 from ....presentation.home import hanime as hanime_layout
+from ....presentation.media.cover_quality import prefer_full_covers, set_prefer_full_covers
 from ....presentation.settings import groups
 from ....presentation.settings import values as sv
 from ....presentation.settings.texts import stext
@@ -90,6 +91,22 @@ def HomeCacheCard():
             compact=is_compact(shell)),
         buttons(ft.OutlinedButton(content=stext("clear_home_cache"), icon=AppIcon.DELETE, on_click=lambda _e: page.run_task(clear))),
     ], description=stext("rows_are_kept_on_disk_and"))
+
+
+@ft.component
+def CoverQualityCard():
+    shell = use_shell()
+    page = shell.page
+    _tick, refresh = use_refresh()
+    return card(page, tr("Cover quality", "封面画质", "カバー画質"), [
+        switch_row(page, tr("Prefer high-resolution covers", "优先加载高清封面", "高解像度のカバーを優先"),
+                   prefer_full_covers(), lambda value: (set_prefer_full_covers(value), refresh()),
+                   help=tr("Use the best image supplied by the site. May use more data and load more slowly. "
+                           "If no larger image is available, use the normal thumbnail.",
+                           "使用站点提供的最清晰图片，可能耗费更多流量且加载较慢。如无高清图片，则使用普通缩略图。",
+                           "サイトが提供する最も高画質の画像を使用します。通信量が増え、表示が遅くなる場合があります。"
+                           "高画質の画像がない場合は通常のサムネイルを使用します。")),
+    ])
 
 
 @ft.component

@@ -52,8 +52,10 @@ class ImageCacheTests(unittest.IsolatedAsyncioTestCase):
         self.hooks = Hooks()
         self.enterContext(patch.object(images, "ft", self.hooks))
 
-    def draw(self, url, local=""):
-        return self.hooks.render(images.use_cached_image, self.service, "video", "fixture", url, local)
+    def draw(self, url, local="", **kwargs):
+        def render(service, kind, key, address, path):
+            return images.use_cached_image(service, kind, key, address, path, **kwargs)
+        return self.hooks.render(render, self.service, "video", "fixture", url, local)
 
     async def settle(self):
         for effect in list(self.hooks.effects):
@@ -103,6 +105,27 @@ class ImageCacheTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             await old
             self.assertEqual(self.draw(FULL), b)
+
+    async def test_preferred_cover_falls_back_when_large_source_fails(self):
+        base_get = self.service.get
+
+        async def fail_full(kind, key, url):
+            return "" if url == FULL else await base_get(kind, key, url)
+
+        with patch.object(self.service, "get", side_effect=fail_full):
+            self.assertEqual(self.draw(FULL, fallback_url=PREVIEW), "")
+            await self.settle()
+            path = self.draw(FULL, fallback_url=PREVIEW)
+            self.assertTrue(path)
+            self.assertEqual(struct.unpack(">II", Path(path).read_bytes()[16:24]), (16, 16))
+
+    async def test_preferred_cover_does_not_fetch_preview_if_full_succeeds(self):
+        self.draw(FULL, fallback_url=PREVIEW)
+        await self.settle()
+        path = self.draw(FULL, fallback_url=PREVIEW)
+        self.assertTrue(path)
+        self.assertEqual(struct.unpack(">II", Path(path).read_bytes()[16:24]), (128, 128))
+        self.assertEqual(self.manager.calls, [("video", "fixture", FULL)])
 
     async def test_local_image_still_wins(self):
         local = Path(self.folder) / "local.png"

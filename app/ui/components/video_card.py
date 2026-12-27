@@ -79,8 +79,9 @@ def VideoCard(
 
     ft.use_effect(open_menu_when_ready, [request[2] if request else 0])
     palette = palette_for(page)
+    cover_url, cover_fallback = card.display_cover
     overlays: list[ft.Control] = [
-        Cover(card.cover_kind, card.cover_key, card.cover_url, width, card.cover_local,
+        Cover(card.cover_kind, card.cover_key, cover_url, width, card.cover_local, fallback_url=cover_fallback,
               progress_id=card.history_id if card.kind == KIND_VIDEO else "",
               round=card.round_cover, icon=cover_icon(card), radius=Radius.CARD),
     ]

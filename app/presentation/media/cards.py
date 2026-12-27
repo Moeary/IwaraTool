@@ -16,6 +16,7 @@ from ...i18n import tr
 from ..formatting import _format_count, _format_duration, short_date
 from ..search.download_status import iwara_history_id
 from ..search.queueing import is_queueable
+from .cover_quality import choose_cover
 
 _MEDIA_SERVERS = ("jellyfin", "emby")
 _NAMED = (hanime1.SOURCE, "asmr", dlsite.SOURCE, *_MEDIA_SERVERS)  # sites without Iwara's @user names
@@ -41,6 +42,12 @@ class CardView:
     selectable: bool = True
     history_id: str = ""  # the Iwara video ID for download-status lookups ("" until known)
     tooltip: str = ""
+    cover_full_url: str = ""  # higher-resolution URL when supplied by the source
+
+    @property
+    def display_cover(self) -> tuple[str, str]:
+        """Current browsing preference, including for previously constructed cards."""
+        return choose_cover(self.cover_url, self.cover_full_url)
 
 
 def stats_text(views: int, likes: int, date: str = "") -> str:
@@ -154,6 +161,11 @@ def _video_stats(video: SearchVideo) -> str:
 
 def video_card(video: SearchVideo) -> CardView:
     image = video.source_kind == IWARA_IMAGE_SOURCE_KIND
+    full = video.thumbnail_url
+    if video.source_kind == "asmr" and isinstance(video.raw, dict):
+        info = video.raw.get("asmr")
+        if isinstance(info, dict) and isinstance(info.get("cover"), str) and info["cover"]:
+            full = info["cover"]
     return CardView(
         key=f"video:{video.video_id}",
         kind=KIND_IMAGE if image else KIND_VIDEO,
@@ -165,6 +177,7 @@ def video_card(video: SearchVideo) -> CardView:
         cover_kind="video",
         cover_key=video.video_id,
         cover_url=small_cover_url(video.thumbnail_url),
+        cover_full_url=full,
         selectable=is_queueable({"kind": "video", "data": video}),
         history_id=iwara_history_id(video),
         tooltip=video.title,
@@ -199,6 +212,7 @@ def playlist_card(playlist: SearchPlaylist) -> CardView:
         cover_kind="playlist",
         cover_key=playlist.playlist_id,
         cover_url=small_cover_url(playlist.thumbnail_url),
+        cover_full_url=playlist.thumbnail_url,
         selectable=True,
         tooltip=playlist.title,
     )
