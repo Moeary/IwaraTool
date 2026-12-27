@@ -39,13 +39,18 @@ class ImageService:
         self._local = threading.local()
         self._clients: list[Any] = []
         self._clients_lock = threading.Lock()
-        self._paths: dict[tuple[str, str], str] = {}
-        self._pending: dict[tuple[str, str], asyncio.Future] = {}
+        self._paths: dict[tuple[str, str, str], str] = {}
+        self._pending: dict[tuple[str, str, str], asyncio.Future] = {}
+        self._last_paths: dict[tuple[str, str], str] = {}
         self._local_files: set[str] = set()
         self.closed = False
 
-    def known(self, kind: str, key: str) -> str:
-        return self._paths.get((kind, key), "")
+    def known(self, kind: str, key: str, url: str) -> str:
+        # Some consumers (e.g. the mini player) have only an item key, not
+        # an image URL. Preserve their ability to reuse a known image.
+        if not url and kind not in RESOLVES_WITHOUT_URL:
+            return self._last_paths.get((kind, key), "")
+        return self._paths.get((kind, key, url), "")
 
     def known_local(self, path: str) -> bool:
         """Whether a local picture (a download's thumbnail) was already found."""
@@ -81,11 +86,11 @@ class ImageService:
     async def get(self, kind: str, key: str, url: str) -> str:
         """Local path of the image (``""`` when it cannot be had)."""
 
-        ident = (kind, key)
+        ident = (kind, key, url)
         if ident in self._paths:
             return self._paths[ident]
         if not url and kind not in RESOLVES_WITHOUT_URL:
-            return ""
+            return self.known(kind, key, "")
         pending = self._pending.get(ident)
         if pending is None:
             if self.closed:  # the app quits while covers still load
@@ -99,6 +104,7 @@ class ImageService:
             self._pending.pop(ident, None)
         if path:
             self._paths[ident] = path
+            self._last_paths[(kind, key)] = path
         return path
 
     def close(self) -> None:
@@ -125,8 +131,20 @@ def use_cached_image(service: ImageService, kind: str, key: str, url: str, local
         from ...browser import demo, relay
 
         return demo.image_url(url) if demo.active() else relay.image_url(url)
-    initial = local if local and service.known_local(local) else service.known(kind, key)
-    path, set_path = ft.use_state(initial)
+    # A list thumbnail and a detail cover can have the same item key but
+    # different URLs. Never show a previous request's result for a new source.
+    ident = (service, kind, key, url, local)
+    initial = local if local and service.known_local(local) else service.known(kind, key, url)
+    saved, set_saved = ft.use_state((ident, initial))
+    path = saved[1] if saved[0] == ident else initial
+    latest = ft.use_ref(None)
+    if latest.current is None or latest.current[0] != ident:
+        latest.current = (ident, object())
+    token = latest.current[1]
+
+    def set_path(found: str) -> None:
+        if latest.current[1] is token:
+            set_saved((ident, found))
 
     async def load() -> None:
         if path == local and local:
@@ -146,5 +164,5 @@ def use_cached_image(service: ImageService, kind: str, key: str, url: str, local
         if found:
             set_path(found)
 
-    ft.use_effect(load, [kind, key, url, local])
+    ft.use_effect(load, [service, kind, key, url, local])
     return path
