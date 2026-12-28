@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import zipfile
 from pathlib import Path
@@ -281,8 +282,10 @@ class FailedRestoreTests(unittest.TestCase):
         with patch.object(shutil, "rmtree"):  # (it gives up without a word)
             backup.stage_restore(self.pack(self.members(**{"tasks.json": b'["newer"]'})), self.data)
             backup.apply_pending_restore(self.data)
+        self.assertIn(backup.REPLACED_DIR_NAME, self.folders())
         for _start in range(2):
             self.assertEqual(backup.apply_pending_restore(self.data), [])
+        self.assertEqual(self.folders(), [backup.SAFETY_DIR_NAME])  # and goes once it can
         self.assertEqual(self.contents()["tasks.json"], b'["newer"]')
 
     def test_files_that_cannot_be_looked_at_are_not_taken_for_swapped(self):
@@ -327,9 +330,34 @@ class FailedRestoreTests(unittest.TestCase):
         self.assertEqual(sorted(program.communicate(timeout=60)[0].strip() for program in both), ["0", "3"])
         self.assert_restored()
 
+    def test_a_drive_without_locks_and_one_that_fails(self):
+        import_name = "msvcrt.locking" if os.name == "nt" else "fcntl.flock"
+        backup.stage_restore(self.archive, self.data)
+        with patch(import_name, side_effect=OSError(errno.EIO, "drive failed")), self.assertRaisesRegex(OSError, "drive failed"):
+            backup.apply_pending_restore(self.data)
+        self.assertEqual(self.contents(), self.before)
+        with patch(import_name, side_effect=OSError(errno.ENOLCK, "no locks")):
+            backup.apply_pending_restore(self.data)
+        self.assert_restored()
+
+    def test_a_folder_in_place_of_a_file_is_damage(self):
+        backup.stage_restore(self.archive, self.data)
+        tasks = os.path.join(self.data, backup.PENDING_DIR_NAME, "tasks.json")
+        os.remove(tasks)
+        os.mkdir(tasks)
+        with self.assertRaisesRegex(backup.DamagedRestore, "tasks.json"):
+            backup.apply_pending_restore(self.data)
+        self.assertEqual((self.folders(), self.contents()), ([], self.before))
+
+    def test_a_data_folder_that_is_not_there_yet(self):
+        fresh = os.path.join(self.root, "not", "yet")
+        backup.stage_restore(self.archive, fresh)
+        self.assertCountEqual(backup.apply_pending_restore(fresh), self.before)
+
     def test_another_program_that_never_lets_go(self):
         backup.stage_restore(self.archive, self.data)
-        with backup._one_at_a_time(self.data), patch.object(backup, "LOCK_SECONDS", 0.2):
+        with backup._one_at_a_time(self.data), patch.object(backup, "LOCK_SECONDS", 0.2), \
+                patch.object(backup, "_threads", threading.Lock()):
             with self.assertRaisesRegex(backup.UnfinishedRestore, "Another IwaraTool"):
                 backup.apply_pending_restore(self.data)
 

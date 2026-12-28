@@ -22,7 +22,9 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import tempfile
+import threading
 import time
 import zipfile
 import zlib
@@ -39,6 +41,7 @@ REPLACED_DIR_NAME = "restore_replaced"
 BEFORE_DIR_NAME = "before"
 LOCK_NAME = "restore.lock"
 LOCK_SECONDS = 60
+_threads = threading.Lock()
 SAFETY_DIR_NAME = "backup_before_restore"
 
 # Only these top-level files travel in a backup (caches, logs and updates do not).
@@ -201,6 +204,7 @@ def stage_restore(zip_path: str, data_dir: str) -> list[str]:
             raise BackupError(tr("The backup is empty.", "这个备份是空的。", "バックアップが空です。"))
 
         try:
+            os.makedirs(data_dir, exist_ok=True)
             with _one_at_a_time(data_dir):  # (two tabs of the server's page may restore at once)
                 return _stage(archive, members, data_dir)
         except _Damaged as exc:
@@ -243,6 +247,7 @@ def _stage(archive: zipfile.ZipFile, members: list[zipfile.ZipInfo], data_dir: s
 def _promote(data_dir: str) -> None:
     """A restore unpacked to the end takes the place of the one staged before; any other is dropped."""
     staging, pending = (os.path.join(data_dir, name) for name in (STAGING_DIR_NAME, PENDING_DIR_NAME))
+    shutil.rmtree(os.path.join(data_dir, REPLACED_DIR_NAME), ignore_errors=True)
     if MANIFEST_NAME in _files(staging):
         _discard(data_dir, pending)
         os.rename(staging, pending)
@@ -270,7 +275,7 @@ def _files(folder: str) -> set[str]:
 @contextmanager
 def _one_at_a_time(data_dir: str) -> Iterator[None]:
     """For one thread of one program: two that start together must not both swap files."""
-    with open(os.path.join(data_dir, LOCK_NAME), "ab") as fh:
+    with _threads, open(os.path.join(data_dir, LOCK_NAME), "ab") as fh:
         until = time.monotonic() + LOCK_SECONDS
         while not _locked(fh):
             if time.monotonic() > until:
@@ -299,7 +304,11 @@ def _locked(fh) -> bool:
 
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as exc:
-        return exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK)  # (some network drives know no locks)
+        if exc.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+            return False
+        if exc.errno not in (errno.ENOLCK, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise
+        # A network drive that knows no locks: better restored without one than never.
     return True
 
 
@@ -326,7 +335,9 @@ def _damaged(folder: str, names: list[str], *, texts: bool = False) -> str:
     """The first of ``names`` that is not whole, ``""`` when all are; ``texts``: the JSON files as well."""
     for name in names:
         path = os.path.join(folder, name)
-        if name in _SQLITE_FILES:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            sound = False
+        elif name in _SQLITE_FILES:
             sound = _sound_sqlite(path)
         elif texts and name.endswith(".json"):
             sound = _sound_json(path)
@@ -381,7 +392,8 @@ def apply_pending_restore(data_dir: str) -> list[str]:
     applying = os.path.join(data_dir, APPLYING_DIR_NAME)
     try:
         # (In the order they take each other's name, so that one renamed meanwhile is not missed.)
-        if not any(_there(os.path.join(data_dir, name)) for name in (STAGING_DIR_NAME, PENDING_DIR_NAME, APPLYING_DIR_NAME)):
+        folders = (STAGING_DIR_NAME, PENDING_DIR_NAME, APPLYING_DIR_NAME, REPLACED_DIR_NAME)
+        if not any(_there(os.path.join(data_dir, name)) for name in folders):
             return []
         with _one_at_a_time(data_dir):
             return _go_on(applying, data_dir) + _apply(applying, data_dir)
