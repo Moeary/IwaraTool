@@ -168,7 +168,10 @@ class LateTests(Backdrops):
         self.found["asmr-8"] = Picture(AUTO, "/8.png", "8.png", 4, 3, "8")
         with patch.object(audio_store, "PATIENCE", 0.02):
             first = asyncio.ensure_future(self.backdrop.show("asmr-7"))
-            await asyncio.sleep(0.15)
+            for _ in range(150):  # (a busy runner takes its time to read what the work has kept)
+                if self.backdrop.state.loading and self.shown == COVER:
+                    break
+                await asyncio.sleep(0.01)
             self.assertEqual((self.shown, self.backdrop.state.loading), (COVER, True))
             await self.backdrop.show("asmr-8")
             self.assertEqual(self.backdrop.state.picture.path, "/8.png")
