@@ -1,26 +1,34 @@
 """Backup and restore of the portable ``data/`` folder.
 
 A backup never contains credentials (account, login token, aria2 secret) and
-skips caches. Restoring is staged: the archive is validated and unpacked into
-``data/restore_pending`` and applied by :func:`apply_pending_restore` at the
-next start, before any database or settings file is opened.
+skips caches. Restoring is staged: the archive is unpacked and checked in
+``data/restore_staging``, which becomes ``data/restore_pending`` once it is whole,
+and applied by :func:`apply_pending_restore` at the next start, before any
+database or settings file is opened. A step that fails leaves the data as it was.
 
 This module must stay importable before ``app.config`` (no Qt, no config).
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import sqlite3
 import tempfile
+import threading
 import time
 import zipfile
+import zlib
+from contextlib import closing, suppress
 from datetime import datetime
+from pathlib import Path
 
 MANIFEST_NAME = "backup_manifest.txt"
 PENDING_DIR_NAME = "restore_pending"
+_LEFTOVERS = ("restore_staging", "restore_replaced")  # being unpacked; staged before, while another takes its place
 SAFETY_DIR_NAME = "backup_before_restore"
+_staging_lock = threading.Lock()
 
 # Only these top-level files travel in a backup (caches, logs and updates do not).
 BACKUP_FILES = (
@@ -55,6 +63,14 @@ _MAX_MEMBER_BYTES = 2 * 1024 ** 3
 
 class BackupError(RuntimeError):
     pass
+
+
+class DamagedRestore(BackupError):
+    """What was staged is not whole and has been dropped; the text is the damaged file's name."""
+
+
+class _Damaged(Exception):
+    """The same for an archive that is being staged."""
 
 
 def default_backup_name(now: datetime | None = None) -> str:
@@ -167,56 +183,160 @@ def stage_restore(zip_path: str, data_dir: str) -> list[str]:
         if not members:
             raise BackupError(tr("The backup is empty.", "这个备份是空的。", "バックアップが空です。"))
 
-        pending = os.path.join(data_dir, PENDING_DIR_NAME)
-        shutil.rmtree(pending, ignore_errors=True)
-        os.makedirs(pending, exist_ok=True)
-        staged: list[str] = []
+        try:
+            with _staging_lock:  # (two tabs of the server's page may restore at once)
+                return _stage(archive, members, data_dir)
+        except _Damaged as exc:
+            raise BackupError(tr(f"{exc} in the backup is damaged. Nothing was changed.",
+                                 f"备份里的 {exc} 已损坏，没有改动任何数据。",
+                                 f"バックアップ内の {exc} が破損しています。データは変更していません。")) from exc
+        except (OSError, zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:  # (RuntimeError: encrypted)
+            raise BackupError(tr(f"The backup could not be unpacked: {exc}. Nothing was changed.",
+                                 f"无法解开这个备份：{exc}。没有改动任何数据。",
+                                 f"バックアップを展開できませんでした: {exc}。データは変更していません。")) from exc
+
+
+def _stage(archive: zipfile.ZipFile, members: list[zipfile.ZipInfo], data_dir: str) -> list[str]:
+    """Unpack beside ``restore_pending`` and check there; only a whole one takes that name, in one step."""
+    pending, staging, replaced = (os.path.join(data_dir, name) for name in (PENDING_DIR_NAME, *_LEFTOVERS))
+    names = [info.filename for info in members]
+    try:
+        for folder in (staging, replaced):
+            if os.path.isdir(folder):
+                shutil.rmtree(folder)
+        os.makedirs(staging)
         for info in members:
-            with archive.open(info) as src, open(os.path.join(pending, info.filename), "wb") as dst:
+            with archive.open(info) as src, open(os.path.join(staging, info.filename), "wb") as dst:
                 shutil.copyfileobj(src, dst)
-            staged.append(info.filename)
-    return staged
+                _to_disk(dst)
+        if "config.ini" in names:
+            _rewrite(os.path.join(staging, "config.ini"), strip_sensitive)
+        if damaged := _damaged(staging, names):
+            raise _Damaged(damaged)
+        with open(os.path.join(staging, MANIFEST_NAME), "w", encoding="utf-8") as mark:
+            mark.write(f"staged={datetime.now().isoformat(timespec='seconds')}\n")
+            _to_disk(mark)
+        if os.path.isdir(pending):  # one staged before; it stays unless this one takes its place
+            os.rename(pending, replaced)
+        try:
+            os.rename(staging, pending)
+        except OSError:
+            if os.path.isdir(replaced):
+                os.rename(replaced, pending)
+            raise
+        return names
+    finally:
+        for folder in (staging, replaced):
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def _to_disk(stream) -> None:
+    """So that a power cut cannot leave the folder's new name and not what is in it."""
+    stream.flush()
+    os.fsync(stream.fileno())
+
+
+def _rewrite(path: str, change) -> None:
+    """``change`` a settings file's text; the file is the old or the new one at any time."""
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        text = change(fh.read())
+    fresh = f"{path}.new"
+    with open(fresh, "w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+        _to_disk(fh)
+    os.replace(fresh, path)
+
+
+def _damaged(folder: str, names: list[str], *, texts: bool = False) -> str:
+    """The first of ``names`` that is not whole, ``""`` when all are; ``texts``: the JSON files as well."""
+    for name in names:
+        path = os.path.join(folder, name)
+        if name in _SQLITE_FILES:
+            sound = _sound_sqlite(path)
+        elif texts and name.endswith(".json"):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    json.load(fh)
+                sound = True
+            except ValueError:
+                sound = False
+        else:
+            sound = True
+        if not sound:
+            return name
+    return ""
+
+
+def _sound_sqlite(path: str) -> bool:
+    with open(path, "rb") as fh:
+        if fh.read(16) != b"SQLite format 3\0":  # (an empty file passes for an empty database)
+            return False
+    try:
+        # immutable: nothing writes there, and SQLite leaves no -wal or -shm file beside it
+        with closing(sqlite3.connect(f"{Path(path).absolute().as_uri()}?immutable=1", uri=True)) as conn:
+            return conn.execute("PRAGMA quick_check(1)").fetchone() == ("ok",)
+    except sqlite3.DatabaseError:
+        return False
+
+
+def _staged_names(data_dir: str) -> list[str]:
+    pending = os.path.join(data_dir, PENDING_DIR_NAME)
+    return [name for name in BACKUP_FILES if os.path.isfile(os.path.join(pending, name))]
 
 
 def has_pending_restore(data_dir: str) -> bool:
-    pending = os.path.join(data_dir, PENDING_DIR_NAME)
-    return os.path.isdir(pending) and bool(os.listdir(pending))
+    return bool(_staged_names(data_dir))
 
 
 def apply_pending_restore(data_dir: str) -> list[str]:
-    """Swap staged files into ``data_dir``; the old ones are kept as a safety copy."""
-    pending = os.path.join(data_dir, PENDING_DIR_NAME)
-    if not has_pending_restore(data_dir):
+    """Swap staged files into ``data_dir``; the old ones are kept as a safety copy.
+
+    All of them or none: files only change their folder here, which needs no room on a full disk, and go back
+    when one cannot follow.  Then this raises and the restore stays for the next start; one that is not whole
+    is dropped (``DamagedRestore``).
+    """
+    for name in _LEFTOVERS:  # the app ended while it unpacked a backup
+        shutil.rmtree(os.path.join(data_dir, name), ignore_errors=True)
+    names = _staged_names(data_dir)
+    if not names:
         return []
-    safety = os.path.join(
-        data_dir, SAFETY_DIR_NAME, time.strftime("%Y%m%d_%H%M%S")
-    )
-    os.makedirs(safety, exist_ok=True)
-    applied: list[str] = []
-    for name in sorted(os.listdir(pending)):
-        if name not in BACKUP_FILES:
-            continue
-        staged = os.path.join(pending, name)
-        target = os.path.join(data_dir, name)
-        current_text = ""
-        if os.path.isfile(target):
-            if name == "config.ini":
-                with open(target, "r", encoding="utf-8", errors="replace") as fh:
-                    current_text = fh.read()
-            shutil.copy2(target, os.path.join(safety, name))
-        if name in _SQLITE_FILES:
-            for suffix in ("-wal", "-shm"):
-                leftover = target + suffix
-                if os.path.exists(leftover):
-                    shutil.copy2(leftover, os.path.join(safety, name + suffix))
-                    os.remove(leftover)
-        if name == "config.ini":
-            with open(staged, "r", encoding="utf-8", errors="replace") as fh:
-                merged = merge_credentials(fh.read(), current_text)
-            with open(target, "w", encoding="utf-8", newline="") as fh:
-                fh.write(merged)
-        else:
-            os.replace(staged, target)
-        applied.append(name)
+    pending = os.path.join(data_dir, PENDING_DIR_NAME)
+    # Up to v1.6.7 a restore that failed half way was left there like a whole one, without the mark.
+    marked = os.path.isfile(os.path.join(pending, MANIFEST_NAME))
+    if damaged := _damaged(pending, names, texts=not marked):
+        shutil.rmtree(pending, ignore_errors=True)
+        raise DamagedRestore(damaged)
+
+    current = os.path.join(data_dir, "config.ini")
+    if "config.ini" in names and os.path.isfile(current):
+        with open(current, "r", encoding="utf-8", errors="replace") as fh:
+            current_text = fh.read()
+        _rewrite(os.path.join(pending, "config.ini"), lambda text: merge_credentials(text, current_text))
+    safety = os.path.join(data_dir, SAFETY_DIR_NAME, time.strftime("%Y%m%d_%H%M%S"))
+    while os.path.exists(safety):
+        safety += "_"
+    os.makedirs(safety)
+    moved: list[tuple[str, str]] = []
+
+    def move(source: str, target: str) -> None:
+        os.replace(source, target)
+        moved.append((source, target))
+
+    try:
+        for name in names:
+            suffixes = ("-wal", "-shm", "") if name in _SQLITE_FILES else ("",)
+            for suffix in suffixes:  # a stale WAL must not shadow the restored database
+                old = os.path.join(data_dir, name + suffix)
+                if os.path.exists(old):
+                    move(old, os.path.join(safety, name + suffix))
+            move(os.path.join(pending, name), os.path.join(data_dir, name))
+    except OSError:
+        for source, target in reversed(moved):
+            with suppress(OSError):
+                os.replace(target, source)
+        raise
+    finally:
+        with suppress(OSError):
+            os.rmdir(safety)  # when nothing was there before, or all went back
     shutil.rmtree(pending, ignore_errors=True)
-    return applied
+    return names

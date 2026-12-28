@@ -69,7 +69,7 @@ import flet as ft  # noqa: E402
 from app.paths import app_data_dir  # noqa: E402
 from app.ui import routes  # noqa: E402
 from app.ui.app import mount  # noqa: E402
-from app.ui.lifecycle import shutdown, start_app  # noqa: E402
+from app.ui.lifecycle import shutdown, start_app, tell_failed_restore  # noqa: E402
 from app.version import __version__  # noqa: E402
 
 # Smoke test: ``--smoke-test`` or IWARATOOL_SMOKE_TEST=1 (packaged apps may not
@@ -158,6 +158,7 @@ async def web_main(page: ft.Page) -> None:
     page.on_close = closed
     await shell.refresh_badges()
     await shell.tasks.reload()
+    tell_failed_restore(page)
 
 
 async def main(page: ft.Page) -> None:
@@ -200,6 +201,7 @@ async def main(page: ft.Page) -> None:
         return
     await shell.refresh_badges()
     await shell.tasks.reload()
+    tell_failed_restore(page)
     if services:
         page.run_task(shell.restore_login)
     if services and not ARGS.demo and shell.caps.desktop:

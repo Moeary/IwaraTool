@@ -17,8 +17,10 @@ from ..i18n import tr
 from ..logging_setup import get_logger
 from ..config import app_config
 from ..presentation.settings import groups
+from ..presentation.settings.values import restore_failed_notice
 from .platform import tray
 from .platform.storage import prepare_phone_storage
+from .services.notify import notice
 from .theme import DESKTOP_PLATFORMS
 
 logger = get_logger(__name__)
@@ -27,6 +29,13 @@ logger = get_logger(__name__)
 def desktop_window(page: ft.Page) -> bool:
     """A native desktop window (a desktop browser reports its OS too, but has no window to manage)."""
     return page.platform in DESKTOP_PLATFORMS and not getattr(page, "web", False)
+
+
+def tell_failed_restore(page: ft.Page) -> None:
+    """In the first window: a restore staged in Settings did not take place."""
+    failure = bootstrap.take_restore_failure()
+    if failure is not None:
+        notice(page, "error", *restore_failed_notice(failure), duration_ms=12000)
 
 
 def native_phone(page: ft.Page) -> bool:

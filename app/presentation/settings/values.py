@@ -13,6 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ...config import DEFAULT_PROXY_URL, app_config
+from ...core.backup import DamagedRestore
 from ...core.download.policy import normalize_hhmm
 from ...core.providers import normalize_search_source
 from ...core.rules import BUILTIN_DEFAULT_RULE_ID
@@ -414,6 +415,18 @@ def restore_staged_text(count: int) -> str:
         f"已暂存 {count} 个文件，重启 IwaraTool 后完成恢复。",
         f"{count} 件を準備しました。IwaraTool を再起動すると復元が完了します。",
     )
+
+
+def restore_failed_notice(failure: Exception) -> tuple[str, str]:
+    """Title and text for a staged restore that did not take place at the start (``core/backup.py``)."""
+    title = tr("The backup was not restored", "备份未能恢复", "バックアップを復元できませんでした")
+    if isinstance(failure, DamagedRestore):
+        return title, tr(f"{failure} is damaged. Your data was not changed; choose the backup again to retry.",
+                         f"{failure} 已损坏。现有数据没有改动，可以重新选择备份再试。",
+                         f"{failure} が破損しています。現在のデータは変更していません。もう一度バックアップを選んでください。")
+    return title, tr(f"{failure}. Your data was not changed; IwaraTool tries again at the next start.",
+                     f"{failure}。现有数据没有改动，下次启动时会再试一次。",
+                     f"{failure}。現在のデータは変更していません。次回の起動時にもう一度試します。")
 
 
 FFMPEG_CHECKING, FFMPEG_MISSING, FFMPEG_OK = "checking", "missing", "ok"

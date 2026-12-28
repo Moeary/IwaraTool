@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import errno
 import os
+import shutil
 import sqlite3
 import tempfile
 import unittest
 import zipfile
+from unittest.mock import patch
 
+from app import bootstrap
 from app.core import backup
 
 CONFIG = (
@@ -160,6 +164,173 @@ class ValidationTests(unittest.TestCase):
             _write(junk, "not a zip")
             with self.assertRaises(backup.BackupError):
                 backup.stage_restore(junk, data)
+
+
+class FailedRestoreTests(unittest.TestCase):
+    """A restore that fails, at whatever step, leaves nothing that a later start would take for a whole one."""
+
+    def setUp(self):
+        self.root = self.enterContext(tempfile.TemporaryDirectory())
+        self.source, self.data = (os.path.join(self.root, name) for name in ("source", "data"))
+        for folder, connections, row, tasks in ((self.source, 5, "old", '["backup"]'), (self.data, 1, "new", '["now"]')):
+            os.makedirs(folder)
+            _write(os.path.join(folder, "config.ini"), f"[General]\nauth_token={row}\nmax_concurrent={connections}\n")
+            _make_db(os.path.join(folder, "history.db"), [f"{row}{number:05d}" for number in range(3000)])
+            _write(os.path.join(folder, "tasks.json"), tasks)
+        self.archive = os.path.join(self.root, "b.zip")
+        backup.create_backup(self.source, self.archive)
+        self.before = self.contents()
+
+    def contents(self):
+        found = {}
+        for name in ("config.ini", "history.db", "tasks.json"):
+            with open(os.path.join(self.data, name), "rb") as fh:
+                found[name] = fh.read()
+        return found
+
+    def folders(self):
+        return sorted(name for name in os.listdir(self.data) if os.path.isdir(os.path.join(self.data, name)))
+
+    def assert_restored(self):
+        self.assertEqual(_rows(os.path.join(self.data, "history.db"))[0], "old00000")
+        with open(os.path.join(self.data, "config.ini"), encoding="utf-8") as fh:
+            self.assertEqual(fh.read().split(), ["[General]", "auth_token=new", "max_concurrent=5"])
+        self.assertEqual(self.contents()["tasks.json"], b'["backup"]')
+
+    def members(self, **changed):
+        with zipfile.ZipFile(self.archive) as archive:
+            return {name: archive.read(name) for name in archive.namelist()} | changed
+
+    def pack(self, members):
+        path = os.path.join(self.root, "changed.zip")
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, content in members.items():
+                archive.writestr(name, content)
+        return path
+
+    @staticmethod
+    def full_after(size):
+        """``shutil.copyfileobj`` on a disk with room for ``size`` bytes of each file."""
+        def copy(source, target, *_length):
+            head = source.read(size)
+            target.write(head)
+            if len(head) == size:
+                raise OSError(errno.ENOSPC, "No space left on device")
+        return patch.object(shutil, "copyfileobj", copy)
+
+    def test_a_full_disk_while_unpacking(self):
+        for size in (1, 60, 20_000):  # in the first file, in the first or the second, in the database
+            with self.subTest(size=size), self.full_after(size):
+                with self.assertRaisesRegex(backup.BackupError, "No space left"):
+                    backup.stage_restore(self.archive, self.data)
+                self.assertFalse(backup.has_pending_restore(self.data))
+                self.assertEqual((self.folders(), backup.apply_pending_restore(self.data)), ([], []))
+                self.assertEqual(self.contents(), self.before)
+
+    def test_a_failure_keeps_the_restore_staged_before(self):
+        backup.stage_restore(self.archive, self.data)
+        with self.full_after(20_000), self.assertRaises(backup.BackupError):
+            backup.stage_restore(self.archive, self.data)
+        rename = os.rename
+
+        def refuse(source, target):
+            if source.endswith("restore_staging"):
+                raise PermissionError("in use")
+            rename(source, target)
+
+        with patch.object(os, "rename", refuse), self.assertRaises(backup.BackupError):
+            backup.stage_restore(self.archive, self.data)
+        self.assertEqual(self.folders(), [backup.PENDING_DIR_NAME])
+        backup.stage_restore(self.archive, self.data)  # and a good one takes its place
+        self.assertEqual(self.folders(), [backup.PENDING_DIR_NAME])
+        backup.apply_pending_restore(self.data)
+        self.assert_restored()
+
+    def test_the_app_ends_while_it_unpacks(self):
+        with patch.object(shutil, "rmtree"), self.full_after(20_000), self.assertRaises(backup.BackupError):
+            backup.stage_restore(self.archive, self.data)  # nothing gets to tidy up
+        self.assertEqual(self.folders(), ["restore_staging"])
+        self.assertEqual(backup.apply_pending_restore(self.data), [])
+        self.assertEqual((self.folders(), self.contents()), ([], self.before))
+
+    def test_a_damaged_database_is_refused(self):
+        database = self.members()["history.db"]
+        middle = database[:8192] + b"\xff" * 4096 + database[12288:]
+        for content in (database[:20_000], middle, b"", b"not a database, but text" * 9):
+            with self.subTest(size=len(content)):
+                with self.assertRaisesRegex(backup.BackupError, "history.db"):
+                    backup.stage_restore(self.pack(self.members(**{"history.db": content})), self.data)
+                self.assertEqual(self.folders(), [])
+
+    def test_a_damaged_archive_is_refused(self):
+        path = self.pack(self.members())  # stored, not packed
+        with open(path, "rb") as fh:
+            content = fh.read()
+        with open(path, "wb") as fh:
+            fh.write(content.replace(b'["backup"]', b'["bXckup"]'))
+        with self.assertRaises(backup.BackupError):
+            backup.stage_restore(path, self.data)
+        self.assertEqual((self.folders(), self.contents()), ([], self.before))
+
+    def test_what_an_older_version_left_half_done_is_dropped(self):
+        whole = {name: content for name, content in self.members().items() if name != backup.MANIFEST_NAME}
+        cut = whole["history.db"][:20_000]
+        for left in ({"config.ini": whole["config.ini"], "history.db": cut}, {**whole, "tasks.json": b'["back'}):
+            with self.subTest(left=list(left)):
+                self.leave(left)
+                with self.assertRaises(backup.DamagedRestore):
+                    backup.apply_pending_restore(self.data)
+                self.assertEqual((self.folders(), self.contents()), ([], self.before))
+        self.leave(whole)  # staged by v1.6.7, applied after the update
+        self.assertCountEqual(backup.apply_pending_restore(self.data), whole)
+        self.assert_restored()
+
+    def leave(self, files):
+        folder = os.path.join(self.data, backup.PENDING_DIR_NAME)
+        os.makedirs(folder)
+        for name, content in files.items():
+            with open(os.path.join(folder, name), "wb") as fh:
+                fh.write(content)
+
+    def test_a_file_that_cannot_be_swapped_takes_the_others_back(self):
+        backup.stage_restore(self.archive, self.data)
+        _write(os.path.join(self.data, "history.db-wal"), "live")
+        replace, blocked = os.replace, os.path.join(self.data, "tasks.json")
+
+        def refuse(source, target):
+            if blocked in (source, target):
+                raise PermissionError("in use")
+            replace(source, target)
+
+        with patch.object(os, "replace", refuse), self.assertRaises(PermissionError):
+            backup.apply_pending_restore(self.data)
+        self.assertEqual(self.contents(), self.before)
+        self.assertTrue(os.path.exists(os.path.join(self.data, "history.db-wal")))
+        self.assertEqual(os.listdir(os.path.join(self.data, backup.SAFETY_DIR_NAME)), [])
+        self.assertCountEqual(backup.apply_pending_restore(self.data), self.before)  # the next start gets it done
+        self.assert_restored()
+
+    def test_applying_needs_no_room_for_a_second_database(self):
+        backup.stage_restore(self.archive, self.data)
+        with patch.object(shutil, "copy2", side_effect=OSError(errno.ENOSPC, "full")), self.full_after(1):
+            backup.apply_pending_restore(self.data)
+        self.assert_restored()
+
+    def test_a_login_in_the_archive_is_never_staged(self):
+        path = self.pack(self.members(**{"config.ini": b"[General]\nauth_token=theirs\nmax_concurrent=5\n"}))
+        backup.stage_restore(path, self.data)
+        with open(os.path.join(self.data, backup.PENDING_DIR_NAME, "config.ini"), encoding="utf-8") as fh:
+            self.assertNotIn("theirs", fh.read())
+        backup.apply_pending_restore(self.data)
+        self.assert_restored()
+
+    def test_the_app_starts_all_the_same_and_tells_once(self):
+        self.leave({"history.db": b"cut"})
+        with patch("app.paths.app_data_dir", return_value=self.data):
+            bootstrap.restore_pending_backup()
+        self.assertIsInstance(bootstrap.take_restore_failure(), backup.DamagedRestore)
+        self.assertIsNone(bootstrap.take_restore_failure())
+        self.assertEqual(self.contents(), self.before)
 
 
 if __name__ == "__main__":

@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from app.core import backup, classic_import
 
@@ -102,6 +104,25 @@ class ClassicImportTests(unittest.TestCase):
         config = (target / "config.ini").read_text(encoding="utf-8")
         self.assertIn("download_dir", config)
         self.assertNotIn("secret", config)
+
+    def test_an_import_that_fails_half_way_leaves_nothing_to_apply(self):
+        source, target = _classic(self.root / "classic"), self.root / "flet"
+        target.mkdir()
+        copy = shutil.copyfileobj
+
+        def full(read, write, *length):  # (packing the older data goes to another folder, and has room)
+            if str(target) in str(getattr(write, "name", "")):
+                raise OSError("No space left on device")
+            copy(read, write, *length)
+
+        with patch.object(shutil, "copyfileobj", full):
+            with self.assertRaisesRegex(backup.BackupError, "No space left"):
+                classic_import.stage_import(str(source), str(target))
+        self.assertEqual(list(target.iterdir()), [])
+        (source / "history.db").write_bytes(b"SQLite format 3\0" + b"cut off" * 9)
+        with self.assertRaises((backup.BackupError, sqlite3.DatabaseError)):
+            classic_import.stage_import(str(source), str(target))
+        self.assertEqual(backup.apply_pending_restore(str(target)), [])
 
     def test_refuses_its_own_folder_and_non_data_folders(self):
         source = _classic(self.root / "same")

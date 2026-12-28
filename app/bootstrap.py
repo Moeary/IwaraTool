@@ -4,7 +4,8 @@ Order matters:
 
 1. ``restore_pending_backup()`` before anything imports ``app.config``: a
    restore staged in Settings must land before a database or settings file
-   is opened.
+   is opened. One that fails changes nothing: the app starts with the data it
+   has, and the first window tells (``take_restore_failure``).
 2. ``prepare(frontend=...)``: logging, proxy and request settings, the cached
    login, the temporary download rule.  The interface may then build its
    window.
@@ -23,13 +24,25 @@ import threading
 
 _stop_lock = threading.Lock()
 _stopped = False
+_restore_failure: Exception | None = None
 
 
 def restore_pending_backup() -> None:
+    global _restore_failure
     from .core.backup import apply_pending_restore
     from .paths import app_data_dir
 
-    apply_pending_restore(str(app_data_dir()))
+    try:
+        apply_pending_restore(str(app_data_dir()))
+    except Exception as exc:  # no log yet (it needs the settings): prepare() writes it
+        _restore_failure = exc
+
+
+def take_restore_failure() -> Exception | None:
+    """Why the staged restore did not take place, once."""
+    global _restore_failure
+    failure, _restore_failure = _restore_failure, None
+    return failure
 
 
 def prepare(*, frontend: str) -> None:
@@ -41,6 +54,8 @@ def prepare(*, frontend: str) -> None:
 
     setup_logging()
     get_logger(__name__).info("IwaraTool %s starting (%s interface, HTTP: %s)", __version__, frontend, description())
+    if _restore_failure is not None:
+        get_logger(__name__).error("The staged restore was not applied; the data is as it was", exc_info=_restore_failure)
     download_manager.apply_config()
     # Restore the cached token first for a faster startup sign-in.
     download_manager.restore_cached_login()
