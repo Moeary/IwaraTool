@@ -63,6 +63,8 @@ from app import startup  # noqa: E402
 
 # From here on a start that fails, or never ends, says why in the log.
 startup.open_log()
+if not WEB:
+    startup.watch()
 
 with startup.recorded("Loading the app"):
     from app import bootstrap
@@ -234,5 +236,4 @@ if __name__ == "__main__":
 
             serve(web_main, server_settings.parse(sys.argv[1:]))
         else:
-            startup.watch()
             run(main)

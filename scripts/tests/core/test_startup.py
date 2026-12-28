@@ -59,6 +59,13 @@ class FailedStartTests(unittest.TestCase):
         self.assertIn("Loading the app failed (last step: the log was opened)", log)
         self.assertEqual(log.count("ImportError: a library is missing"), 1)
 
+    def test_a_part_that_never_finishes_loading(self):
+        (self.modules / "flet.py").write_text('import time\ntime.sleep(1.5)\nraise ImportError("late")', encoding="utf-8")
+        self.start("from app import startup\nstartup.watch.__defaults__ = (0.2,)\n" + AS_PACKAGED)
+        log = (self.data / "logs" / "iwaratool.log").read_text(encoding="utf-8")
+        self.assertIn("No window after 0 s (last step: the log was opened)", log)
+        self.assertIn("time.sleep(1.5)", log)
+
     def test_a_data_folder_that_cannot_be_written(self):
         self.data.write_text("a file is in the way", encoding="utf-8")
         self.assertIn("kept to itself", self.start())

@@ -306,6 +306,7 @@ class FailedRestoreTests(unittest.TestCase):
             backup.apply_pending_restore(self.data)
         self.assertEqual(self.contents(), self.before)
         self.assertTrue(os.path.exists(os.path.join(self.data, "history.db-wal")))
+        self.assertEqual(self.folders(), [backup.SAFETY_DIR_NAME, backup.PENDING_DIR_NAME])
         self.assertEqual(os.listdir(os.path.join(self.data, backup.SAFETY_DIR_NAME)), [])
         self.assertCountEqual(backup.apply_pending_restore(self.data), self.before)  # the next start gets it done
         self.assert_restored()
@@ -323,6 +324,98 @@ class FailedRestoreTests(unittest.TestCase):
             self.assertNotIn("theirs", fh.read())
         backup.apply_pending_restore(self.data)
         self.assert_restored()
+
+    def test_one_that_can_be_neither_finished_nor_undone_goes_on_at_the_next_start(self):
+        backup.stage_restore(self.archive, self.data)
+        replace, settings = os.replace, os.path.join(self.data, "config.ini")
+
+        def refuse(source, target):
+            if "tasks.json" in source or source == settings and backup.APPLYING_DIR_NAME in target:
+                raise PermissionError("in use")
+            replace(source, target)
+
+        with patch.object(os, "replace", refuse), patch.object(backup.time, "sleep"), \
+                patch("app.paths.app_data_dir", return_value=self.data):
+            for _start in range(2):
+                with self.assertRaisesRegex(backup.UnfinishedRestore, "in use"):
+                    bootstrap.restore_pending_backup()
+        self.assertIsNone(bootstrap.take_restore_failure())
+        self.assertEqual(backup.apply_pending_restore(self.data), ["tasks.json"])  # the second start got to it
+        self.assert_restored()
+        self.assertEqual(self.folders(), [backup.SAFETY_DIR_NAME])
+        kept = {name for _folder, _folders, names in os.walk(os.path.join(self.data, backup.SAFETY_DIR_NAME)) for name in names}
+        self.assertEqual(kept, set(self.before))
+
+    def test_the_app_ends_between_two_files(self):
+        replace = os.replace
+        for moves in range(6):  # config.ini, history.db and tasks.json: out, then in
+            with self.subTest(moves=moves):
+                self.setUp()
+                backup.stage_restore(self.archive, self.data)
+                done = []
+
+                def ends(source, target):
+                    if not source.endswith(".new"):
+                        if len(done) == moves:
+                            raise SystemExit
+                        done.append(target)
+                    replace(source, target)
+
+                with patch.object(os, "replace", ends), self.assertRaises(SystemExit):
+                    backup.apply_pending_restore(self.data)
+                backup.apply_pending_restore(self.data)
+                self.assert_restored()
+                self.assertEqual(self.folders(), [backup.SAFETY_DIR_NAME])
+
+    def test_the_app_ends_while_one_restore_takes_the_place_of_another(self):
+        backup.stage_restore(self.archive, self.data)
+        rename = os.rename
+
+        def ends(source, target):
+            if source.endswith("restore_staging"):
+                raise SystemExit
+            rename(source, target)
+
+        with patch.object(os, "rename", ends), patch.object(backup, "_tidy"), self.assertRaises(SystemExit):
+            backup.stage_restore(self.archive, self.data)
+        self.assertEqual(self.folders(), ["restore_replaced", "restore_staging"])
+        backup.apply_pending_restore(self.data)
+        self.assert_restored()
+
+    def test_a_database_that_cannot_be_read_just_now_is_kept(self):
+        backup.stage_restore(self.archive, self.data)
+        busy = sqlite3.OperationalError("disk I/O error")
+        busy.sqlite_errorcode = sqlite3.SQLITE_IOERR_READ
+        with patch.object(backup.sqlite3, "connect", side_effect=busy):
+            with self.assertRaises(sqlite3.OperationalError):
+                backup.apply_pending_restore(self.data)
+            with self.assertRaisesRegex(backup.BackupError, "disk I/O error"):
+                backup.stage_restore(self.archive, self.data)
+        self.assertEqual((self.folders(), self.contents()), ([backup.PENDING_DIR_NAME], self.before))
+        backup.apply_pending_restore(self.data)
+        self.assert_restored()
+
+    def test_a_cut_list_is_refused_and_not_backed_up(self):
+        with self.assertRaisesRegex(backup.BackupError, "tasks.json"):
+            backup.stage_restore(self.pack(self.members(**{"tasks.json": b'["back'})), self.data)
+        self.assertEqual(self.folders(), [])
+        _write(os.path.join(self.source, "tasks.json"), '["back')
+        self.assertEqual(backup.create_backup(self.source, self.archive), ["config.ini", "history.db"])
+        backup.stage_restore(self.archive, self.data)
+        backup.apply_pending_restore(self.data)
+        self.assertEqual(self.contents()["tasks.json"], self.before["tasks.json"])
+
+    def test_no_settings_yet_and_what_an_older_version_staged(self):
+        os.remove(os.path.join(self.data, "config.ini"))
+        self.leave({"config.ini": b"[General]\nauth_token=theirs\nmcp_enabled=true\nmax_concurrent=5\n"})
+        backup.apply_pending_restore(self.data)
+        self.assertEqual(self.contents()["config.ini"].split(), [b"[General]", b"max_concurrent=5"])
+
+    @unittest.skipIf(os.name == "nt", "folders decide who may read a file there")
+    def test_the_settings_stay_the_users_alone(self):
+        backup.stage_restore(self.archive, self.data)
+        backup.apply_pending_restore(self.data)
+        self.assertEqual(os.stat(os.path.join(self.data, "config.ini")).st_mode & 0o777, 0o600)
 
     def test_the_app_starts_all_the_same_and_tells_once(self):
         self.leave({"history.db": b"cut"})

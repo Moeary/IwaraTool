@@ -5,7 +5,8 @@ Order matters:
 1. ``restore_pending_backup()`` before anything imports ``app.config``: a
    restore staged in Settings must land before a database or settings file
    is opened. One that fails changes nothing: the app starts with the data it
-   has, and the first window tells (``take_restore_failure``).
+   has, and the first window tells (``take_restore_failure``). Only one that
+   could neither be finished nor undone ends the start; the next goes on with it.
 2. ``prepare(frontend=...)``: logging (open since ``app/startup.py`` when
    ``main.py`` started the app), proxy and request settings, the cached
    login, the temporary download rule.  The interface may then build its
@@ -32,11 +33,13 @@ _restore_failure: Exception | None = None
 
 def restore_pending_backup() -> None:
     global _restore_failure
-    from .core.backup import apply_pending_restore
+    from .core.backup import UnfinishedRestore, apply_pending_restore
     from .paths import app_data_dir
 
     try:
         apply_pending_restore(str(app_data_dir()))
+    except UnfinishedRestore:
+        raise  # with part of the data the app must not start: it would begin new files in place of the missing ones
     except Exception as exc:
         get_logger(__name__).error("The staged restore was not applied; the data is as it was", exc_info=True)
         _restore_failure = exc

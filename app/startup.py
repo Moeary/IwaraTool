@@ -64,6 +64,7 @@ def recorded(what: str) -> Iterator[None]:
     except Exception as exc:
         logger.critical("%s failed (last step: %s)", what, _last, exc_info=True)
         mark_logged(exc)
+        _stop_watching()
         raise
 
 
@@ -77,11 +78,15 @@ def watch(seconds: float = WINDOW_WITHIN) -> None:
 
 def window_up() -> None:
     """The first window is drawn: from here on the interface itself can tell what goes wrong."""
+    _stop_watching()
+    step("the window is up")
+
+
+def _stop_watching() -> None:
     global _watcher
     if _watcher is not None:
         _watcher.cancel()
         _watcher = None
-    step("the window is up")
 
 
 def _still_waiting(seconds: float) -> None:
