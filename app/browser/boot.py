@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import sys
 
 DATA_DIR = "/iwaratool/data"  # kept in IndexedDB (storage.py)
 DEMO_DATA_DIR = "/tmp/iwaratool-demo"  # the demo's settings, cache and subscriptions: gone with the tab
@@ -99,7 +98,3 @@ async def mount_app(page, *, nas: bool) -> None:
                   "架空のオフラインデータです。IwaraTool サーバーに接続するとログインして視聴できます。"),
                action=tr("Connect", "连接", "接続"), duration_ms=20_000,
                on_action=lambda: shell.open(routes.route(routes.SETTINGS, "downloads")))
-
-
-def is_browser() -> bool:
-    return sys.platform == "emscripten"

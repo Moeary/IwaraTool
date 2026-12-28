@@ -96,9 +96,10 @@ def RelatedRow(card: CardView, model: DetailModel, cover_width: float):
     recent = model.recent.get(card.key)
     post = model.related.get(card.key)
     subtitle = recent.published_at[:10] if recent else (post.author_name if post else "") or card.subtitle
+    cover_url, cover_fallback = card.display_cover
     cover = ft.Stack(width=cover_width, height=cover_width * 9 / 16, controls=[
-        Cover(card.cover_kind, card.cover_key, card.cover_url, cover_width, card.cover_local, radius=Radius.CHIP,
-              progress_id=card.history_id if card.kind == "video" else ""),
+        Cover(card.cover_kind, card.cover_key, cover_url, cover_width, card.cover_local, radius=Radius.CHIP,
+              fallback_url=cover_fallback, progress_id=card.history_id if card.kind == "video" else ""),
     ])
     if card.duration:
         cover.controls.append(ft.Container(

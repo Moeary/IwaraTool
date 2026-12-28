@@ -14,9 +14,6 @@ from pathlib import Path
 from typing import Any
 
 from ..config import app_config
-from ..logging_setup import get_logger
-
-logger = get_logger(__name__)
 
 FILE_NAME = "mcp.json"
 ENDPOINT = "/mcp"

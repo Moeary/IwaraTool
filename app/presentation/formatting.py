@@ -28,11 +28,6 @@ def short_date(value: str, *, today: str = "") -> str:
     return str(value or "")[:10].removeprefix((today or time.strftime("%Y-%m-%d"))[:5])
 
 
-def _short_text(value: str, length: int) -> str:
-    text = " ".join(str(value or "").split())
-    return text if len(text) <= length else f"{text[: max(1, length - 1)]}…"
-
-
 def format_age(seconds: float) -> str:
     """"just now" / "5 min ago" / "3 h ago" / "2 d ago" in the UI language."""
 

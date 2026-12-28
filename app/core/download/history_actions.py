@@ -41,7 +41,6 @@ class HistoryActionsMixin:
     """Download history records and opening / renaming downloaded files."""
     _library_files_lock = threading.RLock()  # the manager sets its own (manager.py)
 
-
     def get_history_records(self) -> list[dict[str, Any]]:
         return self.history.list_records()
 
@@ -77,15 +76,8 @@ class HistoryActionsMixin:
     def sync_history_with_download_folder(self) -> dict[str, int]:
         return self.history.sync_with_download_folder(app_config.download_dir)
 
-    def remove_history_record(self, video_id: str):
-        self.history.remove(video_id)
-
     def remove_history_records(self, video_ids: list[str]) -> int:
         return self.history.remove_many(video_ids)
-
-    def history_location(self, video_id: str) -> FileLocation:
-        """Where the recorded copy of ``video_id`` is (local file, NAS, or nowhere)."""
-        return resolve_record_location(self.history.get_record(video_id))
 
     def open_history_output(
         self, video_id: str, *, open_file: bool = False

@@ -1,7 +1,7 @@
 """Keyboard shortcut catalogue: actions, defaults, user overrides and conflicts.
 
-Only data and rules live here, without a UI framework; each interface turns
-them into live shortcuts (``app.ui.shortcuts.registry`` for PySide6).
+Only data and rules live here, without a UI framework; ``app.ui.shortcuts``
+turns them into live shortcuts.
 Overrides are stored as JSON in ``shortcut_overrides`` (``{action_id: "Ctrl+K"}``,
 an empty string meaning "unassigned").
 
@@ -24,10 +24,6 @@ from ..logging_setup import get_logger
 logger = get_logger(__name__)
 
 IS_MAC = sys.platform == "darwin"
-
-# Actions with no default on some platforms (they follow a convention only
-# one platform has); they can still be assigned in Settings.
-PLATFORM_ONLY = frozenset({"close_window", "minimize_window"})
 
 
 def _key(default: str, *, mac: str | None = None) -> str:
@@ -206,7 +202,6 @@ def actions_by_id() -> dict[str, ShortcutAction]:
     return {action.id: action for action in all_actions()}
 
 
-
 _MODIFIERS = {
     "meta": "Meta", "control": "Meta" if IS_MAC else "Ctrl",  # Qt portable text: Meta is the Control key on macOS
     "ctrl": "Ctrl", "cmd": "Ctrl", "command": "Ctrl",
@@ -264,21 +259,11 @@ def portable_normalize(sequence: str) -> str:
     return ", ".join(chords)
 
 
-_normalizer = portable_normalize
-
-
-def set_normalizer(normalizer) -> None:
-    """Let an interface use its toolkit's parser (PySide6 installs ``QKeySequence``)."""
-
-    global _normalizer
-    _normalizer = normalizer
-
-
 def normalize(sequence: str) -> str:
     """Canonical portable text for ``sequence``; ``""`` when empty or invalid."""
 
     text = str(sequence or "").strip()
-    return _normalizer(text) if text else ""
+    return portable_normalize(text) if text else ""
 
 
 def load_overrides() -> dict[str, str]:

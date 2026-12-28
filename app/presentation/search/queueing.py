@@ -81,10 +81,6 @@ def queue_payloads(ids: list[str], known: dict[str, SearchVideo]) -> list[dict[s
     return [video_payload(known[video_id], video_id) if video_id in known else {"id": video_id, "title": video_id} for video_id in ids]
 
 
-def resolving_text() -> str:
-    return tr("Resolving selected Oreno3D links…", "正在解析选中的 Oreno3D 下载链接…", "選択したOreno3Dリンクを解決中…")
-
-
 def no_link_message(errors: list[str]) -> str:
     message = tr(
         "No selected item has an Iwara download link.",

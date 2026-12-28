@@ -88,33 +88,6 @@ def size_text(task: DownloadTask) -> str:
     return ""
 
 
-class TaskTextMixin:
-    """Text shown for a task in the PySide6 table (the functions above, plus cell tooltips)."""
-
-    def _task_search_text(self, task: DownloadTask) -> str:
-        return task_search_text(task)
-
-    def _cell_tooltip(self, task: DownloadTask, column: int, value: str) -> str:
-        if column == self._COL_STATE and task.error_msg:
-            return f"{value}\n{task.error_msg}"
-        if column == self._COL_PROGRESS and task.error_msg:
-            return task.error_msg
-        return value
-
-    @staticmethod
-    def _priority_text(priority: int) -> str:
-        return priority_text(priority)
-
-    def _progress_ratio(self, task: DownloadTask) -> float:
-        return progress_ratio(task)
-
-    def _progress_text(self, task: DownloadTask) -> str:
-        return progress_text(task)
-
-    def _size_text(self, task: DownloadTask) -> str:
-        return size_text(task)
-
-
 def task_url(task) -> str:
     """The task's own link, as it opens in a browser, else one on the current site."""
     return hanime1.visit_url(_task_url(task))

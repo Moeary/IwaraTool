@@ -24,7 +24,6 @@ class TaskControlMixin:
     """User commands on queued tasks: priority, retry, restore, cancel, remove, clear."""
     _library_files_lock = threading.RLock()  # the manager sets its own (manager.py)
 
-
     def get_tasks(self) -> list[DownloadTask]:
         with self._lock:
             return list(self._tasks.values())
@@ -359,9 +358,6 @@ class TaskControlMixin:
         Returns:
             (retried_count, skipped_as_completed_count)
         """
-        to_retry: list[tuple[str, str, str]] = []
-        to_complete: list[str] = []
-
         with self._lock:
             failed_tasks = [
                 t

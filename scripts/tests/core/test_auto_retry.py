@@ -17,7 +17,6 @@ from app.core.download.integrity import (
     partial_file_reusable,
     read_resume_meta,
     resume_meta_path,
-    resume_source_mismatch,
     resume_total_mismatch,
     write_resume_meta,
 )
@@ -405,8 +404,6 @@ class ResumeIdentityTests(unittest.TestCase):
         # 416: the partial file must also match the recorded size
         self.assertEqual(classify_416({"Content-Range": "bytes */3"}, 3, expected_total=8), "corrupt")
         self.assertEqual(classify_416({"Content-Range": "bytes */8"}, 8, expected_total=8), "complete")
-        self.assertTrue(resume_source_mismatch({"source": "file-a:Source"}, "file-b:Source"))
-        self.assertFalse(resume_source_mismatch({}, "file-b:Source"))  # older partial files
         self.assertEqual(resume_total_mismatch({"Content-Range": "bytes 1000-1999/2000"}, 1000, 2000), "")
         self.assertIn("3000", resume_total_mismatch({"Content-Range": "bytes 1000-2999/3000"}, 1000, 2000))
         self.assertIn("2500", resume_total_mismatch({"Content-Length": "1500"}, 1000, 2000))

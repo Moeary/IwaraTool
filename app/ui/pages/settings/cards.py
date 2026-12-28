@@ -7,6 +7,7 @@ from .accounts import (AsmrAccountCard, HanimeAccountCard, IwaraAccountCard, Iwa
 from .appearance import AppearanceCard, CoverPerformanceCard, FontCard, LanguageCard, LookCard, WindowCard
 from .browsing import (
     CardClicksCard,
+    CoverQualityCard,
     HomeCacheCard,
     HomeLayoutCard,
     PlaybackCard,
@@ -62,6 +63,7 @@ CARDS = {
     "window": WindowCard,
     "mcp": AgentsCard,
     "card_clicks": CardClicksCard,
+    "cover_quality": CoverQualityCard,
     "playback": PlaybackCard,
     "translation": TranslationCard,
     "play_history": PlayHistoryCard,

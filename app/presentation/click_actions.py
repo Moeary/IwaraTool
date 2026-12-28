@@ -16,7 +16,6 @@ from __future__ import annotations
 from typing import Callable
 
 from ..config import app_config
-from ..core.search.models import IWARA_IMAGE_SOURCE_KIND
 from ..i18n import tr
 
 ACTION_SELECT = "select"
@@ -58,14 +57,6 @@ def double_click_action(video_id: str = "") -> str:
     if mediaserver.kind_of(video_id):
         return ACTION_PLAY
     return app_config.media_double_click_action
-
-
-def playable_video_id(video) -> str:
-    """The Iwara video ID the player window can play for a card, ``""`` when there is none."""
-
-    if getattr(video, "source_kind", "") == IWARA_IMAGE_SOURCE_KIND or not getattr(video, "downloadable", True):
-        return ""
-    return str(getattr(video, "video_id", "") or "")
 
 
 class ClickDecider:

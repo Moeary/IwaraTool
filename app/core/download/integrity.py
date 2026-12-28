@@ -139,12 +139,6 @@ def remove_resume_meta(temp_path: str) -> None:
         pass
 
 
-def resume_source_mismatch(meta: Mapping[str, Any], source: str) -> bool:
-    """True when the partial file was started from another file or quality."""
-    recorded = str(meta.get("source", "") or "")
-    return bool(recorded and source and recorded != source)
-
-
 def partial_file_reusable(temp_path: str, source: str, backend: str) -> bool:
     """Whether an existing partial file may be continued by ``backend``.
 

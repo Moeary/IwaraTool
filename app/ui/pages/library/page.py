@@ -46,7 +46,6 @@ from .played import title_text as played_title
 from .temporary import TEMP_PART, TemporaryPage
 from .temporary import title_text as temporary_title
 
-SCOPE = "library"
 END_MARGIN = 600
 AUTHOR_PANE = 220
 

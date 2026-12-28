@@ -89,7 +89,6 @@ class AuthorStatusTests(unittest.TestCase):
 
     def test_chips(self):
         self.assertEqual(author_status.web_chip_state("ready", True)[1], "accent")
-        self.assertEqual(author_status.local_chip_state({"enabled": 0})[1], "warning")
         self.assertEqual(author_status.clean_username(" @ann/ "), "ann")
 
     def test_author_section_tabs(self):

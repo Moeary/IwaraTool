@@ -53,12 +53,6 @@ def rating_label(value: object) -> str:
     return tr("All", "全部", "すべて")
 
 
-def rating_options() -> list[tuple[str, str]]:
-    """``(label, value)`` pairs for a selector, in display order."""
-
-    return [(rating_label(value), value) for value in RATINGS]
-
-
 def is_adult(rating: object) -> bool:
     return str(rating or "").strip().casefold() == RATING_ECCHI
 

@@ -4,14 +4,6 @@ from __future__ import annotations
 from ..models import TaskStatus
 
 
-ACTIVE_STATUSES = frozenset(
-    {
-        TaskStatus.RESOLVING,
-        TaskStatus.QUEUED_DOWNLOAD,
-        TaskStatus.DOWNLOADING,
-        TaskStatus.CANCELLING,
-    }
-)
 TERMINAL_STATUSES = frozenset(
     {
         TaskStatus.COMPLETED,

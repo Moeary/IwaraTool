@@ -10,7 +10,6 @@ import unittest
 from unittest.mock import patch
 
 from app.presentation.history import library as lib
-from app.presentation.history import library_text
 
 
 def state_of(record):
@@ -95,11 +94,6 @@ class LibraryRulesTests(unittest.TestCase):
         with patch("app.presentation.formatting.time.strftime", return_value="2026-12-24"):
             self.assertEqual(lib.record_line({**RECORDS[0], "quality": "Source"}, show_site=False), "ann · 11-20 · Source")
             self.assertEqual(lib.record_line({"author": "ann"}, show_site=False), "ann")
-
-    def test_remove_prompt_lists_at_most_five(self):
-        prompt = library_text.remove_prompt([f"t{i}" for i in range(7)])
-        self.assertIn("t4", prompt)
-        self.assertNotIn("t5", prompt)
 
 
 @unittest.skipUnless(hasattr(time, "tzset"), "the time zone of this process cannot be changed here")

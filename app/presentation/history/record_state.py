@@ -7,20 +7,8 @@ from typing import Any, Callable
 
 from ...config import app_config
 from ...i18n import tr
-from ...core import site as sites
 from ...core.media_identity import record_site, site_label
 from ...core.download.locations import STORAGE_LINKED, normalize_storage, record_is_remote, resolve_record_location
-
-
-def _date_only(value: str) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return ""
-    return text[:10] if len(text) >= 10 else text
-
-
-def _video_url(video_id: str) -> str:
-    return sites.video_url(str(video_id or "").strip())
 
 
 def compute_record_state(record: dict[str, Any], isfile: Callable[[str], bool] = os.path.isfile) -> tuple[str, str, str, bool]:
@@ -128,29 +116,3 @@ def record_search_text(record: dict[str, Any], field_idx: int, state: tuple[str,
             record.get("remote_path", ""),
         ]
     return " ".join(str(v or "") for v in values).lower()
-
-
-class HistoryRecordStateMixin:
-    """Derive a history record's state (on disk, moved, missing) and its search text."""
-
-    def _record_state(self, record: dict[str, Any]) -> tuple[str, str, str]:
-        return self._record_state_full(record)[:3]
-
-    def _record_state_full(self, record: dict[str, Any]) -> tuple[str, str, str, bool]:
-        """``(label, key, detail, file exists)``, memoised during one filter/render pass."""
-
-        memo = self._state_memo
-        if memo is not None:
-            cached = memo.get(id(record))
-            if cached is not None:
-                return cached
-        result = self._compute_record_state(record)
-        if memo is not None:
-            memo[id(record)] = result
-        return result
-
-    def _compute_record_state(self, record: dict[str, Any]) -> tuple[str, str, str, bool]:
-        return compute_record_state(record)
-
-    def _record_search_text(self, record: dict[str, Any], field_idx: int) -> str:
-        return record_search_text(record, field_idx, self._record_state(record))

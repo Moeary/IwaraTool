@@ -1,20 +1,10 @@
-"""Field catalog, presets and (de)composition of filename templates.
-
-The rule editor lets users assemble a template from fields and separators
-instead of typing placeholders. A template is represented as a prefix, then
-``(field, text-after-field)`` pairs, then the implicit ``.mp4`` extension.
-"""
+"""Field catalog, presets and preview of filename templates (the rule editor's)."""
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 from ...i18n import tr
 from .paths import FILENAME_TEMPLATE_TOKENS, DownloadPathMixin, validate_filename_template
-
-
-EXTENSION = ".mp4"
-_TOKEN_SPLIT_RE = re.compile(r"(\{[^{}]+\})")
 
 # Sample used for the live preview; mirrors a typical Iwara video.
 _SAMPLE = {
@@ -184,44 +174,6 @@ def template_presets() -> list[TemplatePreset]:
             "一時フォルダー / タイトル_ID",
         ),
     ]
-
-
-@dataclass(frozen=True)
-class TemplateParts:
-    """A template split into a leading text and ``(token, text_after)`` rows."""
-
-    prefix: str
-    rows: tuple[tuple[str, str], ...]
-
-
-def parse_template(template: str) -> TemplateParts | None:
-    """Split a template into builder rows, or ``None`` if it has no field.
-
-    Templates that fail validation (unknown field, stray brace) also return
-    ``None`` so the builder never silently rewrites text it cannot represent.
-    """
-
-    raw = str(template or "").strip()
-    if raw.lower().endswith(EXTENSION):
-        raw = raw[: -len(EXTENSION)]
-    if not validate_filename_template(raw + EXTENSION)[0]:
-        return None
-    pieces = _TOKEN_SPLIT_RE.split(raw)
-    prefix = pieces[0]
-    rows: list[tuple[str, str]] = []
-    for index in range(1, len(pieces), 2):
-        after = pieces[index + 1] if index + 1 < len(pieces) else ""
-        rows.append((pieces[index][1:-1], after))
-    if not rows:
-        return None
-    return TemplateParts(prefix, tuple(rows))
-
-
-def compose_template(prefix: str, rows: list[tuple[str, str]]) -> str:
-    """Join builder rows back into a template string ending in ``.mp4``."""
-
-    body = prefix + "".join(f"{{{token}}}{after}" for token, after in rows)
-    return body + EXTENSION
 
 
 def preview_template(template: str) -> str:

@@ -88,31 +88,8 @@ def renamed_title() -> str:
     return tr("Renamed", "已重命名", "名前変更完了")
 
 
-def remove_title() -> str:
-    return tr("Remove Record", "删除记录", "履歴を削除")
-
-
 def remove_button() -> str:
     return tr("Delete record", "删除记录", "履歴を削除")
-
-
-def remove_prompt(titles: list[str]) -> str:
-    if len(titles) == 1:
-        return tr(f"Remove this DB record?\n{titles[0]}", f"删除这条数据库记录？\n{titles[0]}",
-                  f"このDB履歴を削除しますか？\n{titles[0]}")
-    preview = "\n".join(f"• {title}" for title in titles[:5])
-    if len(titles) > 5:
-        preview += "\n…"
-    return tr(f"Remove {len(titles)} selected DB records?\n{preview}", f"删除选中的 {len(titles)} 条数据库记录？\n{preview}",
-              f"選択したDB履歴 {len(titles)} 件を削除しますか？\n{preview}")
-
-
-def remove_informative() -> str:
-    return tr(
-        "The local file will not be deleted. Removing this record lets the video be queued again.",
-        "不会删除本地文件；删除记录后，该视频之后可以再次入队下载。",
-        "ローカルファイルは削除されません。履歴を削除すると再度キューに追加できます。",
-    )
 
 
 def removed_notice(removed: int) -> tuple[str, str]:
@@ -147,14 +124,6 @@ def cleaned_selected_notice(removed: int) -> tuple[str, str]:
 
 def clean_moved_text() -> str:
     return tr("Clean Moved", "清理已移走记录", "移動済みを削除")
-
-
-def clean_moved_tooltip() -> str:
-    return tr(
-        "Delete DB records whose files are missing or outside the download folder",
-        "删除数据库中已移走/不在下载文件夹的记录；不会删除本地文件",
-        "ファイル不明または保存先外のDB履歴を削除します",
-    )
 
 
 def nothing_to_clean_notice() -> tuple[str, str]:
@@ -243,12 +212,6 @@ def enlarge_text() -> str:
 
 def play_here_text() -> str:
     return tr("Play here", "在此播放", "ここで再生")
-
-
-def cannot_play_text() -> str:
-    return tr("No playable copy: the file was moved or is on an unreachable aria2 host.",
-              "没有可播放的副本：文件已移动，或位于无法访问的 aria2 主机。",
-              "再生できるファイルがありません（移動済み、または aria2 ホストに接続できません）。")
 
 
 # ── managing records ─────────────────────────────────────────────────────────

@@ -260,8 +260,7 @@ class Shell(BrowsingActions, SiteStores, WindowActions):
         self.events.on("shortcuts_changed", self.shortcuts.refresh)
         self.events.on("shortcuts_changed", self.player_keys.refresh)
         self.events.on("release_update_available", self._on_release)
-        for name in ("subscription_sources_changed", "subscription_source_added"):
-            self.events.on(name, self._reload_subscriptions, coalesce=lambda *_args: "subscriptions")
+        self.events.on("subscription_sources_changed", self._reload_subscriptions, coalesce=lambda *_args: "subscriptions")
         # Background notices (subscription refresh): in the window, or a system notification when it is
         # in the background (services/system_notices.py); the subscription list is read again too.
         self.events.on("desktop_notification_requested", self._on_desktop_notification)

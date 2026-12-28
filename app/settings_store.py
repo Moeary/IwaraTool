@@ -203,9 +203,6 @@ class IniSettingsStore:
         self._load()
         _open_stores.add(self)
 
-    def fileName(self) -> str:  # noqa: N802 - QSettings name
-        return self._path
-
     def _load(self) -> None:
         try:
             with open(self._path, encoding="utf-8") as handle:
@@ -314,7 +311,6 @@ def sync_all_open_stores() -> None:
 
 
 atexit.register(sync_all_open_stores)
-_flush_open_stores = sync_all_open_stores  # the old private name
 
 
 def open_settings(path: str) -> "IniSettingsStore":

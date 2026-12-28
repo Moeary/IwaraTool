@@ -2,23 +2,14 @@
 
 from __future__ import annotations
 
-import html
 import re
 
 
 _URL_RE = re.compile(r"(https?://[^\s<>\"']+)")
 
 
-def linkify(text: str) -> str:
-    """Escape ``text`` and turn bare URLs into links, keeping line breaks."""
-
-    escaped = html.escape(str(text or ""))
-    escaped = _URL_RE.sub(lambda m: f'<a href="{m.group(1)}">{m.group(1)}</a>', escaped)
-    return escaped.replace("\r\n", "\n").replace("\n", "<br>")
-
-
 def link_segments(text: str) -> list[tuple[str, str]]:
-    """``text`` split into ``(piece, url)``: ``url`` is "" for plain text (for UIs without HTML)."""
+    """``text`` split into ``(piece, url)``: ``url`` is "" for plain text."""
 
     text = str(text or "").replace("\r\n", "\n")
     segments: list[tuple[str, str]] = []

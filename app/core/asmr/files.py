@@ -18,7 +18,6 @@ from .models import Node, Work
 DEFAULT_FOLDER_TEMPLATE = "ASMR/{rjid} {title}"
 # The cover this app saves: not cover.jpg, which a work may ship itself (its own file keeps that name).
 COVER_NAME = "folder.jpg"
-FOLDER_TOKENS = ("rjid", "title", "circle", "cv")
 _WORK_FOLDER_UNITS = 96
 _INNER_FOLDER_UNITS = 64  # a folder inside the work: the same for every file in it
 _INNER_DEPTH = 3  # folders inside a work the Windows budget is planned for (at least)

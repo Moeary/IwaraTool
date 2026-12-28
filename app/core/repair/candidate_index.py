@@ -123,19 +123,6 @@ class RepairCandidateIndex:
         with self._select_lock:
             return self._select_title(path, title)
 
-    def select_titles(self, path: str, titles: list[str]) -> tuple[dict[str, Any] | None, bool]:
-        """Like ``select``, scoring each candidate by its best match among ``titles``.
-
-        ``titles`` is the name as written first, then fallback readings, which
-        score ``STRIPPED_READING_PENALTY`` less.
-
-        A filename read two ways (with and without ID-like brackets) may match
-        two records exactly; that is reported as ambiguous instead of picking
-        whichever reading was tried first.
-        """
-
-        return pick_repair_candidate(self.rank_titles(path, titles))
-
     def rank_titles(self, path: str, titles: list[str]) -> list[tuple[float, dict[str, Any]]]:
         """``(score, candidate)`` per local record that could match, each by its best title reading."""
 

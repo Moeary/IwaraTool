@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass
 
 from ...config import app_config
-from ...core.home.cache import DEFAULT_CACHE_MINUTES, HOME_CACHE_MINUTES_KEY, HomeFeedCache, cache_key, rows_signature
+from ...core.home.cache import DEFAULT_CACHE_MINUTES, HOME_CACHE_MINUTES_KEY, HomeFeedCache, cache_key
 from ...core.home.feed import FeedSection, FeedTab
 from ...core.home.loading import FeedResult
 from ...core.rating import RATING_ALL, normalize_rating
@@ -128,7 +128,6 @@ class SectionFeed(RowPreferences):
         self.rating = RATING_ALL
         self.token = 0
         self.fetch_key = ""
-        self.shown_signature: tuple[str, ...] | None = None
         self.last_attempt = 0.0  # monotonic, throttles failed background checks
         self.pending: FeedResult | None = None
 
@@ -142,21 +141,14 @@ class SectionFeed(RowPreferences):
     def cache_key(self) -> str:
         return cache_key(self.section.id, self.tab.id, self.rating, account=self.tab.needs_login)
 
-    def is_stale(self) -> bool:
-        ttl = cache_ttl_seconds()
-        if ttl <= 0:
-            return not self.saved_at
-        return not self.saved_at or time.time() - self.saved_at > ttl
-
     # ── loading ──────────────────────────────────────────────────────────────
 
     def clear_shown(self) -> None:
-        self.shown_key, self.shown_signature, self.saved_at = "", None, 0.0
+        self.shown_key, self.saved_at = "", 0.0
 
-    def mark_shown(self, rows: list[dict], saved_at: float, key: str) -> None:
+    def mark_shown(self, saved_at: float, key: str) -> None:
         self.pending = None
         self.shown_key = key
-        self.shown_signature = rows_signature(rows)
         self.saved_at = saved_at
 
     def plan_reload(self, *, force: bool = False, logged_in: bool = True, has_items: bool = False) -> ReloadPlan:
@@ -219,7 +211,6 @@ class SectionFeed(RowPreferences):
         return pending.rows if pending is not None else None
 
 
-
 def login_prompt() -> str:
     return tr(
         "Sign in to see the newest uploads from the creators you follow on Iwara.",
@@ -264,10 +255,6 @@ def queue_text(selected: int, count: int) -> str:
     if selected:
         return tr(f"Download selected ({count})", f"下载选中（{count}）", f"選択をダウンロード（{count}）")
     return tr("Download shown", "下载当前展示", "表示中をダウンロード")
-
-
-def queue_tooltip() -> str:
-    return tr("Queue every video shown in this row", "把这一行展示的视频全部加入下载队列", "この行の動画をすべてキューに追加")
 
 
 def fold_tooltip(collapsed: bool) -> str:

@@ -116,7 +116,7 @@ More in the [Usage Guide](./usage_en.md) and the [Reference](./reference_en.md).
 - Windows, nothing happens on double-click: unblock the ZIP as described under "Windows: install and update" and extract it again; for SmartScreen click More info → Run anyway; for an antivirus program allow the program's folder.
 - macOS: see the first-launch section above; for "is damaged" run `xattr -dr com.apple.quarantine /Applications/IwaraTool.app`.
 - Linux: check the dependencies listed above and run it from a writable folder.
-- Still nothing: attach the logs from `data/logs/` beside the program (`~/Library/Application Support/IwaraTool/logs/` on macOS) to an [issue](https://github.com/Moeary/IwaraTool/issues/new/choose).
+- Still nothing: attach the logs from `data/logs/` beside the program (`~/Library/Application Support/IwaraTool/logs/` on macOS) to an [issue](https://github.com/Moeary/IwaraTool/issues/new/choose). They also say why no window came up. If that folder cannot be written, the logs are in `IwaraTool-logs/` in the system's temporary folder (enter `%TEMP%` in the address bar on Windows).
 
 **How do I report a problem?** Settings → About → Feedback → Report a problem opens a report on GitHub with the version, platform and settings filled in; Export logs makes a zip without your account, tokens or user name to drop into it. When a part of the interface fails, the app says “Something went wrong” or “This part could not be shown” and the rest goes on working; the details are in these logs.
 

@@ -1,4 +1,4 @@
-"""The new interface's settings groups (presentation/settings/groups.py) lose no Classic card."""
+"""The settings groups (presentation/settings/groups.py): no card is lost, earlier names still lead somewhere."""
 from __future__ import annotations
 
 import unittest
@@ -6,10 +6,19 @@ from unittest.mock import patch
 
 from app.config import app_config
 from app.core import asmr, dlsite, hanime1, mediaserver, providers
-from app.presentation.settings import catalog, groups
+from app.presentation.settings import groups
 
 SITES = dict(hanime1_enabled=False, asmr_enabled=False, dlsite_enabled=False, jellyfin_enabled=False,
              emby_enabled=False, jellyfin_server="", emby_server="", site_order="", sites_hidden="")
+
+# What the settings page before v1.3 was made of.
+OLD_CATEGORIES = ("general", "home", "network", "downloads", "search", "subscriptions", "tools", "system", "shortcuts")
+OLD_CARDS = {
+    "appearance", "font", "language", "updates", "data_paths", "home_layout", "home_cache", "site", "account", "proxy",
+    "download_dir", "quality", "behavior", "concurrency", "download_policy", "aria2", "search_engine", "search_history",
+    "search_limit", "search_bridge", "subscription_automation", "subscription_prompt", "cover_performance", "ffmpeg",
+    "window", "card_clicks", "playback", "request_policy", "maintenance",
+}
 
 
 class GroupTests(unittest.TestCase):
@@ -22,15 +31,14 @@ class GroupTests(unittest.TestCase):
         self.enterContext(patch.dict(app_config.__dict__))
         self.enterContext(patch.multiple(type(app_config), **SITES | settings))
 
-    def test_every_classic_card_has_a_group(self):
-        classic = {card for c in catalog.CATEGORIES for card in c.cards}
+    def test_every_old_card_has_a_group(self):
         grouped = {card for g in groups.groups() for card in groups.shared_cards(g)}
-        self.assertLessEqual(classic, grouped)
+        self.assertLessEqual(OLD_CARDS, grouped)
         self.assertIn("rating", grouped)
         self.assertIn("about", grouped)
 
     def test_old_links_land_on_a_group(self):
-        for key in [c.key for c in catalog.CATEGORIES] + ["account", "proxy", "site", "aria2", "ffmpeg", "updates"]:
+        for key in (*OLD_CATEGORIES, "account", "proxy", "site", "aria2", "ffmpeg", "updates"):
             self.assertIsNotNone(groups.find(key), key)
         self.assertEqual(groups.find("tools").key, "system")
         self.assertEqual(groups.find("download_dir").key, "downloads")

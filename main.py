@@ -59,18 +59,28 @@ if "--demo" in sys.argv:
     demo_fixture.install(language={"zh": "zh_CN", "ja": "ja_JP"}.get(_lang, "en_US"))
     demo_translation.install()
 
-from app import bootstrap  # noqa: E402
+from app import startup  # noqa: E402
 
-# A restore staged in Settings must land before app.config opens any file: importing it reads config.ini.
-bootstrap.restore_pending_backup()
+# From here on a start that fails, or never ends, says why in the log.
+startup.open_log()
+if not WEB:
+    startup.watch()
 
-import flet as ft  # noqa: E402
+with startup.recorded("Loading the app"):
+    from app import bootstrap
 
-from app.paths import app_data_dir  # noqa: E402
-from app.ui import routes  # noqa: E402
-from app.ui.app import mount  # noqa: E402
-from app.ui.lifecycle import shutdown, start_app  # noqa: E402
-from app.version import __version__  # noqa: E402
+    # A restore staged in Settings must land before app.config opens any file: importing it reads config.ini.
+    bootstrap.restore_pending_backup()
+
+    import flet as ft
+
+    from app.paths import app_data_dir
+    from app.ui import routes
+    from app.ui.app import mount
+    from app.ui.lifecycle import shutdown, start_app, tell_failed_restore
+    from app.version import __version__
+
+startup.step("the app is loaded")
 
 # Smoke test: ``--smoke-test`` or IWARATOOL_SMOKE_TEST=1 (packaged apps may not
 # pass arguments). With IWARATOOL_SMOKE_REPORT set, a JSON report is written there.
@@ -158,9 +168,11 @@ async def web_main(page: ft.Page) -> None:
     page.on_close = closed
     await shell.refresh_badges()
     await shell.tasks.reload()
+    tell_failed_restore(page)
 
 
 async def main(page: ft.Page) -> None:
+    startup.step("the client is connected")
     page.title = "IwaraTool"
     if sys.platform == "win32" and not os.environ.get("FLET_PLATFORM"):
         page.window.icon = str(Path(__file__).resolve().parent / "app/icon.ico")
@@ -186,6 +198,7 @@ async def main(page: ft.Page) -> None:
         shell.open_account()
     if ARGS.drawer:
         shell.open_drawer()
+    startup.window_up()
     # The smoke test only prepares (no task resume, no timed network checks).
     services = not (SMOKE_TEST or ARGS.shot) or ARGS.demo
     await start_app(page, services=services)
@@ -200,6 +213,7 @@ async def main(page: ft.Page) -> None:
         return
     await shell.refresh_badges()
     await shell.tasks.reload()
+    tell_failed_restore(page)
     if services:
         page.run_task(shell.restore_login)
     if services and not ARGS.demo and shell.caps.desktop:
@@ -215,10 +229,11 @@ async def main(page: ft.Page) -> None:
 
 
 if __name__ == "__main__":
-    if WEB:
-        from app.server import settings as server_settings
-        from app.server.app import serve
+    with startup.recorded("Running the app"):
+        if WEB:
+            from app.server import settings as server_settings
+            from app.server.app import serve
 
-        serve(web_main, server_settings.parse(sys.argv[1:]))
-    else:
-        run(main)
+            serve(web_main, server_settings.parse(sys.argv[1:]))
+        else:
+            run(main)

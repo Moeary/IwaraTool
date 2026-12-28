@@ -19,16 +19,6 @@ def clock(ms: int) -> str:
     return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
 
 
-def listened_text(ms: int) -> str:
-    minutes = max(0, int(ms)) // 60_000
-    if minutes < 1:
-        return ""
-    if minutes < 60:
-        return tr(f"{minutes} min played", f"已播放 {minutes} 分钟", f"{minutes} 分再生")
-    hours, minutes = divmod(minutes, 60)
-    return tr(f"{hours} h {minutes} min played", f"已播放 {hours} 小时 {minutes} 分", f"{hours} 時間 {minutes} 分再生")
-
-
 def where_text(entry: Entry) -> str:
     """"Track 3/12 · 12:34", "12:34 / 24:00", "Played to the end"; "" before anything is known."""
     if entry.finished:

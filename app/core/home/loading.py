@@ -2,13 +2,12 @@
 
 Each function opens its own API client (``manager.create_worker_api_client``)
 so independent sections load concurrently instead of queueing behind the
-shared, lock-guarded session, and always closes it.  They block, so both
-interfaces call them off the UI thread (a ``ManagedThread`` in PySide6,
-``asyncio.to_thread`` in Flet).
+shared, lock-guarded session, and always closes it.  They block, so the
+interface calls them with ``asyncio.to_thread``.
 
 ``manager`` is the download manager (passed in so tests can replace it).
 ``should_stop`` is asked between the stages of a multi-request load; by
-default it follows the current ``CancelToken`` (or QThread interruption).
+default it follows the current ``CancelToken``.
 """
 from __future__ import annotations
 

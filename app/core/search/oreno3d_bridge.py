@@ -203,12 +203,6 @@ class Oreno3DBridgeMixin:
             result["error"] = lookup.errors[0]
         return result
 
-    def resolve_oreno3d_video_url(self, source_id: str, oreno3d_url: str) -> str:
-        """Resolve an Oreno3D card and build its canonical Iwara URL from the ID."""
-
-        video_id = self.resolve_oreno3d_video_id(source_id, oreno3d_url)
-        return sites.video_url(video_id, sites.SITE_TV)  # Oreno3D only indexes iwara.tv
-
 
 def _iwara_profile_target(profile: object) -> dict[str, str]:
     """Subscription target fields for an Iwara profile / user payload, or {}."""

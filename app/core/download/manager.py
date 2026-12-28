@@ -189,15 +189,6 @@ class DownloadManager(
             )
         self._try_activate()
 
-    def pending_task_count(self) -> int:
-        """Return the number of queued or running tasks that need safe shutdown."""
-        with self._lock:
-            return sum(
-                1
-                for task in self._tasks.values()
-                if task.status not in _TERMINAL_STATUSES and task.status != TaskStatus.STAGED
-            )
-
     def flush_task_queue(self):
         """Synchronously persist the current recoverable queue state."""
         if self._task_persistence is not None:

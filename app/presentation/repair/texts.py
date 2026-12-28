@@ -1,6 +1,6 @@
-"""Repair Center labels shared by both interfaces: ``repair_text(key)``.
+"""Repair Center labels: ``repair_text(key)``.
 
-Moved out of ``app/ui/repair`` verbatim; keys are slugs of the English text.
+Keys are slugs of the English text.
 """
 from __future__ import annotations
 
@@ -10,8 +10,6 @@ TEXTS: dict[str, tuple[str, str, str]] = {
     'choose_a_folder_to_begin': ('Choose a folder to begin', '请选择一个文件夹开始', 'フォルダーを選択して開始'),
     'repair_selected_folder': ('Repair Selected Folder', '开始修复', '修復を開始'),
     'stop': ('Stop', '停止', '停止'),
-    'drop_a_folder_here_or': ('Drop a folder here or browse it. Subfolders are scanned too.', '可将文件夹拖入此处或浏览选择；也会扫描子文件夹。', 'フォルダーをドロップまたは参照できます。サブフォルダーも検索します。'),
-    'drop_a_local_folder_or': ('Drop a local folder or enter its path…', '拖入文件夹或输入路径…', 'ローカルフォルダーをドロップまたは入力…'),
     'browse': ('Browse', '浏览', '参照'),
     'leave_blank_to_organize_inside': ('Leave blank to organize inside the source folder…', '留空则在输入文件夹内整理…', '空欄なら入力フォルダー内に整理…'),
     'scan': ('Scan', '扫描', '検索'),
@@ -38,7 +36,6 @@ TEXTS: dict[str, tuple[str, str, str]] = {
     'name': ('Name', '命名', '名前'),
     'repair_options': ('Repair Options', '修复选项', '修復オプション'),
     'repair_log': ('Repair Log', '修复日志', '修復ログ'),
-    'repair_list': ('Repair List', '修复列表', '修復リスト'),
     'state': ('State', '状态', '状態'),
     'original_path': ('Original Path', '原路径', '元のパス'),
     'title': ('Title', '标题', 'タイトル'),

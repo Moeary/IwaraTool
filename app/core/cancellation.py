@@ -1,4 +1,4 @@
-"""Cancellation that works on any thread, not only on a QThread.
+"""Cancellation that works on any thread.
 
 A ``CancelToken`` is set when its work is no longer wanted (the page closed,
 a newer search replaced it, the app is exiting).  ``cancel_scope(token)``
@@ -16,9 +16,6 @@ copies the context into its worker thread, so::
             return fetch_page()
 
     result = await asyncio.to_thread(work)   # token.cancel() stops it early
-
-The PySide6 interface keeps using ``QThread.requestInterruption``;
-``net_policy.cancellation_requested`` checks both.
 """
 from __future__ import annotations
 

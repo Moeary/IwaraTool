@@ -178,7 +178,7 @@ class CommentTests(unittest.TestCase):
     def test_view_and_list_text(self):
         view = comment_view({"id": "c1", "body": "see https://x.y", "numReplies": 2, "user": {"username": "u", "name": "U"}})
         self.assertEqual((view.author_name, view.reply_count, view.avatar_key), ("U", 2, "c1"))
-        self.assertIn("href", view.body_html)
+        self.assertEqual(view.body, "see https://x.y")
         self.assertEqual(comments_hint("boom", 3), "boom")
         self.assertTrue(comments_hint("", 0))
         self.assertFalse(more_comments_available(10, 10, [{}]))

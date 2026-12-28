@@ -6,7 +6,7 @@ import flet as ft
 from ...i18n import tr
 from ...presentation.formatting import _format_duration
 from ..icons import AppIcon
-from ..services.images import use_cached_image
+from ..services.images import client_fallback, use_cached_image
 from ..services.media_urls import browser_src
 from ..stores.app_state import subscribe, use_shell
 from ..theme import palette_for, text_style
@@ -44,6 +44,7 @@ def Cover(
     radius: float = Radius.CHIP,
     fit: ft.BoxFit = ft.BoxFit.COVER,  # CONTAIN shows the whole picture (the library's cover viewer)
     placeholder=None,  # background behind the picture; the cover placeholder color by default
+    fallback_url: str = "",  # an alternate thumbnail when the preferred source cannot be cached
 ):
     from ...core.remote import connection
 
@@ -52,10 +53,10 @@ def Cover(
     # A NAS's library lists its thumbnails with signed addresses: those first (custom covers, and
     # covers whose post is gone), not a look on this device's disk for the NAS's path.
     nas = connection.media_url(local) if local else ""
-    cached = use_cached_image(shell.images, kind, key, url, "" if nas else local)
+    cached = use_cached_image(shell.images, kind, key, url, "" if nas else local, fallback_url=fallback_url)
     path = nas or browser_src(shell.page, cached)
     # The NAS's file may be gone (410): then the cached or online cover, when there is one.
-    fallback = browser_src(shell.page, cached) if nas and cached else ""
+    fallback = browser_src(shell.page, cached) if nas and cached else client_fallback(url, fallback_url)
     palette = palette_for(shell.page)
     height = width / aspect
     if round:

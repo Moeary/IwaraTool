@@ -1,9 +1,7 @@
-"""Settings groups of the new interface, by what a setting is for (maintainer, 2026-11-26).
+"""Settings groups, by what a setting is for (maintainer, 2026-11-26).
 
-The Classic page keeps ``catalog.CATEGORIES``; the new page shows these
-groups, built from the same card keys.  "About" holds the version, author,
-licence, links and update checks.  Old links (a Classic category or a card
-name) resolve through ``ALIASES``.
+"About" holds the version, author, licence, links and update checks.  Links
+that name a card or an earlier category resolve through ``ALIASES``.
 
 "General" holds only what every site shares.  Whatever one site alone has is on
 that site's page, so nothing here depends on the site being browsed; the list
@@ -54,7 +52,7 @@ def groups() -> tuple[Group, ...]:
         Group("browsing", tr("Browsing", "浏览", "閲覧"),
               tr("Content rating, clicks on covers, playback and subtitle translation",
                  "内容分级、点击封面的动作、播放与字幕翻译", "コンテンツ区分・カバーのクリック・再生・字幕の翻訳"),
-              ("rating", "card_clicks", "playback", "translation")),
+              ("rating", "cover_quality", "card_clicks", "playback", "translation")),
         Group("privacy", tr("History and privacy", "历史与隐私", "履歴とプライバシー"),
               tr("The play history on this device and privacy mode", "本机播放历史与隐私模式",
                  "この端末の再生履歴とプライバシーモード"),
@@ -166,6 +164,8 @@ def card_titles() -> dict[str, tuple[str, ...]]:
                            tr("Subtitles", "字幕", "字幕")),
         "home_layout": (stext("home_rows"),),
         "card_clicks": (stext("clicking_results"),),
+        "cover_quality": (tr("Cover quality", "封面画质", "カバー画質"),
+                          tr("Prefer high-resolution covers", "优先加载高清封面", "高解像度のカバーを優先")),
         "playback": (stext("video_playback"),),
         "translation": (tr("Subtitle translation", "字幕翻译", "字幕の翻訳"), "OpenAI API"),
         "play_history": (tr("Play history", "播放历史", "再生履歴"), tr("Continue", "继续观看", "続きから")),

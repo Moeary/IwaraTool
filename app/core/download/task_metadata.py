@@ -273,6 +273,3 @@ _subscription_item_from_video = subscription_item_from_video
 _subscription_thumbnail_url = subscription_thumbnail_url
 _subscription_download_block_from_video_info = subscription_download_block_from_video_info
 _subscription_download_block_from_error = subscription_download_block_from_error
-_extract_date_text = extract_date_text
-_split_filter_tags = split_filter_tags
-_normalize_video_tags = normalize_video_tags

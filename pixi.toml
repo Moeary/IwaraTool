@@ -1,6 +1,6 @@
 [workspace]
 name = "IwaraTool"
-version = "1.6.7"
+version = "1.6.8"
 description = "Iwara and Hanime1 video player and batch downloader for desktop, Android and Web"
 authors = ["Moeary"]
 channels = ["conda-forge"]
@@ -12,10 +12,10 @@ requests = ">=2.32.5,<3"
 
 [pypi-dependencies]
 curl_cffi = "==0.16.3"  # the newest with Android wheels for Python 3.12; build.py pins the same
-flet = { version = "==1.2.0", extras = ["desktop", "cli", "web"] }
-flet-video = "==1.2.0"
-flet-permission-handler = "==1.2.0"
-flet-secure-storage = "==1.2.0"
+flet = { version = "==1.2.2", extras = ["desktop", "cli", "web"] }
+flet-video = "==1.2.2"
+flet-permission-handler = "==1.2.2"
+flet-secure-storage = "==1.2.2"
 
 [tasks]
 start = { cmd = "python main.py", description = "运行程序" }

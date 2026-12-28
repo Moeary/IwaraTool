@@ -16,11 +16,6 @@ class SearchSupportMixin:
 
         return self.tag_dictionary.suggest(query, limit=limit)
 
-    def canonical_search_tag(self, value: str) -> str:
-        """Normalize a localized tag label to its canonical search key."""
-
-        return self.tag_dictionary.canonical_key(value)
-
     def update_search_tag_dictionary(self) -> tuple[int, str]:
         """Refresh the cached LoveIwara multilingual tag dictionary."""
 

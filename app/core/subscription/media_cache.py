@@ -1,19 +1,17 @@
-"""Cache subscription item thumbnails and source avatars on disk."""
+"""Cache subscription item thumbnails on disk."""
 
 from __future__ import annotations
 
 import os
-from typing import Any
 
-from ...i18n import tr
 from ..api.client import IwaraAPI
-from ..download.task_metadata import _dict_or_empty, _iwara_image_url, _subscription_thumbnail_url
+from ..download.task_metadata import _subscription_thumbnail_url
 from .. import site as sites
 from ..media_sources import source_for, source_for_media_url
 
 
 class SubscriptionMediaCacheMixin:
-    """Cache subscription item thumbnails and source avatars on disk."""
+    """Cache subscription item thumbnails on disk."""
 
     def cache_subscription_thumbnail(
         self,
@@ -97,74 +95,3 @@ class SubscriptionMediaCacheMixin:
         if fetched:
             return fetched
         return ""
-
-    def refresh_subscription_source_avatar(self, source_id: int) -> dict[str, Any]:
-        source = self.subscriptions.get_source(source_id)
-        if not source:
-            return {
-                "source_id": int(source_id),
-                "avatar_url": "",
-                "avatar_path": "",
-                "error": tr("Subscription source does not exist", "订阅源不存在", "購読元が存在しません"),
-            }
-        if str(source.get("source_type", "") or "") != "author":
-            return {
-                "source_id": int(source_id),
-                "avatar_url": "",
-                "avatar_path": "",
-                "error": "",
-            }
-
-        avatar_path = str(source.get("avatar_path", "") or "")
-        avatar_url = str(source.get("avatar_url", "") or "")
-        if avatar_path and os.path.isfile(avatar_path) and os.path.getsize(avatar_path) > 0:
-            return {
-                "source_id": int(source_id),
-                "avatar_url": avatar_url,
-                "avatar_path": avatar_path,
-                "error": "",
-            }
-
-        if not avatar_url:
-            username = str(source.get("source_key", "") or "").strip()
-            profile, err = self._api_call("get_user_profile", username)
-            if not profile:
-                return {
-                    "source_id": int(source_id),
-                    "avatar_url": "",
-                    "avatar_path": "",
-                    "error": err,
-                }
-            user = _dict_or_empty(profile.get("user"))
-            avatar = _dict_or_empty(user.get("avatar"))
-            avatar_url = _iwara_image_url(avatar, variant="thumbnail")
-            remote_id = str(user.get("id", "") or "").strip()
-            if remote_id and not str(source.get("remote_id", "") or ""):
-                self.subscriptions.update_source_remote_id(source_id, remote_id)
-            if not avatar_url:
-                self.subscriptions.update_source_avatar(source_id, "", "")
-                return {
-                    "source_id": int(source_id),
-                    "avatar_url": "",
-                    "avatar_path": "",
-                    "error": "",
-                }
-            avatar_path = self._subscription_avatar_cache_path(source, avatar_url)
-        else:
-            avatar_path = avatar_path or self._subscription_avatar_cache_path(source, avatar_url)
-
-        if self._download_subscription_avatar(avatar_url, avatar_path):
-            self.subscriptions.update_source_avatar(source_id, avatar_url, avatar_path)
-            return {
-                "source_id": int(source_id),
-                "avatar_url": avatar_url,
-                "avatar_path": avatar_path,
-                "error": "",
-            }
-
-        return {
-            "source_id": int(source_id),
-            "avatar_url": avatar_url,
-            "avatar_path": "",
-            "error": tr("Avatar download failed", "头像下载失败", "アバター保存に失敗しました"),
-        }

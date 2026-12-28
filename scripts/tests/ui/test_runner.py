@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import plistlib
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -139,11 +141,20 @@ class EntryOrderTests(unittest.TestCase):
     def test_staged_restore_is_applied_before_the_settings_are_read(self):
         """Importing app.config reads config.ini; a restore applied after it would be written over."""
         source = (Path(__file__).resolve().parents[3] / "main.py").read_text(encoding="utf-8")
-        # Only the runner, app.paths and app.bootstrap may come first: none of them reads the settings.
-        first = re.search(r"^(from app\.(?!ui\.runner\b|paths\b)|from app import (?!bootstrap\b)|import app\b)",
+        # Only these may come first: none of them reads the settings (the browser page never gets past its own line).
+        first = re.search(r"^ *(from app\.(?!ui\.runner\b|paths\b|browser\.boot\b)|from app import (?!(?:bootstrap|startup)\b)|import app\b)",
                           source, re.MULTILINE)
         self.assertIsNotNone(first)
         self.assertLess(source.index("bootstrap.restore_pending_backup()"), first.start())
+
+    def test_opening_the_log_does_not_read_the_settings(self):
+        with tempfile.TemporaryDirectory() as data:
+            done = subprocess.run(
+                [sys.executable, "-c", "import sys; from app import bootstrap, startup; startup.open_log(); "
+                                       "print('app.config' in sys.modules, 'flet' in sys.modules)"],
+                cwd=Path(__file__).resolve().parents[3], env=dict(os.environ, IWARATOOL_DATA_DIR=data),
+                capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.stdout.split(), ["False", "False"], done.stderr[-2000:])
 
 
 if __name__ == "__main__":

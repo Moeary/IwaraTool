@@ -19,14 +19,10 @@ WIDTH_MEDIUM = "medium"
 WIDTH_EXPANDED = "expanded"
 WIDTH_LARGE = "large"
 WIDTH_XLARGE = "xlarge"
-WIDTH_CLASSES = (WIDTH_COMPACT, WIDTH_MEDIUM, WIDTH_EXPANDED, WIDTH_LARGE, WIDTH_XLARGE)
 
 HEIGHT_COMPACT = "compact"
 HEIGHT_MEDIUM = "medium"
 HEIGHT_EXPANDED = "expanded"
-
-# For ResponsiveRow(breakpoints=...) so its columns follow the same classes.
-BREAKPOINTS = {WIDTH_COMPACT: 0, WIDTH_MEDIUM: 600, WIDTH_EXPANDED: 840, WIDTH_LARGE: 1200, WIDTH_XLARGE: 1600}
 
 # Shell navigation (6.3).
 NAV_BAR = "bar"  # bottom NavigationBar (compact width, normal height)
@@ -56,7 +52,6 @@ def clamp_rail_width(width: float) -> float:
 RAIL_ROW = {NAV_RAIL: 66, NAV_RAIL_EXTENDED: 48, NAV_RAIL_COLLAPSED: 56}
 RAIL_CHROME = {NAV_RAIL: 172, NAV_RAIL_EXTENDED: 176, NAV_RAIL_COLLAPSED: 172}  # incl. the rating button
 
-DESKTOP = frozenset({"windows", "macos", "linux"})
 MOBILE = MOBILE_PLATFORMS
 
 
@@ -194,10 +189,6 @@ class LayoutState:
     def body_width(self, max_width: float = MAX_WIDTH_GRID) -> float:
         """Width inside a ``PageFrame``: the content, capped at ``max_width``, less the page padding."""
         return max(1.0, min(self.content_width, max_width) - 2 * self.page_padding)
-
-    def shell_key(self) -> tuple:
-        """What the shell's structure depends on; rebuild only when this changes."""
-        return (self.nav_mode, self.width_class, self.height_class, self.is_mobile)
 
 
 # ── cover grid (6.6) ─────────────────────────────────────────────────────────

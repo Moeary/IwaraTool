@@ -18,16 +18,6 @@ from ..download.task_metadata import (
 class SubscriptionSourcesMixin:
     """Add, detect, list, pause and remove subscription sources."""
 
-    def add_following_subscription(self) -> int:
-        """The signed-in account's following feed on the current site (one per site)."""
-
-        from ..site import SITE_TV, current_site
-
-        title = tr("Following Feed", "账号订阅流", "購読フィード")
-        if current_site() != SITE_TV:
-            title = f"{title} (iwara.ai)"
-        return self.subscriptions.add_source("feed", "subscribed", title, source_origin="account")
-
     def import_followed_author_subscriptions(self) -> dict[str, Any]:
         """Import followed authors from the logged-in account.
 
@@ -117,24 +107,6 @@ class SubscriptionSourcesMixin:
             source_origin="playlist",
         )
 
-    def detect_subscription_source(self, raw: str) -> tuple[str, str] | None:
-        parsed = self._parse_iwara_url(raw)
-        if not parsed:
-            return None
-        kind, value = parsed
-        if kind == "user":
-            return "author", str(value)
-        if kind == "playlist":
-            return "playlist", str(value)
-        return None
-
-    def add_detected_subscription_source(self, kind: str, key: str) -> int:
-        if kind == "playlist":
-            return self.add_playlist_subscription(key)
-        if kind == "author":
-            return self.add_author_subscription(key)
-        return 0
-
     def get_subscription_sources(self) -> list[dict[str, Any]]:
         sources = self.subscriptions.list_sources()
         if not sources:
@@ -167,12 +139,6 @@ class SubscriptionSourcesMixin:
             source["undownloaded_count"] = int(counts.get("undownloaded_count", 0) or 0)
             source["unavailable_count"] = int(counts.get("unavailable_count", 0) or 0)
         return sources
-
-    def get_subscription_storage_info(self) -> dict[str, str]:
-        return {
-            "db_path": self.subscriptions.db_path,
-            "backup_path": self.subscriptions.backup_path,
-        }
 
     def remove_subscription_source(self, source_id: int):
         self.remove_subscription_sources([source_id])

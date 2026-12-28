@@ -13,6 +13,7 @@ from collections.abc import Callable
 import flet as ft
 
 from ...presentation.media.cards import CardView
+from ...presentation.media.cover_quality import prefer_full_covers
 from .. import layout
 from ..stores.app_state import use_shell
 from ..theme import palette_for
@@ -107,7 +108,7 @@ def VideoGrid(
         stable.current = (lambda card: latest.current["open"](card), lambda card: latest.current["toggle"](card),
                           _LatestMenu(latest))
     open_card, toggle_card, menu_card = stable.current
-    look = (palette_for(shell.page), shell.state.language)  # a theme or language change rebuilds the cards
+    look = (palette_for(shell.page), shell.state.language, prefer_full_covers())  # rebuild when presentation changes
     grid_ref = ft.use_ref(None)
     mounted = ft.use_ref(False)
 
