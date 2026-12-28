@@ -326,7 +326,7 @@ class FailedRestoreTests(unittest.TestCase):
 
     def test_the_app_starts_all_the_same_and_tells_once(self):
         self.leave({"history.db": b"cut"})
-        with patch("app.paths.app_data_dir", return_value=self.data):
+        with patch("app.paths.app_data_dir", return_value=self.data), self.assertLogs("iwaratool.bootstrap", "ERROR"):
             bootstrap.restore_pending_backup()
         self.assertIsInstance(bootstrap.take_restore_failure(), backup.DamagedRestore)
         self.assertIsNone(bootstrap.take_restore_failure())

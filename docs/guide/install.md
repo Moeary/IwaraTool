@@ -116,7 +116,7 @@ xattr -dr com.apple.quarantine /Applications/IwaraTool.app
 - Windows 双击没反应：按上文「Windows：安装与更新」解除 ZIP 的锁定后重新解压；SmartScreen 拦截时点“更多信息 → 仍要运行”；杀毒软件拦截时把程序文件夹加入信任。
 - macOS：见上文「首次启动的安全提示」；提示“已损坏”时执行 `xattr -dr com.apple.quarantine /Applications/IwaraTool.app`。
 - Linux：确认已安装上文列出的依赖，并在有写权限的目录中运行。
-- 仍然打不开：把程序旁 `data/logs/`（macOS 为 `~/Library/Application Support/IwaraTool/logs/`）中的日志附在 [issue](https://github.com/Moeary/IwaraTool/issues/new/choose) 里。
+- 仍然打不开：把程序旁 `data/logs/`（macOS 为 `~/Library/Application Support/IwaraTool/logs/`）中的日志附在 [issue](https://github.com/Moeary/IwaraTool/issues/new/choose) 里。窗口没出现时，原因也写在里面。那里不能写入时，日志改放系统临时文件夹的 `IwaraTool-logs/`（Windows 在地址栏输入 `%TEMP%` 可打开）。
 
 **如何反馈问题**：在“设置 → 关于 → 问题反馈”中点“报告问题”，会在 GitHub 打开已填好版本、平台和设置的报告；“导出日志包”生成的 zip 已去掉账号、令牌和用户名，可直接拖进报告。界面某处出错时，应用会提示“出了点问题”或“这一部分没能显示”，其余部分照常可用，详情就在这份日志里。
 

@@ -116,7 +116,7 @@ Iwara への接続には通常プロキシが必要です。IwaraTool の「ロ�
 - Windows でダブルクリックしても何も起きない：「Windows：インストールと更新」のとおり ZIP のブロックを解除して展開し直します。SmartScreen は「詳細情報 → 実行」、ウイルス対策ソフトはプログラムのフォルダーを除外に追加してください。
 - macOS：上記の初回起動の項を参照してください。「壊れています」の場合は `xattr -dr com.apple.quarantine /Applications/IwaraTool.app` を実行します。
 - Linux：上記の依存パッケージを確認し、書き込み可能なフォルダーから実行してください。
-- それでも起動しない：プログラム横の `data/logs/`（macOS は `~/Library/Application Support/IwaraTool/logs/`）のログを [issue](https://github.com/Moeary/IwaraTool/issues/new/choose) に添付してください。
+- それでも起動しない：プログラム横の `data/logs/`（macOS は `~/Library/Application Support/IwaraTool/logs/`）のログを [issue](https://github.com/Moeary/IwaraTool/issues/new/choose) に添付してください。ウィンドウが表示されなかった原因も記録されています。そこに書き込めない場合、ログはシステムの一時フォルダーの `IwaraTool-logs/` にあります（Windows ではアドレスバーに `%TEMP%` と入力）。
 
 **問題の報告方法**：「設定 → 情報 → フィードバック → 問題を報告」で、バージョン・プラットフォーム・設定が入力済みの報告が GitHub で開きます。「ログを書き出す」で作った zip はアカウント・トークン・ユーザー名を除いてあるので、そのまま添付できます。画面の一部でエラーが起きると「問題が発生しました」や「この部分を表示できませんでした」と表示され、ほかの部分はそのまま使えます。詳細はこのログにあります。
 

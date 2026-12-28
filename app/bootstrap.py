@@ -6,7 +6,8 @@ Order matters:
    restore staged in Settings must land before a database or settings file
    is opened. One that fails changes nothing: the app starts with the data it
    has, and the first window tells (``take_restore_failure``).
-2. ``prepare(frontend=...)``: logging, proxy and request settings, the cached
+2. ``prepare(frontend=...)``: logging (open since ``app/startup.py`` when
+   ``main.py`` started the app), proxy and request settings, the cached
    login, the temporary download rule.  The interface may then build its
    window.
 3. ``start_services()``: restored download tasks resume, the background
@@ -22,6 +23,8 @@ from __future__ import annotations
 
 import threading
 
+from .logging_setup import get_logger
+
 _stop_lock = threading.Lock()
 _stopped = False
 _restore_failure: Exception | None = None
@@ -34,7 +37,8 @@ def restore_pending_backup() -> None:
 
     try:
         apply_pending_restore(str(app_data_dir()))
-    except Exception as exc:  # no log yet (it needs the settings): prepare() writes it
+    except Exception as exc:
+        get_logger(__name__).error("The staged restore was not applied; the data is as it was", exc_info=True)
         _restore_failure = exc
 
 
@@ -49,13 +53,11 @@ def prepare(*, frontend: str) -> None:
     from .core.download.manager import download_manager
     from .core.rules import ensure_temporary_rule
     from .core.web_session import description
-    from .logging_setup import get_logger, setup_logging
+    from .logging_setup import setup_logging
     from .version import __version__
 
     setup_logging()
     get_logger(__name__).info("IwaraTool %s starting (%s interface, HTTP: %s)", __version__, frontend, description())
-    if _restore_failure is not None:
-        get_logger(__name__).error("The staged restore was not applied; the data is as it was", exc_info=_restore_failure)
     download_manager.apply_config()
     # Restore the cached token first for a faster startup sign-in.
     download_manager.restore_cached_login()
