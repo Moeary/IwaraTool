@@ -118,7 +118,7 @@ class ClassicImportTests(unittest.TestCase):
         with patch.object(shutil, "copyfileobj", full):
             with self.assertRaisesRegex(backup.BackupError, "No space left"):
                 classic_import.stage_import(str(source), str(target))
-        self.assertEqual(list(target.iterdir()), [])
+        self.assertEqual([entry.name for entry in target.iterdir()], [backup.LOCK_NAME])
         (source / "history.db").write_bytes(b"SQLite format 3\0" + b"cut off" * 9)
         with self.assertRaises((backup.BackupError, sqlite3.DatabaseError)):
             classic_import.stage_import(str(source), str(target))
