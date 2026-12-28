@@ -370,9 +370,5 @@ class CoverSession:
                               allow_redirects=False, proxies=proxies_for(url))
 
 
-def kinds_signed_in() -> tuple[str, ...]:
-    return tuple(kind for kind in KINDS if signed_in(kind))
-
-
 __all__ = ["Account", "ServerInfo", "account", "set_account", "signed_in", "request", "get", "cached", "clear_cache",
            "server_info", "ping", "sign_in", "verify", "sign_out", "image_url", "CoverSession", "EMBY", "JELLYFIN"]

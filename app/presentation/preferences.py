@@ -1,7 +1,7 @@
-"""App-wide preferences both interfaces switch: content rating, site, language, theme mode.
+"""App-wide preferences: content rating, site, language, theme mode.
 
-Each setter saves the choice and announces it on ``signal_bus`` the way the
-PySide6 window always has, so pages of either interface follow along.
+Each setter saves the choice and announces it on ``signal_bus``, so every
+page follows along.
 """
 from __future__ import annotations
 
@@ -56,11 +56,6 @@ def set_site(key: str) -> bool:
 
 def site_label(key: str) -> str:
     return sites.SITES[sites.normalize(key)].label
-
-
-def site_switched_text(key: str) -> str:
-    label = site_label(key)
-    return tr(f"Now browsing {label}", f"已切换到 {label}", f"{label} に切り替えました")
 
 
 # ── language ─────────────────────────────────────────────────────────────────

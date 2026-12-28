@@ -211,11 +211,6 @@ class StreamProxyTests(unittest.TestCase):
         self.assertEqual(reply.content, DATA)
         self.assertEqual(len(_Upstream.seen), 2)
 
-    def test_unregister_all_invalidates_tokens(self):
-        url = self._local(StreamSource(f"{self.base}/file"))
-        self.proxy.unregister_all()
-        self.assertEqual(requests.get(url, timeout=5).status_code, 404)
-
 
 class _FakeAPI:
     token = "tok"

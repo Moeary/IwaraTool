@@ -14,7 +14,6 @@ from ...core import asmr, dlsite
 from ...core import site as sites
 from ...core.download.locations import record_is_remote
 from ...core.search.models import SearchVideo
-from ...i18n import tr
 
 
 class SearchDownloadStatus(Enum):
@@ -22,7 +21,6 @@ class SearchDownloadStatus(Enum):
     MOVED = "moved"
     REMOTE = "remote"  # saved by aria2 on the NAS / server, not on this machine
     NOT_DOWNLOADED = "not_downloaded"
-    UNIDENTIFIED = "unidentified"
 
 
 def iwara_history_id(video: SearchVideo) -> str:
@@ -50,18 +48,6 @@ def iwara_history_id(video: SearchVideo) -> str:
     if video.source_kind in ("iwara", dlsite.SOURCE) and not video.video_id.startswith("oreno3d:"):
         return str(video.video_id or "").strip()
     return ""
-
-
-def download_status_text(status: SearchDownloadStatus) -> str:
-    if status is SearchDownloadStatus.DOWNLOADED:
-        return tr("Downloaded locally", "本地已下载", "ローカル保存済み")
-    if status is SearchDownloadStatus.REMOTE:
-        return tr("Downloaded to NAS", "已下载到远端", "リモート保存済み")
-    if status is SearchDownloadStatus.MOVED:
-        return tr("Moved or missing", "已移走", "移動済み・見つからない")
-    if status is SearchDownloadStatus.NOT_DOWNLOADED:
-        return tr("Not downloaded", "未下载", "未ダウンロード")
-    return tr("Not identified yet", "尚未识别", "未識別")
 
 
 def statuses_from_states(states: dict[str, dict[str, str]], video_ids: list[str]) -> dict[str, SearchDownloadStatus]:

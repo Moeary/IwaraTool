@@ -3,8 +3,7 @@
 No Flet import.  Every shell destination has a ``Destination`` handle that
 remembers the route it shows (detail and author routes open *over* the
 destination they were reached from) plus, optionally, the state its page
-store hands over.  The back stacks are ``presentation.navigation``'s, the same
-rules as the PySide6 window: switching destinations is not a step, each
+store hands over.  The back stacks are ``presentation.navigation``'s: switching destinations is not a step, each
 destination goes back through its own steps, and a link into another
 destination is recorded there so Back returns to the caller.
 """

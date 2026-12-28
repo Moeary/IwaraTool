@@ -220,43 +220,6 @@ class DownloadArtifactsMixin:
                         target,
                     )
 
-    def _download_subscription_avatar(self, avatar_url: str, avatar_path: str) -> bool:
-        if not avatar_url or not avatar_path:
-            return False
-        if os.path.isfile(avatar_path) and os.path.getsize(avatar_path) > 0:
-            return True
-        os.makedirs(os.path.dirname(avatar_path), exist_ok=True)
-        temp_path = f"{avatar_path}.tmp"
-        resp = None
-        try:
-            token = self._current_token()
-            headers = {"Authorization": f"Bearer {token}"} if token else {}
-            resp = self.api.scraper.get(avatar_url, headers=headers, stream=True, timeout=30)
-            if resp.status_code != 200:
-                return False
-            content_type = str(resp.headers.get("content-type", "") or "").lower()
-            if content_type and not content_type.startswith("image/"):
-                return False
-            with open(temp_path, "wb") as fh:
-                for chunk in resp.iter_content(chunk_size=65536):
-                    if chunk:
-                        fh.write(chunk)
-            if os.path.isfile(temp_path) and os.path.getsize(temp_path) > 0:
-                os.replace(temp_path, avatar_path)
-                return True
-            return False
-        except Exception:
-            logger.warning("Avatar download failed: %s", avatar_url, exc_info=True)
-            return False
-        finally:
-            if resp is not None:
-                resp.close()
-            if os.path.exists(temp_path):
-                try:
-                    os.remove(temp_path)
-                except OSError:
-                    pass
-
     def _download_thumbnail(self, task: DownloadTask, *, require_video_file: bool = True) -> bool:
         source = source_for(task.video_id)
         if source:

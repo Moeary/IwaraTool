@@ -19,7 +19,6 @@ from ...logging_setup import get_logger
 
 logger = get_logger(__name__)
 
-NOTICE_INFO = "info"
 NOTICE_SUCCESS = "success"
 NOTICE_WARNING = "warning"
 NOTICE_ERROR = "error"

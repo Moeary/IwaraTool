@@ -146,10 +146,6 @@ def refresh_source_tooltip() -> str:
     return tr("Refresh this source", "刷新此订阅源", "この購読元を更新")
 
 
-def view_all_text() -> str:
-    return tr("View all", "查看全部", "すべて表示")
-
-
 # ── refreshing ───────────────────────────────────────────────────────────────
 
 
@@ -198,16 +194,6 @@ def _refresh_errors(summary: dict[str, Any]) -> str:
     return told
 
 
-def refresh_log_line(summary: dict[str, Any]) -> str:
-    new, downloaded = summary.get("new", 0), summary.get("downloaded", 0)
-    unavailable, total = summary.get("unavailable", 0), summary.get("total", 0)
-    return tr(
-        f"[Subscriptions] refresh done: new={new}, downloaded={downloaded}, unavailable={unavailable}, total={total}",
-        f"[订阅] 刷新完成: 新增={new}, 已下载={downloaded}, 不可下载={unavailable}, 总计={total}",
-        f"[購読] 更新完了: 新規={new}, 保存済み={downloaded}, 保存不可={unavailable}, 合計={total}",
-    )
-
-
 def wait_for_refresh_text() -> str:
     return tr("Wait for the current refresh to finish first", "请先等待当前刷新完成", "現在の更新が完了するまでお待ちください")
 
@@ -253,10 +239,6 @@ def import_finished(result: dict[str, Any]) -> tuple[str, str, str]:
         return "warning", tr("Import Finished", "导入完成", "取込完了"), some + error
     return "success", tr("Followed Authors Imported", "关注作者已导入", "フォロー作者を取込"), tr(
         f"Synced {imported} authors", f"已同步 {imported} 个作者", f"{imported} 人の作者を同期しました")
-
-
-def select_sources_first_text() -> str:
-    return tr("Select one or more subscriptions first", "请先选择一个或多个订阅", "先に1つ以上の購読を選択してください")
 
 
 def delete_title() -> str:
@@ -320,10 +302,6 @@ def select_moved_first_text() -> str:
 
 def no_downloadable_text() -> str:
     return tr("No downloadable videos in current selection", "当前选择没有可下载视频", "保存可能な動画がありません")
-
-
-def still_checking_text() -> str:
-    return tr("Still checking the previous selection", "上一批仍在预解析中", "前の選択を確認中です")
 
 
 def default_batch_label() -> str:

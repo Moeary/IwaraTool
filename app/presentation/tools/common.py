@@ -100,13 +100,5 @@ def choose_video_title() -> str:
     return tr("Choose a video", "选择视频", "動画を選択")
 
 
-def videos_label() -> str:
-    return tr("Videos", "视频", "動画")
-
-
-def all_files_label() -> str:
-    return tr("All files", "所有文件", "すべてのファイル")
-
-
 def failed_title() -> str:
     return tr("Failed", "失败", "失敗")

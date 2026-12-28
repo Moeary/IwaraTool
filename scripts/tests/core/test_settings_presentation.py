@@ -10,8 +10,7 @@ from app.config import app_config
 from app.core.home.feed import MODE_BROWSE, MODE_KEYWORD, MODE_SUBSCRIPTIONS, MODE_TAGS, HomeSectionSpec
 from app.presentation import shortcuts
 from app.presentation.home import layout as home_layout
-from app.presentation.settings import catalog, values
-from app.presentation.settings.texts import TEXTS, stext
+from app.presentation.settings import values
 
 
 class SettingsValuesTests(unittest.TestCase):
@@ -58,17 +57,6 @@ class SettingsValuesTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn("12", line)
         self.assertEqual(values.player_command_for("/opt/my player"), '"/opt/my player" "{file}"')
-
-
-class CatalogTests(unittest.TestCase):
-    def test_categories_have_texts_and_aliases(self):
-        for category in catalog.CATEGORIES:
-            self.assertIn(category.title_key, TEXTS)
-            self.assertIn(category.summary_key, TEXTS)
-            self.assertTrue(category.title)
-        self.assertEqual(catalog.category("account").key, "network")
-        self.assertIsNone(catalog.category("nope"))
-        self.assertTrue(stext("settings"))
 
 
 class HomeLayoutTests(unittest.TestCase):

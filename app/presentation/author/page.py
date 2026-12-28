@@ -17,15 +17,5 @@ def author_section(username: str, name: str = "") -> FeedSection:
     )
 
 
-def open_in_search_text() -> str:
-    return tr("Open in Search", "在搜索页打开", "検索ページで開く")
-
-
 def open_on_site_text() -> str:
     return tr("Open on Iwara", "在 Iwara 打开", "Iwaraで開く")
-
-
-def nothing_to_download_notice() -> tuple[str, str]:
-    return tr("Nothing to download", "没有可下载的内容", "ダウンロード対象がありません"), tr(
-        "Image posts and embedded videos cannot be queued.", "图片作品和外站嵌入视频无法加入下载队列。",
-        "画像投稿と埋め込み動画はキューに追加できません。")

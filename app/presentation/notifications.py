@@ -29,10 +29,6 @@ class PreparedTaskNotifications:
     completed_titles: tuple[str, ...] = ()
     failed_messages: tuple[str, ...] = ()
 
-    @property
-    def is_empty(self) -> bool:
-        return not self.completed_titles and not self.failed_messages
-
 
 class TaskNotificationBatch:
     """Deduplicate terminal transitions and drain them as one batch.

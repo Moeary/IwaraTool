@@ -34,12 +34,6 @@ _PLATFORM_FONTS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
-_MONO_FONTS: dict[str, tuple[str, ...]] = {
-    "windows": ("Cascadia Mono", "Consolas", "Courier New"),
-    "macos": ("SF Mono", "Menlo", "Monaco", "Courier New"),
-    "linux": ("DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "Monospace"),
-}
-
 
 def current_platform() -> str:
     if sys.platform == "win32":
@@ -92,10 +86,6 @@ def cjk_fallback(platform: str, language: str) -> list[str]:
     fonts = _PLATFORM_FONTS.get(platform, _PLATFORM_FONTS["linux"])
     order = ("ja", "zh") if language == "ja" else ("zh", "ja")
     return _unique(name for key in order for name in fonts[key])
-
-
-def monospace_families(platform: str) -> list[str]:
-    return list(_MONO_FONTS.get(platform, _MONO_FONTS["linux"]))
 
 
 def _unique(names: Iterable[str]) -> list[str]:

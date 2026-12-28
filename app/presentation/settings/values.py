@@ -64,7 +64,6 @@ STALL_RANGE = (0, 3600)
 RETRY_ATTEMPTS_RANGE = (1, 20)
 SPEED_LIMIT_RANGE = (1, 10 * 1024 * 1024)
 QUALITIES = ("Source", "540", "360")
-COMPLETED_CLICK_ACTIONS = ("folder", "player")
 SUBSCRIPTION_PROMPT_MODES = ("ask", "always", "never")
 
 
@@ -125,13 +124,6 @@ def auto_enqueue_rule_id() -> str:
 
 
 # ── network ──────────────────────────────────────────────────────────────────
-
-
-def set_api_proxy_enabled(enabled: bool, manager: Any) -> None:
-    app_config.api_proxy_enabled = bool(enabled)
-    manager.apply_config()
-    if not enabled:
-        manager.api.set_proxy("")
 
 
 def proxy_address(text: str) -> str:

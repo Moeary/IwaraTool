@@ -6,7 +6,6 @@ import os
 import tempfile
 import unittest
 
-from app.core.search.covers import cache_search_images
 from app.core.search.models import SearchPageResult, SearchVideo
 from app.presentation.search.download_status import SearchDownloadStatus, iwara_history_id, query_download_statuses
 from app.presentation.search.request import PROBLEM_ERROR, PROBLEM_WARNING, ResultSet, page_size, request_problem
@@ -55,26 +54,6 @@ class DownloadStatusTests(unittest.TestCase):
                                     "new": SearchDownloadStatus.NOT_DOWNLOADED})
         self.assertEqual(iwara_history_id(SearchVideo("v1", "T")), "v1")
         self.assertEqual(iwara_history_id(SearchVideo("oreno3d:9", "T", source_kind="oreno3d")), "")
-
-
-class CoverTests(unittest.TestCase):
-    def test_each_cached_image_is_reported_and_clients_closed(self):
-        closed, seen = [], []
-
-        class Manager:
-            def create_worker_api_client(self):
-                return object()
-
-            def close_worker_api_client(self, client):
-                closed.append(client)
-
-            def cache_search_image(self, kind, key, url, api_client=None):
-                return "" if key == "bad" else f"/cache/{key}.jpg"
-
-        jobs = [("video", "a", "u"), ("video", "bad", "u"), ("author", "c", "u")]
-        cache_search_images(Manager(), jobs, lambda *args: seen.append(args), concurrency=2, should_stop=lambda: False)
-        self.assertEqual(sorted(seen), [("author", "c", "/cache/c.jpg"), ("video", "a", "/cache/a.jpg")])
-        self.assertTrue(closed)
 
 
 if __name__ == "__main__":

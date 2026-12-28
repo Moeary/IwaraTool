@@ -30,7 +30,6 @@ LOVEIWARA_TAGS_URL = (
     "https://raw.githubusercontent.com/FoxSensei001/LoveIwara/"
     "master/tool/data/iwara_tags/iwara_tags_localized.json"
 )
-LOVEIWARA_TAGS_SOURCE = "FoxSensei001/LoveIwara tool/data/iwara_tags/iwara_tags_localized.json"
 LOVEIWARA_TAGS_FILENAME = "loveiwara_iwara_tags_localized.json"
 LOVEIWARA_TAGS_BUNDLED_RELATIVE_PATH = os.path.join(
     "data", "tag_translations", LOVEIWARA_TAGS_FILENAME

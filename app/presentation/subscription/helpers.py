@@ -10,18 +10,8 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
-from ...core.models import TaskStatus, status_label
 from ...i18n import tr
 from ...core import site as sites
-
-
-def _split_title_keywords(value: str) -> list[str]:
-    terms: list[str] = []
-    for part in str(value or "").replace(";", ",").replace("\n", ",").split(","):
-        term = part.strip().casefold()
-        if term and term not in terms:
-            terms.append(term)
-    return terms
 
 
 def _title_matcher(query: str, *, regex_mode: bool):
@@ -31,20 +21,6 @@ def _title_matcher(query: str, *, regex_mode: bool):
         return lambda title: bool(pattern.search(str(title or "")))
     needle = str(query or "").casefold()
     return lambda title: needle in str(title or "").casefold()
-
-
-def _title_matches_keywords(title: str, include_terms: list[str], exclude_terms: list[str]) -> bool:
-    haystack = str(title or "").casefold()
-    if include_terms and not any(term in haystack for term in include_terms):
-        return False
-    return not any(term in haystack for term in exclude_terms)
-
-
-def _ellipsize(value: str, limit: int) -> str:
-    value = str(value or "")
-    if len(value) <= limit:
-        return value
-    return value[: max(1, limit - 1)].rstrip() + "…"
 
 
 def _source_type_label(source_type: str) -> str:
@@ -67,24 +43,6 @@ def _source_origin_label(source: dict[str, Any]) -> str:
     if origin == "playlist" or source_type == "playlist":
         return tr("Subscription list", "订阅列表", "購読リスト")
     return tr("Local author", "本地作者", "ローカル作者")
-
-
-def _source_origin_role(source: dict[str, Any]) -> str:
-    origin = str(source.get("source_origin", "") or "").strip().casefold()
-    source_type = str(source.get("source_type", "") or "").strip().casefold()
-    if origin == "oreno3d":
-        return "warning"
-    if origin == "account" or source_type == "feed":
-        return "info"
-    if origin == "playlist" or source_type == "playlist":
-        return "purple"
-    return "success"
-
-
-def _parse_ui_bool(value: object) -> bool:
-    if isinstance(value, bool):
-        return value
-    return str(value or "").strip().casefold() in {"1", "true", "yes", "on"}
 
 
 def _source_sort_label(field: str) -> str:
@@ -137,72 +95,6 @@ def _source_search_text(source: dict[str, Any]) -> str:
         _source_url(source),
     ]
     return " ".join(str(value or "") for value in values).casefold()
-
-
-def _item_state_text(
-    *,
-    downloaded: bool,
-    queued: bool,
-    file_exists: bool,
-    task_status: str = "",
-    download_state: str = "",
-    download_reason: str = "",
-    remote: bool = False,
-) -> str:
-    if downloaded and remote:
-        return tr("Saved on NAS", "已存远端", "リモート保存済み")
-    if downloaded and file_exists:
-        return tr("Downloaded", "已下载", "保存済み")
-    if downloaded:
-        return tr("Moved", "已移走", "移動済み")
-    if download_state or download_reason:
-        return tr("Not Downloadable", "不可下载", "保存不可")
-    status = _task_status_from_value(task_status)
-    if status:
-        return status_label(status)
-    if queued:
-        return tr("Queued", "已入队", "キュー内")
-    return tr("Ready", "可下载", "保存可能")
-
-
-def _state_role(
-    *,
-    downloaded: bool,
-    queued: bool,
-    file_exists: bool,
-    task_status: str = "",
-    download_state: str = "",
-    remote: bool = False,
-) -> str:
-    if downloaded and remote:
-        return "info"
-    if downloaded and file_exists:
-        return "success"
-    if downloaded:
-        return "warning"
-    if download_state:
-        return "danger"
-    status = _task_status_from_value(task_status)
-    if status in (TaskStatus.DOWNLOADING, TaskStatus.COMPLETED):
-        return "success"
-    if status in (TaskStatus.RESOLVING, TaskStatus.QUEUED_META, TaskStatus.QUEUED_DOWNLOAD):
-        return "info"
-    if status in (TaskStatus.CANCELLING, TaskStatus.SKIPPED):
-        return "warning"
-    if status == TaskStatus.FAILED:
-        return "danger"
-    if status == TaskStatus.CANCELLED:
-        return "neutral"
-    if queued:
-        return "info"
-    return "text_secondary"
-
-
-def _task_status_from_value(value: str) -> TaskStatus | None:
-    try:
-        return TaskStatus(str(value or ""))
-    except ValueError:
-        return None
 
 
 def _item_date_key(item: dict[str, Any]) -> str:
@@ -260,10 +152,6 @@ def _source_url(source: dict[str, Any]) -> str:
     if source_type == "feed":
         return sites.home_url(site) + "subscriptions"
     return ""
-
-
-def _video_url(video_id: str) -> str:
-    return sites.video_url(str(video_id or "").strip())
 
 
 def _parse_iwara_path(text: str) -> list[str] | None:

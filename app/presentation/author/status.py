@@ -12,16 +12,6 @@ def clean_username(value: str) -> str:
     return str(value or "").strip().lstrip("@").strip("/ ")
 
 
-def local_chip_state(source: dict[str, Any] | None) -> tuple[str, str]:
-    """``(text, tone)`` for whether the author is in this app's subscriptions."""
-
-    if source:
-        if not int(source.get("enabled", 1) or 0):
-            return tr("Subscribed here (paused)", "已在程序内订阅（已停用）", "アプリで購読中（停止）"), "warning"
-        return tr("Subscribed in this app", "已在程序内订阅", "アプリで購読中"), "success"
-    return tr("Not subscribed in this app", "未在程序内订阅", "アプリでは未購読"), "neutral"
-
-
 def web_chip_state(state: str, following: bool = False) -> tuple[str, str]:
     """``(text, tone)`` for the Iwara-account follow state (``signed_out`` / ``loading`` / ``ready`` / ``error``)."""
 

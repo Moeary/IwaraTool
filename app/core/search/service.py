@@ -1,12 +1,11 @@
 """Run one search page: source and scope dispatch, rating scans, last-page maths.
 
-Both interfaces call ``run_search``; the PySide6 ``SearchWorker`` only moves
-it off the GUI thread, the Flet interface runs it with ``asyncio.to_thread``.
+The interface runs ``run_search`` with ``asyncio.to_thread``.
 
 ``client`` is the object with the Iwara and Oreno3D page methods (the
 download manager in the app, a fake in tests).  ``should_stop`` is asked
 between the pages of a rating scan; by default it follows the current
-``CancelToken`` (or QThread interruption).
+``CancelToken``.
 """
 
 from __future__ import annotations

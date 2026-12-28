@@ -1,28 +1,15 @@
-"""Batch subscription work for the interfaces: refreshing sources, avatars and covers.
+"""Refresh several subscription sources, reporting progress through a callback.
 
-These run off the UI thread (a ``ManagedThread`` in PySide6,
-``asyncio.to_thread`` in Flet) and report progress through callbacks.
-``manager`` is the download manager (passed in so tests can replace it);
-``should_stop`` follows the current ``CancelToken`` (or QThread interruption)
-unless given.
+Runs off the UI thread (``asyncio.to_thread``) and stops when the current
+``CancelToken`` is cancelled.  ``manager`` is the download manager (passed in
+so tests can replace it).
 """
 from __future__ import annotations
 
-import threading
-from collections.abc import Callable, Iterable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections.abc import Callable
 from typing import Any
 
 from ..net_policy import cancellation_requested
-from ..search.limits import DEFAULT_COVER_DOWNLOAD_CONCURRENCY, MAX_COVER_DOWNLOAD_CONCURRENCY
-
-
-def source_id_list(source_id: int | Iterable[int] | None) -> list[int]:
-    """Distinct source IDs, in order, from one ID, several, or none (meaning all)."""
-
-    if isinstance(source_id, (list, tuple, set)):
-        return list(dict.fromkeys(int(value) for value in source_id if value))
-    return [int(source_id)] if source_id else []
 
 
 def refresh_sources(
@@ -66,92 +53,3 @@ def refresh_sources(
             "summary": result,
         })
     return manager._subscription_refresh_summary(summaries)
-
-
-def refresh_avatars(
-    manager: Any,
-    source_ids: Iterable[int],
-    on_avatar: Callable[[int, str, str], None],
-    *,
-    should_stop: Callable[[], bool] = cancellation_requested,
-) -> None:
-    """Fetch each source's avatar; ``on_avatar(source_id, url, local path)`` for each found."""
-
-    for source_id in source_ids:
-        if should_stop():
-            return
-        result = manager.refresh_subscription_source_avatar(source_id)
-        avatar_path = str(result.get("avatar_path", "") or "")
-        if avatar_path:
-            on_avatar(
-                int(result.get("source_id", source_id) or source_id),
-                str(result.get("avatar_url", "") or ""),
-                avatar_path,
-            )
-
-
-def cover_concurrency(value: int) -> int:
-    return max(1, min(MAX_COVER_DOWNLOAD_CONCURRENCY, int(value)))
-
-
-def cache_thumbnails(
-    manager: Any,
-    requests: list[tuple[str, str]],
-    on_ready: Callable[[str, str], None],
-    *,
-    force: bool = False,
-    concurrency: int = DEFAULT_COVER_DOWNLOAD_CONCURRENCY,
-    should_stop: Callable[[], bool] = cancellation_requested,
-) -> tuple[int, int]:
-    """Download ``(video_id, thumbnail_url)`` covers in parallel; ``(succeeded, failed)``.
-
-    ``on_ready(video_id, local path)`` is called from this thread as each one
-    lands.  Each pool thread uses its own API client, closed at the end.
-    """
-
-    if not requests:
-        return 0, 0
-    thread_state = threading.local()
-    clients: list[Any] = []
-    clients_lock = threading.Lock()
-    create_client = getattr(manager, "create_worker_api_client", None)
-
-    def fetch(request: tuple[str, str]) -> tuple[str, str]:
-        video_id, thumbnail_url = request
-        if should_stop():
-            return video_id, ""
-        client = getattr(thread_state, "api_client", None)
-        if client is None and callable(create_client):
-            client = create_client()
-            thread_state.api_client = client
-            with clients_lock:
-                clients.append(client)
-        try:
-            path = manager.cache_subscription_thumbnail(video_id, thumbnail_url, force=force, api_client=client)
-            return video_id, path or ""
-        except Exception:
-            return video_id, ""
-
-    succeeded = failed = 0
-    executor = ThreadPoolExecutor(
-        max_workers=min(cover_concurrency(concurrency), len(requests)),
-        thread_name_prefix="subscription-cover",
-    )
-    try:
-        futures = [executor.submit(fetch, request) for request in requests]
-        for future in as_completed(futures):
-            if should_stop():
-                break
-            video_id, path = future.result()
-            if path:
-                succeeded += 1
-                on_ready(video_id, path)
-            else:
-                failed += 1
-    finally:
-        executor.shutdown(wait=True, cancel_futures=True)
-        close_client = getattr(manager, "close_worker_api_client", None)
-        if callable(close_client):
-            for client in clients:
-                close_client(client)
-    return succeeded, failed

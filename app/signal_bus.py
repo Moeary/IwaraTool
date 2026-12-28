@@ -47,14 +47,8 @@ class TaskSignalBus(_SignalHost):
     # Emitted when shared download options change from any page.
     download_options_changed = Signal()
 
-    # source_id
-    subscription_source_added = Signal(int)
-
     # A local subscription was removed outside the Subscriptions page.
     subscription_sources_changed = Signal()
-
-    # source_id; explicitly navigate to an existing subscription source.
-    subscription_source_requested = Signal(int)
 
     # Download history or its local file paths changed after a committed write.
     history_changed = Signal()
@@ -84,27 +78,11 @@ class TaskSignalBus(_SignalHost):
     # video id, title, local file path (empty when the video is not on disk)
     video_preview_requested = Signal(str, str, str)
 
-    # video id, title, position (ms); continue an embedded video in the player window.
-    video_popout_requested = Signal(str, str, int)
-
     # SFW/NSFW selection (core.rating value) changed on Home or Search.
     content_rating_changed = Signal(str)
 
     # The default search engine was changed in Settings ("iwara" / "oreno3d").
     search_source_changed = Signal(str)
-
-    # Preferred minimum card width (px) of the poster grids changed.
-    media_card_size_changed = Signal(int)
-
-    # kind ("video" / "image"), id; show that post in the Home detail view.
-    media_detail_requested = Signal(str, str)
-
-    # {"scope", "keyword", "sort", "author": (username, name, id, avatar)};
-    # run an Iwara search on the Search page.
-    search_requested = Signal(dict)
-
-    # (username, name, user id, avatar url); open that author's in-app page.
-    author_page_requested = Signal(object)
 
     # The set or order of Home rows was edited (Settings or Home).
     home_layout_changed = Signal()

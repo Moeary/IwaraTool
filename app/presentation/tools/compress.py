@@ -88,10 +88,6 @@ def save_form(form: CompressForm) -> None:
     app_config.set_ui_value(OPTIONS_KEY, json.dumps(data))
 
 
-def replace_encoder(form: CompressForm, encoder: str) -> CompressForm:
-    return replace(form, encoder=encoder)
-
-
 def available_encoders(info: FfmpegInfo | None) -> list[str]:
     if info is None:
         return []

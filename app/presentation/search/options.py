@@ -250,10 +250,6 @@ def searching_text() -> str:
     return tr("Searching…", "搜索中…", "検索中…")
 
 
-def enter_terms_text() -> str:
-    return tr("Enter search terms", "请输入搜索条件", "検索条件を入力してください")
-
-
 def failed_text(error: str) -> str:
     return tr(f"Search failed: {error}", f"搜索失败：{error}", f"検索失敗: {error}")
 

@@ -47,8 +47,7 @@ AUTHOR_SORT_NAME = "name"  # A → Z in the UI language's order (pinyin for Chin
 # Search fields, in the legacy combo's order (``record_search_text`` takes the index).
 SEARCH_FIELDS = ("all", "state", "title", "author", "quality", "published", "id", "source_url", "path")
 
-# Sort columns; numbers and dates start newest / largest first.
-SORT_COLUMNS = ("state", "title", "author", "quality", "published", "likes", "views", "downloaded", "id", "path", "source_url")
+# Numbers and dates start newest / largest first.
 DESCENDING_FIRST = frozenset({"published", "likes", "views", "downloaded"})
 
 

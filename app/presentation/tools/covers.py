@@ -37,17 +37,6 @@ def set_crop(enabled: bool) -> None:
     app_config.set_ui_value(CROP_KEY, "1" if enabled else "0")
 
 
-def crop_box(width: float, height: float, aspect: float = CARD_ASPECT) -> tuple[float, float, float, float]:
-    """``(x, y, w, h)``: the centred ``aspect`` region of a ``width × height`` image."""
-    if width <= 0 or height <= 0:
-        return 0.0, 0.0, 0.0, 0.0
-    if width / height > aspect:
-        cropped = height * aspect
-        return (width - cropped) / 2, 0.0, cropped, float(height)
-    cropped = width / aspect
-    return 0.0, (height - cropped) / 2, float(width), cropped
-
-
 def moved(current: int, step: int, count: int) -> int:
     return max(0, min(count - 1, (current if current >= 0 else 0) + step))
 

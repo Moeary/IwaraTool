@@ -1,6 +1,6 @@
-"""Tools page labels shared by both interfaces: ``tool_text(key)``.
+"""Tools page labels: ``tool_text(key)``.
 
-Moved out of ``app/ui/tools`` verbatim; keys are slugs of the English text.
+Keys are slugs of the English text.
 """
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from ...i18n import tr
 
 TEXTS: dict[str, tuple[str, str, str]] = {
     'source_video': ('Source Video', '源视频', '元の動画'),
-    'iwara_accepts_h_264_aac': ('Iwara accepts H.264 + AAC in MP4, at least 720p, up to 300 MB (600 MB for premium). Drop a video anywhere on this tool or browse for it.', 'Iwara 上传要求：H.264 + AAC 编码、MP4 封装，分辨率不低于 720p，大小不超过 300MB（会员 600MB）。可把视频拖到本工具任意位置，或点击浏览。', 'Iwara の条件：H.264 + AAC の MP4、720p 以上、300 MB まで（プレミアムは 600 MB）。動画をこのツールにドロップするか参照してください。'),
     'video_file': ('Video file', '视频文件', '動画ファイル'),
     'browse': ('Browse…', '浏览…', '参照…'),
     'compression': ('Compression', '压缩设置', '圧縮設定'),

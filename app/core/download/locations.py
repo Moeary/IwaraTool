@@ -147,22 +147,12 @@ class FileLocation:
         return self.storage == STORAGE_REMOTE
 
     @property
-    def accessible(self) -> bool:
-        """Local file, or the remote file through its mount."""
-
-        return bool(self.local_path)
-
-    @property
     def playable_target(self) -> str:
         return self.local_path or self.stream_url
 
     @property
     def folder(self) -> str:
         return os.path.dirname(self.local_path) if self.local_path else ""
-
-    @property
-    def display_path(self) -> str:
-        return self.remote_path if self.is_remote else self.file_path
 
 
 def _is_file(path: str) -> bool:

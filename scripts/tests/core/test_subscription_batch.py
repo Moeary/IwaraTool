@@ -1,4 +1,4 @@
-"""core.subscription.batch without Qt: source refresh, avatars and cover downloads."""
+"""core.subscription.batch: refreshing several sources."""
 
 from __future__ import annotations
 
@@ -6,15 +6,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from app.core.subscription.batch import cache_thumbnails, refresh_avatars, refresh_sources, source_id_list
+from app.core.subscription.batch import refresh_sources
 
 
 class RefreshTests(unittest.TestCase):
-    def test_source_id_list(self):
-        self.assertEqual(source_id_list([3, 1, 3, 0]), [3, 1])
-        self.assertEqual(source_id_list(5), [5])
-        self.assertEqual(source_id_list(None), [])
-
     def test_selected_sources_refresh_in_order_with_progress_and_errors(self):
         manager = Mock()
         manager.subscriptions.get_source.side_effect = lambda sid: {"title": f"S{sid}"}
@@ -73,42 +68,6 @@ class RefreshTests(unittest.TestCase):
         manager = Mock()
         manager.refresh_all_subscriptions.return_value = {"all": True}
         self.assertEqual(refresh_sources(manager, []), {"all": True})
-
-
-class AvatarTests(unittest.TestCase):
-    def test_only_found_avatars_are_reported(self):
-        manager = Mock()
-        manager.refresh_subscription_source_avatar.side_effect = [
-            {"source_id": 1, "avatar_url": "u1", "avatar_path": "/a1"},
-            {"source_id": 2, "avatar_path": ""},
-        ]
-        seen = []
-        refresh_avatars(manager, [1, 2], lambda *a: seen.append(a), should_stop=lambda: False)
-        self.assertEqual(seen, [(1, "u1", "/a1")])
-
-
-class ThumbnailTests(unittest.TestCase):
-    def test_counts_paths_and_closes_every_client(self):
-        manager = Mock()
-        manager.create_worker_api_client.side_effect = lambda: Mock()
-        manager.cache_subscription_thumbnail.side_effect = (
-            lambda video_id, url, *, force, api_client: "" if video_id == "bad" else f"/cache/{video_id}"
-        )
-        ready = []
-        counts = cache_thumbnails(
-            manager, [("a", "u"), ("bad", "u"), ("c", "u")], lambda *a: ready.append(a),
-            force=True, concurrency=2, should_stop=lambda: False,
-        )
-        self.assertEqual(counts, (2, 1))
-        self.assertEqual(sorted(ready), [("a", "/cache/a"), ("c", "/cache/c")])
-        self.assertEqual(manager.close_worker_api_client.call_count, manager.create_worker_api_client.call_count)
-        self.assertTrue(manager.cache_subscription_thumbnail.call_args.kwargs["force"])
-
-    def test_stopping_downloads_nothing(self):
-        manager = Mock()
-        counts = cache_thumbnails(manager, [("a", "u")], lambda *a: None, should_stop=lambda: True)
-        manager.cache_subscription_thumbnail.assert_not_called()
-        self.assertEqual(counts, (0, 0))
 
 
 if __name__ == "__main__":

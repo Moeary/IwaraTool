@@ -1,4 +1,4 @@
-"""Queue subscription items for download, or record them in history only."""
+"""Record subscription items in history without downloading the videos."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from ...i18n import tr
 from ...signal_bus import signal_bus
 from ..models import DownloadTask
 from ..download.task_metadata import (
-    SUBSCRIPTION_UNAVAILABLE_STATE as _SUBSCRIPTION_UNAVAILABLE_STATE,
     _author_fields_from_user,
     _compact_video_raw_json,
     _dict_or_empty,
@@ -25,62 +24,7 @@ from ..download.media import download_quality, video_metadata
 
 
 class SubscriptionSubmissionMixin:
-    """Queue subscription items for download, or record them in history only."""
-
-    def enqueue_subscription_items(self, video_ids: list[str], *, rule_id: str = "") -> int:
-        ids, _skipped = self._filter_downloadable_subscription_ids(video_ids)
-        queued = self.enqueue_video_ids(
-            ids,
-            source_label=tr("Subscriptions", "订阅页", "購読"),
-            rule_id=rule_id,
-        )
-        self.mark_subscription_items_seen(ids)
-        return queued
-
-    def submit_subscription_items(
-        self,
-        video_ids: list[str],
-        *,
-        rule_id: str = "",
-    ) -> dict[str, int | str]:
-        ids = list(dict.fromkeys(str(v or "").strip() for v in video_ids if str(v or "").strip()))
-        ids, skipped_unavailable = self._filter_downloadable_subscription_ids(ids)
-        if not ids:
-            return {
-                "mode": "empty",
-                "queued": 0,
-                "marked": 0,
-                "thumbnail": 0,
-                "nfo": 0,
-                "failed": 0,
-                "skipped_unavailable": skipped_unavailable,
-            }
-        rule_payload = self._rule_payload_for_id(rule_id)
-        if rule_payload["download_video_file"] and not rule_payload["mark_submitted_as_downloaded"]:
-            queued = self.enqueue_subscription_items(ids, rule_id=rule_id)
-            return {
-                "mode": "download",
-                "queued": queued,
-                "marked": 0,
-                "thumbnail": 0,
-                "nfo": 0,
-                "failed": 0,
-                "skipped_unavailable": skipped_unavailable,
-            }
-        result = self._process_subscription_items_metadata_only(ids, rule_id=rule_id)
-        result["skipped_unavailable"] = skipped_unavailable
-        return result
-
-    def _filter_downloadable_subscription_ids(self, video_ids: list[str]) -> tuple[list[str], int]:
-        ids = list(dict.fromkeys(str(v or "").strip() for v in video_ids if str(v or "").strip()))
-        if not ids:
-            return [], 0
-        blocked: set[str] = set()
-        for item in self.subscriptions.get_items_by_video_ids(ids):
-            video_id = str(item.get("video_id", "") or "")
-            if video_id and str(item.get("download_state", "") or "") == _SUBSCRIPTION_UNAVAILABLE_STATE:
-                blocked.add(video_id)
-        return [video_id for video_id in ids if video_id not in blocked], len(blocked)
+    """Record subscription items in history without downloading the videos."""
 
     def _process_subscription_items_metadata_only(
         self,

@@ -1,9 +1,8 @@
 """Resolve Oreno3D search cards to Iwara videos, metadata and authors.
 
-The work behind the PySide6 ``SearchQueueResolveWorker`` and
-``SearchOrenoLinkWorker``; the Flet interface runs the same functions with
-``asyncio.to_thread``.  Each resolution makes several blocking requests, so
-the functions fan out over a bounded thread pool.
+The interface runs these functions with ``asyncio.to_thread``.  Each
+resolution makes several blocking requests, so they fan out over a bounded
+thread pool.
 
 ``manager`` is the download manager (passed in so tests can replace it).
 ``should_stop`` is asked between completions; once it is true no new work is

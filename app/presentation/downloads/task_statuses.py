@@ -29,16 +29,6 @@ _ACTIVE_STATUSES = frozenset(
 )
 
 
-_TERMINAL_STATUSES = frozenset(
-    {
-        TaskStatus.COMPLETED,
-        TaskStatus.SKIPPED,
-        TaskStatus.FAILED,
-        TaskStatus.CANCELLED,
-    }
-)
-
-
 def badge_counts(manager) -> tuple[int, int]:
     """(tasks in progress, videos waiting for confirmation) for the Downloads navigation badge."""
 

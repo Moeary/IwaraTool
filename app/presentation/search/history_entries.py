@@ -235,9 +235,3 @@ def search_history_label(entry: dict[str, str]) -> str:
 
         local = kind_label(entry["genre"])
     return " · ".join(part for part in (keyword, scope, sort, local, source) if part)
-
-
-def clear_search_history() -> None:
-    from ...config import app_config
-
-    app_config.set_ui_value(SEARCH_HISTORY_KEY, "[]")

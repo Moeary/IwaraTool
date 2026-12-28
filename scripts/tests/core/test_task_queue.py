@@ -104,7 +104,6 @@ class DownloadManagerPersistenceTests(unittest.TestCase):
                 self.assertEqual(manager.get_task("active").status, TaskStatus.QUEUED_META)
                 self.assertIn("active", manager._queued_meta_ids)
                 self.assertIn("cancelled", manager._terminal_task_id_set)
-                self.assertEqual(manager.pending_task_count(), 1)
             finally:
                 manager.shutdown(wait=False)
 

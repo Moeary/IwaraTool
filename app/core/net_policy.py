@@ -7,10 +7,9 @@ Adds three things a bare session lacks:
 * ``Retry-After`` handling for HTTP 429/503,
 * a shared pause after HTTP 429: every request to that host waits, longer
   after each 429 in a row, instead of each thread retrying on its own, and
-* cancellation: a request whose ``CancelToken`` was cancelled, or made from
-  a QThread whose interruption was requested (a page closing, the app
-  exiting), gives up before its next attempt, and its back-off wait ends
-  early, instead of sleeping on.
+* cancellation: a request whose ``CancelToken`` was cancelled (a page
+  closing, the app exiting) gives up before its next attempt, and its
+  back-off wait ends early, instead of sleeping on.
 
 Streaming downloads are deliberately not routed through here.
 """

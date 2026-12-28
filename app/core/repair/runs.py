@@ -1,9 +1,8 @@
-"""Scan, look up, preview and repair runs for the interfaces (off the UI thread).
+"""Scan, look up, preview and repair runs for the interface (off the UI thread).
 
-The loops that used to live in the PySide6 worker: finished rows are handed
-over in batches (one callback per ``BATCH_INTERVAL``) so the interface
+Finished rows are handed over in batches (one callback per ``BATCH_INTERVAL``) so the interface
 redraws once per batch even for thousands of files.  ``should_stop`` follows
-the current ``CancelToken`` (or QThread interruption) unless given;
+the current ``CancelToken`` unless given;
 ``manager`` is the download manager.
 """
 from __future__ import annotations

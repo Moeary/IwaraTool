@@ -1,4 +1,4 @@
-"""Core tests: run with and without PySide6 (both pixi environments)."""
+"""Core tests: no interface needed."""
 
 from data_isolation import isolate
 

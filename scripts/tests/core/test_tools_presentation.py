@@ -76,12 +76,9 @@ class CompressPresentationTests(unittest.TestCase):
 
 
 class CoverPresentationTests(unittest.TestCase):
-    def test_crop_and_moves(self):
+    def test_moves(self):
         from app.presentation.tools import covers as cv
 
-        self.assertEqual(cv.crop_box(1920, 1080), (150.0, 0.0, 1620.0, 1080.0))
-        self.assertEqual(cv.crop_box(300, 400), (0.0, 100.0, 300.0, 200.0))
-        self.assertEqual(cv.crop_box(0, 10), (0.0, 0.0, 0.0, 0.0))
         self.assertEqual(cv.moved(-1, cv.KEY_STEPS["Right"], 16), 1)
         self.assertEqual(cv.moved(2, cv.KEY_STEPS["Up"], 16), 0)
         self.assertEqual(cv.moved(14, cv.KEY_STEPS["Down"], 16), 15)

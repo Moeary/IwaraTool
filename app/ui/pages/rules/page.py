@@ -27,8 +27,6 @@ from ...stores.rules import RulesStore
 from ...theme import palette_for, text_style
 from ...tokens import TYPE, Radius, Size, Space
 
-LIST_PANE = 320
-
 
 async def _leave_ok(shell) -> bool:
     """Ask before dropping an edited rule."""

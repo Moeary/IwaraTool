@@ -9,15 +9,11 @@ from contextlib import closing
 from typing import Any
 
 from ...config import app_config
-from ...logging_setup import get_logger
 from ..sqlite_utils import connect as _sqlite_connect
 from .legacy_migration import LegacyMigrationMixin
 from .schema import StoreSchemaMixin
 from .source_origin import _default_source_origin, _normalize_source_origin
 from .sources_backup import SourcesBackupMixin
-
-
-logger = get_logger(__name__)
 
 
 class SubscriptionStore(StoreSchemaMixin, LegacyMigrationMixin, SourcesBackupMixin):
@@ -171,9 +167,6 @@ class SubscriptionStore(StoreSchemaMixin, LegacyMigrationMixin, SourcesBackupMix
                 (int(source_id),),
             ).fetchone()
             return dict(row) if row else None
-
-    def remove_source(self, source_id: int):
-        self.remove_sources([source_id])
 
     def remove_sources(self, source_ids: list[int]) -> int:
         ids = list(dict.fromkeys(int(source_id) for source_id in source_ids if source_id))

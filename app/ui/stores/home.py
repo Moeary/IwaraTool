@@ -127,7 +127,7 @@ class HomeRow(RowControls):
 
     def _show(self, rows: list[dict], saved_at: float, key: str) -> None:
         items = rules.items_for(self.feed, rows)
-        self.feed.mark_shown(rows, saved_at, key)
+        self.feed.mark_shown(saved_at, key)
         cards, videos = [], {}
         for item in items:
             card = video_card(item)

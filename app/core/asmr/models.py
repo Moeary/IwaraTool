@@ -7,7 +7,7 @@ from typing import Any
 from ...i18n import current_language
 from ..rating import RATING_ECCHI, RATING_GENERAL
 from ..search.models import SearchVideo
-from . import (AUDIO_EXTENSIONS, PREFIX, SOURCE, SUBTITLE_EXTENSIONS, extension, file_id_from_hash, file_key,
+from . import (AUDIO_EXTENSIONS, SOURCE, SUBTITLE_EXTENSIONS, extension, file_id_from_hash, file_key,
                is_custom, media_url, rj_code, server_cover, watch_url, work_key)
 
 AUDIO = "audio"
@@ -298,7 +298,3 @@ def files(nodes: tuple[Node, ...]) -> list[Node]:
         else:
             found.append(node)
     return found
-
-
-def is_key(key: str) -> bool:
-    return str(key or "").startswith(PREFIX)

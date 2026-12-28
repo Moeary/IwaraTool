@@ -39,10 +39,6 @@ class Oreno3DSearchQuery:
     search_type: str = ""
     entity_id: str = ""
 
-    @property
-    def is_entity_search(self) -> bool:
-        return bool(self.search_type and self.entity_id)
-
 
 def _clean(value: object) -> str:
     return " ".join(str(value or "").strip().split())

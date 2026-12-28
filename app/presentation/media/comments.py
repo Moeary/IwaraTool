@@ -7,7 +7,7 @@ from typing import Any
 
 from ...core.search.normalize import avatar_url
 from ...i18n import tr
-from .detail_text import format_date, linkify
+from .detail_text import format_date
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,11 +15,10 @@ class CommentView:
     id: str
     author_name: str
     meta: str  # "@username · date"
-    body_html: str  # links made clickable
     avatar_key: str
     avatar_url: str
     reply_count: int
-    body: str = ""  # plain text, for link_segments
+    body: str = ""  # plain text; ``link_segments`` finds its links
 
     def replies_label(self) -> str:
         count = self.reply_count
@@ -47,7 +46,6 @@ def comment_view(row: dict[str, Any]) -> CommentView:
         id=comment_id,
         author_name=str(user.get("name") or user.get("username") or "?"),
         meta=f"@{user.get('username', '')} · {format_date(row.get('createdAt', ''))}",
-        body_html=linkify(str(row.get("body") or "")),
         avatar_key=str(user.get("id") or comment_id),
         avatar_url=avatar_url(user),
         reply_count=int(row.get("numReplies") or 0),
@@ -68,7 +66,6 @@ def hanime_comment_view(comment) -> CommentView:
         id=comment.id,
         author_name=comment.author,
         meta=" · ".join(parts),
-        body_html=linkify(comment.body),
         avatar_key="hanime1-" + (user[1] if user else "1"),
         avatar_url=comment.avatar,
         reply_count=comment.replies,

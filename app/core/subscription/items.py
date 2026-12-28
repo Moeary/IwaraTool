@@ -105,34 +105,14 @@ class SubscriptionItemsMixin:
             item["downloadable"] = not item["downloaded"] and not bool(task_status) and not download_state
         return items
 
-    def subscription_cover_path(self, video_id: str, thumbnail_url: str = "") -> str:
-        """Local path of a video's cover when it is already on disk, else ``""``.
-
-        One file check per call: the overview resolves only the covers it is
-        about to show instead of probing every video of every subscription.
-        """
-
-        video_id = str(video_id or "").strip()
-        if not video_id:
-            return ""
-        record = self.history.get_record(video_id)
-        history_path = str(record.get("thumbnail_path", "") or "") if record else ""
-        cached = self._ensure_subscription_thumbnail_cache(video_id, str(thumbnail_url or ""), history_path)
-        if cached:
-            return cached
-        # Never the cover next to the download itself: that file may be moved away.
-        return (self._cached_video_cover(video_id) if not thumbnail_url else "") or (
-            self._seed_cover_from_download(video_id, history_path)
-        )
-
     def get_subscription_recent_items(
         self, per_source: int = 8, *, resolve_thumbnails: bool = True,
     ) -> dict[int, list[dict[str, Any]]]:
         """Latest items per source with their local download state (for the overview).
 
         ``resolve_thumbnails=False`` skips the per-video disk probe for cover
-        files (hundreds of stat calls on a large library); callers then resolve
-        the visible ones with :meth:`subscription_cover_path`.
+        files (hundreds of stat calls on a large library); the page asks for the
+        covers it shows.
         """
 
         recent = self.subscriptions.list_recent_items(per_source)

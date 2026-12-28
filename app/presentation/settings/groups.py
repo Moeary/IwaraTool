@@ -1,9 +1,7 @@
-"""Settings groups of the new interface, by what a setting is for (maintainer, 2026-11-26).
+"""Settings groups, by what a setting is for (maintainer, 2026-11-26).
 
-The Classic page keeps ``catalog.CATEGORIES``; the new page shows these
-groups, built from the same card keys.  "About" holds the version, author,
-licence, links and update checks.  Old links (a Classic category or a card
-name) resolve through ``ALIASES``.
+"About" holds the version, author, licence, links and update checks.  Links
+that name a card or an earlier category resolve through ``ALIASES``.
 
 "General" holds only what every site shares.  Whatever one site alone has is on
 that site's page, so nothing here depends on the site being browsed; the list

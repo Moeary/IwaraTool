@@ -155,11 +155,6 @@ class StreamProxy:
         if source is not None and source.closed is not None:
             threading.Thread(target=_quietly, args=(source.closed,), name="stream-closed", daemon=True).start()
 
-    def unregister_all(self) -> None:
-        with self._lock:
-            self._sources.clear()
-            self._children.clear()
-
     def source_for(self, path: str) -> StreamSource | None:
         prefix = "/s/"
         if not path.startswith(prefix):

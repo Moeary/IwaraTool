@@ -19,11 +19,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..logging_setup import get_logger
 from ..version import __version__
 from . import access, tools
-
-logger = get_logger(__name__)
 
 MODERN = ("2026-07-28",)
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26")
