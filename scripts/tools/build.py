@@ -87,10 +87,10 @@ version = "{version}"
 description = "Iwara and Hanime1 video player and batch downloader"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "flet==1.2.0",
-  "flet-video==1.2.0",
-  "flet-permission-handler==1.2.0",
-  "flet-secure-storage==1.2.0",
+  "flet==1.2.2",
+  "flet-video==1.2.2",
+  "flet-permission-handler==1.2.2",
+  "flet-secure-storage==1.2.2",
   "requests>=2.32.5,<3",
   "curl_cffi==0.16.3; platform_system != 'Emscripten'",
 ]

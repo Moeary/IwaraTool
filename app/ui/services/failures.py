@@ -1,9 +1,9 @@
 """Keep the app usable when a part of it fails, and leave a trace in the log.
 
-Flet's own answers are hard ones.  An exception in an event handler or an effect covers the window with its error
-screen until the app is started again.  One while a component is drawn ends the task that draws, without a word: what
-waited there is lost, and at a bad moment nothing is ever drawn again.  Here the failing part keeps what it showed (or
-shows a note in its place), everything else goes on, and the details go to the log that a report includes.
+Flet's own answer is a hard one.  An exception in an event handler, in an effect or (since 1.2.1; before, the page
+froze without a word) while a component is drawn covers the window with its error screen until the app is started
+again.  Here the failing part keeps what it showed (or shows a note in its place), everything else goes on, and the
+details go to the log that a report includes.
 
 What Flutter itself cannot build is a grey block on the screen: the client tells of it (``client_failed``).
 """
