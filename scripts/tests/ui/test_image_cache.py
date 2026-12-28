@@ -7,13 +7,15 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import flet as ft
 from flet.controls.context import _context_page
 from flet.messaging.session import Session
 
 from app.core.image_cache import SearchImageCache
+from app.ui.platform.capabilities import HOST_BROWSER, HOST_NATIVE
 from app.ui.services import images
 from ui.test_media_artwork import Hooks
 
@@ -77,7 +79,7 @@ class ImageCacheTests(unittest.IsolatedAsyncioTestCase):
         await self.settle()
         a = self.draw(PREVIEW)
         self.assertTrue(a)
-        self.assertEqual(self.draw(FULL), "")  # no stale preview while new source loads
+        self.assertEqual(self.draw(FULL), a)  # the thumbnail stands in while the full one loads
         await self.settle()
         b = self.draw(FULL)
         self.assertTrue(b)
@@ -127,6 +129,37 @@ class ImageCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(struct.unpack(">II", Path(path).read_bytes()[16:24]), (128, 128))
         self.assertEqual(self.manager.calls, [("video", "fixture", FULL)])
 
+    async def refuse_full(self, kind, key, url):
+        return "" if url == FULL else await images.ImageService.get(self.service, kind, key, url)
+
+    async def test_the_lists_thumbnail_stays_when_the_full_cover_cannot_be_had(self):
+        self.draw(PREVIEW)
+        await self.settle()
+        a = self.draw(PREVIEW)
+        with patch.object(self.service, "get", side_effect=self.refuse_full):
+            self.assertEqual(self.draw(FULL), a)
+            await self.settle()
+            self.assertEqual(self.draw(FULL), a)  # (not the bare address, which fails in the client as well)
+
+    async def test_an_item_never_shown_leaves_the_address_to_the_client(self):
+        with (patch.object(self.service, "get", side_effect=self.refuse_full),
+              patch.object(type(images.app_config), "api_proxy_enabled", False)):
+            self.assertEqual(self.draw(FULL), "")
+            await self.settle()
+            self.assertEqual(self.draw(FULL), FULL)
+
+    async def test_a_fallback_gives_way_once_the_full_cover_is_there(self):
+        with patch.object(self.service, "get", side_effect=self.refuse_full):
+            self.draw(FULL, fallback_url=PREVIEW)
+            await self.settle()
+            a = self.draw(FULL, fallback_url=PREVIEW)
+        self.assertEqual(self.draw(PREVIEW), a)
+        await self.settle()
+        self.draw(FULL, fallback_url=PREVIEW)
+        await self.settle()  # back again: asked for once more, not taken for settled
+        path = self.draw(FULL, fallback_url=PREVIEW)
+        self.assertEqual(struct.unpack(">II", Path(path).read_bytes()[16:24]), (128, 128))
+
     async def test_local_image_still_wins(self):
         local = Path(self.folder) / "local.png"
         local.write_bytes(png(64, 64, (10, 20, 30)))
@@ -134,6 +167,34 @@ class ImageCacheTests(unittest.IsolatedAsyncioTestCase):
         await self.settle()
         self.assertEqual(self.draw(PREVIEW, str(local)), str(local))
         self.assertFalse(self.manager.calls)
+
+
+class BrowserPageTests(unittest.TestCase):
+    """The WebAssembly page loads pictures itself: the thumbnail has to be the image's own fallback."""
+
+    def cover(self, host, **kwargs):
+        from app.ui.components import cover
+
+        shell = SimpleNamespace(images=None, page=SimpleNamespace(web=host == HOST_BROWSER),
+                                progress=SimpleNamespace(state=None, get=lambda _key: None))
+        with (patch.object(cover, "use_shell", lambda: shell), patch.object(cover, "subscribe", lambda *_a: None),
+              patch.object(cover, "palette_for", lambda _page: Mock()),
+              patch.object(cover, "browser_src", lambda _page, path: path),
+              patch.object(images, "current_host", lambda: host),
+              patch.object(images, "_client_address", lambda url: f"relay:{url}")):
+            if host != HOST_BROWSER:
+                self.enterContext(patch.object(cover, "use_cached_image", lambda *_a, **_k: "cached.png"))
+            return cover.Cover.__wrapped__("video", "fixture", FULL, 160, **kwargs).content
+
+    def test_the_thumbnail_follows_a_full_cover_that_fails(self):
+        picture = self.cover(HOST_BROWSER, fallback_url=PREVIEW)
+        self.assertEqual(picture.src, f"relay:{FULL}")
+        self.assertEqual(picture.error_content.src, f"relay:{PREVIEW}")
+
+    def test_no_second_picture_without_another_address_or_with_the_cache(self):
+        for host, fallback in ((HOST_BROWSER, ""), (HOST_BROWSER, FULL), (HOST_NATIVE, PREVIEW)):
+            with self.subTest(host=host, fallback=fallback):
+                self.assertIsInstance(self.cover(host, fallback_url=fallback).error_content, ft.Icon)
 
 
 class WebRenderTests(unittest.IsolatedAsyncioTestCase):

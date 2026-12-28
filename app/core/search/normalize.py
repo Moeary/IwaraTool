@@ -130,6 +130,15 @@ def small_cover_url(url: str) -> str:
     return text
 
 
+def full_cover_url(url: str) -> str:
+    """The full-size file behind a generated ``thumbnail-NN.jpg``: ``small_cover_url`` the other way round."""
+
+    text = str(url or "")
+    if "/image/thumbnail/" in text and re.search(r"/thumbnail-\d+\.jpg$", text):
+        return text.replace("/image/thumbnail/", "/image/original/", 1)
+    return text
+
+
 def avatar_url(user: Any) -> str:
     """Avatar image URL of an Iwara ``user`` object, or ``""``."""
 

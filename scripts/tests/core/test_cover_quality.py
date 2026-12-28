@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from app.core.search.models import SearchVideo
+from app.core.search.normalize import normalize_playlist
 from app.presentation.media import cards, cover_quality as quality
 
 PREVIEW = "https://example.invalid/small.png"
@@ -34,6 +35,15 @@ class CoverQualityTests(unittest.TestCase):
             self.assertEqual(card.display_cover, (small, ""))
         with patch.object(quality, "prefer_full_covers", return_value=True):
             self.assertEqual(card.display_cover, (url, small))
+
+    def test_a_playlist_as_the_site_lists_it_has_a_full_cover_too(self):
+        card = cards.playlist_card(normalize_playlist(
+            {"id": "list", "title": "Fixture", "thumbnail": {"file": {"id": "file"}, "thumbnail": 3}}))
+        small = "https://i.iwara.tv/image/thumbnail/file/thumbnail-03.jpg"
+        with patch.object(quality, "prefer_full_covers", return_value=False):
+            self.assertEqual(card.display_cover, (small, ""))
+        with patch.object(quality, "prefer_full_covers", return_value=True):
+            self.assertEqual(card.display_cover, (small.replace("/thumbnail/", "/original/"), small))
 
     def test_single_url_and_missing_thumbnail_are_safe(self):
         with patch.object(quality, "prefer_full_covers", return_value=True):

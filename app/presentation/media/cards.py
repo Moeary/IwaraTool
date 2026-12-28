@@ -11,7 +11,7 @@ from typing import Any
 
 from ...core import dlsite, hanime1
 from ...core.search.models import IWARA_IMAGE_SOURCE_KIND, SearchAuthor, SearchPlaylist, SearchVideo
-from ...core.search.normalize import small_cover_url
+from ...core.search.normalize import full_cover_url, small_cover_url
 from ...i18n import tr
 from ..formatting import _format_count, _format_duration, short_date
 from ..search.download_status import iwara_history_id
@@ -212,7 +212,7 @@ def playlist_card(playlist: SearchPlaylist) -> CardView:
         cover_kind="playlist",
         cover_key=playlist.playlist_id,
         cover_url=small_cover_url(playlist.thumbnail_url),
-        cover_full_url=playlist.thumbnail_url,
+        cover_full_url=full_cover_url(playlist.thumbnail_url),  # (search rows carry the small one)
         selectable=True,
         tooltip=playlist.title,
     )

@@ -172,7 +172,8 @@ def _header(shell, model: WorkModel, width: float, last: Entry | None = None) ->
     preview = shell.details.previews.get(model.key)
     url = (work.cover or work.thumbnail) if work else (preview.thumbnail_url if preview else "")
     cover = Cover("video", model.key, url, cover_width,
-                  aspect=COVER_ASPECT, radius=Radius.CARD, icon=AppIcon.AUDIO)
+                  aspect=COVER_ASPECT, radius=Radius.CARD, icon=AppIcon.AUDIO,
+                  fallback_url=work.thumbnail if work else "")
     info: list[ft.Control] = []
     if work is not None:
         info += [

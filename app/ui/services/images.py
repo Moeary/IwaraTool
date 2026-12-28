@@ -49,8 +49,12 @@ class ImageService:
         # Some consumers (e.g. the mini player) have only an item key, not
         # an image URL. Preserve their ability to reuse a known image.
         if not url and kind not in RESOLVES_WITHOUT_URL:
-            return self._last_paths.get((kind, key), "")
+            return self.shown(kind, key)
         return self._paths.get((kind, key, url), "")
+
+    def shown(self, kind: str, key: str) -> str:
+        """The item's picture that landed last, whatever address it came from."""
+        return self._last_paths.get((kind, key), "")
 
     def known_local(self, path: str) -> bool:
         """Whether a local picture (a download's thumbnail) was already found."""
@@ -119,6 +123,12 @@ class ImageService:
                     pass
 
 
+def _client_address(url: str) -> str:
+    from ...browser import demo, relay
+
+    return demo.image_url(url) if demo.active() else relay.image_url(url)
+
+
 def use_cached_image(service: ImageService, kind: str, key: str, url: str, local: str = "", *,
                      fallback_url: str = "") -> str:
     """Hook: the image's local path once cached (``local`` first when that file exists).
@@ -129,43 +139,49 @@ def use_cached_image(service: ImageService, kind: str, key: str, url: str, local
     """
 
     if current_host() == HOST_BROWSER:
-        from ...browser import demo, relay
-
-        return demo.image_url(url) if demo.active() else relay.image_url(url)
-    # A list thumbnail and a detail cover can have the same item key but
-    # different URLs. Never show a previous request's result for a new source.
+        return _client_address(url)
+    # A list's thumbnail and a detail page's cover are two addresses of one item.
     ident = (service, kind, key, url, local, fallback_url)
-    initial = local if local and service.known_local(local) else service.known(kind, key, url)
-    saved, set_saved = ft.use_state((ident, initial))
-    path = saved[1] if saved[0] == ident else initial
+    exact = local if local and service.known_local(local) else service.known(kind, key, url)
+    (found_for, found), set_found = ft.use_state((None, ""))
     latest = ft.use_ref(None)
-    if latest.current is None or latest.current[0] != ident:
-        latest.current = (ident, object())
-    token = latest.current[1]
+    latest.current = ident
 
-    def set_path(found: str) -> None:
-        if latest.current[1] is token:
-            set_saved((ident, found))
+    def show(picture: str) -> None:
+        if latest.current == ident:  # (a late answer for an earlier address changes nothing)
+            set_found((ident, picture))
 
     async def load() -> None:
-        if path == local and local:
+        if exact == local and local:
             return
         if local and await service.check_local(local):
-            set_path(local)
+            show(local)
             return
-        if path or not key or not url and kind not in RESOLVES_WITHOUT_URL:
+        if exact or not key or not url and kind not in RESOLVES_WITHOUT_URL:
             return
-        found = await service.get(kind, key, url)
-        if not found and fallback_url and fallback_url != url and not service.closed:
-            found = await service.get(kind, key, fallback_url)
-        if (not found and not service.closed and url.startswith(("http://", "https://")) and not app_config.api_proxy_enabled
+        picture = await service.get(kind, key, url)
+        if not picture and fallback_url and fallback_url != url and not service.closed:
+            picture = await service.get(kind, key, fallback_url)
+        if (not picture and not service.shown(kind, key) and not service.closed
+                and url.startswith(("http://", "https://")) and not app_config.api_proxy_enabled
                 and not is_foreign(key) and not source_for_media_url(url)):
             # The core's session could not fetch it (a phone's network may block
             # that route): let the client try the address itself.  Not with a
-            # configured proxy, which the client would bypass.
-            found = url
-        if found:
-            set_path(found)
+            # configured proxy, which the client would bypass, and not in place of
+            # a picture of the item that is there already.
+            picture = url
+        if picture:
+            show(picture)
 
     ft.use_effect(load, [service, kind, key, url, local, fallback_url])
-    return path
+    # The picture asked for; else what the look for it came to; else, while it loads or when it
+    # cannot be had, the item's picture from another address (the list's thumbnail).
+    return exact or (found if found_for == ident else "") or service.shown(kind, key)
+
+
+def client_fallback(url: str, fallback_url: str) -> str:
+    """What the browser page shows when ``url`` fails there: it loads pictures itself, so the cache's
+    own fallback in ``use_cached_image`` never comes to pass.  ``""`` everywhere else."""
+    if current_host() != HOST_BROWSER or not fallback_url or fallback_url == url:
+        return ""
+    return _client_address(fallback_url)

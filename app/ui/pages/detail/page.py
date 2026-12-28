@@ -13,6 +13,7 @@ import flet as ft
 from ....core import hanime1, mediaserver, works
 from ....core.playback import video_player
 from ....core.search.models import SearchVideo
+from ....core.search.normalize import small_cover_url
 from ....i18n import tr
 from ....presentation.media import detail_info
 from ....presentation.media.detail_metrics import CONTENT_MAX_WIDTH, sidebar_width, video_stage_width
@@ -74,7 +75,8 @@ def _stage(shell, model: DetailModel, width: float, playing: bool, set_playing) 
     overlays: list[ft.Control] = [
         # No cover URL (opened from a library record whose post did not load): the cover cache finds it by id.
         Cover("video" if model.is_hanime or (video and video.thumbnail_url) else SUBSCRIPTION, model.item_id,
-              video.thumbnail_url if video else "", width, radius=Radius.CARD, progress_id=model.item_id, show_time=True),
+              video.thumbnail_url if video else "", width, radius=Radius.CARD, progress_id=model.item_id, show_time=True,
+              fallback_url=small_cover_url(video.thumbnail_url) if video else ""),
     ]
     if model.can_play:
         overlays.append(ft.Container(
