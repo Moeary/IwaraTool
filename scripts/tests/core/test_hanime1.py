@@ -123,6 +123,19 @@ class PageTests(unittest.TestCase):
         self.assertEqual(d.metadata()["source_url"], URL)
         self.assertEqual(d.metadata()["file"], {"duration": 3723})
 
+    def test_stream_reads_lazy_player_sources(self):
+        html = f"""
+        <div id="shareBtn-title">Film</div>
+        <video id="player">
+          <source data-src="{FILE}" type="video/mp4" size="1080">
+          <source data-src="https://ads.invalid/video.mp4" size="2160">
+          <source data-src="{ALT}" size="480">
+        </video>"""
+        with patch.object(client, "_page", return_value=html):
+            self.assertEqual(client.stream(KEY, "Source"), (FILE, "1080", "Film", ("1080", "480")))
+        fallback = html.replace(f'data-src="{ALT}"', f'data-src="{COVER}" src="{ALT}"')
+        self.assertEqual(parsing.parse_detail(fallback, KEY).sources["480"], ALT)
+
     def test_choose_an_actual_offered_quality(self):
         links = parsing.parse_downloads(DOWNLOAD, KEY)
         self.assertEqual(links, {"1080": FILE, "480": ALT})

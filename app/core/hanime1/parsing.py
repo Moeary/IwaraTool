@@ -269,7 +269,7 @@ def parse_detail(html: str, key: str) -> Detail:
                              "Hanime1 はこの動画のこのバージョンを提供していません。"))
     sources = {}
     for source in _all(player, tag="source") if player else ():
-        url = media_url(_attr(source, "src"), video=True)
+        url = media_url(_attr(source, "data-src"), video=True) or media_url(_attr(source, "src"), video=True)
         height = _attr(source, "size").rstrip("p")
         if url and _HEIGHT.fullmatch(height):
             sources.setdefault(height, url)
